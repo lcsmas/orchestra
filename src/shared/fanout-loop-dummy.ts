@@ -261,7 +261,7 @@ export class DummyWorld {
         break;
       }
       case 'point': { // #691: `fanout open-point <this ticket> --about <about> --text <t>`, raised by the ticket's own implementer
-        updateLoopState(this.home, this.run, (cur) => withLoop(recordOpenPoint(cur!, a.ticket, { about: step.about ?? '', text: step.text ?? `${a.ticket} needs ${step.about} to do the thing`, callerId: a.ws, callerVouched: true, now: this.iso() }).state, cur!.loop));
+        updateLoopState(this.home, this.run, (cur) => withLoop(recordOpenPoint(cur!, a.ticket, { about: step.about ?? '', text: step.text ?? `${a.ticket} needs ${step.about} to do the thing in src/${step.about}.ts`, callerId: a.ws, callerVouched: true, now: this.iso() }).state, cur!.loop));
         this.ev('point', a.ticket, { ws: a.ws, about: step.about });
         break;
       }

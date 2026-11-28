@@ -12,7 +12,7 @@ export const OPEN_POINT_USAGE = `usage: orchestra fanout open-point <ticket> --a
          ticket is already merged, opens a follow-up ticket for it), and \`gate\` / \`deliver\` refuse BOTH tickets ([open-point-unsettled]) until it settles: the reviewer of the other ticket approves a NEW head with the point listed
          in \`fanout record\` "addressed", or it is decided (--decide, listed in the closing report; the coordinator's, or the loop's fixed rule after two unanswered orders).
          Under seatRecords=on only <ticket>'s own implementer or recorded reviewer, from its live session (the host vouches), raises it; --decide is the run's coordinator's. The same point twice keeps one number.
-         Refusals: [open-point-unknown-ticket] [open-point-self] [open-point-closed] [open-point-bad] [open-point-caller] · --decide: [open-point-unknown] [open-point-reason-blank] [decide-caller].
+         Refusals: [open-point-unknown-ticket] [open-point-self] [open-point-closed] [open-point-bad] [point-text-empty] (under 6 words, or under 15 words with no file path / contract id / criterion number / quoted sentence of the target ticket) [open-point-caller] · --decide: [open-point-unknown] [open-point-reason-blank] [decide-caller].
          Exit 0 recorded (prints "open point <n>") · 2 refused · 1 usage / unreadable.`;
 
 export function runOpenPoint(args: string[], deps: FanoutDeps): RunResult {

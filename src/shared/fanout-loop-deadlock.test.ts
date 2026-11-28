@@ -22,7 +22,7 @@ function world(points: Array<[string, string]>, opts: { bConnected?: boolean } =
   const set = (id: string, patch: object): void => { s = { ...s, tickets: { ...s.tickets, [id]: { ...s.tickets[id], ...patch } } }; }; // the rig sets the facts the loop reads; the state's own gates are not under test
   for (const id of ['A', 'B', 'C']) set(id, { status: 'nominated', branch: id.toLowerCase(), head: H[id], implementer: `impl-${id}`, pr: id.charCodeAt(0) - 64 });
   if (opts.bConnected) set('B', { builtOn: { A: H.A } });
-  for (const [from, about] of points) s = recordOpenPoint(s, from, { about, text: `${from} needs ${about} to do the thing`, callerId: `impl-${from}`, callerVouched: true, now: iso(0) }).state;
+  for (const [from, about] of points) s = recordOpenPoint(s, from, { about, text: `${from} needs ${about} to do the thing in src/${about}.ts`, callerId: `impl-${from}`, callerVouched: true, now: iso(0) }).state;
   let state: LoopState = withLoop(s);
   const w = { woken: [] as W['woken'], notes: [] as string[], clock: { ms: 0 }, waited: [] as string[] };
   const deps = { home: '/nowhere', run: 'r1', now: () => iso(w.clock.ms), sleep: async () => {}, log: (l: string) => { w.notes.push(l); }, options: { ...DEFAULT_OPTIONS, stallMs: 4 * 60 * MIN }, fleet: { live: () => true, wake: async (ws: string, text: string) => { w.woken.push({ ws, text }); } } };

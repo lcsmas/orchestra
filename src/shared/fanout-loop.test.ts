@@ -201,6 +201,23 @@ test('#708 R-A (dummy fleet): a consumer\'s reviewer answers the OWNER\'s "as to
   assert.equal(s.tickets.T1.reviews![0].ownerCriteria, undefined, 'the owner answers its own criteria as criteria, not as owner criteria');
   const batch = String(r.world.events.find((e) => e.ev === 'corrections-batch' && e.ticket === 'T2')?.text ?? '');
   assert.match(batch, /kept-T1#2 BLOCKING — T1's criterion 2 \(behaviour it keeps\) is unmet on this head, the integrated one: A parcel with no state is not touched, as today\./);
+  // #712: the answers leave a trace — ONE log line per consumer review, in the state's review entry too
+  const lines = r.log.filter((l) => /owner criteria kept:/.test(l));
+  assert.equal(lines.length, 2, lines.join('\n'));
+  assert.match(lines[0], /\[pass \d+\] T2: review 1 \(changes-requested\) on [0-9a-f]{12} — owner criteria kept: T1#2 unmet$/);
+  assert.match(lines[1], /\[pass \d+\] T2: review 2 \(approve\) on [0-9a-f]{12} — owner criteria kept: T1#2 met$/);
+  assert.ok(!r.log.some((l) => /T1: review .*owner criteria kept/.test(l)), 'the owner (T1) has none to answer');
+});
+test('#712: ownerCriteriaLine names every owner criterion with its verdict — `unanswered` when the review gave none; null for the owner itself and for a ticket with no review', async () => {
+  const home = tmp();
+  await runDummyLoop({ home, scenario: load('owner-criteria-unmet'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
+  const s = readLoopState(home, 'owner-criteria-unmet')!;
+  assert.match(ownerCriteriaLine(s, 'T2')!, /^T2: review 2 \(approve\) on [0-9a-f]{12} — owner criteria kept: T1#2 met$/);
+  const t2 = s.tickets.T2;
+  const bare = { ...s, tickets: { ...s.tickets, T2: { ...t2, reviews: t2.reviews!.map(({ ownerCriteria: _o, ...e }) => e) } } };
+  assert.match(ownerCriteriaLine(bare, 'T2')!, /owner criteria kept: T1#2 unanswered$/);
+  assert.equal(ownerCriteriaLine(s, 'T1'), null);
+  assert.equal(ownerCriteriaLine({ ...s, tickets: { ...s.tickets, T2: { ...t2, reviews: [] } } }, 'T2'), null);
 });
 test('decision 8 (#607, composed): red CI → one re-run → the author is told the check → the same failure after its fix parks the ticket, its dependent with it; a red CI is never merged', async () => {
   const r = await go('red-ci');
@@ -909,7 +926,7 @@ test('606 m3 (stall reason): once the author PUSHED its fix the reason no longer
 });
 
 // ── #628 / #625 / #629 / log: the correctifs of the local trial (#601) ──
-import { newCtx, NOTE_REPEAT_PASSES, renderSyncOrder, stepNominations, type LoopDeps } from './fanout-loop.ts';
+import { newCtx, NOTE_REPEAT_PASSES, ownerCriteriaLine, renderSyncOrder, stepNominations, type LoopDeps } from './fanout-loop.ts';
 const syncOpts = { stallMs: 4 * 3_600_000, maxPasses: 3000 };
 test('#628: a merge-conflict at delivery sends the implementer ONE SYNC order (merge the target in by merge commit, push, report); the reviewer reads the new head, delivery retries and merges — no park', async () => {
   const r = await go('merge-conflict-sync', syncOpts);

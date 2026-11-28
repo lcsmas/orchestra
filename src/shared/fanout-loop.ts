@@ -12,6 +12,7 @@ import { renderRunChoices } from './fanout-brief-common.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
 import { idleDecision, idleNote, idleNow, owedAgent } from './fanout-loop-idle.ts';
 import { hostPauseGate } from './fanout-loop-pause.ts';
+import { ownerCriteriaOf } from './fanout-contracts.ts';
 import { openPointBlocked, openPointHoldLines, openPointsOpen, pointReleases } from './fanout-open-point.ts';
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile } from './fanout-relaunch.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
@@ -92,6 +93,8 @@ export interface LoopCtx {
   finished: boolean;
   /** log a line once per distinct text, again when it repeats on a later pass — at most once per `NOTE_REPEAT_PASSES` (a log filter, not state: a restart merely logs it again) */
   note(line: string): void;
+  /** log a line ONCE per distinct text (#712: one line per review; a restart merely logs it again) */
+  once(line: string): void;
   /** work is under way that the loop cannot see as a state change (a held start, a CI running, a reviewer reading): it counts as progress for the stall clock */
   busy: boolean;
   /** a BOUNDED wait: true (and the stall clock is fed) while `key` has been waited on for less than `boundMs`; false once it ran out — then the ticket is stalled for real. */
@@ -420,6 +423,14 @@ export async function stepReview(ctx: LoopCtx): Promise<void> {
   });
 }
 
+/** #712 — the owner's "as today" criteria a consumer's review answered, one line per review: `<owner>#<n> met|unmet|unanswered`. null = the ticket has none, or no review yet. */
+export function ownerCriteriaLine(s: LoopState, id: string): string | null {
+  const kept = ownerCriteriaOf(s, id);
+  const rev = (s.tickets[id]?.reviews ?? []).at(-1);
+  if (!kept.length || !rev) return null;
+  return `${id}: review ${rev.n} (${rev.verdict}) on ${rev.head.slice(0, 12)} — owner criteria kept: ${kept.map((c) => `${c.key} ${rev.ownerCriteria?.[c.key] ?? 'unanswered'}`).join(', ')}`;
+}
+
 /** Approved = a RECORDED approve on the current content with nothing blocking left open. The loop never types a verdict. */
 export async function stepApprovals(ctx: LoopCtx): Promise<void> {
   ctx.approved.clear();
@@ -427,6 +438,8 @@ export async function stepApprovals(ctx: LoopCtx): Promise<void> {
   for (const r of pointReleases(s).values()) ctx.note(r.text); // #691: a hold cycle is said, never waited out silently
   for (const id of activeTickets(s)) {
     const t = s.tickets[id];
+    const kept = ownerCriteriaLine(s, id);
+    if (kept) ctx.once(kept);
     if (!t.head) continue;
     const r = recordedVerdictOf(s, id, t.head, t.tree);
     if (!r.ok || r.recorded.verdict !== 'approve') continue;
@@ -627,6 +640,7 @@ export function newCtx(deps: LoopDeps, pass: number, seen: Map<string, number>, 
   const touched = new Set<string>(); // the wait keys asked for in THIS pass (#701: a key that was waited on and is not any more has ENDED)
   const ctx: LoopCtx = {
     note: (line) => { const last = seen.get(line); if (last === undefined || pass - last >= NOTE_REPEAT_PASSES) { seen.set(line, pass); deps.log(`[pass ${pass}] ${line}`); } },
+    once: (line) => { const key = `once:${line}`; if (!seen.has(key)) { seen.set(key, pass); deps.log(`[pass ${pass}] ${line}`); } },
     deps, run: deps.run, pass, signals: new Set(), approved: new Map(), progress: [], finished: false, busy: false,
     waitOn: (key, boundMs) => {
       let since = ctx.st().loop.busySince[key];

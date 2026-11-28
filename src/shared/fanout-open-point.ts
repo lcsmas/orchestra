@@ -1,7 +1,7 @@
 // #676 — an OPEN POINT is run state: `orchestra fanout open-point <ticket> --about <other> --text "<t>"` writes `openPoints[]` instead of a prose line nobody reads. It blocks BOTH tickets
 // (`gate`, `deliver`, the loop's approvals: `[open-point-unsettled]`) until it settles — a new head of the `about` ticket that ITS reviewer approves with the point listed as `addressed`, or a recorded
 // decision (the loop's fixed rule, or the coordinator's). When `about` is already merged the loop opens a follow-up ticket (`followUpOf` set) that carries it. Pure; the verb is src/cli/fanout-open-point.ts.
-import { OPEN_POINTS_MAX, OPEN_POINT_TEXT_MAX, SeatRefusal, applyTicketPatchCore, sameContent, seatRecordsOn, setPlan, type FanoutState, type FollowUpRefusal, type OpenPoint, type TicketState } from './fanout-state.ts';
+import { effectiveSpec, OPEN_POINTS_MAX, OPEN_POINT_TEXT_MAX, SeatRefusal, applyTicketPatchCore, sameContent, seatRecordsOn, setPlan, type FanoutState, type FollowUpRefusal, type OpenPoint, type TicketState } from './fanout-state.ts';
 
 const OP_CTRL = /[\x00-\x08\x0b-\x1f\x7f]/;
 const openPointRefuse = (name: string, msg: string): never => { throw new SeatRefusal(name, msg); };
@@ -23,6 +23,28 @@ export const followUpIdOf = (p: Pick<OpenPoint, 'about' | 'id'>): string => `${p
 export const openPointRef = (n: number): string => `op-${n}`;
 export const parseOpenPointRef = (s: string): number | null => { const m = /^op-([1-9][0-9]*)$/.exec(s); return m ? Number(m[1]) : null; };
 
+// #712 — a point that cannot NAME a problem holds two tickets for nothing (host 2, 9b: the text `x` held an approve 70 min). Frozen name `point-text-empty`.
+export const POINT_MIN_WORDS = 6;
+export const POINT_ANCHORLESS_WORDS = 15;
+const PATH_RE = /[\w.@-]+\/[\w./@-]+|\b[\w-]+\.(?:tsx?|jsx?|mjs|cjs|json|md|sh|py|css|sql|ya?ml|html)\b/;
+const CRITERION_RE = /\bcriteri(?:on|a)\s*#?\d+|\bcrit[èe]re\s*#?\d+|[\w.-]+#\d+\b/i;
+const QUOTE_RE = /"([^"]+)"|“([^”]+)”|«\s*([^»]+?)\s*»|`([^`]+)`/g;
+const squash = (x: string): string => x.replace(/\s+/g, ' ').trim().toLowerCase();
+/** Why `text` (about ticket `about`) cannot name a problem; null = it can. Fewer than 6 words: never. Fewer than 15 words: it must also name a file path, a contract id of the run, a criterion number, or quote a sentence (3+ words) of the target ticket's text. */
+export function pointTextGap(state: FanoutState, about: string, text: string): string | null {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (words < POINT_MIN_WORDS) return `${words} word(s): a point says what the other ticket must do, in at least ${POINT_MIN_WORDS} words`;
+  if (words >= POINT_ANCHORLESS_WORDS) return null;
+  if (PATH_RE.test(text) || CRITERION_RE.test(text)) return null;
+  if ((state.contracts ?? []).some((c) => text.split(/[^\w.#:-]+/).includes(c.id))) return null;
+  const target = about in state.tickets ? squash(effectiveSpec(state, state.tickets[about]).specText ?? '') : '';
+  for (const m of text.matchAll(QUOTE_RE)) {
+    const q = squash(m[1] ?? m[2] ?? m[3] ?? m[4] ?? '');
+    if (q.split(' ').length >= 3 && (!target || target.includes(q))) return null;
+  }
+  return `${words} words and no file path, contract id, criterion number or quoted sentence of ${about}'s text: name the problem (under ${POINT_ANCHORLESS_WORDS} words it must point at something)`;
+}
+
 /** `fanout open-point <from> --about <about> --text <t>`. Under seatRecords=on only `from`'s own implementer or recorded reviewer, vouched by the host, raises it (an implementer / reviewer of ANOTHER ticket, the coordinator: `[open-point-caller]`). Same point twice = the same number (idempotent). */
 export function recordOpenPoint(state: FanoutState, from: string, a: { about: string; text: string; callerId: string | null; callerVouched?: boolean; now: string }): { state: FanoutState; point: OpenPoint; fresh: boolean } {
   const t = state.tickets[from];
@@ -34,6 +56,8 @@ export function recordOpenPoint(state: FanoutState, from: string, a: { about: st
   if (about.status === 'dropped') return openPointRefuse('open-point-closed', `${a.about} is dropped: nothing can address a point about it`);
   const text = a.text.replace(/\r\n/g, '\n').trim();
   if (!text || text.length > OPEN_POINT_TEXT_MAX || OP_CTRL.test(text)) return openPointRefuse('open-point-bad', `the text must be the point in printable words (non-blank, at most ${OPEN_POINT_TEXT_MAX} characters)`);
+  const gap = pointTextGap(state, a.about, text);
+  if (gap) return openPointRefuse('point-text-empty', `the text cannot name a problem — ${gap}`);
   if (seatRecordsOn(state)) {
     if (a.callerVouched !== true) return openPointRefuse('open-point-caller', `the host could not vouch for ${a.callerId ?? 'this session'}: only ${from}'s implementer or reviewer, from its live session, raises an open point`);
     const mine = !!a.callerId && (t.implementer === a.callerId || t.review?.reviewer?.id === a.callerId);
