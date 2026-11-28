@@ -33,7 +33,7 @@
         {
           "do": "point",
           "about": "T3",
-          "text": "T1 needs T3 to expose the shared helper before T1 can be read as done"
+          "text": "T1 needs T3 to expose the shared helper before T1 can be read as done in src/helper.ts"
         },
         {
           "do": "nominate"

@@ -19,7 +19,7 @@ function world(): W {
   for (const id of ['A1', 'B1']) s = applyTicketPatch(s, id, { dependsOn: [] }, iso(0));
   s = applyTicketPatch(s, 'A1', { status: 'nominated', branch: 'a1', head: HA, implementer: 'impl-a', pr: 1 }, iso(0));
   s = applyTicketPatch(s, 'B1', { status: 'nominated', branch: 'b1', head: HB, implementer: 'impl-b', pr: 2 }, iso(0));
-  s = recordOpenPoint(s, 'B1', { about: 'A1', text: 'A1 must dispatch the event on a manual mark', callerId: 'impl-b', callerVouched: true, now: iso(0) }).state;
+  s = recordOpenPoint(s, 'B1', { about: 'A1', text: 'A1 must dispatch the event on a manual mark in src/mark.ts', callerId: 'impl-b', callerVouched: true, now: iso(0) }).state;
   let state: LoopState = withLoop(s);
   const w = { woken: [] as W['woken'], did: [] as string[], clock: { ms: 0 }, live: new Set(['impl-a', 'impl-b']), waited: [] as string[], busyFlag: false, idle: new Map<string, number>() };
   const ctx = {
@@ -45,7 +45,7 @@ test('the point goes to the about ticket\'s implementer as an ORDER; the next pa
   await stepOpenPoints(w.ctx);
   assert.equal(w.woken.length, 1);
   assert.equal(w.woken[0].ws, 'impl-a');
-  assert.match(w.woken[0].text, /^OPEN POINT 1 — B1 left a point about your ticket A1:\nA1 must dispatch the event on a manual mark\n/);
+  assert.match(w.woken[0].text, /^OPEN POINT 1 — B1 left a point about your ticket A1:\nA1 must dispatch the event on a manual mark in src\/mark\.ts\n/);
   assert.match(w.woken[0].text, /approves with the point listed as addressed/);
   assert.deepEqual(w.st().loop.pointOrders['1'], { head: HA, n: 1, at: iso(0), total: 1 });
   w.clock.ms = 5 * MIN; await stepOpenPoints(w.ctx);
@@ -146,4 +146,16 @@ test('approvals: an approved head is NOT approved (no merge, no CONNECT) while a
   upd((x) => ({ ...x, openPoints: x.openPoints!.map((p) => ({ ...p, status: 'settled' as const, settled: { how: 'decided' as const, at: iso(0), by: 'r1', text: 'ok' } })) }));
   await stepApprovals(w.ctx);
   assert.deepEqual([...w.ctx.approved.keys()].sort(), ['A1', 'B1']);
+});
+
+// ── #712 — a text that cannot name a problem is refused [point-text-empty] (host 2, 9b: the text `x` held an approve 70 min)
+test('#712: recordOpenPoint refuses `x`, under 6 words, and under 15 words with no anchor; a path, a contract id, a criterion number, a quoted sentence of the target, or 15 words pass', () => {
+  let s: FanoutState = newState('r1', { now: iso(0), switches: { seatRecords: 'on', minorPolicy: 'demonstrated' } as never });
+  s = setPlan(s, ['A1', 'B1'], 'declare', iso(0));
+  for (const id of ['A1', 'B1']) s = applyTicketPatch(s, id, { dependsOn: [] }, iso(0));
+  s = applyTicketPatch(s, 'B1', { status: 'started', branch: 'b1', implementer: 'impl-b' }, iso(0));
+  s = { ...s, contracts: [{ id: 'c-dispatch', owner: 'A1', must: 'dispatch', consumers: ['B1'] }], tickets: { ...s.tickets, A1: { ...s.tickets.A1, specText: '1. The mark still dispatches the event on a manual mark.' } } };
+  const raise = (text: string) => () => recordOpenPoint(s, 'B1', { about: 'A1', text, callerId: 'impl-b', callerVouched: true, now: iso(0) });
+  for (const bad of ['x', 'fix src/mark.ts now', 'fix it please now ok', 'A1 must also dispatch the event on a manual mark', 'A1 should "do something" about the mark now']) assert.throws(raise(bad), /^\[point-text-empty\]|point-text-empty/, bad);
+  for (const ok of ['A1 must also dispatch the event on a manual mark in src/mark.ts', 'A1 must also dispatch the event for the c-dispatch contract', 'A1 breaks criterion 1 on a manual mark here', 'A1 must keep "still dispatches the event" on a manual mark', 'A1 must also dispatch the event on a manual mark, when a user marks the parcel by hand, and not only on the automatic path']) assert.equal(raise(ok)().fresh, true, ok);
 });

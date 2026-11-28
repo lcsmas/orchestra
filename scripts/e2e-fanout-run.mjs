@@ -229,6 +229,11 @@ const mutants = [
   ["#708 R-A: an approve needs no answer for an owner criterion", [[RC, "  if (kept.length && a.verdict === 'approve') {", "  if (false as boolean) {"]]],
   ["#708 R-A: an `unmet` owner criterion is not recorded as a finding", [[RC, "  for (const [k, v] of Object.entries(oAnswers)) {\n    if (v !== 'unmet') continue;", "  for (const [k, v] of Object.entries(oAnswers)) {\n    if (v !== 'unmet' || (true as boolean)) continue;"]]],
   ["#708 R-A: an answer for a criterion that is not in the brief is accepted", [[RC, "if (!kept.some((x) => x.key === k)) recordRefuse('owner-criteria-unknown'", "if (false as boolean) recordRefuse('owner-criteria-unknown'"]]],
+  // #712: an open point must name a problem; the "as today" answers leave a log line
+  ["#712: an open point with a text that names nothing (`x`) is accepted", [[OP, "  if (gap) return openPointRefuse('point-text-empty'", "  if (false as boolean) return openPointRefuse('point-text-empty'"]]],
+  ["#712: a point of one to five words with an anchor passes (the 6-word floor is gone)", [[OP, "export const POINT_MIN_WORDS = 6;", "export const POINT_MIN_WORDS = 1;"]]],
+  ["#712: a point under 15 words needs no anchor (any text of 6 words passes)", [[OP, "  if (PATH_RE.test(text) || CRITERION_RE.test(text)) return null;", "  return null;\n  if (PATH_RE.test(text) || CRITERION_RE.test(text)) return null;"]]],
+  ["#712: the loop does not log the owner criteria a consumer's review answered", [[L, "    if (kept) ctx.once(kept);", "    if (kept && (false as boolean)) ctx.once(kept);"]]],
   ["#708 R-B: the evidence of a contract with trigger.read is not checked", [[RC, "    if (gap) recordRefuse('contracts-evidence-read'", "    if (false as boolean) recordRefuse('contracts-evidence-read'"]]],
   ["#708 R-B: only the cited line is read (no ±3)", [[CT, "Math.max(0, cite.from - 1 - 3), Math.min(lines.length, cite.to + 3)", "Math.max(0, cite.from - 1), Math.min(lines.length, cite.to)"]]],
   ["#708 R-B: five lines either side are read (not ±3)", [[CT, "Math.max(0, cite.from - 1 - 3), Math.min(lines.length, cite.to + 3)", "Math.max(0, cite.from - 1 - 5), Math.min(lines.length, cite.to + 5)"]]],

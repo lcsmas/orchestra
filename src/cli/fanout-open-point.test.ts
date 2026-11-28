@@ -47,7 +47,7 @@ function seed(home: string, policy: 'spec' | 'demonstrated' | 'legacy' = 'spec')
 }
 const load = (home: string): FanoutState => readState(stateFile(home, 'r1'))!;
 const save = (home: string, f: (s: FanoutState) => FanoutState): void => writeStateAtomic(stateFile(home, 'r1'), f(load(home)));
-const op = (home: string, who: string, ticket = 'B1', about = 'A1', text = 'A1 must also dispatch the event on a manual mark', identity: IdentityResolution | null = HOST) =>
+const op = (home: string, who: string, ticket = 'B1', about = 'A1', text = 'A1 must also dispatch the event on a manual mark in src/mark.ts', identity: IdentityResolution | null = HOST) =>
   runOpenPoint([ticket, '--run', 'r1', '--about', about, '--text', text], depsOf(home, who, '', identity));
 const decide = (home: string, who: string, n: string, reason: string) => runOpenPoint(['--run', 'r1', '--decide', `${n}=${reason}`], depsOf(home, who));
 const rec = (home: string, who: string, ticket: string, head: string, verdict: string, json: unknown) =>
@@ -60,11 +60,11 @@ test('open-point must-PASS: the raising ticket\'s implementer (and its reviewer)
   const r = op(home, 'impl-b');
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /B1: open point 1 recorded about A1/);
-  assert.deepEqual(load(home).openPoints, [{ id: 1, from: 'B1', about: 'A1', text: 'A1 must also dispatch the event on a manual mark', at: NOW, status: 'open', aboutHead: HA, aboutTree: null }]);
+  assert.deepEqual(load(home).openPoints, [{ id: 1, from: 'B1', about: 'A1', text: 'A1 must also dispatch the event on a manual mark in src/mark.ts', at: NOW, status: 'open', aboutHead: HA, aboutTree: null }]);
   const again = op(home, 'impl-b');
   assert.match(again.stdout, /open point 1 already recorded/);
   assert.equal(load(home).openPoints!.length, 1);
-  const byReviewer = op(home, 'rev-b', 'B1', 'A1', 'a second point from the reviewer of B1');
+  const byReviewer = op(home, 'rev-b', 'B1', 'A1', 'a second point from the reviewer of B1 about src/second.ts');
   assert.equal(byReviewer.code, 0, byReviewer.stderr);
   assert.equal(load(home).openPoints![1].id, 2);
 });
@@ -73,7 +73,7 @@ test('open-point must-FAIL: coordinator / another ticket\'s agent / unvouched se
   const home = mkHome(t); seed(home);
   const before = fs.readFileSync(stateFile(home, 'r1'), 'utf8');
   for (const who of ['r1', 'impl-a', 'rev-a', 'impl-c']) { const r = op(home, who); assert.equal(r.code, 2, who); assert.match(r.stderr, /^\[open-point-caller\]/, who); }
-  const unvouched = op(home, 'impl-b', 'B1', 'A1', 'x', { source: 'env', why: 'no key' } as never);
+  const unvouched = op(home, 'impl-b', 'B1', 'A1', undefined, { source: 'env', why: 'no key' } as never);
   assert.equal(unvouched.code, 2); assert.match(unvouched.stderr, /^\[open-point-caller\]/);
   assert.match(op(home, 'impl-b', 'B1', 'B1').stderr, /^\[open-point-self\]/);
   assert.match(op(home, 'impl-b', 'B1', 'ZZ').stderr, /^\[open-point-unknown-ticket\]/);
@@ -182,7 +182,7 @@ test('briefs: the implementer\'s loop section and the reviewer\'s rules carry th
   assert.doesNotMatch(none, /Open points about this ticket/);
   assert.equal(op(home, 'impl-b').code, 0);
   const text = renderBriefOf(load(home), 'A1', { kind: 'wake', head: HA2, base: null }).text;
-  assert.match(text, /## Open points about this ticket[\s\S]*- point 1, from B1: A1 must also dispatch the event on a manual mark[\s\S]*"addressed":\[n,…\]/);
+  assert.match(text, /## Open points about this ticket[\s\S]*- point 1, from B1: A1 must also dispatch the event on a manual mark in src\/mark\.ts[\s\S]*"addressed":\[n,…\]/);
   assert.equal(renderPointsForReviewer(load(home), 'B1'), '', 'the raising ticket\'s reviewer has nothing to address');
 });
 
@@ -191,15 +191,15 @@ test('the report lists every open point and how it settled — addressed (ticket
   assert.doesNotMatch(renderReport(buildReport(load(home))), /open points \(/); // no list when none were raised; #682: the count line (0) is still a fact
   assert.match(renderReport(buildReport(load(home))), /^open points raised: 0 /m);
   assert.equal(op(home, 'impl-b').code, 0);
-  assert.equal(op(home, 'impl-b', 'B1', 'A1', 'second point').code, 0);
-  assert.equal(op(home, 'impl-b', 'B1', 'C1', 'third point').code, 0);
+  { const r2 = op(home, 'impl-b', 'B1', 'A1', 'second point about the file src/second.ts here'); assert.equal(r2.code, 0, r2.stderr); }
+  assert.equal(op(home, 'impl-b', 'B1', 'C1', 'third point about the file src/third.ts here').code, 0);
   assert.equal(decide(home, 'r1', '2', 'fixed rule of the loop: no new head after 2 orders').code, 0);
   save(home, (s) => ({ ...s, openPoints: s.openPoints!.map((p) => (p.id === 1 ? { ...p, status: 'settled' as const, settled: { how: 'addressed' as const, at: NOW, by: 'rev-a', ticket: 'A1', head: HA2 } } : p)) }));
   const text = renderReport(buildReport(load(home)));
   assert.match(text, /open points \(3\)/);
-  assert.match(text, /#1 B1 → A1: A1 must also dispatch the event on a manual mark — addressed on A1 at c{12}/);
-  assert.match(text, /#2 B1 → A1: second point — decided by r1: fixed rule of the loop: no new head after 2 orders/);
-  assert.match(text, /#3 B1 → C1: third point — STILL OPEN/);
+  assert.match(text, /#1 B1 → A1: A1 must also dispatch the event on a manual mark in src\/mark\.ts — addressed on A1 at c{12}/);
+  assert.match(text, /#2 B1 → A1: second point about the file src\/second\.ts here — decided by r1: fixed rule of the loop: no new head after 2 orders/);
+  assert.match(text, /#3 B1 → C1: third point about the file src\/third\.ts here — STILL OPEN/);
   assert.equal(buildReport(load(home)).openPoints!.length, 3);
 });
 
@@ -255,4 +255,20 @@ test('record fetches the ticket branch BEFORE the demonstration check: a head th
   assert.deepEqual([d.file, d.head], ['src/app.ts', head]);
   assert.equal(ensureHeadFetched(defaultRunner, head, 'feat', clone), true);
   assert.equal(ensureHeadFetched(defaultRunner, 'e'.repeat(40), 'no-such-branch', clone), false, 'a head origin cannot give stays unreadable (the forge arm decides, as before)');
+});
+
+// ── #712 — a text that cannot name a problem is refused by name; frozen name `point-text-empty`
+test('#712 open-point: `x` and other texts that name no problem are refused [point-text-empty] (exit 2, state untouched); a path, contract id, criterion number, quoted sentence of the target, or 15 words are accepted', (t) => {
+  const home = mkHome(t); seed(home);
+  save(home, (s) => ({ ...s, tickets: { ...s.tickets, A1: { ...s.tickets.A1, specText: 'Intro.\n\n1. The mark still dispatches the event on a manual mark.' } } }));
+  const before = fs.readFileSync(stateFile(home, 'r1'), 'utf8');
+  for (const bad of ['x', 'fix it please now ok', 'A1 must also dispatch the event on a manual mark', 'make A1 do the right thing about it today ok', 'A1 should "do something" about the event on a manual mark']) {
+    const r = op(home, 'impl-b', 'B1', 'A1', bad);
+    assert.equal(r.code, 2, bad); assert.match(r.stderr, /^\[point-text-empty\]/, bad);
+  }
+  assert.equal(fs.readFileSync(stateFile(home, 'r1'), 'utf8'), before, 'a refused point writes nothing');
+  for (const ok of ['A1 must also dispatch the event on a manual mark in src/mark.ts', 'A1 leaves out criterion 1 for the manual mark case', 'A1 must keep "still dispatches the event" on a manual mark', 'A1 must also dispatch the event on a manual mark, when the user marks it by hand, and not only on the automatic path']) {
+    const r = op(home, 'impl-b', 'B1', 'A1', ok);
+    assert.equal(r.code, 0, `${ok}: ${r.stderr}`);
+  }
 });
