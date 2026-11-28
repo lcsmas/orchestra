@@ -90,7 +90,7 @@ const mutants = [
   ['state set: the patch source is not asserted at all', S, "  assertPatchSource(stampDefaults(state0), id, patch); // #589\n", ""],
   ['state set: the switch-off branch is skipped (off behaves as on)', S, "  if (!seatRecordsOn(state)) {\n    for (const [k, f] of findings)", `  if (${F}) {\n    for (const [k, f] of findings)`],
   ['state set: a blank --decide reason gets the new refusal off the switch', C, "if (blankDecide !== null && !seatRecordsOn(before)) decideArg(blankDecide);", ""],
-  ['state file: the record-only finding fields are unknown on read', S, "for (const k of ['by', 'text', 'raisedOn', 'fixedBy', 'onChoice']) FINDING_KEYS.add(k); // #589 (I4), #641", "for (const k of ['onChoice']) FINDING_KEYS.add(k); // #641"],
+  ['state file: the record-only finding fields are unknown on read', S, "for (const k of ['by', 'text', 'raisedOn', 'fixedBy', 'onChoice', 'action']) FINDING_KEYS.add(k); // #589 (I4), #641, Rule 3", "for (const k of ['onChoice', 'action']) FINDING_KEYS.add(k); // #641"],
   ['state file: `reviews` is an unknown ticket field', S, "TICKET_KEYS.add('reviews'); // #589 (I4)", ""],
   ['state file: a hand-edited review number is accepted', S, "(e.n as number) !== i + 1", F],
   ['state file: a hand-typed verdict word is accepted in reviews', S, "enumOf(e.verdict, ['approve', 'changes-requested'] as const", "enumOf(e.verdict, ['approve', 'changes-requested', 'pass'] as const"],

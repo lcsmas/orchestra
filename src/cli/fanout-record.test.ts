@@ -3,6 +3,7 @@
 // must-PASS: verdict recorded by the reviewer → delivered · MAJOR → refused, then delivered after the reviewer closes it on a later head · a `--decide` with a reason → delivered and listed.
 // must-FAIL: recorded by the coordinator / the implementer / another ticket's reviewer · another head · --no-review-gate · a typed verdict file · "fixed" by the coordinator · a blank decision reason.
 // Mutants of every clause: scripts/e2e-fanout-record.mjs.
+import { withActionsText } from '../shared/fanout-test-actions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -60,7 +61,7 @@ function seed(home: string, o: { switches?: Record<string, string>; reviewers?: 
 const load = (home: string): FanoutState => readState(stateFile(home, 'r1'))!;
 const T = (home: string, id = 'T1'): TicketState => load(home).tickets[id];
 const rec = (home: string, who: string, ticket: string, head: string, verdict: string, json: unknown, runner: Runner = offline) =>
-  runRecord([ticket, '--run', 'r1', '--head', head, '--verdict', verdict, '--json', '-'], depsOf(home, who, runner, typeof json === 'string' ? json : JSON.stringify(json)));
+  runRecord([ticket, '--run', 'r1', '--head', head, '--verdict', verdict, '--json', '-'], depsOf(home, who, runner, withActionsText(typeof json === 'string' ? json : JSON.stringify(json))));
 const MAJOR = (id = 'F1') => ({ findings: { [id]: { severity: 'MAJOR', evidence: 'argued', text: 'the retry loop never ends when the server answers 429' } } });
 const setT = (home: string, who: string, ...a: string[]) => runFanout(['state', 'set', '--run', 'r1', ...a], depsOf(home, who));
 const refused = (r: { code: number; stderr: string }, name: string, code = 2): void => { assert.equal(r.code, code, r.stderr); assert.ok(r.stderr.trimStart().startsWith(`[${name}]`), `starts with [${name}]: ${r.stderr}`); };

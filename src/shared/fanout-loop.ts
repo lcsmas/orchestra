@@ -12,7 +12,7 @@ import { renderRunChoices } from './fanout-brief-common.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
 import { idleDecision, idleNote, idleNow, owedAgent } from './fanout-loop-idle.ts';
 import { hostPauseGate } from './fanout-loop-pause.ts';
-import { openPointBlocked, openPointHoldLines, pointReleases } from './fanout-open-point.ts';
+import { openPointBlocked, openPointHoldLines, openPointsOpen, pointReleases } from './fanout-open-point.ts';
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile } from './fanout-relaunch.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
 import { blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
@@ -54,6 +54,8 @@ export interface LoopOptions {
   orderWaitMs?: number;
   /** idle-rule — the idle rule (default on; `false` = off, for the tests that pin the stall bound): an agent whose session is idle, that owes an action and has nothing queued for it is woken again with the same brief at the next pass, then replaced at the one after */
   idleRule?: boolean;
+  /** #701 — every this many passes the log carries one state line per active ticket (default 10; 0 = none) */
+  stateEvery?: number;
 }
 export const DEFAULT_OPTIONS: LoopOptions = { plan: null, tickets: null, target: 'main', repo: null, startCheck: false, minorPolicy: 'demonstrated', pollMs: 60_000, stallMs: 4 * 3_600_000, maxPasses: 100_000 };
 
@@ -99,12 +101,18 @@ export interface LoopCtx {
   st(): LoopState;
   update(fn: (s: LoopState) => FanoutState | LoopState): LoopState;
   did(msg: string): void;
+  /** #701 — end of a pass whose steps all ran: say (log only) the waits that were not waited on this pass */
+  closeWaits(): void;
 }
 
 /** A note that repeats is printed again after this many passes (a stuck ticket must stay visible). */
 export const NOTE_REPEAT_PASSES = 10;
 const loopSameSha = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
 const loopMs = (iso: string): number => Date.parse(iso);
+/** #701 — a body in the log: one line, cut. */
+export const MAIL_LOG_MAX = 240;
+const loopClip = (t: string, n: number): string => { const x = t.replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x; };
+export const DEFAULT_STATE_EVERY = 10;
 
 export const ticketMerged = (s: LoopState, id: string): boolean => s.tickets[id]?.status === 'merged';
 export const ticketParked = (s: LoopState, id: string): boolean => s.tickets[id]?.status === 'parked'; // #603: parked is a STATUS (startRun skips it)
@@ -283,6 +291,7 @@ export async function stepMail(ctx: LoopCtx): Promise<void> {
       const h = s.loop.handled[m.seq];
       if (h === 'done') return;
       const ticket = m.ticket ?? implementerTicket(s, m.sender);
+      if (m.kind === 'status' || m.kind === 'worker_done') ctx.note(`mail #${m.seq} ${m.kind} from ${m.sender}${ticket ? ` (${ticket})` : ''}: ${loopClip(m.body, MAIL_LOG_MAX)}`); // #701: an agent's own words, truncated — log only, nothing is forwarded
       if (m.kind === 'ask') {
         const first = loopClean(m.body.split('\n')[0]).slice(0, ASK_MAX); // `recordChoice` refuses longer text ([choice-bad]); the full text stays in the agent's PR body
         if (!h) ctx.update((x) => { const y = listChoice(x, { ticket: ticket ?? m.sender, question: first, rule: 'reversible-default', answer: FIXED_ANSWER }, deps.now(), ctx.note); return { ...y, loop: { ...x.loop, handled: { ...x.loop.handled, [m.seq]: 'listed' as const } } }; });
@@ -541,10 +550,13 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
   for (const id of activeTickets(s0)) await ctx.guard(`${id} deliver`, async () => {
     const t = s0.tickets[id];
     const a = ctx.approved.get(id);
-    if (!a || !t.pr || !t.head) return;
-    if (t.dependsOn.some((u) => !ticketMerged(s0, u))) return; // an unmerged upstream: never first
+    if (!t.head) { ctx.note(`${id}: not delivered — no head yet (status ${t.status})`); return; } // #701: a skip is said, never silent
+    if (!t.pr) { ctx.note(`${id}: not delivered — no PR yet (status ${t.status}, head ${t.head.slice(0, 12)})`); return; }
+    if (!a) { ctx.note(`${id}: not delivered — no recorded approval on ${t.head.slice(0, 12)} yet — ${stuckWhy(s0, id)}`); return; }
+    const unmerged = t.dependsOn.filter((u) => !ticketMerged(s0, u));
+    if (unmerged.length) { ctx.note(`${id}: not delivered — waits for upstream ${unmerged.join(', ')} to merge first`); return; } // an unmerged upstream: never first
     const pr = await deps.forge.prState(t.pr);
-    if (pr.state === 'closed') return;
+    if (pr.state === 'closed') { ctx.note(`${id}: not delivered — PR #${t.pr} is closed`); return; }
     if (pr.state === 'merged') { // merged by hand: git and the forge overrule the state (#608 does the general case)
       ctx.update((x) => withLoop(applyTicketPatch(flakyAtMerge(x, id, deps.now()), id, { status: 'merged' }, deps.now()), x.loop));
       ctx.did(`${id} was already merged on the forge: adopted`);
@@ -574,7 +586,7 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     const dc: DeliverCheck[] = checks.map((c) => ({ name: c.name, state: c.status === 'green' ? 'success' : c.status === 'red' ? 'failure' : 'pending', steps: c.steps ?? null }));
     const verdict = recordedVerdictOf(s0, id, t.head, t.tree);
     const rec = verdict.ok ? verdict.recorded : null;
-    if (!rec) return; // no recorded verdict on this content: nothing to merge on (defence in depth: `ctx.approved` already says so)
+    if (!rec) { ctx.note(`${id}: not delivered — no recorded verdict on ${t.head.slice(0, 12)} (${!verdict.ok ? verdict.detail.slice(0, 160) : 'none'})`); return; } // no recorded verdict on this content: nothing to merge on (defence in depth: `ctx.approved` already says so)
     // #637 (#512's content key, as `fanout deliver` reads it): a head with another sha and the SAME git tree is covered by the verdict (`reviewOn` matched it), and so is a PR head that differs from the state's
     const covering = reviewOn(t, t.head, t.tree); // matched by sha or by tree: a different sha here IS the same tree
     const verdictSameTree = !!covering && !loopSameSha(covering.head, t.head);
@@ -611,13 +623,16 @@ const LOOP_STEP_FNS: Record<LoopStep, (ctx: LoopCtx) => Promise<void>> = {
   approvals: stepApprovals, connect: stepConnect, ci: stepCi, corrections: stepCorrections, deliver: stepDeliver, end: stepEnd,
 };
 
-export function newCtx(deps: LoopDeps, pass: number, seen: Map<string, number>): LoopCtx {
+export function newCtx(deps: LoopDeps, pass: number, seen: Map<string, number>, waits: Map<string, string> = new Map()): LoopCtx {
+  const touched = new Set<string>(); // the wait keys asked for in THIS pass (#701: a key that was waited on and is not any more has ENDED)
   const ctx: LoopCtx = {
     note: (line) => { const last = seen.get(line); if (last === undefined || pass - last >= NOTE_REPEAT_PASSES) { seen.set(line, pass); deps.log(`[pass ${pass}] ${line}`); } },
     deps, run: deps.run, pass, signals: new Set(), approved: new Map(), progress: [], finished: false, busy: false,
     waitOn: (key, boundMs) => {
       let since = ctx.st().loop.busySince[key];
       if (!since) { since = deps.now(); const at = since; ctx.update((x) => ({ ...x, loop: { ...x.loop, busySince: { ...x.loop.busySince, [key]: at } } })); }
+      touched.add(key);
+      if (!waits.has(key)) { waits.set(key, since); deps.log(`[pass ${pass}] wait start: ${key} (since ${since}, counted as progress for ${Math.round(boundMs / 60_000)} min)`); } // #701: a wait is said when it begins, not only when it runs out
       if (loopMs(deps.now()) - loopMs(since) <= boundMs) { ctx.busy = true; return true; }
       ctx.note(`${key}: waited ${Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000)} min — no longer counted as progress`);
       return false;
@@ -632,6 +647,7 @@ export function newCtx(deps: LoopDeps, pass: number, seen: Map<string, number>):
     st: () => { const s = readLoopState(deps.home, deps.run); if (!s) throw new LoopRefusal('run-no-state', `no state for run ${deps.run}`); return s; },
     update: (fn) => updateLoopState(deps.home, deps.run, (cur) => fn(cur!)),
     did: (msg) => { ctx.progress.push(msg); deps.log(`[pass ${pass}] ${msg}`); },
+    closeWaits: () => { for (const [key, since] of [...waits]) if (!touched.has(key)) { waits.delete(key); deps.log(`[pass ${pass}] wait end: ${key} after ${Math.max(0, Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000))} min (since ${since})`); } },
   };
   return ctx;
 }
@@ -646,10 +662,34 @@ function stuckWhy(s: LoopState, id: string): string {
   if (lastRev?.verdict === 'changes-requested' && (loopSameSha(lastRev.head, t.head) || (!!lastRev.tree && lastRev.tree === t.tree))) return `has changes requested by its reviewer (open: ${countsThrough(t, lastRev.n).open.join(', ') || 'none recorded'}) and no fix yet`;
   if (!reviewOn(t, t.head, t.tree)) return 'has no recorded review on its head';
   const open = t.dependsOn.filter((u) => !ticketMerged(s, u));
+  const held = openPointsOpen(s).filter((p) => (p.from === id || p.about === id || p.followUp === id) && openPointBlocked(s, id)).map((p) => p.id);
+  if (held.length) return `is approved but held by open point${held.length > 1 ? 's' : ''} ${held.join(', ')}`;
   return open.length ? `waits for ${open.join(', ')}` : 'is approved but not mergeable (CI or the forge)';
 }
 
-export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
+/** #701 — whose move it is for ticket `id`, read from the state and the fleet. */
+export function turnOf(s: LoopState, id: string, live: (ws: string) => boolean): string {
+  const t = s.tickets[id];
+  if (!t.implementer || !live(t.implementer)) return 'the loop (an implementer is to be started)';
+  if (!t.head) return `the implementer ${t.implementer}`;
+  if (!t.pr) {
+    const up = t.dependsOn.filter((u) => !ticketMerged(s, u));
+    return t.status === 'nominated' || t.status === 'gated' ? 'the loop (opens the PR)' : up.length ? `the upstream ${up.join(', ')} (this ticket connects to it once approved)` : 'the implementer (nomination)';
+  }
+  const rv = t.review?.reviewer?.id;
+  const last = reviewOn(t, t.head, t.tree);
+  if (!last) return rv ? `the reviewer ${rv}` : 'the loop (spawns the reviewer)';
+  if (last.verdict === 'changes-requested') return `the implementer ${t.implementer} (corrections)`;
+  if (openPointBlocked(s, id)) return 'the implementer / reviewer named by the open point';
+  if (t.dependsOn.some((u) => !ticketMerged(s, u))) return 'the upstream ticket';
+  return 'CI / the forge (the loop merges when green)';
+}
+/** #701 — one state line of an active ticket. */
+export const stateLineOf = (s: LoopState, id: string, live: (ws: string) => boolean): string => `state ${id}: status=${s.tickets[id].status} head=${s.tickets[id].head ? s.tickets[id].head!.slice(0, 12) : 'none'} — ${stuckWhy(s, id)} — turn: ${turnOf(s, id, live)}`;
+
+export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
+  const deps: LoopDeps = { ...deps0, log: (line) => deps0.log(`${deps0.now()} ${line}`) }; // #701: every line of the log carries its time
+  const waits = new Map<string, string>();
   let lastProgress = loopMs(deps.now());
   let passes = 0;
   const seen = new Map<string, number>();
@@ -661,7 +701,7 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
   };
   for (;;) {
     passes++;
-    const ctx = newCtx(deps, passes, seen);
+    const ctx = newCtx(deps, passes, seen, waits);
     try {
       const gate = await hostPauseGate(ctx); // the HOST's pause of the run: every member is frozen, so the loop does nothing this pass and its stall clock does not run
       if (gate === 'paused') {
@@ -671,17 +711,21 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         continue;
       }
       if (gate === 'resumed') lastProgress = loopMs(deps.now());
+      let cut = false; // a paused run skips the rest of the steps: no wait is judged ended then
       for (const step of LOOP_STEPS) {
         await LOOP_STEP_FNS[step](ctx);
         // a paused run (decision 8: the same check red on several PRs, or a pause set by hand) starts, merges and answers nothing more until it is resumed
-        if (step === 'reconcile' || step === 'ci') { const cur = readLoopState(deps.home, deps.run); if (cur && pausedOf(cur)) break; }
+        if (step === 'reconcile' || step === 'ci') { const cur = readLoopState(deps.home, deps.run); if (cur && pausedOf(cur)) { cut = true; break; } }
       }
+      if (!cut) ctx.closeWaits();
     } catch (e) {
       if (e instanceof SeatRefusal) { deps.log(`refused ${e.message}`); return await finish(2, e.message); }
       throw e;
     }
     if (ctx.progress.length || ctx.busy) lastProgress = loopMs(deps.now());
     const s = ctx.st();
+    const every = deps.options.stateEvery ?? DEFAULT_STATE_EVERY;
+    if (every > 0 && passes % every === 0 && !ctx.finished) for (const id of activeTickets(s)) deps.log(`[pass ${passes}] ${stateLineOf(s, id, (ws) => deps.fleet.live(ws))}`); // #701: where each ticket stands, whatever the notes' dedupe
     // #655: an automatic pause is waited out (the wait is progress, never a stall); only a pause set by hand ends the run
     if (pausedOf(s)?.auto) { await stepPauseWatch(ctx); lastProgress = loopMs(deps.now()); if (!pausedOf(ctx.st())) continue; }
     else if (pausedOf(s)) return await finish(4, `paused: ${pausedOf(s)!.reason}`);

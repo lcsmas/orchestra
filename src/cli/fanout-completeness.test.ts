@@ -1,5 +1,6 @@
 // #675 — the reviewer sees the ticket, its numbered criteria and EVERY choice of the run; a choice that narrows a criterion can be challenged. Every arm drives the production verbs
 // (`choice --narrows`, `record` with `criteria` / `--on-choice`) and the renderers (review brief, implementer brief, corrections batch, CONNECT ask).
+import { withActions } from '../shared/fanout-test-actions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -52,7 +53,7 @@ const load = (home: string): FanoutState => readState(stateFile(home, 'r1'))!;
 const choose = (home: string, who: string, ticket: string, q: string, taken: string, narrows?: string) =>
   runChoice([ticket, '--run', 'r1', '--question', q, '--taken', taken, ...(narrows !== undefined ? ['--narrows', narrows] : [])], depsOf(home, who));
 const rec = (home: string, verdict: string, json: unknown, extra: string[] = []) =>
-  runRecord(['T1', '--run', 'r1', '--head', A, '--verdict', verdict, '--json', '-', ...extra], depsOf(home, 'rev1', JSON.stringify(json)));
+  runRecord(['T1', '--run', 'r1', '--head', A, '--verdict', verdict, '--json', '-', ...extra], depsOf(home, 'rev1', JSON.stringify(withActions(json))));
 const MAJOR = (text: string, specSentence?: string) => ({ severity: 'MAJOR', evidence: 'argued', text, ...(specSentence !== undefined ? { specSentence } : {}) });
 const reviewBrief = (home: string): string => renderBriefOf(load(home), 'T1', { kind: 'spawn', head: A, base: null }).text;
 
@@ -164,7 +165,7 @@ test('rule 3: --narrows is stored verbatim, checked against the ticket text ([ch
 test('rule 3: --on-choice no longer exempts a finding whose accepted specSentence IS the sentence the choice narrows — it keeps its severity, and a note says so', (t) => {
   const home = mkHome(t); seed(home);
   assert.equal(choose(home, 'impl1', 'T1', 'react to the event or the state?', 'the event', S1).code, 0);
-  const ap = rec(home, 'approve', { criteria: { '1': 'met', '2': 'met' }, findings: { F1: MAJOR('the manual trigger gets no effect', S1) } }, ['--on-choice', 'F1=1']);
+  const ap = rec(home, 'approve', { criteria: { '1': 'met', '2': 'met' }, choices: { '1': 'F1' }, findings: { F1: MAJOR('the manual trigger gets no effect', S1) } }, ['--on-choice', 'F1=1']);
   assert.equal(ap.code, 2, 'the finding is not exempt: approve is refused'); assert.match(ap.stderr, /^\[approve-open-finding\].*F1 MAJOR/);
   const cr = rec(home, 'changes-requested', { findings: { F1: MAJOR('the manual trigger gets no effect', S1) } }, ['--on-choice', 'F1=1']);
   assert.equal(cr.code, 0, cr.stderr);
@@ -177,7 +178,7 @@ test('rule 3: --on-choice no longer exempts a finding whose accepted specSentenc
 test('rule 3 controls: a finding about the choice that quotes ANOTHER sentence, or none, is still exempt (#641 unchanged)', (t) => {
   const home = mkHome(t); seed(home);
   assert.equal(choose(home, 'impl1', 'T1', 'react to the event or the state?', 'the event', S1).code, 0);
-  const ok = rec(home, 'approve', { criteria: { '1': 'met', '2': 'met' }, findings: { F1: MAJOR('a product choice we would not have made', S2), F2: MAJOR('no quote at all') } }, ['--on-choice', 'F1=1,F2=1']);
+  const ok = rec(home, 'approve', { criteria: { '1': 'met', '2': 'met' }, choices: { '1': 'met' }, findings: { F1: MAJOR('a product choice we would not have made', S2), F2: MAJOR('no quote at all') } }, ['--on-choice', 'F1=1,F2=1']);
   assert.equal(ok.code, 0, ok.stderr);
   assert.doesNotMatch(ok.stderr, /NOT applied/);
   assert.equal(load(home).tickets.T1.findings.F1.onChoice, 1);
@@ -196,4 +197,91 @@ test('rule 3: a choice that declared NO narrows — a finding that quotes an acc
   const ok = rec(home2, 'approve', { criteria: { '1': 'met', '2': 'met' }, findings: { F1: MAJOR('about the scope sentence, not a criterion', S1), F2: MAJOR('no quote') } }, ['--on-choice', 'F1=1,F2=1']);
   assert.equal(ok.code, 0, ok.stderr);
   assert.equal(load(home2).tickets.T1.findings.F1.onChoice, 1, 'a Scope sentence is not a criterion line');
+});
+
+// ── Rule 1 — a choice that narrows its own ticket is an open point ───────────────────────────────────────────────
+const recRaw = (home: string, verdict: string, json: unknown, extra: string[] = []) =>
+  runRecord(['T1', '--run', 'r1', '--head', A, '--verdict', verdict, '--json', '-', ...extra], depsOf(home, 'rev1', JSON.stringify(json)));
+const CRIT = { criteria: { '1': 'met', '2': 'met' } };
+test('Rule 1: `fanout choice --narrows` opens an open point about the choosing ticket (the choice + the sentence it narrows); no --narrows opens none; the ticket is held by it', async (t) => {
+  const home = mkHome(t); seed(home);
+  assert.equal(choose(home, 'impl1', 'T1', 'no narrowing', 'a').code, 0);
+  assert.equal(load(home).openPoints, undefined, 'a choice that declares no narrowing opens nothing');
+  assert.equal(choose(home, 'impl1', 'T1', 'react to the event or the state?', 'the event', S1).code, 0);
+  const p = load(home).openPoints!;
+  assert.equal(p.length, 1);
+  assert.deepEqual([p[0].id, p[0].from, p[0].about, p[0].choice, p[0].status, p[0].aboutHead], [1, 'T1', 'T1', 2, 'open', null]);
+  assert.ok(p[0].text.includes(`narrows the ticket sentence « ${S1} »`) && p[0].text.includes('the event') && p[0].text.includes('react to the event or the state?'), p[0].text);
+  const { openPointRefusal } = await import('../shared/fanout-open-point.ts');
+  assert.equal(openPointRefusal(load(home), 'T1')?.reason, 'open-point-unsettled', 'the ticket cannot merge while it is open');
+  const again = load(home); assert.equal(again.openPoints!.length, 1);
+  assert.match(reviewBrief(home), /## Choices of this ticket that narrow its text\n- choice 2 took « the event » and narrows « A later manual trigger[^\n]*\n[\s\S]*"choices":\{"2":"met\|<finding id>"\}/, 'the review brief lists the narrowing choice and the verdict it wants');
+  assert.match(reviewBrief(home), /point 1, choice 2 of this ticket/, 'and the point it can settle');
+});
+test('Rule 1 must-FAIL: an approve with no verdict for a narrowing choice is refused [choices-missing], nothing written — like a missing criterion; a changes-requested needs none', (t) => {
+  const home = mkHome(t); seed(home);
+  assert.equal(choose(home, 'impl1', 'T1', 'q', 'the event', S1).code, 0);
+  const before = fs.readFileSync(stateFile(home, 'r1'), 'utf8');
+  const none = recRaw(home, 'approve', { ...CRIT, findings: {} });
+  assert.equal(none.code, 2); assert.match(none.stderr, /^\[choices-missing\] approve without a verdict for choice 1 of T1, which narrows its ticket: add "choices":\{"1":"met\|<finding id>"\}/);
+  assert.equal(fs.readFileSync(stateFile(home, 'r1'), 'utf8'), before);
+  const unk = recRaw(home, 'approve', { ...CRIT, choices: { '1': 'met', '2': 'met' } });
+  assert.equal(unk.code, 2); assert.match(unk.stderr, /^\[choices-unknown\].*names 2/);
+  const nofind = recRaw(home, 'approve', { ...CRIT, choices: { '1': 'F9' } });
+  assert.equal(nofind.code, 2); assert.match(nofind.stderr, /^\[choices-finding-unknown\].*F9 is not a finding of this record/);
+  const bad = recRaw(home, 'approve', { ...CRIT, choices: { '1': 'two words' } });
+  assert.equal(bad.code, 2); assert.match(bad.stderr, /^\[record-json\]/);
+  const cr = recRaw(home, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: 'the manual trigger has no effect', action: 'fix' } } });
+  assert.equal(cr.code, 0, cr.stderr);
+});
+test('Rule 1: `met` on an approve settles the choice\'s point (addressed, by the reviewer) and frees the ticket; a finding id on an approve leaves it OPEN', async (t) => {
+  const { openPointRefusal } = await import('../shared/fanout-open-point.ts');
+  const home = mkHome(t); seed(home);
+  assert.equal(choose(home, 'impl1', 'T1', 'q', 'the event', S1).code, 0);
+  const kept = recRaw(home, 'approve', { ...CRIT, choices: { '1': 'F1' }, findings: { F1: { severity: 'MINOR', evidence: 'argued', text: 'the manual trigger gets no effect', action: 'later' } } });
+  assert.equal(kept.code, 0, kept.stderr);
+  assert.equal(load(home).openPoints![0].status, 'open', 'the reviewer says the choice cuts the sentence: the point stays open');
+  assert.equal(openPointRefusal(load(home), 'T1')?.reason, 'open-point-unsettled');
+  const home2 = mkHome(t); seed(home2);
+  assert.equal(choose(home2, 'impl1', 'T1', 'q', 'the event', S1).code, 0);
+  const ok = recRaw(home2, 'approve', { ...CRIT, choices: { '1': 'met' } });
+  assert.equal(ok.code, 0, ok.stderr);
+  const st = load(home2);
+  assert.deepEqual([st.openPoints![0].status, st.openPoints![0].settled?.how, st.openPoints![0].settled?.by, st.openPoints![0].settled?.ticket, st.openPoints![0].settled?.head], ['settled', 'addressed', 'rev1', 'T1', A]);
+  assert.deepEqual(st.tickets.T1.reviews![0].choices, { '1': 'met' });
+  assert.equal(openPointRefusal(st, 'T1'), null, 'the ticket is free');
+  const home3 = mkHome(t); seed(home3);
+  assert.equal(choose(home3, 'impl1', 'T1', 'q', 'the event', S1).code, 0);
+  assert.equal(recRaw(home3, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: 'x', action: 'fix' } }, choices: { '1': 'met' } }).code, 0);
+  assert.equal(load(home3).openPoints![0].status, 'open', 'a `met` on a changes-requested settles nothing');
+});
+
+// ── Rule 3 — a finding says fix or later ─────────────────────────────────────────────────────────────────────────
+test('Rule 3 must-FAIL: a finding with no `action` (or a bad one) is refused [finding-action] naming it; nothing written; "action":"fix|later" is in the review brief and the role file', (t) => {
+  const home = mkHome(t); seed(home);
+  const before = fs.readFileSync(stateFile(home, 'r1'), 'utf8');
+  const r = recRaw(home, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: 'a real problem', action: 'fix' }, F2: { severity: 'MINOR', evidence: 'argued', text: 'a nit' } } });
+  assert.equal(r.code, 2); assert.match(r.stderr, /^\[finding-action\] finding F2: no "action"/);
+  for (const bad of ['now', 'Fix', 3, null]) { const q = recRaw(home, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: 'a real problem', action: bad } } }); assert.equal(q.code, 2); assert.match(q.stderr, /^\[finding-action\] finding F1/); }
+  assert.equal(fs.readFileSync(stateFile(home, 'r1'), 'utf8'), before);
+  assert.match(reviewBrief(home), /"text":"<the finding>","action":"fix\|later"/);
+  assert.match(reviewBrief(home), /a finding with no action is refused/);
+});
+test('Rule 3: a MINOR with action "fix" holds the approve and justifies changes-requested (it goes back to its implementer, minorPolicy or not); "later" does neither', async (t) => {
+  const home = mkHome(t); seed(home);
+  const fixMinor = { findings: { F1: { severity: 'MINOR', evidence: 'argued', text: 'the watermark skips a late commit', action: 'fix' } } };
+  const ap = recRaw(home, 'approve', { ...CRIT, ...fixMinor });
+  assert.equal(ap.code, 2); assert.match(ap.stderr, /^\[approve-open-finding\].*F1 MINOR/);
+  const cr = recRaw(home, 'changes-requested', fixMinor);
+  assert.equal(cr.code, 0, cr.stderr);
+  const st = load(home);
+  assert.equal(st.tickets.T1.findings.F1.action, 'fix');
+  const { mustFixOf } = await import('../shared/fanout-loop-corrections.ts');
+  assert.deepEqual(mustFixOf(st, 'T1', { n: 1 }), { fix: ['F1'], noted: [] }, 'the corrections path sends it to the implementer');
+  const { mergeBlockRefusal } = await import('../shared/fanout-state.ts');
+  assert.match(mergeBlockRefusal(st, 'T1')!.detail, /1 finding\(s\) carry action "fix" and are neither settled nor decided: F1 \(MINOR/);
+  const home2 = mkHome(t); seed(home2);
+  const later = { findings: { F1: { severity: 'MINOR', evidence: 'argued', text: 'the watermark skips a late commit', action: 'later' } } };
+  assert.equal(recRaw(home2, 'changes-requested', later).code, 2, 'a "later" MINOR is no reason to send the ticket back');
+  assert.equal(recRaw(home2, 'approve', { ...CRIT, ...later }).code, 0);
 });

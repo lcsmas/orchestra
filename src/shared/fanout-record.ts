@@ -4,7 +4,7 @@ import { CONTRACT_ID, FanoutStateError, SeatRefusal, applyTicketPatchCore, block
 import type { FileOnHead } from './fanout-demonstration.ts';
 import { criteriaLines, quotesCriterion } from './fanout-criteria.ts';
 import { contractsOf } from './fanout-contracts.ts';
-import { settleAddressed } from './fanout-open-point.ts';
+import { choicePointOpen, openChoicePoint, settleAddressed } from './fanout-open-point.ts';
 
 const FINDING_ID = /^[A-Za-z0-9][A-Za-z0-9._#:-]{0,63}$/;
 const CTRL = /[\x00-\x08\x0b-\x1f\x7f]/;
@@ -15,8 +15,9 @@ const recordRefuse = (name: string, msg: string): never => { throw new SeatRefus
 export const recordCommand = (ticket: string, head: string): string => `orchestra fanout record ${ticket} --head ${head} --verdict approve|changes-requested --json <file|->`;
 
 // ── the --json of `fanout record` ──────────────────────────────────────────────────────────────────────────────
-export interface RecordInput { findings: Record<string, Record<string, unknown>>; fixed: string[]; /** #675 — `{"<n>":"met|unmet"}` per numbered acceptance criterion of the ticket text */ criteria?: Record<string, 'met' | 'unmet'>; /** #680 — `{"<contract id>":"met|unmet"}` for every contract the ticket is part of, + the evidence line of a consumer's `met` */ contracts?: Record<string, 'met' | 'unmet'>; contractEvidence?: Record<string, string>; /** #676 — open points (numbers) the approved head addresses; only the reviewer of the `about` ticket (or its follow-up) */ addressed?: number[] }
-const INPUT_FINDING_KEYS = new Set(['severity', 'evidence', 'text', 'demonstration', 'report', 'specSentence', 'kind']);
+export interface RecordInput { findings: Record<string, Record<string, unknown>>; fixed: string[]; /** #675 — `{"<n>":"met|unmet"}` per numbered acceptance criterion of the ticket text */ criteria?: Record<string, 'met' | 'unmet'>; /** #680 — `{"<contract id>":"met|unmet"}` for every contract the ticket is part of, + the evidence line of a consumer's `met` */ contracts?: Record<string, 'met' | 'unmet'>; contractEvidence?: Record<string, string>; /** #676 — open points (numbers) the approved head addresses; only the reviewer of the `about` ticket (or its follow-up) */ addressed?: number[];
+  /** Rule 1 — `{"<choice n>":"met|<finding id>"}`: one verdict per `narrows` choice of the ticket; an approve answers every one */ choices?: Record<string, string> }
+const INPUT_FINDING_KEYS = new Set(['severity', 'evidence', 'text', 'demonstration', 'report', 'specSentence', 'kind', 'action']);
 
 /** `{"findings":{"<id>":{severity, evidence, text, demonstration?, report?, specSentence?, kind?}},"fixed":["<id>",…],"addressed":[<open point n>,…]}` — shape only; the finding rules (severity, report, specSentence, demonstration) are the state's own, applied by `recordReview`. */
 export function parseRecordJson(text: string): RecordInput {
@@ -24,7 +25,7 @@ export function parseRecordJson(text: string): RecordInput {
   try { raw = JSON.parse(text); } catch { return recordRefuse('record-json', 'the --json is not valid JSON'); }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return recordRefuse('record-json', 'the --json must be {"findings":{<id>:{…}},"fixed":[<id>,…]}');
   const o = raw as Record<string, unknown>;
-  for (const k of Object.keys(o)) if (k !== 'findings' && k !== 'fixed' && k !== 'criteria' && k !== 'contracts' && k !== 'contractEvidence' && k !== 'addressed') recordRefuse('record-json', `unknown key "${k}" (only findings, fixed, criteria, contracts, contractEvidence and addressed)`);
+  for (const k of Object.keys(o)) if (k !== 'findings' && k !== 'fixed' && k !== 'criteria' && k !== 'contracts' && k !== 'contractEvidence' && k !== 'addressed' && k !== 'choices') recordRefuse('record-json', `unknown key "${k}" (only findings, fixed, criteria, contracts, contractEvidence, addressed and choices)`);
   const findings: RecordInput['findings'] = {};
   if (o.findings !== undefined) {
     if (typeof o.findings !== 'object' || o.findings === null || Array.isArray(o.findings)) recordRefuse('record-json', '"findings" must be an object {<id>: {severity, evidence, text, …}}');
@@ -34,6 +35,7 @@ export function parseRecordJson(text: string): RecordInput {
       const rec = f as Record<string, unknown>;
       for (const k of Object.keys(rec)) if (!INPUT_FINDING_KEYS.has(k)) recordRefuse('record-json', `finding ${id}: unknown field "${k}" (${[...INPUT_FINDING_KEYS].join(', ')})`);
       if (rec.evidence !== 'measured' && rec.evidence !== 'argued') recordRefuse('record-json', `finding ${id}: evidence must be "measured" or "argued" — a finding says how it was established`);
+      if (rec.action !== 'fix' && rec.action !== 'later') recordRefuse('finding-action', `finding ${id}: no "action" — say what the finding asks for: "fix" (the ticket goes back to its implementer, whatever the severity) or "later" (a follow-up). Add "action":"fix|later" to ${id}`);
       if (typeof rec.text !== 'string' || !rec.text.trim() || rec.text.length > 2000 || CTRL.test(rec.text)) recordRefuse('record-json', `finding ${id}: text must be the finding in printable words (non-empty, at most 2000 characters)`);
       findings[id] = rec;
     }
@@ -57,6 +59,15 @@ export function parseRecordJson(text: string): RecordInput {
     if (!Array.isArray(o.addressed) || o.addressed.length === 0 || o.addressed.some((n) => !Number.isInteger(n) || (n as number) < 1)) recordRefuse('record-json', '"addressed" must be a non-empty array of open point numbers (orchestra fanout open-point numbers each point)');
     addressed = [...new Set(o.addressed as number[])];
   }
+  let choices: RecordInput['choices'];
+  if (o.choices !== undefined) {
+    if (typeof o.choices !== 'object' || o.choices === null || Array.isArray(o.choices)) recordRefuse('record-json', '"choices" must be {"<choice n>":"met|<finding id>"} — one entry per choice of this ticket that narrows one of its sentences');
+    choices = {};
+    for (const [k, v] of Object.entries(o.choices as Record<string, unknown>)) {
+      if (!/^[1-9][0-9]{0,3}$/.test(k) || typeof v !== 'string' || (v !== 'met' && !FINDING_ID.test(v))) recordRefuse('record-json', `"choices" entry ${JSON.stringify(k)}: ${JSON.stringify(v)} — the key is a choice number, the value "met" or the id of the finding of THIS record that says the choice cuts its sentence`);
+      choices[k] = v as string;
+    }
+  }
   let contracts: RecordInput['contracts'];
   if (o.contracts !== undefined) {
     if (typeof o.contracts !== 'object' || o.contracts === null || Array.isArray(o.contracts)) recordRefuse('record-json', '"contracts" must be {"<contract id>":"met|unmet"} — one entry per contract of the brief');
@@ -75,7 +86,7 @@ export function parseRecordJson(text: string): RecordInput {
       contractEvidence[k] = (v as string).trim();
     }
   }
-  return { findings, fixed, ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence ? { contractEvidence } : {}), ...(addressed ? { addressed } : {}) };
+  return { findings, fixed, ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence ? { contractEvidence } : {}), ...(addressed ? { addressed } : {}), ...(choices ? { choices } : {}) };
 }
 
 // ── derived counts ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -183,18 +194,27 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   }
   for (const x of mine) if (x.role === 'consumer' && cAnswers[x.c.id] === 'met' && !(a.input.contractEvidence?.[x.c.id])) recordRefuse('contracts-evidence-missing', `contract ${x.c.id}: ${ticketId} is a CONSUMER — a "met" names where its code reaches ${x.c.owner}'s behaviour: add "contractEvidence":{"${x.c.id}":"<file:line>"}`);
   for (const k of Object.keys(a.input.contractEvidence ?? {})) if (!mine.some((x) => x.c.id === k)) recordRefuse('contracts-unknown', `"contractEvidence" names ${k}, which is not a contract ${ticketId} is part of`);
+  // Rule 1 — a `narrows` choice of the ticket is judged against the TICKET's sentence: an approve answers each one (`met`, or the finding of this record that says it cuts the sentence)
+  const narrowing = choicesOfTicket(state, ticketId).filter((c) => c.narrows !== undefined);
+  const chAnswers = a.input.choices ?? {};
+  for (const k of Object.keys(chAnswers)) if (!narrowing.some((c) => String(c.n) === k)) recordRefuse('choices-unknown', `"choices" names ${k}, which is not a choice of ${ticketId} that narrows a sentence of its ticket (${narrowing.map((c) => c.n).join(', ') || 'none'})`);
+  if (narrowing.length && a.verdict === 'approve') {
+    const missing = narrowing.map((c) => String(c.n)).filter((k) => chAnswers[k] === undefined);
+    if (missing.length) recordRefuse('choices-missing', `approve without a verdict for choice ${missing.join(', ')} of ${ticketId}, which narrows its ticket: add "choices":{${narrowing.map((c) => `"${c.n}":"met|<finding id>"`).join(',')}} to the --json — \`met\` = the head does the ticket's sentence as written (« ${narrowing.filter((c) => missing.includes(String(c.n))).map((c) => c.narrows!.replace(/\s+/g, ' ').slice(0, 120)).join(' » | « ')} »), or the id of the finding of this record that says it does not`);
+  }
   const fin: Record<string, Record<string, unknown>> = { ...a.input.findings };
+  for (const [k, v] of Object.entries(chAnswers)) if (v !== 'met' && !fin[v]) recordRefuse('choices-finding-unknown', `"choices" ${k}: ${v} is not a finding of this record (raised now: ${Object.keys(fin).join(', ') || 'none'}) — name the finding that says choice ${k} cuts its sentence, or answer "met"`);
   for (const [k, v] of Object.entries(cAnswers)) {
     if (v !== 'unmet') continue;
     const id = `contract-${k}`, c = mine.find((x) => x.c.id === k)!.c;
     if (fin[id]) recordRefuse('contracts-finding-clash', `finding ${id} is the finding code makes for the unmet contract ${k}: drop yours (or rename it) — it is recorded BLOCKING from your "contracts"`);
-    fin[id] = { severity: 'BLOCKING', evidence: 'argued', text: `contract ${k} is unmet on this head: ${c.owner} must — ${c.must}` };
+    fin[id] = { severity: 'BLOCKING', evidence: 'argued', action: 'fix', text: `contract ${k} is unmet on this head: ${c.owner} must — ${c.must}` };
   }
   for (const [k, v] of Object.entries(answers)) {
     if (v !== 'unmet') continue;
     const id = `criterion-${k}`;
     if (fin[id]) recordRefuse('criteria-finding-clash', `finding ${id} is the finding code makes for an unmet criterion ${k}: drop yours (or rename it) — it is recorded BLOCKING from your "criteria"`);
-    fin[id] = { severity: 'BLOCKING', evidence: 'argued', text: `acceptance criterion ${k} is unmet on this head: ${criteria[Number(k) - 1]}` };
+    fin[id] = { severity: 'BLOCKING', evidence: 'argued', action: 'fix', text: `acceptance criterion ${k} is unmet on this head: ${criteria[Number(k) - 1]}` };
   }
 
   // findings: new ids only; `fixed` ids must be open findings that a reviewer of this ticket raised, on ANOTHER head than this one
@@ -229,7 +249,7 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   const nt0 = next.tickets[ticketId];
   const findings: Record<string, FindingRecord> = { ...nt0.findings };
   for (const id of a.input.fixed) findings[id] = { ...findings[id], fixedBy: { by: a.callerId, head, at: a.now } };
-  const entry: ReviewEntry = { n: (t.reviews?.length ?? 0) + 1, reviewer, head, tree: a.tree, verdict: a.verdict, findings: ids, closed: a.input.fixed, at: a.now, ...(a.input.criteria ? { criteria: a.input.criteria } : {}), ...(a.input.contracts ? { contracts: a.input.contracts } : {}), ...(a.input.contractEvidence ? { contractEvidence: a.input.contractEvidence } : {}) };
+  const entry: ReviewEntry = { n: (t.reviews?.length ?? 0) + 1, reviewer, head, tree: a.tree, verdict: a.verdict, findings: ids, closed: a.input.fixed, at: a.now, ...(a.input.criteria ? { criteria: a.input.criteria } : {}), ...(a.input.contracts ? { contracts: a.input.contracts } : {}), ...(a.input.contractEvidence ? { contractEvidence: a.input.contractEvidence } : {}), ...(a.input.choices ? { choices: a.input.choices } : {}) };
   const nt: TicketState = { ...nt0, findings, reviews: [...(t.reviews ?? []), entry], ...(t.head && sameSha(head, t.head) ? { verdict: a.verdict } : {}), updatedAt: a.now };
   const out: FanoutState = { ...next, tickets: { ...next.tickets, [ticketId]: nt }, updatedAt: a.now };
 
@@ -238,7 +258,10 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   const heldIds = [...new Set([...c.open.filter((id) => nt.findings[id].severity !== 'MINOR'), ...blockingMinors(out, ticketId).filter((id) => c.open.includes(id))])];
   if (a.verdict === 'approve' && heldIds.length) recordRefuse('approve-open-finding', `approve with ${heldIds.length} open finding(s) that block the merge (${heldIds.map((id) => `${id} ${nt.findings[id].severity}`).join(', ')}) — record changes-requested, or close them with "fixed" if you read their fix on this head (policy: minorPolicy=${switchesOf(state).minorPolicy})`);
   if (a.verdict === 'changes-requested' && heldIds.length === 0) recordRefuse('changes-no-finding', 'changes-requested with no open BLOCKING / MAJOR finding (nor a blocking MINOR under this run\'s minorPolicy): list the finding that stops the merge in "findings", or record approve');
-  return a.input.addressed?.length ? settleAddressed(out, ticketId, a.input.addressed, { head, tree: a.tree, verdict: a.verdict, by: a.callerId!, now: a.now }) : out; // #676: the approved head addresses these open points
+  // Rule 1: `met` on an APPROVE settles the choice's point (it is the reviewer approving a head with the point addressed); a finding id leaves it open
+  const metPoints = a.verdict === 'approve' ? Object.entries(chAnswers).filter(([, v]) => v === 'met').flatMap(([k]) => { const p = choicePointOpen(out, ticketId, Number(k)); return p ? [p.id] : []; }) : [];
+  const addressed = [...new Set([...(a.input.addressed ?? []), ...metPoints])];
+  return addressed.length ? settleAddressed(out, ticketId, addressed, { head, tree: a.tree, verdict: a.verdict, by: a.callerId!, now: a.now }) : out; // #676: the approved head addresses these open points
 }
 
 // ── #641 — the implementer's choice: a run decision of ITS ticket, recorded before it pushes ─────────────────────
@@ -259,7 +282,10 @@ export function recordImplementerChoice(state: FanoutState, ticketId: string, a:
     if (spec === null) return recordRefuse('choice-narrows-no-text', `${ticketId} has no captured ticket text: --narrows cannot be checked (the plan's specText, or \`state set ${ticketId} --spec-text <file|->\`, records it)`);
     if (!spec.includes(a.narrows.replace(/\r\n/g, '\n'))) return recordRefuse('choice-narrows-not-in-text', `--narrows is not a literal substring of ${ticketId}'s ticket text (no trim, no case-fold): quote the sentence verbatim`);
   }
-  return recordChoice(state, { ticket: ticketId, question: a.question, rule: 'reversible-default', answer: a.taken, ...(a.narrows !== undefined ? { narrows: a.narrows } : {}) }, a.now);
+  const next = recordChoice(state, { ticket: ticketId, question: a.question, rule: 'reversible-default', answer: a.taken, ...(a.narrows !== undefined ? { narrows: a.narrows } : {}) }, a.now);
+  if (a.narrows === undefined) return next;
+  const c = next.choices![next.choices!.length - 1]; // Rule 1: a choice that narrows its own ticket is an open point, in the same write; the ticket cannot merge until it settles
+  return openChoicePoint(next, ticketId, { n: c.n, question: c.question, answer: c.answer, narrows: c.narrows! }, a.now);
 }
 
 // ── what gate and deliver read ─────────────────────────────────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 // #641 — an implementer's choice is a run decision: `fanout choice` records it, the reviewer brief and the closing report list it, `fanout record --on-choice` keeps a finding about it from blocking,
 // and a finding that the code does not do what the choice says still blocks. Every arm drives the production verbs (`choice`, `record`, `review` brief, `buildReport`, `deliver` gate read).
+import { withActions } from '../shared/fanout-test-actions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -41,7 +42,7 @@ const load = (home: string): FanoutState => readState(stateFile(home, 'r1'))!;
 const choose = (home: string, who: string, ticket = 'T1', q = 'page size 0: error or default?', taken = 'default to 20 (reversible)', identity: IdentityResolution | null = HOST) =>
   runChoice([ticket, '--run', 'r1', '--question', q, '--taken', taken], depsOf(home, who, '', identity));
 const rec = (home: string, verdict: string, json: unknown, extra: string[] = []) =>
-  runRecord(['T1', '--run', 'r1', '--head', A, '--verdict', verdict, '--json', '-', ...extra], depsOf(home, 'rev1', JSON.stringify(json)));
+  runRecord(['T1', '--run', 'r1', '--head', A, '--verdict', verdict, '--json', '-', ...extra], depsOf(home, 'rev1', JSON.stringify(withActions(json))));
 const F = (text: string) => ({ severity: 'MAJOR', evidence: 'argued', text });
 
 test('choice must-PASS: the ticket\'s implementer records it — a run decision of T1 (reversible-default, its option as the answer)', (t) => {

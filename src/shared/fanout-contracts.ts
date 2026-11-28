@@ -10,7 +10,7 @@ export function contractsOf(state: FanoutState, ticket: string): Array<{ c: Cont
 export function renderContracts(state: FanoutState, ticket: string): string {
   const mine = contractsOf(state, ticket);
   if (!mine.length) return '';
-  const lines = mine.map(({ c, role }) => `- ${c.id}: ${c.owner} MUST — ${c.must} (consumers: ${c.consumers.join(', ')}) — ${ticket} is ${role === 'owner' ? 'the OWNER: it provides this on every path' : 'a CONSUMER: it relies on it and must reach it through the owner, never copy it'}`);
+  const lines = mine.map(({ c, role }) => `- ${c.id}: ${c.owner} MUST — ${c.must} (consumers: ${c.consumers.join(', ')})${c.trigger ? ` — trigger: ${c.trigger.kind} ${c.trigger.name}${c.trigger.emitters?.length ? ` (emitted today at ${c.trigger.emitters.join(', ')}: a consumer reads those sites, not only the owner's)` : ''}` : ''} — ${ticket} is ${role === 'owner' ? 'the OWNER: it provides this on every path' : 'a CONSUMER: it relies on it and must reach it through the owner, never copy it'}`);
   return `Contracts of the run (written in the plan; every approve answers each one the ticket is part of):\n${lines.join('\n')}`;
 }
 

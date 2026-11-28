@@ -1,5 +1,6 @@
 // #604 (ledger #613 FROZEN v1) — the plan CHECK: every ticket present, no cycle, each interface holds an exact name, no free text; applyPlan records it as the run's plan; no run decision after it.
 // Each rule has a must-pass and a must-fail arm. Mutants: scripts/e2e-fanout-plan.mjs.
+import { renderContracts } from './fanout-contracts.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PLAN_REASON_CODES, PlanError, applyPlan, checkPlan, interfaceEntries, isWhere, interfaceNames, isExactName, parsePlan, resolveDependencyPair, planHash, validatePlan, type Plan, type PlanContract, type PlanReasonCode } from './fanout-plan.ts';
@@ -126,10 +127,10 @@ test('every reason code of the frozen list is reachable (no dead code)', () => {
   const unk = good(); unk.tickets.push({ id: 'Z', title: 't', spec: 's', specText: 'text', dependsOn: [] }); feed(unk);
   const nost = good(); nost.tickets[0].specText = ''; feed(nost);
   const shortt = good(); shortt.tickets[0].specText = 'x'; feed(shortt);
-  const k1 = good(); k1.contracts = [{ id: 'c1', owner: 'A', must: '', consumers: ['B'] }]; feed(k1);
-  const k2 = good(); k2.contracts = [{ id: 'c1', owner: 'Q', must: 'does x', consumers: ['B'] }]; feed(k2);
-  const k3 = good(); k3.contracts = [{ id: 'c1', owner: 'A', must: 'does x', consumers: ['A'] }]; feed(k3);
-  const k4 = good(); k4.contracts = [{ id: 'c1', owner: 'A', must: 'does x', consumers: ['B'] }, { id: 'c1', owner: 'A', must: 'does y', consumers: ['C'] }]; feed(k4);
+  const k1 = good(); k1.contracts = [{ id: 'c1', owner: 'A', must: '', consumers: ['B'], trigger: { kind: 'state', name: 'x.state' } }]; feed(k1);
+  const k2 = good(); k2.contracts = [{ id: 'c1', owner: 'Q', must: 'does x', consumers: ['B'], trigger: { kind: 'state', name: 'x.state' } }]; feed(k2);
+  const k3 = good(); k3.contracts = [{ id: 'c1', owner: 'A', must: 'does x', consumers: ['A'], trigger: { kind: 'state', name: 'x.state' } }]; feed(k3);
+  const k4 = good(); k4.contracts = [{ id: 'c1', owner: 'A', must: 'does x', consumers: ['B'], trigger: { kind: 'state', name: 'x.state' } }, { id: 'c1', owner: 'A', must: 'does y', consumers: ['C'], trigger: { kind: 'state', name: 'x.state' } }]; feed(k4);
   const dup = good(); dup.tickets.push({ ...dup.tickets[0] }); feed(dup);
   const cyc = good(); cyc.tickets[0].dependsOn = ['B']; feed(cyc);
   const noi = good(); noi.interfaces = {}; feed(noi);
@@ -141,6 +142,8 @@ test('every reason code of the frozen list is reachable (no dead code)', () => {
   const nw = good(); nw.interfaces.A = '`orders.status` — kind: column; shape: string'; feed(nw);
   const cm = good(); delete cm.noSharedBehaviour; feed(cm);
   const nb = good(); nb.noSharedBehaviour = ['A-C']; feed(nb);
+  const nt = clone(withContract()) as { contracts: Array<Record<string, unknown>> }; delete nt.contracts[0].trigger; feed(nt);
+  feed(withContract({ trigger: { kind: 'event', name: 'OrderCreated' } }));
   assert.deepEqual([...seen].sort(), [...PLAN_REASON_CODES].sort());
 });
 
@@ -173,7 +176,7 @@ test('#675: the plan brief asks for specText verbatim', () => {
   assert.match(b, /refuses an empty one or one shorter than the title/);
 });
 
-const withContract = (c: Partial<PlanContract> = {}): Plan => { const p = good(); p.contracts = [{ id: 'c1', owner: 'A', must: 'every path that sets the status dispatches OrderCreated through one function', consumers: ['B', 'C'], ...c }]; const m = [p.contracts[0].owner, ...p.contracts[0].consumers]; if (m.includes('A') && m.includes('B')) delete p.noSharedBehaviour; return p; };
+const withContract = (c: Partial<PlanContract> = {}): Plan => { const p = good(); p.contracts = [{ id: 'c1', owner: 'A', must: 'every path that sets the status dispatches OrderCreated through one function', consumers: ['B', 'C'], trigger: { kind: 'state', name: 'x.state' }, ...c }]; const m = [p.contracts[0].owner, ...p.contracts[0].consumers]; if (m.includes('A') && m.includes('B')) delete p.noSharedBehaviour; return p; };
 test('#680 must-pass: a contract (owner, one sentence, consumers) is a valid plan; a plan with none (absent or []) is as before', () => {
   assert.equal(validatePlan(withContract(), ids).ok, true);
   assert.equal(validatePlan({ ...clone(good()), contracts: [] }, ids).ok, true);
@@ -183,10 +186,10 @@ test('#680 must-pass: a contract (owner, one sentence, consumers) is a valid pla
 
 test('#680 must-fail: unknown owner / unknown consumer / empty must / consumer = owner / no consumer / twice the same id / free text in a contract', () => {
   assert.deepEqual(codes(validatePlan(withContract({ owner: 'Z' }), ids)), ['plan-contract-unknown-ticket']);
-  assert.deepEqual(codes(validatePlan(withContract({ consumers: ['B', 'Z'] }), ids)), ['plan-contract-unknown-ticket']);
+  assert.deepEqual(codes(validatePlan(withContract({ consumers: ['B', 'Z'], trigger: { kind: 'state', name: 'x.state' } }), ids)), ['plan-contract-unknown-ticket']);
   assert.deepEqual(codes(validatePlan(withContract({ must: '  ' }), ids)), ['plan-contract-empty']);
-  assert.deepEqual(codes(validatePlan(withContract({ consumers: [] }), ids)), ['plan-contract-empty']);
-  assert.deepEqual(codes(validatePlan(withContract({ consumers: ['A', 'B'] }), ids)), ['plan-contract-self']);
+  assert.deepEqual(codes(validatePlan(withContract({ consumers: [], trigger: { kind: 'state', name: 'x.state' } }), ids)), ['plan-contract-empty']);
+  assert.deepEqual(codes(validatePlan(withContract({ consumers: ['A', 'B'], trigger: { kind: 'state', name: 'x.state' } }), ids)), ['plan-contract-self']);
   const dup = withContract(); dup.contracts!.push({ ...dup.contracts![0] });
   assert.deepEqual(codes(validatePlan(dup, ids)), ['plan-contract-duplicate']);
   const note = clone(withContract()) as { contracts: Array<Record<string, unknown>> }; note.contracts[0].note = 'wait for A';
@@ -203,12 +206,12 @@ test('#680: applyPlan records the contracts in the state (strict reader round-tr
   assert.equal(applyPlan(seatState(), good(), NOW).contracts, undefined);
   assert.notEqual(planHash(withContract()), planHash(good()));
   assert.equal(planHash({ ...good(), contracts: [] }), planHash(good()), 'an empty list is no contract');
-  assert.throws(() => parseState({ ...JSON.parse(JSON.stringify(st)), contracts: [{ id: 'c1', owner: 'A', must: 'x y', consumers: ['A'] }] }), /cannot consume its own contract/);
+  assert.throws(() => parseState({ ...JSON.parse(JSON.stringify(st)), contracts: [{ id: 'c1', owner: 'A', must: 'x y', consumers: ['A'], trigger: { kind: 'state', name: 'x.state' } }] }), /cannot consume its own contract/);
 });
 
 test('#680: the plan brief asks for one contract per sentence that names another ticket\'s behaviour, from a fixed text', () => {
   const b = renderPlanBrief(['A', 'B'], { run: 'r1' });
-  assert.match(b, /"contracts": \[ \{ "id": "<short id>", "owner": "<ticket>", "must": "<the behaviour, one sentence>", "consumers": \["<ticket>"\] \} \]/);
+  assert.match(b, /"contracts": \[ \{ "id": "<short id>", "owner": "<ticket>", "must": "<the behaviour, one sentence>", "consumers": \["<ticket>"\], "trigger": \{ "kind": "state\|event", "name": "<name>", "emitters": \["<path>:<line>"\] \} \} \]/);
   assert.match(b, /write ONE contract for every sentence of a ticket that names ANOTHER ticket's behaviour/);
   assert.equal(renderPlanBrief(['A', 'B'], { run: 'r1' }), b, 'deterministic');
 });
@@ -361,7 +364,7 @@ test('#682 must-pass: a dependency pair is covered by a contract naming both, or
   assert.equal(bad682(good()).ok, true); // A-B declared
   assert.equal(bad682(withContract()).ok, true); // A-B covered by c1 (A owns, B consumes)
   const rev = good(); rev.noSharedBehaviour = ['B-A']; assert.equal(bad682(rev).ok, true);
-  const viaConsumers = good(); delete viaConsumers.noSharedBehaviour; viaConsumers.contracts = [{ id: 'c1', owner: 'C', must: 'does x', consumers: ['A', 'B'] }]; // both are parties of one contract: they share it
+  const viaConsumers = good(); delete viaConsumers.noSharedBehaviour; viaConsumers.contracts = [{ id: 'c1', owner: 'C', must: 'does x', consumers: ['A', 'B'], trigger: { kind: 'state', name: 'x.state' } }]; // both are parties of one contract: they share it
   assert.equal(bad682(viaConsumers).ok, true);
   assert.equal(parsePlan(JSON.stringify(good())).noSharedBehaviour?.join(), 'A-B');
 });
@@ -371,7 +374,7 @@ test('#682 must-fail: a dependency with no contract and no declaration is refuse
   const r = bad682(p);
   assert.deepEqual(codes(r), ['plan-contract-missing']);
   assert.match(r.reasons[0].detail, /^A-B: B depends on A and no contract names both[^]*"noSharedBehaviour": \["A-B"\]/);
-  const other = withContract({ consumers: ['C'] }); delete other.noSharedBehaviour; // a contract that does not name B does not cover A-B
+  const other = withContract({ consumers: ['C'], trigger: { kind: 'state', name: 'x.state' } }); delete other.noSharedBehaviour; // a contract that does not name B does not cover A-B
   assert.deepEqual(codes(bad682(other)), ['plan-contract-missing']);
 });
 
@@ -433,7 +436,7 @@ test('#682 bench shape (7 tickets, chain): name-only interfaces + 0 contracts ar
   assert.deepEqual(r.reasons.filter((x) => x.code === 'plan-contract-missing').map((x) => x.detail.split(':')[0]), ['T1-T2', 'T2-T3', 'T3-T4', 'T4-T5', 'T5-T6', 'T6-T7']);
   const fill = chain7();
   fill.interfaces = Object.fromEntries(ids7.slice(0, 6).map((id) => [id, `${E(`${id}.api`, 'function', '() => void')}\n${E(`${id}Done`, 'event', '{ ticket: string }')}`]));
-  fill.contracts = [{ id: 'c1', owner: 'T1', must: 'every path of T1 emits T1Done through T1.api', consumers: ['T2'] }];
+  fill.contracts = [{ id: 'c1', owner: 'T1', must: 'every path of T1 emits T1Done through T1.api', consumers: ['T2'], trigger: { kind: 'state', name: 'x.state' } }];
   fill.noSharedBehaviour = ['T2-T3', 'T3-T4', 'T4-T5', 'T5-T6', 'T6-T7'];
   assert.deepEqual(validatePlan(fill, ids7).reasons, []);
   const half = clone(fill); half.noSharedBehaviour = ['T2-T3', 'T3-T4', 'T4-T5', 'T5-T6']; // T6-T7 left unsaid
@@ -474,4 +477,39 @@ test('#682 brief: each checked-out repository is rendered with its path (a 2-rep
   assert.doesNotMatch(b, /is your working directory/);
   assert.equal(renderPlanBrief(['A', 'B'], { run: 'r1', checkouts: co }), b);
   assert.match(renderPlanBrief(['A'], { run: 'r1', checkouts: [co[0]] }), /the target repository, checked out for you/);
+});
+
+// ── Rule 2 — a cross-ticket contract names its trigger ──────────────────────────────────────────────────────────
+const reasonsOf = (raw: unknown): Array<{ code: string; detail: string }> => validatePlan(raw, ids).reasons;
+test('Rule 2 must-fail: a contract with no trigger is refused plan-contract-no-trigger, naming the contract and the fix', () => {
+  const p = clone(withContract()) as { contracts: Array<Record<string, unknown>> }; delete p.contracts[0].trigger;
+  const r = reasonsOf(p);
+  assert.deepEqual(r.map((x) => x.code), ['plan-contract-no-trigger']);
+  assert.match(r[0].detail, /^contract c1: no trigger — what sets it off\? add "trigger":\{"kind":"state"/);
+  for (const bad of [null, 'state', {}, { kind: 'cron', name: 'x' }, { kind: 'state', name: '' }, { kind: 'state', name: 'two\nlines' }, { kind: 'state', name: 'x', emitters: ['a.ts:1'] }, { kind: 'state', name: 'x', extra: 1 }]) {
+    const q = clone(withContract()) as { contracts: Array<Record<string, unknown>> }; q.contracts[0].trigger = bad;
+    assert.deepEqual(codes(validatePlan(q, ids)), ['plan-contract-no-trigger'], JSON.stringify(bad));
+  }
+});
+test('Rule 2 must-fail: an event trigger with no emitters, or an emitter that is not <path>:<line> / new <path>, is refused plan-contract-no-emitters naming the contract and the event', () => {
+  for (const emitters of [undefined, [], ['parcel.service.ts'], ['a.ts:0'], ['a.ts:x'], [3], 'a.ts:1']) {
+    const r = reasonsOf(withContract({ trigger: { kind: 'event', name: 'ParcelReturnedToSender', ...(emitters !== undefined ? { emitters: emitters as never } : {}) } }));
+    assert.deepEqual(r.map((x) => x.code), ['plan-contract-no-emitters'], JSON.stringify(emitters));
+    assert.match(r[0].detail, /^contract c1: /);
+    assert.match(r[0].detail, /ParcelReturnedToSender/);
+  }
+});
+test('Rule 2 must-pass: a state trigger, or an event listing its emitters (file:line, or new <path>), is a valid plan; the trigger is in the hash, the state and the contracts brief', () => {
+  const st = withContract({ trigger: { kind: 'state', name: 'parcels.state = returned_to_sender' } });
+  const ev = withContract({ trigger: { kind: 'event', name: 'ParcelReturnedToSender', emitters: ['src/parcel/parcel.service.ts:1787', 'new src/parcel/events.ts'] } });
+  assert.equal(validatePlan(st, ids).ok, true); assert.equal(validatePlan(ev, ids).ok, true);
+  assert.notEqual(planHash(st), planHash(ev), 'the trigger is part of the plan hash');
+  const applied = applyPlan(seatState(), ev, NOW);
+  assert.deepEqual(applied.contracts![0].trigger, ev.contracts![0].trigger);
+  assert.deepEqual(parseState(JSON.parse(JSON.stringify(applied))).contracts, applied.contracts, 'strict reader round-trip');
+  assert.match(renderContracts(applied, 'B'), /trigger: event ParcelReturnedToSender \(emitted today at src\/parcel\/parcel\.service\.ts:1787, new src\/parcel\/events\.ts/);
+  assert.match(renderPlanBrief(['A', 'B'], { run: 'r1' }), /PREFER a state[^\n]*list every place that emits it TODAY/);
+  assert.throws(() => parseState({ ...JSON.parse(JSON.stringify(applied)), contracts: [{ ...applied.contracts![0], trigger: { kind: 'event', name: 'E', emitters: ['nope'] } }] }), /emitters/);
+  const old = JSON.parse(JSON.stringify(applied)); delete old.contracts[0].trigger;
+  assert.equal(parseState(old).contracts![0].trigger, undefined, 'a state written before Rule 2 loads as it was');
 });

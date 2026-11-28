@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "run": "minor-later",
+  "repo": {
+    "tickets": [
+      {
+        "id": "T1",
+        "dependsOn": [],
+        "spec": "spec/T1.md"
+      }
+    ]
+  },
+  "agents": {
+    "T1": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        }
+      ],
+      "reviewer": [
+        {
+          "do": "approve",
+          "findings": [
+            "F1"
+          ],
+          "action": "later"
+        }
+      ]
+    }
+  }
+}

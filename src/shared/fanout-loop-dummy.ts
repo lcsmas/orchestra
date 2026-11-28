@@ -13,7 +13,7 @@ import { criteriaLines } from './fanout-criteria.ts';
 import { contractsOf } from './fanout-contracts.ts';
 import { LOOP_BRIEF } from './fanout-implementer-brief.ts';
 import { implementerName, startRun, type StartResult } from './fanout-start.ts';
-import { applyPlan } from './fanout-plan.ts';
+import { applyPlan, type PlanContract } from './fanout-plan.ts';
 import { recordOpenPoint } from './fanout-open-point.ts';
 import { applyTicketPatch, effectiveSpec, FanoutStateError, newState, stateFile } from './fanout-state.ts';
 import { judgeRun, type Ev, type Violation } from './fanout-loop-judge.ts';
@@ -26,6 +26,8 @@ export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof ST
   question?: string; taken?: string; narrows?: string;
   /** `changes` step (#675): the findings' severity (default BLOCKING), the ticket sentence they quote (`specSentence`) and the choice number the record cites with `--on-choice` */
   severity?: string; sentence?: string; onChoice?: number;
+  /** `changes` step (Rule 3): what the findings ask for (default `fix`); `approve` step (Rule 1): the verdict per narrowing choice (default `met` for every one) */
+  action?: 'fix' | 'later'; choices?: Record<string, string>;
   /** `changes` step (#680): the contracts of the plan this reviewer finds UNMET (the others it answers met) */
   unmet?: string[];
   /** `point` step (#691): the ticket the open point is about and its text; `approve` step: the open point numbers this approval lists as addressed */
@@ -33,7 +35,7 @@ export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof ST
 export interface Scenario {
   version: 1;
   run?: string;
-  repo: { tickets: Array<{ id: string; dependsOn: string[]; spec: string; /** #675: the ticket's description the plan carries (default: one line, no criteria) */ specText?: string }>; plan?: Plan; /** #680: the contracts the plan carries (owner / consumers are scenario tickets) */ contracts?: Array<{ id: string; owner: string; must: string; consumers: string[] }> };
+  repo: { tickets: Array<{ id: string; dependsOn: string[]; spec: string; /** #675: the ticket's description the plan carries (default: one line, no criteria) */ specText?: string }>; plan?: Plan; /** #680: the contracts the plan carries (owner / consumers are scenario tickets) */ contracts?: Array<{ id: string; owner: string; must: string; consumers: string[]; /** Rule 2: default = a state trigger named after the contract */ trigger?: PlanContract['trigger'] }> };
   agents?: Record<string, { implementer?: Step[]; /** the script of the 2nd+ implementer of the ticket (a respawn); default = `implementer` */ respawn?: Step[]; reviewer?: Step[] }>;
   ci?: Record<string, string[]>;
   /** #607's start check: what the checks of the EMPTY probe PR say — `green` (default) | `red:<check>` | `missing` (no check at all) */
@@ -88,7 +90,7 @@ export function planOf(sc: Scenario): Plan {
   const contracts = sc.repo.contracts ?? [];
   const shared = (a: string, b: string): boolean => contracts.some((c) => [c.owner, ...c.consumers].includes(a) && [c.owner, ...c.consumers].includes(b));
   const none = sc.repo.tickets.flatMap((t) => t.dependsOn.filter((d) => !shared(d, t.id)).map((d) => `${d}-${t.id}`)); // #682: a dummy edge with no contract is stated to share none
-  return { version: 1, tickets: sc.repo.tickets.map((t) => ({ id: t.id, title: t.id, spec: t.spec, specText: t.specText ?? `Dummy ticket ${t.id} (${t.spec}).`, dependsOn: t.dependsOn })), interfaces: Object.fromEntries([...depended].map((d) => [d, `\`${d}.api\` — kind: function; shape: () => void; where: src/${d}.ts`])), ...(contracts.length ? { contracts } : {}), ...(none.length ? { noSharedBehaviour: [...new Set(none)] } : {}) };
+  return { version: 1, tickets: sc.repo.tickets.map((t) => ({ id: t.id, title: t.id, spec: t.spec, specText: t.specText ?? `Dummy ticket ${t.id} (${t.spec}).`, dependsOn: t.dependsOn })), interfaces: Object.fromEntries([...depended].map((d) => [d, `\`${d}.api\` — kind: function; shape: () => void; where: src/${d}.ts`])), ...(contracts.length ? { contracts: contracts.map((c) => ({ ...c, trigger: c.trigger ?? { kind: 'state' as const, name: `${c.owner}.${c.id}` } })) } : {}), ...(none.length ? { noSharedBehaviour: [...new Set(none)] } : {}) };
 }
 
 const DUMMY_TIMING = { codeMs: 180_000, nominateMs: 30_000, connectMs: 120_000, reviewMs: 300_000, ciMs: 240_000 };
@@ -333,7 +335,7 @@ export class DummyWorld {
       return;
     }
     if (/^OPEN POINT /.test(text)) { // #676: the order to the `about` ticket's implementer — it acts on it only when its script has an `address` step left
-      this.ev('point-order', a.ticket, { ws, text: text.split('\n')[0] });
+      this.ev('point-order', a.ticket, { ws, text: text.split('\n')[0], strict: /^STRICT READING/m.test(text.split('\n').slice(2).join('\n')) });
       a.points++;
       if (a.mode === 'connect') { a.mode = 'running'; this.after(1_000, () => this.runStep(a)); }
       return;
@@ -393,16 +395,18 @@ export class DummyWorld {
     if (step.do === 'die') { this.revs.delete(r.ws); this.ev('review-died', r.ticket, { ws: r.ws }); return; }
     if (step.do === 'silent') { this.ev('review-silent', r.ticket, { ws: r.ws }); return; }
     const open = Object.entries(t.findings).filter(([, f]) => !f.settled && !f.decision && f.onChoice === undefined).map(([id]) => id);
-    const findings = step.do === 'changes' ? Object.fromEntries((step.findings ?? (step.unmet ? [] : ['F1'])).map((id) => [id, { severity: step.severity ?? 'BLOCKING', evidence: 'argued', ...(step.sentence !== undefined ? { text: 'the scripted challenge of a choice', specSentence: step.sentence } : {}), ...(step.severity === undefined || step.severity === 'BLOCKING' || step.severity === 'MAJOR' ? { report: { input: 'the scripted input', happens: 'the scripted failure', where: 'src/x.ts:1', proof: 'scripted' } } : {}) }])) : {};
+    const findings = step.do === 'changes' || (step.do === 'approve' && step.findings?.length) ? Object.fromEntries((step.findings ?? (step.unmet ? [] : ['F1'])).map((id) => [id, { severity: step.severity ?? (step.do === 'approve' ? 'MINOR' : 'BLOCKING'), evidence: 'argued', action: step.action ?? 'fix', ...(step.sentence !== undefined ? { text: 'the scripted challenge of a choice', specSentence: step.sentence } : {}), ...(step.severity === undefined || step.severity === 'BLOCKING' || step.severity === 'MAJOR' ? { report: { input: 'the scripted input', happens: 'the scripted failure', where: 'src/x.ts:1', proof: 'scripted' } } : {}) }])) : {};
     const nCriteria = criteriaLines(effectiveSpec(s, t).specText).length;
     const criteria = nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => [String(k + 1), 'met' as const])) : undefined; // the dummy reviewer finds every numbered criterion met (a scenario that needs `unmet` scripts findings instead)
     const mine = contractsOf(s, r.ticket); // #680: a dummy reviewer answers every contract of its ticket (met, unless its script says unmet; a consumer's met carries an evidence line)
     const contracts = mine.length ? Object.fromEntries(mine.map((x) => [x.c.id, step.do === 'changes' && step.unmet?.includes(x.c.id) ? 'unmet' as const : 'met' as const])) : undefined;
     const contractEvidence = mine.length ? Object.fromEntries(mine.filter((x) => x.role === 'consumer' && contracts![x.c.id] === 'met').map((x) => [x.c.id, `src/${r.ticket}.ts:1`])) : undefined;
+    const narrowing = (s.choices ?? []).filter((c) => c.ticket === r.ticket && c.narrows !== undefined); // Rule 1: an approve answers every choice that narrows the ticket (met unless the script says otherwise)
+    const choices = narrowing.length && step.do === 'approve' ? Object.fromEntries(narrowing.map((c) => [String(c.n), step.choices?.[String(c.n)] ?? 'met'])) : undefined;
     const onChoice = step.do === 'changes' && step.onChoice !== undefined ? Object.fromEntries((step.findings ?? ['F1']).map((id) => [id, step.onChoice!])) : undefined;
     const tree = this.commits.get(head)?.tree ?? null;
     try {
-      updateLoopState(this.home, this.run, (cur) => withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && step.addressed?.length ? { addressed: step.addressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}) }, callerId: r.ws, callerVouched: true, tree, now: this.iso(), ...(onChoice ? { onChoice } : {}) }), cur!.loop));
+      updateLoopState(this.home, this.run, (cur) => withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && step.addressed?.length ? { addressed: step.addressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(choices ? { choices } : {}) }, callerId: r.ws, callerVouched: true, tree, now: this.iso(), ...(onChoice ? { onChoice } : {}) }), cur!.loop));
       this.ev('review-record', r.ticket, { ws: r.ws, head, tree, verdict: step.do === 'changes' ? 'changes-requested' : 'approve' });
       this.post('worker_done', r.ws, r.ticket, `recorded ${step.do} on ${head}`);
     } catch (e) { this.ev('review-error', r.ticket, { error: e instanceof Error ? e.message : String(e) }); }
@@ -543,7 +547,7 @@ export async function runDummyLoop(i: { home: string; run?: string; scenario: Sc
     d.world.ev('plan-accepted', undefined, {});
     d.world.ev('plan-agent-released', undefined, {});
   } : undefined;
-  const result = await runLoop({ home: i.home, run, caller: run, fleet: d.fleet, forge: d.forge, git: d.git, now: d.now, sleep: d.sleep, log: (l) => log.push(`${d.now()} ${l}`), options, ...(planner ? { planner } : {}) });
+  const result = await runLoop({ home: i.home, run, caller: run, fleet: d.fleet, forge: d.forge, git: d.git, now: d.now, sleep: d.sleep, log: (l) => log.push(l), options, ...(planner ? { planner } : {}) });
   d.world.dump();
   const s = readLoopState(i.home, run);
   const startAt: Record<string, number | null> = {};

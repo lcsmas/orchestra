@@ -1,4 +1,5 @@
 // #680 — cross-ticket contracts: written in the plan, rendered in the briefs of the owner, the consumers and their reviewers, answered by every approve (`record --json contracts`), listed in the closing report.
+import { withActions } from '../shared/fanout-test-actions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -44,7 +45,7 @@ function seed(home: string, o: { contracts?: boolean } = {}): void {
 }
 const load = (home: string): FanoutState => readState(stateFile(home, 'r1'))!;
 const rec = (home: string, ticket: string, verdict: string, json: unknown) =>
-  runRecord([ticket, '--run', 'r1', '--head', A, '--verdict', verdict, '--json', '-'], depsOf(home, ticket === 'T1' ? 'rev1' : 'rev2', JSON.stringify(json)));
+  runRecord([ticket, '--run', 'r1', '--head', A, '--verdict', verdict, '--json', '-'], depsOf(home, ticket === 'T1' ? 'rev1' : 'rev2', JSON.stringify(withActions(json))));
 const brief1 = (home: string, ticket = 'T1'): string => renderBriefOf(load(home), ticket, { kind: 'spawn', head: A, base: null }).text;
 
 // ── 2. rendered in the briefs of the owner, the consumers and their reviewers ───────────────────────────────────

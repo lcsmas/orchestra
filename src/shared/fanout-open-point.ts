@@ -47,6 +47,23 @@ export function recordOpenPoint(state: FanoutState, from: string, a: { about: st
   return { state: { ...state, openPoints: [...list, point], updatedAt: a.now }, point, fresh: true };
 }
 
+// ── Rule 1 — a choice that narrows its own ticket is an open point. The point is about the choosing ticket itself (`from` = `about`, `choice` = its number); only that ticket's reviewer (`met`, or `addressed`) or a recorded decision settles it.
+/** The text of the point a `narrows` choice opens: the choice and the ticket sentence it cuts (≤ OPEN_POINT_TEXT_MAX). */
+export function choicePointText(ticket: string, c: { n: number; question: string; answer: string; narrows: string }): string {
+  const clip = (x: string, n: number): string => { const y = x.replace(/\s+/g, ' ').trim(); return y.length > n ? `${y.slice(0, n - 1)}…` : y; };
+  return `Choice ${c.n} of ${ticket} (“${clip(c.question, 300)}” → took: ${clip(c.answer, 400)}) narrows the ticket sentence « ${clip(c.narrows, 900)} ». The sentence is what ${ticket} is held to: does the code do it as written, for every input it covers?`;
+}
+/** Open the point of choice `c` of `ticket` (called by `recordImplementerChoice` in the same state write as the choice). Idempotent per choice. */
+export function openChoicePoint(state: FanoutState, ticket: string, c: { n: number; question: string; answer: string; narrows: string }, now: string): FanoutState {
+  const list = openPointsOf(state);
+  if (list.some((p) => p.choice === c.n && p.about === ticket)) return state;
+  if (list.length >= OPEN_POINTS_MAX) return openPointRefuse('open-point-bad', `the run already holds ${list.length} open points (at most ${OPEN_POINTS_MAX}): choice ${c.n} cannot open its point`);
+  const point: OpenPoint = { id: list.length + 1, from: ticket, about: ticket, text: choicePointText(ticket, c), at: now, status: 'open', aboutHead: null, aboutTree: null, choice: c.n };
+  return { ...state, openPoints: [...list, point], updatedAt: now };
+}
+/** The open point of choice `n` of `ticket`, if it is still open. */
+export const choicePointOpen = (state: FanoutState, ticket: string, n: number): OpenPoint | undefined => openPointsOpen(state).find((p) => p.choice === n && p.about === ticket);
+
 // ── #691 — who an open point holds. The point lifts only when the reviewer of the ticket that carries it approves a NEW head, and that ticket cannot be reviewed before it is connected to its unmerged upstreams. So a point
 // raised by A about a ticket that depends on A must NOT hold A (its merge, its CONNECTs): A would wait for B and B for A. Rule 1: `dependent`; rule 4: any other hold cycle found in the graph breaks the same way.
 const isLive = (state: FanoutState, id: string): boolean => { const t = state.tickets[id]; return !!t && t.status !== 'merged' && t.status !== 'dropped'; };
@@ -190,11 +207,20 @@ export function renderPointsForReviewer(state: FanoutState, ticket: string): str
   const ps = addressablePoints(state, ticket);
   if (!ps.length) return '';
   return [`## Open points about this ticket (raised by other tickets — they block them until you settle them)`,
-    ...ps.map((p) => `- point ${p.id}, from ${p.from}: ${p.text.replace(/\s+/g, ' ')}`),
+    ...ps.map((p) => `- point ${p.id}, ${p.choice !== undefined ? `choice ${p.choice} of this ticket (answer it in "choices": \`met\` settles the point)` : `from ${p.from}`}: ${p.text.replace(/\s+/g, ' ')}`),
     'When you APPROVE a head that addresses one of them (a NEW head: not the one the point was raised on), list its number in the record\'s "addressed":[n,…]; a point the code still does not address is a finding.'].join('\n');
 }
-/** The order the loop sends the `about` ticket's implementer. */
-export function renderPointOrder(state: FanoutState, p: OpenPoint, n: number): string {
+/** The order the loop sends the `about` ticket's implementer. A choice point (Rule 1) asks the implementer to check its own option against the ticket sentence; `strict` (the loop's last rung) orders the sentence as written. */
+export function renderPointOrder(state: FanoutState, p: OpenPoint, n: number, strict = false): string {
+  if (p.choice !== undefined) {
+    return [
+      `OPEN POINT ${p.id} — choice ${p.choice} of your ticket ${p.about} narrows a sentence of it${n > 1 ? ` (order ${n}: your head has not moved since)` : ''}:`,
+      p.text,
+      strict
+        ? `STRICT READING: implement the sentence as written — not the option you took. Push, then send a status. ${p.about} cannot merge while this point is open: only your reviewer approving a head that meets the sentence, or a recorded decision, closes it. The loop does not close it for you.`
+        : `If your option does not do the sentence as written, change the code to do it, push, then send a status. Your reviewer answers choice ${p.choice} on the head it reads; ${p.about} stays blocked until it does.`,
+    ].join('\n');
+  }
   return [
     `OPEN POINT ${p.id} — ${p.from} left a point about your ticket ${p.about}${n > 1 ? ` (order ${n}: your head has not moved since)` : ''}:`,
     p.text,

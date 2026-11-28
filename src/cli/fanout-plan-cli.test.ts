@@ -125,6 +125,23 @@ test('CLI: refused twice → both the agent and the coordinator exit 2 with [pla
   assert.equal(readState(stateFile(home, RUN))?.loopPlan, undefined);
 });
 
+test('Rule 2 (CLI): `plan submit` refuses a contract with no trigger, and an event trigger with no emitters, naming the contract and the fix (exit 2) — then accepts the state trigger', needsBuild, async (t) => {
+  const home = freshHome(t);
+  const host = await startHost(t, home);
+  const coord = cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--timeout', '2'], { sock: host.sock, ws: RUN, key: KEY_RUN });
+  await waitFor('the plan agent', () => host.spawns.length === 1 && existsSync(planSidecarFile(home, RUN)) && JSON.parse(readFileSync(planSidecarFile(home, RUN), 'utf8')).agent?.id === AGENT);
+  const { noSharedBehaviour: _n, ...base } = PLAN as Record<string, unknown>;
+  const contract = { id: 'c1', owner: 'A', must: 'every path that sets orders.status dispatches OrderPaid', consumers: ['B'] };
+  const bad = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: JSON.stringify({ ...base, contracts: [contract, { ...contract, id: 'c2', trigger: { kind: 'event', name: 'OrderPaid' } }] }) });
+  assert.equal(bad.code, 2);
+  assert.match(bad.stderr, /\[plan-contract-no-trigger\] contract c1: no trigger — what sets it off\? add "trigger":\{"kind":"state"/);
+  assert.match(bad.stderr, /\[plan-contract-no-emitters\] contract c2: the event trigger OrderPaid lists no emitters/);
+  const ok = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: JSON.stringify({ ...base, contracts: [{ ...contract, trigger: { kind: 'state', name: 'orders.status = paid' } }] }) });
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.equal((await coord).code, 0);
+  assert.equal(readState(stateFile(home, RUN))?.contracts?.[0].trigger?.name, 'orders.status = paid', 'the accepted plan records the trigger');
+});
+
 test('CLI fails closed: no host / a key the host does not vouch → the agent submits nothing, the coordinator spawns nothing', needsBuild, async (t) => {
   const home = freshHome(t);
   const host = await startHost(t, home);
