@@ -5,7 +5,7 @@ import { applyTicketPatch, newState, setPlan, type FanoutState } from './fanout-
 import { withLoop, type LoopState } from './fanout-loop-side.ts';
 import { DEFAULT_OPTIONS, stepApprovals, type LoopCtx } from './fanout-loop.ts';
 import { MAX_POINT_ORDERS, stepOpenPoints } from './fanout-loop-points.ts';
-import { openPointsOf, recordOpenPoint } from './fanout-open-point.ts';
+import { openChoicePoint, openPointsOf, recordOpenPoint } from './fanout-open-point.ts';
 
 const T0 = Date.parse('2026-11-27T10:00:00.000Z');
 const iso = (ms: number): string => new Date(T0 + ms).toISOString();
@@ -103,6 +103,27 @@ test('a new head the reviewer has not read: wait (no order); read and APPROVED w
   assert.match(openPointsOf(w.st())[0].settled!.text!, new RegExp(`${MAX_POINT_ORDERS} orders and the approved head 9{12} still does not address it`));
 });
 const openPointsOpen = (w: W): number => openPointsOf(w.st()).filter((p) => p.status === 'open').length;
+
+test('Rule 1 (#704): a CHOICE point at the order cap gets the strict reading ONCE; N more passes on the same head order nothing, the point stays OPEN, each pass waits', async () => {
+  const w = world();
+  const upd = w.ctx.update as unknown as (f: (x: LoopState) => LoopState) => void;
+  upd((x) => withLoop(openChoicePoint({ ...x, openPoints: [] }, 'A1', { n: 1, question: 'q', answer: 'a', narrows: 'A1 must dispatch the event on a manual mark' }, iso(0)), x.loop));
+  await stepOpenPoints(w.ctx); // order 1 on HA
+  let head = HA;
+  for (let i = 0; w.woken.length < MAX_POINT_ORDERS; i++) { head = String(i + 3).repeat(40); setHead(w, 'A1', head); review(w, 'A1', head, 'approve', 1 + i); w.clock.ms += MIN; await stepOpenPoints(w.ctx); }
+  assert.equal(w.woken.length, MAX_POINT_ORDERS);
+  assert.equal(w.st().loop.pointOrders['1'].total, MAX_POINT_ORDERS);
+  head = '9'.repeat(40); setHead(w, 'A1', head); review(w, 'A1', head, 'approve', 20); w.clock.ms += MIN; await stepOpenPoints(w.ctx); // at the cap: the strict reading, not a decision
+  assert.equal(w.woken.length, MAX_POINT_ORDERS + 1);
+  assert.match(w.woken.at(-1)!.text, /as written/);
+  assert.equal(w.st().loop.pointOrders['1'].strict, true);
+  const waits = w.waited.length;
+  for (let i = 0; i < 5; i++) { w.clock.ms += 20 * MIN; await stepOpenPoints(w.ctx); }
+  assert.equal(w.woken.length, MAX_POINT_ORDERS + 1, 'same head: no second strict order');
+  assert.equal(w.waited.length - waits, 5, 'one wait per pass');
+  assert.ok(w.waited.slice(waits).every((k) => k === 'point:1:strict'));
+  assert.equal(openPointsOpen(w), 1, 'the fixed rule never closes a choice point');
+});
 
 test('about already MERGED: the loop opens the follow-up ticket (followUpOf set, in the plan, todo — `start` gives it an implementer); nobody is ordered', async () => {
   const w = world();
