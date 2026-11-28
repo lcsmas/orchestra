@@ -47,8 +47,11 @@ export function repriseBackoffMs(streak: number): number {
 /** A pause whose host trap never stamps (no members found, store not ready…) must not freeze the fleet forever: Reprise anyway after this. */
 export const TRAP_WAIT_MAX_MS = 10 * 60_000;
 
+/** #710: an AUTO pause whose reset time nobody reported (a limit the 429 / headers do not date) still lifts: this long after the pause (+ {@link RESET_GRACE_MS}); the flap guard and a new limit stop re-pause it. */
+export const UNKNOWN_RESET_LIFT_MS = 15 * 60_000;
+
 export function encodePauseAuto(reason: PauseAutoReason, epoch: number, held: AutoHeld | null = null): string {
-  const stored: StoredPauseAuto = { reason: reason.reason, wsIds: [...reason.wsIds], accountIds: [...reason.accountIds], epoch, ...(held ? { held: { at: held.at, addressees: [...held.addressees], to: held.to } } : {}) };
+  const stored: StoredPauseAuto = { reason: reason.reason, wsIds: [...reason.wsIds], accountIds: [...reason.accountIds], ...(typeof reason.resetsAtMs === 'number' ? { resetsAtMs: reason.resetsAtMs } : {}), epoch, ...(held ? { held: { at: held.at, addressees: [...held.addressees], to: held.to } } : {}) };
   return JSON.stringify(stored);
 }
 
@@ -86,11 +89,11 @@ export function parsePauseAuto(json: string | null | undefined, pausedAt: number
   if (o.epoch !== pausedAt) return null;
   if (!Array.isArray(o.wsIds) || !o.wsIds.every((x) => typeof x === 'string')) return null;
   if (!Array.isArray(o.accountIds) || !o.accountIds.every((x) => x === null || typeof x === 'string')) return null;
-  return { reason: 'usage_limit', wsIds: o.wsIds as string[], accountIds: o.accountIds as Array<string | null> };
+  return { reason: 'usage_limit', wsIds: o.wsIds as string[], accountIds: o.accountIds as Array<string | null>, ...(typeof o.resetsAtMs === 'number' && Number.isFinite(o.resetsAtMs) ? { resetsAtMs: o.resetsAtMs } : {}) };
 }
 
 /** Add one triggering member (idempotent per ws id; wsIds/accountIds stay index-parallel, the LATEST pinned account wins for a repeat). */
-export function mergePauseAuto(prev: PauseAutoReason | null, add: { wsId: string; accountId: string | null }): PauseAutoReason {
+export function mergePauseAuto(prev: PauseAutoReason | null, add: { wsId: string; accountId: string | null; resetsAtMs?: number | null }): PauseAutoReason {
   const wsIds = [...(prev?.wsIds ?? [])];
   const accountIds = [...(prev?.accountIds ?? [])];
   while (accountIds.length < wsIds.length) accountIds.push(null);
@@ -100,7 +103,17 @@ export function mergePauseAuto(prev: PauseAutoReason | null, add: { wsId: string
     wsIds.push(add.wsId);
     accountIds.push(add.accountId);
   }
-  return { reason: 'usage_limit', wsIds, accountIds };
+  // the lift date = the LATEST reset any trigger reported (every trigger's account must be back)
+  const known = [prev?.resetsAtMs, add.resetsAtMs ?? undefined].filter((x): x is number => typeof x === 'number');
+  return { reason: 'usage_limit', wsIds, accountIds, ...(known.length > 0 ? { resetsAtMs: Math.max(...known) } : {}) };
+}
+
+/** #710: the reset time a trigger's verdict is judged on — its own #74 marker's (when it still has one), the pause's stored lift date, else {@link UNKNOWN_RESET_LIFT_MS} after the pause.
+ *  The latest of the known ones: an auto pause ALWAYS has a lift time. */
+export function liftResetMs(memberResetsAtMs: number | null, pause: { resetsAtMs?: number; pausedAt: number }): number {
+  // a reset that was already past when the pause began dates nothing (a stale value of an older limit): ignored
+  const known = [memberResetsAtMs, pause.resetsAtMs ?? null].filter((x): x is number => typeof x === 'number' && x > pause.pausedAt);
+  return known.length > 0 ? Math.max(...known) : pause.pausedAt + UNKNOWN_RESET_LIFT_MS;
 }
 
 /** A usage reading of one account as the pollers cache it (`data` null = the fetch produced nothing). */

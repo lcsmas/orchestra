@@ -16,8 +16,10 @@ const ONLY_SET = ONLY ? new Set(ONLY.split(',')) : null;
 const POL = 'src/shared/pause-auto.ts', CORE = 'src/main/pause-auto.ts', HOST = 'src/main/pause-auto-host.ts';
 const ACT = 'src/main/activity.ts', PQ = 'src/main/prompt-queue.ts', WS = 'src/main/workspaces.ts', API = 'src/main/api-handlers.ts', AU = 'src/main/account-usage.ts';
 const BP = 'src/main/bus-pause.ts';
+const RPR = 'src/main/pause-reprise.ts';
 const CLIIDX = 'src/cli/index.ts', RST = 'src/cli/run-status.ts';
 const T = {
+  reprise: 'src/main/pause-reprise.test.ts', containers: 'src/main/pause-containers-reprise.test.ts',
   pure: 'src/shared/pause-auto.test.ts', unit: 'src/main/pause-auto.test.ts', wiring: 'src/main/pause-auto-wiring.test.ts', rig: 'src/main/pause-auto-rig.test.ts', status: 'src/cli/run-status-held.test.ts',
 };
 
@@ -56,7 +58,7 @@ const M = [
   { id: 'int-repause-owned-by-someone-else', file: CORE, find: "revertResumeToPaused(db, gov.runId, PAUSE_AUTO_BY, deps.now()", rep: "revertResumeToPaused(db, gov.runId, 'someone', deps.now()", tests: [T.unit], expect: /PAUSE while RESUMING/ },
   { id: 'pause-repause-origin-not-recorded', file: CORE, find: "        if (epoch !== null && epoch !== undefined) recordHostOrigin(db, deps, gov.runId, epoch);\n", rep: "", tests: [T.unit], expect: /PAUSE while RESUMING/ },
   { id: 'pause-origin-not-recorded', file: CORE, find: "    recordHostOrigin(db, deps, carrier, now);\n", rep: "", tests: [T.unit], expect: /PAUSE origin/ },
-  { id: 'pause-pinned-account-lost', file: CORE, find: "  const accountId = resolveWorkspaceAccountId(ws.accountId, deps.knownAccountIds());\n\n  // Already governed", rep: "  const accountId = null;\n\n  // Already governed", tests: [T.unit, T.rig], expect: /PAUSE: a worker|PAUSE merge|RIG limit_pause/ },
+  { id: 'pause-pinned-account-lost', file: CORE, find: "  const accountId = resolveWorkspaceAccountId(ws.accountId, deps.knownAccountIds());\n  // #710", rep: "  const accountId = null;\n  // #710", tests: [T.unit, T.rig], expect: /PAUSE: a worker|PAUSE merge|RIG limit_pause/ },
   { id: 'eval-switch-ignored', file: CORE, find: "    if (parseSwitches((r.flags_json as string | null | undefined) ?? null).pause !== true) continue;\n", rep: "", tests: [T.unit], expect: /REPRISE frozen switch/ },
   // TWO LAYERS cover each other (the SQL filter AND the pre-call re-read): the mutant removes BOTH — a run already RESUMING is then Reprised again.
   { id: 'eval-resuming-reselected', file: CORE, edits: [
@@ -136,7 +138,7 @@ const M = [
   { id: 'm1-marker-cursor-not-advanced', file: CORE, find: "  deps.repriseCursor.set(hi);\n  return out;", rep: "  return out;", tests: [T.unit], expect: /MARKERS \(m1\): a member sent/ },
   { id: 'm1-marker-never-cleared', file: CORE, find: "        await deps.clearLimitMarker(m.id);\n", rep: "", tests: [T.unit, T.rig], expect: /MARKERS \(m1\)|RIG release_clears_marker/ },
   { id: 'm1-host-clear-not-called', file: HOST, find: "      await clearRepriseDeliveredMarkers(realDeps).catch((e) => log.warn('pause-auto: marker clearing failed', e));\n", rep: "", tests: [T.wiring, T.rig], expect: /WIRING markers \(m1\)|RIG release_clears_marker/ },
-  { id: 'm2-reset-without-marker', file: CORE, find: "resetsAtMs: marker !== null ? ws.usageLimitResetsAt ?? null : null,", rep: "resetsAtMs: ws.usageLimitResetsAt ?? null,", tests: [T.unit], expect: /REPRISE stored reset \(m2\)/ },
+  { id: 'm2-reset-without-marker', file: CORE, find: "liftResetMs(marker !== null ? ws.usageLimitResetsAt ?? null : null, run)", rep: "liftResetMs(ws.usageLimitResetsAt ?? null, run)", tests: [T.unit], expect: /REPRISE stored reset \(m2\)/ },
   { id: 'm2-archived-trigger-is-live', file: CORE, find: "    if (!ws || ws.archived) return; // a deleted trigger cannot be waited for", rep: "    if (!ws) return; // a deleted trigger cannot be waited for", tests: [T.unit], expect: /REPRISE archived trigger \(m2\)/ },
   { id: 'm2-nudge-throttle-removed', file: HOST, find: "    const due = ids.filter((id) => now - (lastNudge.get(id ?? '') ?? 0) >= NUDGE_MS);", rep: "    const due = ids;", tests: [T.rig], expect: /RIG nudge_throttle/ },
   { id: 'n1-wake-guard-carrier-only', file: CORE, find: "  return repriseAddressees(db, carrier, runSubtreeIds(db, carrier), pausedAt)\n", rep: "  return repriseAddressees(db, carrier, [carrier], pausedAt)\n", tests: [T.unit], expect: /PAUSE wake guard \(bus fallback\)/ },
@@ -181,6 +183,22 @@ const M = [
   { id: 'r4-status-shape-always', file: RST, find: "      return held ? { autoHeld: held } : {};", rep: "      return { autoHeld: held };", tests: [T.status], expect: /run status \(built CLI\): an auto pause that is NOT held/, build: true },
   { id: 'host-default-login-not-forced', file: HOST, find: "    if (ids.includes(null)) jobs.push(refreshUsageNow());", rep: "", tests: [T.rig], expect: /RIG switch_default_login/ },
   { id: 'host-core-imports-store', file: CORE, find: "import type { WaveNode } from './wave-run-id.ts';\n", rep: "import type { WaveNode } from './wave-run-id.ts';\nimport { store as _s } from './store.ts';\nvoid _s;\n", tests: [T.wiring], expect: /WIRING pause-auto\.ts is Electron-free/ },
+  // ── #710: an auto pause always lifts (the date lives ON the pause) and a no-agent coordinator's members are released by the host
+  { id: 'lift-date-not-stored', file: POL, find: "...(typeof reason.resetsAtMs === 'number' ? { resetsAtMs: reason.resetsAtMs } : {}), epoch,", rep: "epoch,", tests: [T.pure, T.unit], expect: /LIFT date|LIFT stored date|PAUSE: a worker/ },
+  { id: 'lift-date-not-read', file: CORE, find: "resetsAtMs: liftResetMs(marker !== null ? ws.usageLimitResetsAt ?? null : null, run),", rep: "resetsAtMs: marker !== null ? ws.usageLimitResetsAt ?? null : null,", tests: [T.unit], expect: /LIFT stored date/ },
+  { id: 'lift-pause-stores-no-date', file: CORE, find: "const reason = mergePauseAuto(null, { wsId, accountId, resetsAtMs });", rep: "const reason = mergePauseAuto(null, { wsId, accountId });", tests: [T.unit], expect: /PAUSE: a worker|LIFT merge|LIFT stored date/ },
+  { id: 'lift-unknown-never', file: POL, find: ": pause.pausedAt + UNKNOWN_RESET_LIFT_MS;", rep: ": Number.POSITIVE_INFINITY;", tests: [T.pure, T.unit], expect: /LIFT date|LIFT unknown reset/ },
+  { id: 'lift-past-reset-kept', file: POL, find: "typeof x === 'number' && x > pause.pausedAt);", rep: "typeof x === 'number');", tests: [T.pure, T.unit], expect: /LIFT date|LIFT unknown reset/ },
+  { id: 'lift-date-earliest-wins', file: POL, find: "{ resetsAtMs: Math.max(...known) } : {}) };\n}\n\n/** #710", rep: "{ resetsAtMs: Math.min(...known) } : {}) };\n}\n\n/** #710", tests: [T.pure, T.unit], expect: /LIFT date|LIFT merge/ },
+  { id: 'lift-stale-date-after-repause', file: CORE, find: "auto && resuming ? { ...auto, resetsAtMs: undefined } : auto", rep: "auto", tests: [T.unit], expect: /LIFT again/ },
+  { id: 'lift-unknown-no-poller-nudge', file: CORE, find: "if (!v.ok && (v.refresh || !reported)) refresh.add(account);", rep: "if (!v.ok && v.refresh) refresh.add(account);", tests: [T.unit, T.rig], expect: /LIFT unknown reset|nudge_throttle/ },
+  { id: 'lift-line-dropped', file: CORE, find: "deps.log.info(`pause-auto: LIFT run ${run.runId}", rep: "deps.log.info(`pause-auto: run ${run.runId}", tests: [T.unit], expect: /LIFT stored date/ },
+  { id: 'release-noagent-not-swept', file: RPR, find: "if (deps.isNoAgent && (!deps.storeReady || deps.storeReady())) {", rep: "if (false) {", tests: [T.reprise, T.containers], expect: /no-agent coordinator/ },
+  { id: 'release-noagent-every-run', file: RPR, find: "if (!coordinator || !isNoAgent(coordinator)) continue;", rep: "if (!coordinator) continue;", tests: [T.reprise], expect: /no-agent coordinator/ },
+  { id: 'release-noagent-before-containers', file: RPR, find: "if (containersOwed(db, carrierRunId) || parkedCoordinators(db, carrierRunId, pausedAt)) return out;", rep: "", tests: [T.containers], expect: /no-agent coordinator/ },
+  { id: 'release-noagent-no-host-authority', file: RPR, find: "if (!human && !host && !may.some((c) => isCoordinatorHandle(c, actor))) {", rep: "if (!human && !may.some((c) => isCoordinatorHandle(c, actor))) {", tests: [T.reprise], expect: /no-agent coordinator/ },
+  { id: 'release-noagent-run-never-closes', file: RPR, find: "if (finishRepriseIfDone(db, c.id) || finished) done.push(c.id);", rep: "if (finishRepriseIfDone(db, c.id)) done.push(c.id);", tests: [T.reprise], expect: /no-agent coordinator/ },
+  { id: 'release-noagent-silent', file: RPR, find: "if (res.released.length > 0) deps.info?.(", rep: "if (res.released.length > 0) void (", tests: [T.reprise], expect: /no-agent coordinator/ },
 ];
 
 const sel = ONLY ? M.filter((m) => ONLY_SET.has(m.id)) : M;

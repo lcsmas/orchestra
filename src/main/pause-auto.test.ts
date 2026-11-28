@@ -19,7 +19,7 @@ import { readPauseOrigin, insertBilan } from './bus-pause-records.ts';
 import { beginReprise as realBeginReprise, setRunPause } from './bus-pause.ts';
 import { releaseMembers, repriseAddressees, setLiveTreeSource } from './pause-reprise.ts';
 import { DEFAULT_BUS_SWITCHES, type BusSwitches } from '../shared/bus-switches.ts';
-import { PAUSE_AUTO_BY, REPRISE_STREAK_WINDOW_MS, RESET_GRACE_MS, TRAP_WAIT_MAX_MS, encodePauseAuto, parseAutoHeld, parsePauseAuto, repriseBackoffMs, type UsageReading } from '../shared/pause-auto.ts';
+import { PAUSE_AUTO_BY, REPRISE_STREAK_WINDOW_MS, RESET_GRACE_MS, TRAP_WAIT_MAX_MS, UNKNOWN_RESET_LIFT_MS, encodePauseAuto, parseAutoHeld, parsePauseAuto, repriseBackoffMs, type UsageReading } from '../shared/pause-auto.ts';
 import type { RepriseEntry } from '../shared/pause-lifecycle.ts';
 import type { UsageWindows } from '../shared/accounts.ts';
 
@@ -146,7 +146,7 @@ test('PAUSE: a worker\'s limit stop ⇒ Pause DURE of ITS run (the nearest run w
   assert.equal(o.pause_trap_at, null, 'the trap is owed');
   assert.equal(o.pause_deadline_at, null);
   assert.equal(o.resume_started_at, null);
-  assert.deepEqual(parsePauseAuto(o.pause_auto as string, T0), { reason: 'usage_limit', wsIds: ['w1'], accountIds: ['A'] });
+  assert.deepEqual(parsePauseAuto(o.pause_auto as string, T0), { reason: 'usage_limit', wsIds: ['w1'], accountIds: ['A'], resetsAtMs: T0 + 3_600_000 }, '#710: the trigger\'s reset is stored ON the pause');
   assert.equal(runRow(r.db, 'L').paused_at, null, 'the parent run is untouched');
   assert.equal(runRow(r.db, 'X').paused_at, null, 'a sibling run is untouched');
 });
@@ -838,6 +838,10 @@ test('REPRISE stored reset (m2): the stored reset time only counts WITH the mark
   r.ws.get('w1')!.usageLimitResetsAt = T0 + 600_000; // …but not the reset time
   r.clock.now = T0 + 600_000 + RESET_GRACE_MS + 1;
   assert.deepEqual(await evaluateAutoPaused(r.deps), [{ runId: 'O', action: 'wait', why: 'quota-not-back' }]);
+  // #710: what lifts it is the PAUSE's own date (T0 + 1 h), never the leftover one — a later leftover must not push the lift out either
+  r.ws.get('w1')!.usageLimitResetsAt = T0 + 7_200_000;
+  r.clock.now = T0 + 3_600_000 + RESET_GRACE_MS;
+  assert.deepEqual(await evaluateAutoPaused(r.deps), [{ runId: 'O', action: 'reprise', outcome: 'resuming' }]);
 });
 
 test('REPRISE archived trigger (m2): an archived workspace is GONE — the stored account decides, not the archived one\'s pin', async () => {
@@ -1155,4 +1159,67 @@ test('ACCOUNT CHANGE keeps the hold: the stored-account refresh of a migrated tr
   assert.equal(res.evaluated[0].why, 'no-wake-addressee');
   assert.deepEqual(parseAutoHeld(runRow(r.db, 'O').pause_auto as string, T0)?.addressees, ['Zc@Zc']);
   assert.equal(escRows(r).length, 1, 'the migration did not re-escalate');
+});
+
+// ─── #710: an auto pause ALWAYS lifts ─────────────────────────────────────────────────────────────────────────────────────────────────────
+// host 2 attempt 9b: a pool 429 ("the earliest resets in 899s") paused the run; the trigger then started a turn while paused (the trap's `interrupted (idle)`), which CLEARS its #74 marker —
+// and with it the reset the verdict read. No reading ever came (the pool answers 429 to the usage probe) ⇒ no lift, ever.
+
+test('LIFT stored date: a trigger that lost its #74 marker (a turn started while paused) still lifts at the stored reset + grace — no reading needed', async () => {
+  const r = rig();
+  limitStop(r, 'w1', { account: 'A', resetsAtMs: T0 + 899_000 });
+  insertBilan(r.db, { runId: 'O', wsId: 'w1', pausedAt: T0, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+  r.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(T0 + 1_000, 'O');
+  const w1 = r.ws.get('w1')!;
+  w1.lastStopReason = undefined; // `setStatus(id, 'running', null, true)` of the turn start
+  w1.lastStopReasonAt = undefined;
+  r.clock.now = T0 + 899_000 + RESET_GRACE_MS - 1;
+  assert.deepEqual(await evaluateAutoPaused(r.deps), [{ runId: 'O', action: 'wait', why: 'quota-not-back' }], 'the stored reset + grace is still ahead');
+  r.clock.now = T0 + 899_000 + RESET_GRACE_MS;
+  assert.deepEqual(await evaluateAutoPaused(r.deps), [{ runId: 'O', action: 'reprise', outcome: 'resuming' }]);
+  assert.equal(r.calls.logs.filter((l) => l.startsWith('pause-auto: LIFT run O')).length, 1, 'ONE line per lift');
+  assert.match(r.calls.logs.find((l) => l.startsWith('pause-auto: LIFT run O'))!, /reset-grace/);
+});
+
+test('LIFT unknown reset: a limit stop that reported no reset still gets a lift time (pause + 15 min + grace); a reset already in the past is not stored', async () => {
+  const r = rig();
+  r.ws.get('w1')!.usageLimitResetsAt = T0 - 5_000; // a stale one from an older limit
+  assert.equal(limitStop(r, 'w1', { account: 'A' }), 'paused');
+  assert.equal(parsePauseAuto(runRow(r.db, 'O').pause_auto as string, T0)?.resetsAtMs, undefined, 'a past reset is no lift date');
+  insertBilan(r.db, { runId: 'O', wsId: 'w1', pausedAt: T0, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+  r.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(T0 + 1_000, 'O');
+  r.clock.now = T0 + UNKNOWN_RESET_LIFT_MS + RESET_GRACE_MS - 1;
+  assert.deepEqual(await evaluateAutoPaused(r.deps), [{ runId: 'O', action: 'wait', why: 'quota-not-back' }]);
+  assert.equal(r.calls.refresh.length > 0, true, 'an unreported reset still asks the poller for a reading');
+  r.clock.now = T0 + UNKNOWN_RESET_LIFT_MS + RESET_GRACE_MS;
+  assert.deepEqual(await evaluateAutoPaused(r.deps), [{ runId: 'O', action: 'reprise', outcome: 'resuming' }]);
+});
+
+test('LIFT merge: a second trigger joins the pause — the lift date is the LATEST reset reported', () => {
+  const r = rig();
+  limitStop(r, 'w1', { account: 'A', resetsAtMs: T0 + 294_000 });
+  assert.equal(limitStop(r, 'w2', { account: 'A', resetsAtMs: T0 + 899_000 }), 'merged');
+  assert.equal(limitStop(r, 'w1', { account: 'A', resetsAtMs: T0 + 100_000 }), 'merged');
+  assert.equal(parsePauseAuto(runRow(r.db, 'O').pause_auto as string, T0)?.resetsAtMs, T0 + 899_000);
+});
+
+test('LIFT human: a MANUAL pause never lifts by itself, however late (no pause_auto ⇒ no lift date)', async () => {
+  const r = rig();
+  r.db.prepare("UPDATE runs SET paused_at = ?, paused_by = 'O', pause_mode = 'hard', pause_trap_at = ? WHERE id = 'O'").run(T0, T0 + 1);
+  r.clock.now = T0 + 48 * 3_600_000;
+  assert.deepEqual(await evaluateAutoPaused(r.deps), []);
+  assert.equal(r.calls.reprise.length, 0);
+  assert.equal(runRow(r.db, 'O').resume_started_at, null);
+});
+
+test('LIFT again: the limit hits again during the Reprise ⇒ PAUSED again in a new epoch, and the OLD epoch\'s lift date is dropped (the unknown-reset fallback dates the new one)', async () => {
+  const r = rig();
+  pausedByLimit(r);
+  r.clock.now = T0 + 3_600_000 + RESET_GRACE_MS;
+  assert.deepEqual(await evaluateAutoPaused(r.deps), [{ runId: 'O', action: 'reprise', outcome: 'resuming' }]);
+  r.clock.now += 1_000;
+  assert.equal(limitStop(r, 'w2', { account: 'A' }), 'repaused'); // the new limit reports no reset
+  const o = runRow(r.db, 'O');
+  assert.equal(o.resume_started_at, null);
+  assert.equal(parsePauseAuto(o.pause_auto as string, Number(o.paused_at))?.resetsAtMs, undefined, 'the old epoch\'s (past) date is dropped: it would lift the new pause at once');
 });

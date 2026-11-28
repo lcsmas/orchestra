@@ -111,6 +111,9 @@ export interface PauseAutoReason {
   wsIds: string[];
   /** Their PINNED account ids (null = the default login) — auto-Reprise waits for a fresh reading showing quota on each. */
   accountIds: Array<string | null>;
+  /** #710: epoch ms the limit resets (the latest known across the triggers: a header window at 100 %, or the 429's "earliest resets in Ns"). Stored ON the pause, so it survives a trigger losing its #74 marker
+   *  (a turn started while paused clears it). Absent = unknown: the lift then falls back to {@link UNKNOWN_RESET_LIFT_MS} after the pause. */
+  resetsAtMs?: number;
 }
 
 /** The outcome of {@link RepriseEntry}. */

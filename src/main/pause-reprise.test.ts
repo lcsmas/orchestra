@@ -1422,3 +1422,40 @@ test('#434 a plain parent that owns a run is classed COORDINATOR of its own run 
   assert.equal(readCarrierColumns(db, 'L')!.pausedAt, null);
   db.close();
 });
+
+// ── #710: the members of a run whose coordinator is a no-agent workspace (fanout) are released by the host ─────────────────────────────
+
+test('SWEEP no-agent coordinator: the host releases every member of ITS run — no `orchestra run release` — and says so once; other runs stay blocked', () => {
+  const { db } = freshDb();
+  tree(db);
+  const pausedAt = pauseAndTrap(db);
+  const members = () => NODES.filter((w) => w.parentId).map((w) => ({ wsId: w.id, runId: w.parentId! }));
+  assert.equal(beginReprise(db, 'L', null, { host: true, reason: 'usage_limit' }), 'resuming');
+  const info: string[] = [];
+  const base = { getBus: () => db, members, subtree: runSubtreeIds, info: (m: string) => void info.push(m) };
+  sweepReprise(base); // the control: no `isNoAgent` ⇒ nothing is released (the old behaviour)
+  assert.deepEqual(readRoster(db, 'L', pausedAt).filter((r) => r.role === 'worker' && r.releasedAt !== null), []);
+  assert.deepEqual(sweepReprise({ ...base, isNoAgent: (id) => id === 'O' }), []);
+  const rows = readRoster(db, 'L', pausedAt).filter((r) => r.role === 'worker');
+  const by = (id: string) => rows.find((r) => r.wsId === id)!;
+  assert.deepEqual([by('o1').releasedBy, by('o2').releasedBy], ['host', 'host'], 'O is a no-agent coordinator: both its workers are released, by the host');
+  assert.deepEqual([by('s1').releasedAt, by('x1').releasedAt, by('l1').releasedAt], [null, null, null], 'runs coordinated by an agent are NOT touched');
+  assert.equal(info.length, 1, 'one line per release');
+  assert.match(info[0], /run L — its coordinator O is a no-agent workspace, the host released 2 member\(s\)/);
+  assert.equal(reprRows(db).filter((m) => m.recipient === 'o1' && m.sender === 'host').length, 1, 'the Consigne reached the member');
+  sweepReprise({ ...base, isNoAgent: (id) => id === 'O' });
+  assert.equal(info.length, 1, 'idempotent: released once, said once');
+  db.close();
+});
+
+test('SWEEP no-agent coordinator: when EVERY coordinator is no-agent the Reprise closes by itself (the run goes active, no command ran)', () => {
+  const { db } = freshDb();
+  tree(db);
+  const pausedAt = pauseAndTrap(db);
+  const members = () => NODES.filter((w) => w.parentId).map((w) => ({ wsId: w.id, runId: w.parentId! }));
+  beginReprise(db, 'L', null, { host: true, reason: 'usage_limit' });
+  assert.deepEqual(sweepReprise({ getBus: () => db, members, subtree: runSubtreeIds, isNoAgent: () => true }), ['L']);
+  assert.equal(readCarrierColumns(db, 'L')!.pausedAt, null, 'ACTIVE again');
+  assert.equal(readRoster(db, 'L', pausedAt).every((r) => r.releasedAt !== null), true);
+  db.close();
+});

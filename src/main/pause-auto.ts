@@ -21,6 +21,7 @@ import type { PauseAutoReason, RepriseEntry } from '../shared/pause-lifecycle.ts
 import {
   PAUSE_AUTO_BY,
   decideRunReprise,
+  liftResetMs,
   encodePauseAuto,
   heldAddresseesKey,
   memberVerdict,
@@ -175,6 +176,8 @@ export function autoPauseOnLimit(deps: PauseAutoDeps, wsId: string, attempt = 0)
   const db = deps.getBus();
   if (!db) return 'no-bus';
   const accountId = resolveWorkspaceAccountId(ws.accountId, deps.knownAccountIds());
+  // #710: the reset the member's limit stop reported (its #74 marker, written just before this observer ran) is stored ON the pause: a trigger that starts a turn while paused loses its marker, and the lift date with it.
+  const resetsAtMs = ws.lastStopReason === 'usage_limit' && typeof ws.usageLimitResetsAt === 'number' && ws.usageLimitResetsAt > deps.now() ? ws.usageLimitResetsAt : null;
 
   // Already governed by a pause (any phase)? Then this stop is NOT a new pause.
   // includeReleased: a member RELEASED during the Reprise still belongs to the (resuming) carrier — its limit stop re-pauses THAT run
@@ -192,7 +195,8 @@ export function autoPauseOnLimit(deps: PauseAutoDeps, wsId: string, attempt = 0)
     const resuming = row.resumeStartedAt !== null;
     // Still PAUSED by a human (manual): untouched. A human-led Reprise that already RELEASED this member no longer pauses it — its limit stop IS a new (auto) pause.
     if (row.pausedAt === null || (auto === null && !resuming)) return 'manual-pause';
-    const merged = mergePauseAuto(auto, { wsId, accountId });
+    // a Pause during the RESUMING drops the old epoch's lift date (it is past): the new limit's own date (or the unknown-reset fallback) decides
+    const merged = mergePauseAuto(auto && resuming ? { ...auto, resetsAtMs: undefined } : auto, { wsId, accountId, resetsAtMs });
     if (resuming) {
       // A Pause while RESUMING = back to PAUSED in a NEW epoch (#255 `revertResumeToPaused`, #276 D3 "what changed": the old epoch's Bilan rows read "fully trapped", so a
       // re-owed trap on the SAME epoch would skip every member). `auto` writes the epoch-bound `pause_auto` in the SAME statement (no window with a NULL one).
@@ -219,7 +223,7 @@ export function autoPauseOnLimit(deps: PauseAutoDeps, wsId: string, attempt = 0)
     return 'no-wake';
   }
   const now = deps.now();
-  const reason = mergePauseAuto(null, { wsId, accountId });
+  const reason = mergePauseAuto(null, { wsId, accountId, resetsAtMs });
   const res = db
     .prepare(
       `UPDATE runs SET paused_at = ?, paused_by = ?, pause_mode = 'hard', pause_deadline_at = NULL, pause_escalated_at = NULL,
@@ -229,7 +233,7 @@ export function autoPauseOnLimit(deps: PauseAutoDeps, wsId: string, attempt = 0)
     .run(now, PAUSE_AUTO_BY, encodePauseAuto(reason, now), carrier);
   if (res.changes === 1) {
     recordHostOrigin(db, deps, carrier, now);
-    deps.log.info(`pause-auto: member ${wsId} hit the usage limit — run ${carrier} is now PAUSED (dure, auto; account ${accountId ?? 'default'})`);
+    deps.log.info(`pause-auto: member ${wsId} hit the usage limit — run ${carrier} is now PAUSED (dure, auto; account ${accountId ?? 'default'}; lifts ${resetsAtMs !== null ? `at ${new Date(resetsAtMs).toISOString()} + grace` : 'by default 15 min + grace after the pause (no reset reported)'})`);
     return 'paused';
   }
   // a pause landed between the read and the write: classify it now (once), never overwrite it
@@ -247,6 +251,8 @@ export interface AutoEvalEntry {
 interface AutoPausedRun {
   runId: string;
   pausedAt: number;
+  /** #710: the lift date stored on the pause (see `PauseAutoReason.resetsAtMs`). */
+  resetsAtMs?: number;
   trapAt: number | null;
   reason: PauseAutoReason;
   /** the hold recorded for THIS epoch (`pause_auto.held`), or null. */
@@ -280,7 +286,7 @@ export function autoPausedRuns(db: BusDb): AutoPausedRun[] {
     const pausedAt = Number(r.paused_at);
     const reason = parsePauseAuto((r.pause_auto as string | null) ?? null, pausedAt);
     if (!reason) continue;
-    out.push({ runId: String(r.id), pausedAt, trapAt: r.pause_trap_at === null || r.pause_trap_at === undefined ? null : Number(r.pause_trap_at), reason, held: parseAutoHeld((r.pause_auto as string | null) ?? null, pausedAt), depth: depthOf(String(r.id)) });
+    out.push({ runId: String(r.id), pausedAt, ...(reason.resetsAtMs !== undefined ? { resetsAtMs: reason.resetsAtMs } : {}), trapAt: r.pause_trap_at === null || r.pause_trap_at === undefined ? null : Number(r.pause_trap_at), reason, held: parseAutoHeld((r.pause_auto as string | null) ?? null, pausedAt), depth: depthOf(String(r.id)) });
   }
   return out.sort((a, b) => a.depth - b.depth);
 }
@@ -304,20 +310,22 @@ function verdictsFor(deps: PauseAutoDeps, run: AutoPausedRun, now: number): { ve
       blockedAt,
       // a change OLDER than this block is history (a later limit stop on the new account is judged on its own)
       accountChangedAt: changed !== null && changed > blockedAt ? changed : null,
-      resetsAtMs: marker !== null ? ws.usageLimitResetsAt ?? null : null,
+      resetsAtMs: liftResetMs(marker !== null ? ws.usageLimitResetsAt ?? null : null, run),
       reading: deps.readingFor(account),
       now,
     });
     verdicts.push(v);
-    if (!v.ok && v.refresh) refresh.add(account);
+    // #710: the lift fallback dates an UNREPORTED reset, but an unreported reset still wants a reading (the poller nudge of #256 is unchanged)
+    const reported = (marker !== null && ws.usageLimitResetsAt !== undefined) || run.resetsAtMs !== undefined;
+    if (!v.ok && (v.refresh || !reported)) refresh.add(account);
   });
   if (live.length === 0) {
     // every trigger is gone: the stored accounts are the only thing left to wait on
     new Set(run.reason.accountIds).forEach((account) => {
       const a = account !== null && known.has(account) ? account : null;
-      const v = memberVerdict({ blockedAt: run.pausedAt, accountChangedAt: null, resetsAtMs: null, reading: deps.readingFor(a), now });
+      const v = memberVerdict({ blockedAt: run.pausedAt, accountChangedAt: null, resetsAtMs: liftResetMs(null, run), reading: deps.readingFor(a), now });
       verdicts.push(v);
-      if (!v.ok && v.refresh) refresh.add(a);
+      if (!v.ok && (v.refresh || run.resetsAtMs === undefined)) refresh.add(a);
     });
   }
   return { verdicts, refresh: [...refresh], latestBlock };
@@ -468,7 +476,8 @@ function evaluateOne(deps: PauseAutoDeps, db: BusDb, run: AutoPausedRun): AutoEv
   if (outcome === 'resuming' || outcome === 'already-resuming') {
     deps.noteReprise(run.runId, now);
     // #74's marker of a trigger is dropped once ITS `reprise` row is sent (`clearRepriseDeliveredMarkers`, next tick head) — until then #74 stays the safety net.
-    deps.log.info(`pause-auto: quota is back — run ${run.runId} Reprise started (${outcome}; triggers ${run.reason.wsIds.join(',')}; streak ${streak + 1})`);
+    const via = [...new Set(verdicts.map((v) => (v.ok ? v.via : '?')))].join('+');
+    deps.log.info(`pause-auto: LIFT run ${run.runId} — quota is back via ${via} (${via.includes('reset-grace') ? 'the reset time + grace passed' : 'a fresh usage reading'}); Reprise started (${outcome}; triggers ${run.reason.wsIds.join(',')}; streak ${streak + 1})`);
   } else if (outcome === 'refused') {
     deps.log.warn(`pause-auto: Reprise of run ${run.runId} REFUSED for a host caller — contract breach (#276 D3)`);
   }
