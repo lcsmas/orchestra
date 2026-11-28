@@ -212,7 +212,7 @@ const mutants = [
   { name: 'text: the origin (ticket / finding) is dropped', find: 'const origin = [`run ${run}`, `ticket ${ticket}`, `finding ${finding}`,', put: () => 'const origin = [`run ${run}`,' },
   { name: 'recording: a measured MINOR with no report is accepted (check off)', find: 'if (f.evidence === "measured" && !f.report) return', put: () => 'if (false) return' },
   { name: 'recording: the report is required of an argued MINOR too (evidence not consulted)', find: 'if (f.evidence === "measured" && !f.report) return', put: () => 'if (!f.report) return' },
-  { name: 'recording: a process finding needs the report too', find: 'if (f.severity !== "MINOR" || f.kind === "process") return null;', put: () => 'if (f.severity !== "MINOR") return null;' },
+  { name: 'recording: a process finding needs the report too', find: 'if (f.severity !== "MINOR" || f.kind === "process" || f.action === "fix") return null;', put: () => 'if (f.severity !== "MINOR" || f.action === "fix") return null;' },
   { name: 'recording: a report with no evidence is accepted', find: 'if (f.report && f.evidence === void 0) return', put: () => 'if (false) return' },
   { name: 'recording: the input part is not required (accepted missing / blank)', find: 'input: lineOf(v.report.input, `${where}.report.input`)', put: () => 'input: String(v.report.input ?? "x")' },
   { name: 'recording: the happens part is not required', find: 'happens: lineOf(v.report.happens, `${where}.report.happens`)', put: () => 'happens: String(v.report.happens ?? "x")' },

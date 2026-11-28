@@ -98,6 +98,7 @@ export function briefInputOf(state: FanoutState, ticket: string, o: { kind: Brie
     contractsText: renderContracts(state, ticket),
     contractIds: contractsOf(state, ticket).map((x) => x.c.id),
     pointsText: renderPointsForReviewer(state, ticket),
+    narrowing: (state.choices ?? []).filter((c) => c.ticket === ticket && c.narrows !== undefined).map((c) => ({ n: c.n, narrows: c.narrows!, taken: c.answer })),
     switchesLine: renderSwitchesLine(state),
     follows: t.dependsOn.flatMap((id) => { const i = interfaceOf(state, id); return i ? [{ id, current: i.version, followed: follows[id] ?? null }] : []; }),
     switches: switchesOf(state),

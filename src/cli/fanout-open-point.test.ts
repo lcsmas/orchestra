@@ -1,5 +1,6 @@
 // #676 — an open point is run STATE: `fanout open-point` records it, `gate` / `deliver` / the loop's approvals refuse BOTH tickets until it settles (the `about` ticket's reviewer approves a NEW head with the point
 // in "addressed", or a decision), the briefs carry the one line, the report lists each point and how it settled; `fanout record` fetches an unfetched head before it reads demonstrations. Production verbs throughout.
+import { withActions } from '../shared/fanout-test-actions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,7 +51,7 @@ const op = (home: string, who: string, ticket = 'B1', about = 'A1', text = 'A1 m
   runOpenPoint([ticket, '--run', 'r1', '--about', about, '--text', text], depsOf(home, who, '', identity));
 const decide = (home: string, who: string, n: string, reason: string) => runOpenPoint(['--run', 'r1', '--decide', `${n}=${reason}`], depsOf(home, who));
 const rec = (home: string, who: string, ticket: string, head: string, verdict: string, json: unknown) =>
-  runRecord([ticket, '--run', 'r1', '--head', head, '--verdict', verdict, '--json', '-'], depsOf(home, who, JSON.stringify(json)));
+  runRecord([ticket, '--run', 'r1', '--head', head, '--verdict', verdict, '--json', '-'], depsOf(home, who, JSON.stringify(withActions(json))));
 const env = (home: string): NodeJS.ProcessEnv => ({ ORCHESTRA_HOME: home, ORCHESTRA_WS_ID: 'r1' });
 
 // ── 1. the verb ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -236,7 +237,7 @@ test('record fetches the ticket branch BEFORE the demonstration check: a head th
   s = { ...s, tickets: { ...s.tickets, T1: { ...s.tickets.T1, review: { reviewer: { id: 'rev-1', name: 'review-T1', at: NOW }, head, base: null, briefs: [brief(head, 'rev-1')] } } } };
   writeStateAtomic(stateFile(home, 'r1'), s);
   const demo = (file: string) => ({ findings: { F1: { severity: 'MINOR', evidence: 'argued', text: 'x', demonstration: { input: 'GET /orders?limit=0 as an authenticated user', observed: `${file}:1 returns every order instead of an empty page`, expected: 'the ticket says limit=0 must return an empty page' } } } });
-  const run = (json: unknown, verdict: string) => runRecord(['T1', '--run', 'r1', '--head', head, '--verdict', verdict, '--json', '-'], { env: { ORCHESTRA_HOME: home, ORCHESTRA_WS_ID: 'rev-1' }, cwd: clone, runner: defaultRunner, now: () => NOW, readStdin: () => JSON.stringify(json), identity: HOST });
+  const run = (json: unknown, verdict: string) => runRecord(['T1', '--run', 'r1', '--head', head, '--verdict', verdict, '--json', '-'], { env: { ORCHESTRA_HOME: home, ORCHESTRA_WS_ID: 'rev-1' }, cwd: clone, runner: defaultRunner, now: () => NOW, readStdin: () => JSON.stringify(withActions(json)), identity: HOST });
   const missing = run(demo('src/nowhere.ts'), 'approve');
   assert.equal(have(), true, `the record fetched the branch (${missing.code} ${missing.stderr})`);
   assert.equal(missing.code, 0, missing.stderr);

@@ -1089,3 +1089,90 @@ test('#637 MUST-FAIL: a PR head with ANOTHER tree than the verified head is neve
   assert.deepEqual(r.result.report.merged, []);
   assert.equal(r.world.events.filter((e) => e.ev === 'merge').length, 0);
 });
+
+// ── Rule 1 / Rule 3 / #701 (the boucle's defects of host-2 attempt 7) ─────────────────────────────────────────────
+test('Rule 1 (dummy fleet): a choice that NARROWS its ticket opens a point at once; the ticket cannot merge until its reviewer answers `met` on a head — the point settles `addressed` BEFORE the merge, the loop never decides it', async () => {
+  const home = tmp();
+  const r = await runDummyLoop({ home, scenario: load('narrowing-choice'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
+  assert.equal(r.result.exit, 0);
+  const s = readLoopState(home, 'narrowing-choice')!;
+  assert.deepEqual(s.openPoints!.map((p) => [p.id, p.from, p.about, p.choice, p.status, p.settled?.how]), [[1, 'T1', 'T1', 1, 'settled', 'addressed']], 'one point, about the choosing ticket, settled by its reviewer');
+  assert.match(s.openPoints![0].text, /^Choice 1 of T1 .*narrows the ticket sentence « A later manual trigger gets the same effect as the carrier status\. »/);
+  const ev = r.world.events;
+  const merged = ev.findIndex((e) => e.ev === 'merge' && e.ticket === 'T1');
+  assert.ok(merged > ev.findIndex((e) => e.ev === 'review-record' && e.ticket === 'T1' && e.verdict === 'approve'), 'merged after its approve');
+  assert.ok(ev.some((e) => e.ev === 'point-order' && e.ticket === 'T1'), 'the implementer was ordered to check its option against the sentence');
+  assert.ok(!r.log.some((l) => /decided by the fixed rule/.test(l)), 'the loop decided nothing');
+  assert.equal(s.tickets.T1.reviews!.at(-1)!.choices!['1'], 'met', 'the approve answered the choice');
+  assert.equal(s.tickets.T1.reviews![0].choices, undefined, 'a changes-requested needs no verdict');
+});
+test('Rule 1 (dummy fleet): the fixed rule does NOT close a choice point — 2 orders and no new head: the STRICT reading is ordered once, the point stays OPEN, the ticket is never merged (parked at the stall bound)', async () => {
+  const home = tmp();
+  const r = await runDummyLoop({ home, scenario: load('narrowing-choice-strict'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
+  const s = readLoopState(home, 'narrowing-choice-strict')!;
+  assert.equal(s.openPoints![0].status, 'open', 'still open: no decision');
+  assert.ok(!r.world.events.some((e) => e.ev === 'merge'), 'never merged');
+  assert.equal(r.result.exit, 3);
+  assert.deepEqual(r.result.report.merged, []);
+  const orders = r.world.events.filter((e) => e.ev === 'point-order');
+  assert.ok(orders.length >= 3, `orders: ${orders.length}`);
+  assert.equal(orders.filter((e) => e.strict).length, 1, 'the strict reading once');
+  assert.equal(orders.at(-1)!.strict, true, 'and last');
+  assert.ok(r.log.some((l) => /STRICT reading ordered to /.test(l)));
+  assert.ok(!r.log.some((l) => /decided by the fixed rule/.test(l)));
+  assert.match(renderReport(r.result.report), /STILL OPEN/);
+});
+test('Rule 3 (dummy fleet): a MINOR finding with action "fix" puts the ticket BACK to its implementer (a corrections batch, then a fix read) — it is not a follow-up', async () => {
+  const home = tmp();
+  const r = await runDummyLoop({ home, scenario: load('minor-fix'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
+  assert.equal(r.result.exit, 0, r.world.events.filter((e) => e.ev === 'review-error').map((e) => String(e.error)).join('; '));
+  assert.deepEqual(r.world.events.filter((e) => e.ev === 'review-record' && e.ticket === 'T1').map((e) => e.verdict), ['changes-requested', 'approve']);
+  const batch = String(r.world.events.find((e) => e.ev === 'corrections-batch' && e.ticket === 'T1')?.text ?? '');
+  assert.match(batch, /F1 MINOR/);
+  assert.equal(readLoopState(home, 'minor-fix')!.tickets.T1.findings.F1.action, 'fix');
+});
+test('Rule 3 control (dummy fleet): the same MINOR with action "later" does not stop the merge — no batch, one review', async () => {
+  const r = await go('minor-later');
+  assert.equal(r.result.exit, 0);
+  assert.equal(r.world.events.filter((e) => e.ev === 'corrections-batch').length, 0);
+  assert.equal(r.world.events.filter((e) => e.ev === 'review-record').length, 1);
+});
+test('#701: every line of the log starts with its ISO time', async () => {
+  const r = await go('rts7');
+  assert.ok(r.log.length > 20);
+  for (const l of r.log) assert.match(l, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z \S/, l);
+});
+test('#701: a ticket that is not delivered this pass says why (no head / no PR / no approval yet / upstream not merged) — it is not silent', async () => {
+  const r = await go('rts7');
+  const why = r.log.filter((l) => /not delivered — /.test(l));
+  assert.ok(why.some((l) => /T\d: not delivered — no head yet \(status todo|started/.test(l)), why.slice(0, 3).join('\n'));
+  assert.ok(why.some((l) => /not delivered — no PR yet \(status started, head [0-9a-f]{12}\)/.test(l)), why.slice(0, 5).join('\n'));
+  assert.ok(why.some((l) => /not delivered — no recorded approval on [0-9a-f]{12} yet — /.test(l)), why.slice(0, 5).join('\n'));
+  const up = await go('upstream-moves');
+  assert.ok(up.log.some((l) => /T2: not delivered — waits for upstream T1 to merge first/.test(l)), 'an unmerged upstream is said');
+});
+test('#701: a wait is written when it starts and when it ends (a CI that runs)', async () => {
+  const r = await go('slow-ci');
+  const starts = r.log.filter((l) => /wait start: ci:/.test(l)), ends = r.log.filter((l) => /wait end: ci:/.test(l));
+  assert.ok(starts.length >= 1 && ends.length >= 1, `${starts.length} starts / ${ends.length} ends`);
+  assert.match(ends[0], /wait end: ci:\S+ after \d+ min \(since \d{4}-/);
+});
+test('#701: an agent\'s status / worker_done body is written to the log, truncated, with its sender and ticket (nothing is forwarded)', async () => {
+  const long = `nominated ${'x'.repeat(1000)}\nsecond line`;
+  const r = await runDummyLoop({ home: tmp(), scenario: load('rts7'), options: { stallMs: 30 * 60_000, maxPasses: 1500 }, wrap: (dm) => { let sent = false; return { ...dm, fleet: { ...dm.fleet, async mail() { if (!sent) { sent = true; dm.world.post('status', 'ws-long', 'T1', long); } return dm.fleet.mail(); } } }; } });
+  const lines = r.log.filter((l) => /mail #\d+ (status|worker_done) from /.test(l));
+  assert.ok(lines.some((l) => /mail #\d+ status from \S+ \(T1\): nominated /.test(l)), lines.slice(0, 3).join('\n'));
+  assert.ok(lines.some((l) => /mail #\d+ worker_done from \S+ \(T1\): recorded approve on /.test(l)), lines.slice(0, 3).join('\n'));
+  const cut = lines.find((l) => /from ws-long \(T1\)/.test(l))!;
+  assert.ok(cut, 'the long body is in the log');
+  assert.ok(cut.length < 400 && cut.endsWith('…') && !cut.includes('second line'), `truncated to one line: ${cut.length} chars`);
+});
+test('#701: every 10 passes one state line per active ticket — status, head, what it waits for, whose turn it is; `stateEvery: 0` writes none', async () => {
+  const r = await go('rts7');
+  const lines = r.log.filter((l) => /\[pass \d+\] state T\d: /.test(l));
+  assert.ok(lines.length > 0);
+  for (const l of lines) assert.match(l, /\[pass \d*0\] state T\d: status=\S+ head=\S+ — .+ — turn: .+/, l);
+  assert.ok(lines.some((l) => /turn: the reviewer /.test(l)) || lines.some((l) => /turn: the implementer /.test(l)), 'a named seat has the turn');
+  const none = await go('rts7', { stateEvery: 0 });
+  assert.equal(none.log.filter((l) => /\] state T\d: /.test(l)).length, 0);
+});

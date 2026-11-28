@@ -182,9 +182,9 @@ const mutants = [
   ["563 reference: the verifier variant leaks with verifier off \u2014 acceptance-tests register", "src/shared/verified-fanout-files.ts", "<!--sw verifier=on-->\\n1. **Register**", "<!--sw verifier=on|off-->\\n1. **Register**"],
   ["563 reference: the verifier variant leaks with verifier off \u2014 verifier-and-review head", "src/shared/verified-fanout-files.ts", "<!--sw verifier=on-->\\n# The verifier brief", "<!--sw verifier=on|off-->\\n# The verifier brief"],
   // ── #572 minorPolicy=demonstrated: every clause of the rule mutated (src/cli/fanout-demonstrated.test.ts + src/shared/fanout-demonstration.test.ts) ──
-  ["572 demonstrated: an accepted demonstration blocks nothing", S, "(policy !== 'spec' && policy !== 'demonstrated') || t.status", "policy !== 'spec' || t.status"],
-  ["572 demonstrated: a refused demonstration blocks too", S, "(policy === 'demonstrated' ? findingDemonstrated(f) : f.severity", "(policy === 'demonstrated' ? f.demonstration !== undefined : f.severity"],
-  ["572 demonstrated: only a MINOR blocks (the any-severity clause)", S, "(policy === 'demonstrated' ? findingDemonstrated(f) : f.severity", "(policy === 'demonstrated' ? f.severity === 'MINOR' && findingDemonstrated(f) : f.severity"],
+  ["572 demonstrated: an accepted demonstration blocks nothing", S, "(policy === 'demonstrated' ? findingDemonstrated(f) : policy === 'spec'", "(policy === 'demonstrated' ? false : policy === 'spec'"],
+  ["572 demonstrated: a refused demonstration blocks too", S, "(policy === 'demonstrated' ? findingDemonstrated(f) : policy === 'spec'", "(policy === 'demonstrated' ? f.demonstration !== undefined : policy === 'spec'"],
+  ["572 demonstrated: only a MINOR blocks (the any-severity clause)", S, "(policy === 'demonstrated' ? findingDemonstrated(f) : policy === 'spec'", "(policy === 'demonstrated' ? f.severity === 'MINOR' && findingDemonstrated(f) : policy === 'spec'"],
   ["572 demonstrated: a settled / decided finding still blocks", S, "holds(f) && !findingClosed(f))", "holds(f))"],
   ["572 demonstrated: a merged ticket still blocks", S, "|| t.status === 'merged' || t.mergedHead) return [];\n  const holds", "|| false) return [];\n  const holds"],
   ["572 demonstrated: findingDemonstrated ignores the verdict", S, "=> demonstrationAccepted(f.demonstration);", "=> f.demonstration !== undefined;"],
