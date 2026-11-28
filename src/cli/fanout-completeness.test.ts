@@ -19,6 +19,7 @@ import { renderConnectAsk } from '../shared/fanout-loop.ts';
 import { renderRunChoices } from '../shared/fanout-brief-common.ts';
 import { criteriaLines, quotesCriterion } from '../shared/fanout-criteria.ts';
 import { countsThrough } from '../shared/fanout-record.ts';
+import { PRESERVED_CRITERION } from '../shared/fanout-contracts.ts';
 
 const NOW = '2026-11-27T10:00:00.000Z';
 const A = 'a'.repeat(40);
@@ -199,26 +200,21 @@ test('rule 3: a choice that declared NO narrows — a finding that quotes an acc
   assert.equal(load(home2).tickets.T1.findings.F1.onChoice, 1, 'a Scope sentence is not a criterion line');
 });
 
-// ── Rule 1 — a choice that narrows its own ticket is an open point ───────────────────────────────────────────────
+// ── #708 rank 4 — a choice that narrows its ticket is an ANNOTATION: shown, answered, never blocking ──────────────
 const recRaw = (home: string, verdict: string, json: unknown, extra: string[] = []) =>
   runRecord(['T1', '--run', 'r1', '--head', A, '--verdict', verdict, '--json', '-', ...extra], depsOf(home, 'rev1', JSON.stringify(json)));
 const CRIT = { criteria: { '1': 'met', '2': 'met' } };
-test('Rule 1: `fanout choice --narrows` opens an open point about the choosing ticket (the choice + the sentence it narrows); no --narrows opens none; the ticket is held by it', async (t) => {
+test('rank 4: `fanout choice --narrows` opens NO open point (the ticket is not held); the review brief lists the narrowing choice and the verdict it wants', async (t) => {
   const home = mkHome(t); seed(home);
-  assert.equal(choose(home, 'impl1', 'T1', 'no narrowing', 'a').code, 0);
-  assert.equal(load(home).openPoints, undefined, 'a choice that declares no narrowing opens nothing');
   assert.equal(choose(home, 'impl1', 'T1', 'react to the event or the state?', 'the event', S1).code, 0);
-  const p = load(home).openPoints!;
-  assert.equal(p.length, 1);
-  assert.deepEqual([p[0].id, p[0].from, p[0].about, p[0].choice, p[0].status, p[0].aboutHead], [1, 'T1', 'T1', 2, 'open', null]);
-  assert.ok(p[0].text.includes(`narrows the ticket sentence « ${S1} »`) && p[0].text.includes('the event') && p[0].text.includes('react to the event or the state?'), p[0].text);
+  assert.equal(load(home).openPoints, undefined, 'no point: the annotation orders nothing and blocks nothing');
   const { openPointRefusal } = await import('../shared/fanout-open-point.ts');
-  assert.equal(openPointRefusal(load(home), 'T1')?.reason, 'open-point-unsettled', 'the ticket cannot merge while it is open');
-  const again = load(home); assert.equal(again.openPoints!.length, 1);
-  assert.match(reviewBrief(home), /## Choices of this ticket that narrow its text\n- choice 2 took « the event » and narrows « A later manual trigger[^\n]*\n[\s\S]*"choices":\{"2":"met\|<finding id>"\}/, 'the review brief lists the narrowing choice and the verdict it wants');
-  assert.match(reviewBrief(home), /point 1, choice 2 of this ticket/, 'and the point it can settle');
+  assert.equal(openPointRefusal(load(home), 'T1'), null, 'the ticket is free to merge');
+  assert.equal(load(home).choices![0].narrows, S1);
+  assert.match(reviewBrief(home), /## Choices of this ticket that narrow its text\n- choice 1 took « the event » and narrows « A later manual trigger[^\n]*\n[\s\S]*"choices":\{"1":"met\|<finding id>"\}/, 'the review brief lists the narrowing choice and the verdict it wants');
+  assert.doesNotMatch(reviewBrief(home), /Open points about this ticket|settles the choice's open point/, 'and no point to settle');
 });
-test('Rule 1 must-FAIL: an approve with no verdict for a narrowing choice is refused [choices-missing], nothing written — like a missing criterion; a changes-requested needs none', (t) => {
+test('rank 4 must-FAIL: an approve with no verdict for a narrowing choice is refused [choices-missing], nothing written — like a missing criterion; a changes-requested needs none', (t) => {
   const home = mkHome(t); seed(home);
   assert.equal(choose(home, 'impl1', 'T1', 'q', 'the event', S1).code, 0);
   const before = fs.readFileSync(stateFile(home, 'r1'), 'utf8');
@@ -234,26 +230,23 @@ test('Rule 1 must-FAIL: an approve with no verdict for a narrowing choice is ref
   const cr = recRaw(home, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: 'the manual trigger has no effect', action: 'fix' } } });
   assert.equal(cr.code, 0, cr.stderr);
 });
-test('Rule 1: `met` on an approve settles the choice\'s point (addressed, by the reviewer) and frees the ticket; a finding id on an approve leaves it OPEN', async (t) => {
-  const { openPointRefusal } = await import('../shared/fanout-open-point.ts');
+test('rank 4: an approve answering the choice `met` records it and merges free; a finding id on an approve is the finding\'s own severity (a MINOR later does not hold) — no point either way', (t) => {
   const home = mkHome(t); seed(home);
   assert.equal(choose(home, 'impl1', 'T1', 'q', 'the event', S1).code, 0);
   const kept = recRaw(home, 'approve', { ...CRIT, choices: { '1': 'F1' }, findings: { F1: { severity: 'MINOR', evidence: 'argued', text: 'the manual trigger gets no effect', action: 'later' } } });
   assert.equal(kept.code, 0, kept.stderr);
-  assert.equal(load(home).openPoints![0].status, 'open', 'the reviewer says the choice cuts the sentence: the point stays open');
-  assert.equal(openPointRefusal(load(home), 'T1')?.reason, 'open-point-unsettled');
+  assert.equal(load(home).openPoints, undefined);
+  assert.deepEqual(load(home).tickets.T1.reviews![0].choices, { '1': 'F1' });
   const home2 = mkHome(t); seed(home2);
   assert.equal(choose(home2, 'impl1', 'T1', 'q', 'the event', S1).code, 0);
   const ok = recRaw(home2, 'approve', { ...CRIT, choices: { '1': 'met' } });
   assert.equal(ok.code, 0, ok.stderr);
-  const st = load(home2);
-  assert.deepEqual([st.openPoints![0].status, st.openPoints![0].settled?.how, st.openPoints![0].settled?.by, st.openPoints![0].settled?.ticket, st.openPoints![0].settled?.head], ['settled', 'addressed', 'rev1', 'T1', A]);
-  assert.deepEqual(st.tickets.T1.reviews![0].choices, { '1': 'met' });
-  assert.equal(openPointRefusal(st, 'T1'), null, 'the ticket is free');
+  assert.deepEqual(load(home2).tickets.T1.reviews![0].choices, { '1': 'met' });
+  assert.equal(load(home2).openPoints, undefined);
   const home3 = mkHome(t); seed(home3);
   assert.equal(choose(home3, 'impl1', 'T1', 'q', 'the event', S1).code, 0);
-  assert.equal(recRaw(home3, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: 'x', action: 'fix' } }, choices: { '1': 'met' } }).code, 0);
-  assert.equal(load(home3).openPoints![0].status, 'open', 'a `met` on a changes-requested settles nothing');
+  const blocked = recRaw(home3, 'approve', { ...CRIT, choices: { '1': 'F1' }, findings: { F1: { severity: 'MAJOR', evidence: 'measured', text: 'src/a.ts:3 the manual trigger gets no effect', action: 'fix' } } });
+  assert.equal(blocked.code, 2); assert.match(blocked.stderr, /^\[approve-open-finding\]/, 'a finding that says the choice cuts the sentence blocks by its own severity');
 });
 
 // ── Rule 3 — a finding says fix or later ─────────────────────────────────────────────────────────────────────────
@@ -269,7 +262,7 @@ test('Rule 3 must-FAIL: a finding with no `action` (or a bad one) is refused [fi
 });
 test('Rule 3: a MINOR with action "fix" holds the approve and justifies changes-requested (it goes back to its implementer, minorPolicy or not); "later" does neither', async (t) => {
   const home = mkHome(t); seed(home);
-  const fixMinor = { findings: { F1: { severity: 'MINOR', evidence: 'argued', text: 'the watermark skips a late commit', action: 'fix' } } };
+  const fixMinor = { findings: { F1: { severity: 'MINOR', evidence: 'argued', text: 'src/job/digest.ts:51 the watermark skips a late commit', action: 'fix' } } };
   const ap = recRaw(home, 'approve', { ...CRIT, ...fixMinor });
   assert.equal(ap.code, 2); assert.match(ap.stderr, /^\[approve-open-finding\].*F1 MINOR/);
   const cr = recRaw(home, 'changes-requested', fixMinor);
@@ -285,3 +278,109 @@ test('Rule 3: a MINOR with action "fix" holds the approve and justifies changes-
   assert.equal(recRaw(home2, 'changes-requested', later).code, 2, 'a "later" MINOR is no reason to send the ticket back');
   assert.equal(recRaw(home2, 'approve', { ...CRIT, ...later }).code, 0);
 });
+
+// ── #708 rank 5 — a `fix` needs ground: `measured`, or a cited file:line; else it is recorded `later` and the output says so ──
+test('rank 5: `unfoundedFixes` — an argued `fix` with no file:line is unfounded; measured, a cited file:line, `later` and a process finding are not', async () => {
+  const { unfoundedFixes } = await import('../shared/fanout-record.ts');
+  const f = (o: Record<string, unknown>) => ({ severity: 'MINOR', evidence: 'argued', text: 'the mark reads the whole history', action: 'fix', ...o });
+  assert.deepEqual(unfoundedFixes({ A: f({}), B: f({ evidence: 'measured' }), C: f({ text: 'src/a/b.ts:42 reads the whole history' }), D: f({ action: 'later' }), E: f({ kind: 'process' }), G: f({ text: 'see readAftershipTracking.ts:61-63' }), H: f({ text: 'the 12:30 job runs twice' }), I: f({ text: 'not verified against the docs, version 2:1' }) }), ['A', 'H', 'I'], 'a clock time or a ratio is no file:line');
+});
+test('rank 5: an argued `fix` with no file:line is recorded as `later` — exit 0, a note names it; the ticket is NOT sent back for a MINOR; measured or cited stays `fix`', async (t) => {
+  const home = mkHome(t); seed(home);
+  const body = { findings: { F1: { severity: 'MINOR', evidence: 'argued', text: 'the mark reads the whole history (not verified: the docs gave 403)', action: 'fix' }, F2: { severity: 'MINOR', evidence: 'measured', text: 'the mark reads the whole history', action: 'fix', report: { input: 'a stale fault then a refusal', happens: 'the mark is set', where: 'src/x.ts:61', proof: 'ran it' } }, F3: { severity: 'MAJOR', evidence: 'argued', text: 'src/x.ts:61 reads every checkpoint', action: 'fix' } } };
+  const r = recRaw(home, 'changes-requested', body);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stderr, /note: F1 is recorded as "later", not "fix" \(#708\)/);
+  assert.doesNotMatch(r.stderr, /note: F[23] is recorded/);
+  const st = load(home);
+  assert.deepEqual([st.tickets.T1.findings.F1.action, st.tickets.T1.findings.F2.action, st.tickets.T1.findings.F3.action], ['later', 'fix', 'fix']);
+  const { mustFixOf } = await import('../shared/fanout-loop-corrections.ts');
+  assert.deepEqual(mustFixOf(st, 'T1', { n: 1 }).fix.sort(), ['F2', 'F3'], 'F1 is not sent back');
+  const home2 = mkHome(t); seed(home2);
+  const only = recRaw(home2, 'changes-requested', { findings: { F1: body.findings.F1 } });
+  assert.equal(only.code, 2); assert.match(only.stderr, /^\[changes-no-finding\]/, 'a downgraded MINOR is no reason to send the ticket back');
+});
+
+// ── #708 R-A — the owner's "as today" criteria reach the consumer's review ───────────────────────────────────────
+const OWNER_TEXT = 'Move the device to the supplier RMA.\n\n## Acceptance criteria\n- [ ] A parcel in the state has its device in rma.\n- [ ] A MON, BEA or ENV parcel is not touched, as today.\n- [ ] A non-B2B order stays unchanged.\n- [ ] The admin page shows the RMA.\n';
+/** T2 owns contract c1 and T1 (the ticket with a reviewer) consumes it. `trigger`/`scope` land in the contract as the plan would write them. */
+function seedContract(home: string, o: { read?: string; scope?: string; ownerText?: string } = {}): void {
+  let s = load(home);
+  s = applyTicketPatch(s, 'T2', { spec: 'spec/T2.md' }, NOW, { specText: o.ownerText ?? OWNER_TEXT });
+  writeStateAtomic(stateFile(home, 'r1'), { ...s, contracts: [{ id: 'c1', owner: 'T2', must: 'a parcel in the state has its device in rma', consumers: ['T1'], trigger: { kind: 'state', name: 'parcels.state = returned_to_sender', ...(o.read ? { read: o.read } : {}) }, ...(o.scope ? { scope: o.scope } : {}) }] });
+}
+const CK = { criteria: { '1': 'met', '2': 'met' }, contracts: { c1: 'met' }, contractEvidence: { c1: 'src/h.ts:20' } };
+test('R-A: the consumer\'s review brief lists the OWNER\'s preserved-behaviour criteria (as today / unchanged / still), with their key and the verdict wanted; the owner\'s own brief, and a run with no contract, list none', (t) => {
+  const home = mkHome(t); seed(home); seedContract(home);
+  const b = reviewBrief(home);
+  assert.match(b, /## Owner criteria this ticket must not break[^\n]*\n- T2#2\. A MON, BEA or ENV parcel is not touched, as today\.\n- T2#3\. A non-B2B order stays unchanged\.\n/);
+  assert.doesNotMatch(b, /T2#1\.|T2#4\./, 'only the criteria that state preserved behaviour');
+  assert.match(b, /"ownerCriteria":\{"T2#2":"met\|unmet","T2#3":"met\|unmet"\}[^\n]*integrated one/);
+  assert.match(b, /,"ownerCriteria":\{"<owner>#<n>":"met\|unmet",…\}/, 'and the record json line');
+  assert.match(renderImplementerBrief({ state: load(home), ticket: 'T1' }), /## Behaviour an owner ticket keeps[^\n]*\n- T2#2\. A MON, BEA or ENV parcel is not touched, as today\.\n- T2#3\./);
+  assert.doesNotMatch(renderImplementerBrief({ state: load(home), ticket: 'T2' }), /Behaviour an owner ticket keeps/);
+  const own = renderBriefOf(load(home), 'T2', { kind: 'spawn', head: A, base: null }).text;
+  assert.doesNotMatch(own, /Owner criteria/, 'the OWNER answers its own criteria as criteria');
+  const home2 = mkHome(t); seed(home2);
+  assert.doesNotMatch(reviewBrief(home2), /Owner criteria/);
+  const P = PRESERVED_CRITERION;
+  for (const yes of ['Stays as it does today', 'A MON parcel is unchanged', 'the line is still empty', "L'ENV n'est pas touché", "comme aujourd'hui", 'AS TODAY']) assert.ok(P.test(yes), yes);
+  for (const no of ['Installs the package', 'a stillborn parcel', 'The admin sees the line', 'changed by the admin']) assert.ok(!P.test(no), no);
+});
+test('R-A must-FAIL: a consumer\'s approve with no answer for an owner criterion is refused [owner-criteria-missing] naming it; an unknown key is refused; `unmet` is a BLOCKING finding; all `met` is recorded', (t) => {
+  const home = mkHome(t); seed(home); seedContract(home);
+  const before = fs.readFileSync(stateFile(home, 'r1'), 'utf8');
+  const none = recRaw(home, 'approve', { ...CK });
+  assert.equal(none.code, 2); assert.match(none.stderr, /^\[owner-criteria-missing\] approve without an answer for owner criterion T2#2, T2#3:.*"ownerCriteria":\{"T2#2":"met\|unmet","T2#3":"met\|unmet"\}/);
+  assert.equal(fs.readFileSync(stateFile(home, 'r1'), 'utf8'), before, 'nothing written');
+  const half = recRaw(home, 'approve', { ...CK, ownerCriteria: { 'T2#2': 'met' } });
+  assert.equal(half.code, 2); assert.match(half.stderr, /^\[owner-criteria-missing\].*T2#3/);
+  const unk = recRaw(home, 'approve', { ...CK, ownerCriteria: { 'T2#2': 'met', 'T2#3': 'met', 'T2#1': 'met' } });
+  assert.equal(unk.code, 2); assert.match(unk.stderr, /^\[owner-criteria-unknown\].*T2#1/);
+  const um = recRaw(home, 'approve', { ...CK, ownerCriteria: { 'T2#2': 'unmet', 'T2#3': 'met' } });
+  assert.equal(um.code, 2); assert.match(um.stderr, /^\[approve-open-finding\].*kept-T2#2 BLOCKING/, 'unmet = a BLOCKING finding: no approve');
+  const cr = recRaw(home, 'changes-requested', { ...CK, ownerCriteria: { 'T2#2': 'unmet', 'T2#3': 'met' } });
+  assert.equal(cr.code, 0, cr.stderr);
+  const st = load(home);
+  assert.deepEqual([st.tickets.T1.findings['kept-T2#2'].severity, st.tickets.T1.findings['kept-T2#2'].action], ['BLOCKING', 'fix']);
+  assert.match(st.tickets.T1.findings['kept-T2#2'].text!, /T2's criterion 2 \(behaviour it keeps\) is unmet on this head, the integrated one: A MON, BEA or ENV parcel is not touched, as today\./);
+  const home2 = mkHome(t); seed(home2); seedContract(home2);
+  const ok = recRaw(home2, 'approve', { ...CK, ownerCriteria: { 'T2#2': 'met', 'T2#3': 'met' } });
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.deepEqual(load(home2).tickets.T1.reviews![0].ownerCriteria, { 'T2#2': 'met', 'T2#3': 'met' });
+  const home3 = mkHome(t); seed(home3); seedContract(home3, { ownerText: 'Move the device.\n\n## Acceptance criteria\n- [ ] The RMA is created.\n' });
+  assert.equal(recRaw(home3, 'approve', { ...CK }).code, 0, 'an owner with no preserved-behaviour criterion asks nothing more');
+});
+
+// ── #708 R-B — a contract that names what the consumer must READ ────────────────────────────────────────────────
+const HANDLER = ['import { OnIntegrationEvent } from "x";', '', '@Injectable()', 'export class MoveDevice {', '  @OnIntegrationEvent(ParcelReturnedToSender)', '  async handle(e) {', '    // the event also fires for a parcel with no state', '    await this.move(e.parcelId);', '  }', '', '  async other(parcel) {', '    if (parcel.state !== ParcelState.ReturnedToSender) return;', '    await this.draft(parcel);', '  }', '}'].join('\n');
+const runnerFor = (files: Record<string, string>): Runner => (_c, args) => (args[0] === 'show' ? (files[args[1].split(':')[1]] !== undefined ? { code: 0, stdout: files[args[1].split(':')[1]], stderr: '' } : { code: 128, stdout: '', stderr: 'fatal: path does not exist' }) : { code: 1, stdout: '', stderr: 'offline' });
+const recRead = (home: string, evidence: string, files: Record<string, string> = { 'src/h.ts': HANDLER }) => runRecord(['T1', '--run', 'r1', '--head', A, '--verdict', 'approve', '--json', '-'], { ...depsOf(home, 'rev1', JSON.stringify({ ...CRIT, contracts: { c1: 'met' }, contractEvidence: { c1: evidence }, ownerCriteria: { 'T2#2': 'met', 'T2#3': 'met' } })), runner: runnerFor(files) });
+test('R-B: a consumer\'s `met` whose cited line (±3, `git show <head>:<file>`) does not match `trigger.read` is refused [contracts-evidence-read]; a line that reads it is accepted; no `read` = accepted as before', (t) => {
+  const READ = 'ParcelState\\.ReturnedToSender';
+  const home = mkHome(t); seed(home); seedContract(home, { read: READ });
+  const before = fs.readFileSync(stateFile(home, 'r1'), 'utf8');
+  const ev = recRead(home, 'src/h.ts:5 the handler subscribes');
+  assert.equal(ev.code, 2); assert.match(ev.stderr, /^\[contracts-evidence-read\] contract c1:.*\(trigger\.read \/ParcelState\\\.ReturnedToSender\/\): src\/h\.ts:5 \(±3 lines\) does not match/);
+  assert.equal(fs.readFileSync(stateFile(home, 'r1'), 'utf8'), before, 'nothing written');
+  assert.equal(recRead(home, 'src/h.ts:12 the guard').code, 0, 'line 12 reads the state');
+  const home2 = mkHome(t); seed(home2); seedContract(home2, { read: READ });
+  assert.equal(recRead(home2, 'src/h.ts:9').code, 0, '±3 lines: line 9 is within 3 of line 12');
+  const home3 = mkHome(t); seed(home3); seedContract(home3, { read: READ });
+  assert.match(recRead(home3, 'src/h.ts:8').stderr, /^\[contracts-evidence-read\]/, '4 lines away is out');
+  assert.match(recRead(home3, 'the handler').stderr, /^\[contracts-evidence-read\].*cite the line as <file:line>/);
+  assert.match(recRead(home3, 'src/gone.ts:3').stderr, /^\[contracts-evidence-read\].*src\/gone\.ts could not be read on the head/);
+  const home4 = mkHome(t); seed(home4); seedContract(home4);
+  assert.equal(recRead(home4, 'src/h.ts:5 the handler subscribes').code, 0, 'no trigger.read: the evidence is accepted as it was');
+});
+test('R-B: `scope` and `trigger.read` are stored, shown in every brief of the contract (owner, consumer, reviewer) and valid regexps only', (t) => {
+  const home = mkHome(t); seed(home); seedContract(home, { read: 'ParcelState\\.ReturnedToSender', scope: 'stock/supplier parcels of a B2B order, not MON/BEA/ENV' });
+  const b = reviewBrief(home);
+  assert.match(b, /- c1: T2 MUST — .*\(consumers: T1\) — scope: stock\/supplier parcels of a B2B order, not MON\/BEA\/ENV — trigger: state parcels\.state = returned_to_sender \(a consumer's code must read it: \/ParcelState\\\.ReturnedToSender\/\)/);
+  assert.match(b, /the cited line ±3 must match it or the record is refused/);
+  assert.match(renderImplementerBrief({ state: load(home), ticket: 'T1' }), /scope: stock\/supplier parcels/);
+  assert.match(renderImplementerBrief({ state: load(home), ticket: 'T2' }), /scope: stock\/supplier parcels/);
+  const s = load(home);
+  assert.throws(() => writeAndRead(home, { ...s, contracts: [{ ...s.contracts![0], trigger: { kind: 'state', name: 'x', read: '(' } }] }), /trigger\.read is not a valid regular expression/);
+});
+function writeAndRead(home: string, s: FanoutState): FanoutState { writeStateAtomic(stateFile(home, 'r1'), s); return load(home); }

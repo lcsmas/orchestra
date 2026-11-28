@@ -98,7 +98,7 @@ function run(timeout = 180_000) { // a mutant that runs away (an infinite loop) 
   return { pass: n('pass'), fail: n('fail'), skipped: n('skipped'), tests: n('tests') };
 }
 const BR = 'src/shared/fanout-implementer-brief.ts', ST = 'src/shared/fanout-start.ts';
-const OP = 'src/shared/fanout-open-point.ts', RC = 'src/shared/fanout-record.ts', PLN = 'src/shared/fanout-plan.ts', PLB = 'src/shared/fanout-plan-brief.ts';
+const OP = 'src/shared/fanout-open-point.ts', RC = 'src/shared/fanout-record.ts', CT = 'src/shared/fanout-contracts.ts', RV = 'src/shared/fanout-review.ts', CR = 'src/cli/fanout-record.ts', PLN = 'src/shared/fanout-plan.ts', PLB = 'src/shared/fanout-plan-brief.ts';
 const PA = 'src/shared/fanout-loop-pause.ts', AE = 'src/shared/agent-events.ts', LF = 'src/shared/fanout-loop-live-fleet.ts';
 const I = 'src/shared/fanout-loop-idle.ts', P = 'src/shared/fanout-loop-points.ts';
 const L = 'src/shared/fanout-loop.ts', J = 'src/shared/fanout-loop-judge.ts', S = 'src/shared/fanout-state.ts', DM = 'src/shared/fanout-loop-dummy.ts';
@@ -218,16 +218,36 @@ const mutants = [
   ['host pause: the pool\'s 429 reset hint is dropped (the auto-Reprise has no timer)', [[AE, "const poolResetS = poolResetSeconds(msg.result);", "const poolResetS: number | null = null;"]]],
   ['connect fix 2: a silent reviewer feeds the stall clock for ever (the wake outcome counts as progress)', [[L, "else if (o.action === 'reviewer-woken') ctx.note(", "else if (o.action === 'reviewer-woken') ctx.did("]]],
   // Rule 1 / Rule 2 / Rule 3 / #701 (the boucle's defects of host-2 attempt 7)
-  ["Rule 1: a choice that narrows its ticket opens no point", [[RC, "  if (a.narrows === undefined) return next;\n", "  return next;\n"]]],
-  ["Rule 1: an approve needs no verdict for a narrowing choice", [[RC, "if (narrowing.length && a.verdict === 'approve') {", "if (false as boolean) {"]]],
-  ["Rule 1: `met` on an approve settles nothing (the point stays open, the ticket never merges)", [[RC, "const metPoints = a.verdict === 'approve' ? ", "const metPoints = (false as boolean) ? "]]],
-  ["Rule 1: the loop's fixed rule closes a choice point (decided, not kept open)", [[P, "      if (p.choice === undefined) return decide(why);\n", "      return decide(why);\n"]]],
-  ["Rule 1: the strict reading of a choice point is never ordered", [[P, "      return send(Math.max(2, o!.n), o!.total + 1, true);", "      return;"]]],
-  ["Rule 1: the strict reading is ordered again at every pass (#704: the same-head wait is gone)", [[P, "if (p.choice !== undefined && o.strict) {", "if (false as boolean) {"]]],
-  ["Rule 1: a choice point is ordered like a point between tickets (no choice wording)", [[OP, "  if (p.choice !== undefined) {\n    return [\n      `OPEN POINT ${p.id} — choice", "  if (false as boolean) {\n    return [\n      `OPEN POINT ${p.id} — choice"]]],
+  // #708 (fix round 2 after attempt 8): rank 4 (`--narrows` is an annotation), R-A (owner criteria), R-B (scope + trigger.read), rank 5 (a `fix` needs ground)
+  ["#708 rank 4: a choice that narrows its ticket opens a blocking point again", [[RC, "  return recordChoice(state, { ticket: ticketId, question: a.question, rule: 'reversible-default', answer: a.taken, ...(a.narrows !== undefined ? { narrows: a.narrows } : {}) }, a.now); // rank 4", "  const n0 = recordChoice(state, { ticket: ticketId, question: a.question, rule: 'reversible-default', answer: a.taken, ...(a.narrows !== undefined ? { narrows: a.narrows } : {}) }, a.now); // rank 4\n  return a.narrows === undefined ? n0 : { ...n0, openPoints: [{ id: 1, from: ticketId, about: ticketId, text: 'x', at: a.now, status: 'open' as const, aboutHead: null, aboutTree: null }] };"]]],
+  ["#708 rank 4: an approve needs no verdict for a narrowing choice", [[RC, "if (narrowing.length && a.verdict === 'approve') {", "if (false as boolean) {"]]],
+  ["#708 rank 4: the loop's fixed rule no longer closes a point nobody addressed", [[P, "    decide(`${o.n} orders to ${impl} and ${p.about} has no new head`);", "    return;"]]],
+  ["#708 rank 4: an order to an implementer demands the sentence as written again", [[OP, "    `Address it in code on your branch, push, then send a status.", "    `STRICT READING: implement the sentence as written. Address it in code on your branch, push, then send a status."]]],
+  ["#708 R-A: the owner's preserved-behaviour criteria are not in the consumer's brief", [[RV, "    ownerCriteria: ownerCriteriaOf(state, ticket),", "    ownerCriteria: [],"]]],
+  ["#708 R-A: every owner criterion is a preserved one (the regexp matches anything)", [[CT, "export const PRESERVED_CRITERION = /\\b(?:as today", "export const PRESERVED_CRITERION = /(?:.)|\\b(?:as today"]]],
+  ["#708 R-A: the OWNER's own brief lists owner criteria too", [[CT, "    if (role !== 'consumer' || !state.tickets[c.owner]) continue;", "    if (!state.tickets[c.owner]) continue;"]]],
+  ["#708 R-A: an approve needs no answer for an owner criterion", [[RC, "  if (kept.length && a.verdict === 'approve') {", "  if (false as boolean) {"]]],
+  ["#708 R-A: an `unmet` owner criterion is not recorded as a finding", [[RC, "  for (const [k, v] of Object.entries(oAnswers)) {\n    if (v !== 'unmet') continue;", "  for (const [k, v] of Object.entries(oAnswers)) {\n    if (v !== 'unmet' || (true as boolean)) continue;"]]],
+  ["#708 R-A: an answer for a criterion that is not in the brief is accepted", [[RC, "if (!kept.some((x) => x.key === k)) recordRefuse('owner-criteria-unknown'", "if (false as boolean) recordRefuse('owner-criteria-unknown'"]]],
+  ["#708 R-B: the evidence of a contract with trigger.read is not checked", [[RC, "    if (gap) recordRefuse('contracts-evidence-read'", "    if (false as boolean) recordRefuse('contracts-evidence-read'"]]],
+  ["#708 R-B: only the cited line is read (no ±3)", [[CT, "Math.max(0, cite.from - 1 - 3), Math.min(lines.length, cite.to + 3)", "Math.max(0, cite.from - 1), Math.min(lines.length, cite.to)"]]],
+  ["#708 R-B: five lines either side are read (not ±3)", [[CT, "Math.max(0, cite.from - 1 - 3), Math.min(lines.length, cite.to + 3)", "Math.max(0, cite.from - 1 - 5), Math.min(lines.length, cite.to + 5)"]]],
+  ["#708 R-B: a file that cannot be read on the head is accepted", [[CT, "  if (text === null) return `${cite.path} could not be read on the head (not fetched, or not a file there)`;", "  if (text === null) return null;"]]],
+  ["#708 R-B: evidence with no file:line is accepted", [[CT, "  if (!cite) return `cite the line as <file:line> (got “${evidence.slice(0, 80)}”)`;", "  if (!cite) return null;"]]],
+  ["#708 R-B: the CLI reads no file (every evidence is unreadable)", [[CR, "texts.set(c.path, fileTextOnHead(deps.runner, head, c.path, deps.cwd));", "texts.set(c.path, null);"]]],
+  ["#708 R-B: an invalid trigger.read regexp is accepted by the plan", [[PLN, "try { new RegExp(raw.read as string); } catch { ok = false; }", "try { new RegExp(raw.read as string); } catch { /* accepted */ }"]]],
+  ["#708 R-B: the trigger (and its read) is not part of the plan hash", [[PLN, "consumers: c.consumers, trigger: c.trigger, ...(c.scope", "consumers: c.consumers, ...(c.scope"]]],
+  ["#708 R-B: the scope is not part of the plan hash", [[PLN, "trigger: c.trigger, ...(c.scope !== undefined ? { scope: c.scope } : {}) }))", "trigger: c.trigger }))"]]],
+  ["#708 R-B: the scope is not copied from the plan into the state", [[PLN, "...(c.scope !== undefined ? { scope: c.scope } : {}) })), updatedAt: now };", "})), updatedAt: now };"]]],
+  ["#708 R-B: the scope is not shown in the briefs of a contract", [[CT, "${c.scope ? ` — scope: ${c.scope}` : ''}", "${''}"]]],
+  ["#708 R-B: the plan brief does not ask for scope and trigger.read", [[PLB, "ALSO give `scope`", "ALSO give nothing: `scope`"]]],
+  ["#708 rank 5: an argued `fix` with no file:line stays `fix`", [[RC, "  for (const id of unfoundedFixes(a.input.findings)) fin[id] =", "  for (const id of [] as string[]) fin[id] ="]]],
+  ["#708 rank 5: a measured finding is downgraded to `later` too", [[RC, "f.action === 'fix' && f.evidence !== 'measured' && f.kind", "f.action === 'fix' && f.kind"]]],
+  ["#708 rank 5: a cited file:line does not ground a `fix`", [[RC, "&& !FILE_LINE.test(String(f.text ?? ''))", "&& true"]]],
+  ["#708 rank 5: a process finding is downgraded to `later` too", [[RC, "f.evidence !== 'measured' && f.kind !== 'process' &&", "f.evidence !== 'measured' &&"]]],
+  ["#708 rank 5: the output does not say a fix was recorded as `later`", [[CR, "const later = unfoundedFixes(input.findings).map(", "const later = [].concat(...[unfoundedFixes(input.findings)].map(() => [])).map("]]],
   ["Rule 2: a contract with no trigger is accepted", [[PLN, "  if (raw === undefined || raw === null) { reasons.push(", "  if (raw === undefined || raw === null) { return { kind: 'state', name: 'x' }; reasons.push("]]],
   ["Rule 2: an event trigger with no emitters is accepted", [[PLN, "if (!Array.isArray(em) || em.length === 0) {", "if (!Array.isArray(em)) return { kind: 'event', name, emitters: [] };\n  if (false as boolean) {"]]],
-  ["Rule 2: the trigger is not part of the plan hash", [[PLN, "consumers: c.consumers, trigger: c.trigger }))", "consumers: c.consumers }))"]]],
   ["Rule 2: the plan brief does not prefer a state trigger", [[PLB, "PREFER a state (", "a state ("]]],
   ["Rule 3: a finding with no action is accepted", [[RC, "      if (rec.action !== 'fix' && rec.action !== 'later') recordRefuse(", "      if (false as boolean) recordRefuse("]]],
   ["Rule 3: a MINOR with action fix does not hold (no corrections, no refused approve)", [[S, "const holds = (f: FindingRecord): boolean => (f.action === 'fix' && f.severity === 'MINOR') || (", "const holds = (f: FindingRecord): boolean => (false as boolean) || ("]]],

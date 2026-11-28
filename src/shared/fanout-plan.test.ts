@@ -3,7 +3,7 @@
 import { renderContracts } from './fanout-contracts.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAN_REASON_CODES, PlanError, applyPlan, checkPlan, interfaceEntries, isWhere, interfaceNames, isExactName, parsePlan, resolveDependencyPair, planHash, validatePlan, type Plan, type PlanContract, type PlanReasonCode } from './fanout-plan.ts';
+import { PLAN_REASON_CODES, PlanError, applyPlan, checkPlan, interfaceEntries, isWhere, interfaceNames, isExactName, parsePlan, resolveDependencyPair, planHash, validatePlan, type Plan, type PlanContract, type PlanReason, type PlanReasonCode } from './fanout-plan.ts';
 import { planAgentName, renderPlanBrief } from './fanout-plan-brief.ts';
 import { roleOfName } from './fleet-roles.ts';
 import { SeatRefusal, addDecision, newState, parseState, planMissing, readyTickets, setSwitches, type FanoutState } from './fanout-state.ts';
@@ -211,7 +211,7 @@ test('#680: applyPlan records the contracts in the state (strict reader round-tr
 
 test('#680: the plan brief asks for one contract per sentence that names another ticket\'s behaviour, from a fixed text', () => {
   const b = renderPlanBrief(['A', 'B'], { run: 'r1' });
-  assert.match(b, /"contracts": \[ \{ "id": "<short id>", "owner": "<ticket>", "must": "<the behaviour, one sentence>", "consumers": \["<ticket>"\], "trigger": \{ "kind": "state\|event", "name": "<name>", "emitters": \["<path>:<line>"\] \} \} \]/);
+  assert.match(b, /"contracts": \[ \{ "id": "<short id>", "owner": "<ticket>", "must": "<the behaviour, one sentence>", "consumers": \["<ticket>"\], "trigger": \{ "kind": "state\|event", "name": "<name>", "emitters": \["<path>:<line>"\], "read": "<regexp>" \}, "scope": "<which entities>" \} \]/);
   assert.match(b, /write ONE contract for every sentence of a ticket that names ANOTHER ticket's behaviour/);
   assert.equal(renderPlanBrief(['A', 'B'], { run: 'r1' }), b, 'deterministic');
 });
@@ -512,4 +512,34 @@ test('Rule 2 must-pass: a state trigger, or an event listing its emitters (file:
   assert.throws(() => parseState({ ...JSON.parse(JSON.stringify(applied)), contracts: [{ ...applied.contracts![0], trigger: { kind: 'event', name: 'E', emitters: ['nope'] } }] }), /emitters/);
   const old = JSON.parse(JSON.stringify(applied)); delete old.contracts[0].trigger;
   assert.equal(parseState(old).contracts![0].trigger, undefined, 'a state written before Rule 2 loads as it was');
+});
+
+// ── #708 R-B — a contract may carry `scope` and `trigger.read` ──────────────────────────────────────────────────
+test('R-B must-pass: `scope` and `trigger.read` are accepted, hashed, copied into the state, shown in the contracts brief and the plan brief asks for both; a plan without them is what it was', () => {
+  const plain = withContract({ trigger: { kind: 'state', name: 'parcels.state = returned_to_sender' } });
+  const full = withContract({ trigger: { kind: 'state', name: 'parcels.state = returned_to_sender', read: 'ParcelState\\.ReturnedToSender' }, scope: 'stock/supplier parcels of a B2B order, not MON/BEA/ENV' });
+  assert.equal(validatePlan(full, ids).ok, true);
+  assert.notEqual(planHash(full), planHash(plain), 'scope + read are part of the plan hash');
+  assert.notEqual(planHash(full), planHash(withContract({ trigger: full.contracts![0].trigger })), 'the scope alone changes the hash');
+  assert.notEqual(planHash(full), planHash(withContract({ trigger: { kind: 'state', name: 'parcels.state = returned_to_sender' }, scope: full.contracts![0].scope })), 'the read alone changes the hash');
+  const applied = applyPlan(seatState(), full, NOW);
+  assert.equal(applied.contracts![0].scope, full.contracts![0].scope);
+  assert.equal(applied.contracts![0].trigger!.read, 'ParcelState\\.ReturnedToSender');
+  assert.deepEqual(parseState(JSON.parse(JSON.stringify(applied))).contracts, applied.contracts, 'strict reader round-trip');
+  assert.match(renderContracts(applied, 'B'), /scope: stock\/supplier parcels of a B2B order, not MON\/BEA\/ENV — trigger: state parcels\.state = returned_to_sender \(a consumer's code must read it: \/ParcelState\\\.ReturnedToSender\/\)/);
+  assert.equal(applyPlan(seatState(), plain, NOW).contracts![0].scope, undefined);
+  assert.doesNotMatch(renderContracts(applyPlan(seatState(), plain, NOW), 'B'), /scope:|must read it/);
+  assert.match(renderPlanBrief(['A', 'B'], { run: 'r1' }), /ALSO give `scope` \(the entities it covers[^\n]*\) and `trigger\.read` \(a regexp the consumer's code must contain/);
+});
+test('R-B must-fail: a `trigger.read` that is not a valid regexp / is blank / too long, or a `scope` that is blank or not one printable line, is refused naming the contract', () => {
+  const bad = (c: Partial<PlanContract>): PlanReason[] => validatePlan(withContract(c), ids).reasons;
+  const r1 = bad({ trigger: { kind: 'state', name: 'x.state', read: '(' } });
+  assert.deepEqual(r1.map((r) => r.code), ['plan-contract-no-trigger']); assert.match(r1[0].detail, /contract c1: trigger\.read must be a valid regular expression/);
+  assert.deepEqual(bad({ trigger: { kind: 'state', name: 'x.state', read: '  ' } }).map((r) => r.code), ['plan-contract-no-trigger']);
+  assert.deepEqual(bad({ trigger: { kind: 'state', name: 'x.state', read: 'a'.repeat(201) } }).map((r) => r.code), ['plan-contract-no-trigger']);
+  assert.deepEqual(bad({ scope: '   ' }).map((r) => r.code), ['plan-free-text']);
+  assert.deepEqual(bad({ scope: 'two\nlines' }).map((r) => r.code), ['plan-free-text']);
+  assert.deepEqual(bad({ scope: 'x'.repeat(601) }).map((r) => r.code), ['plan-free-text']);
+  const j = JSON.stringify({ ...clone(withContract()), contracts: [{ ...withContract().contracts![0], trigger: { kind: 'state', name: 'x.state', read: 5 } }] });
+  assert.deepEqual(validatePlan(j, ids).reasons.map((r) => r.code), ['plan-contract-no-trigger']);
 });

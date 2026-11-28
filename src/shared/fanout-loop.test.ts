@@ -189,6 +189,19 @@ test('#680 (dummy fleet): an UNMET contract blocks — the owner\'s reviewer ans
   assert.deepEqual(r.result.report.contracts, [{ id: 'c1', owner: 'T1', must: 'every path that sets the state dispatches the event through one function', owned: 'met', consumers: [{ ticket: 'T2', answer: 'met' }] }]);
   assert.match(renderReport(r.result.report), /contracts of the plan \(1\)[^\n]*\n  c1: T1 \[met\] must every path that sets the state dispatches the event through one function — consumers: T2 \[met\]/);
 });
+test('#708 R-A (dummy fleet): a consumer\'s reviewer answers the OWNER\'s "as today" criterion on the integrated head — `unmet` blocks the consumer once (a BLOCKING finding, sent in the batch), the fix is approved `met`, both merge', async () => {
+  const home = tmp();
+  const r = await runDummyLoop({ home, scenario: load('owner-criteria-unmet'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
+  assert.equal(r.result.exit, 0, r.world.events.filter((e) => e.ev === 'review-error').map((e) => String(e.error)).join('; '));
+  assert.deepEqual(r.result.report.merged, ['T1', 'T2']);
+  assert.deepEqual(r.world.events.filter((e) => e.ev === 'review-record' && e.ticket === 'T2').map((e) => e.verdict), ['changes-requested', 'approve']);
+  const s = readLoopState(home, 'owner-criteria-unmet')!;
+  assert.deepEqual(s.tickets.T2.reviews!.map((x) => x.ownerCriteria), [{ 'T1#2': 'unmet' }, { 'T1#2': 'met' }]);
+  assert.equal(s.tickets.T2.findings['kept-T1#2'].severity, 'BLOCKING');
+  assert.equal(s.tickets.T1.reviews![0].ownerCriteria, undefined, 'the owner answers its own criteria as criteria, not as owner criteria');
+  const batch = String(r.world.events.find((e) => e.ev === 'corrections-batch' && e.ticket === 'T2')?.text ?? '');
+  assert.match(batch, /kept-T1#2 BLOCKING — T1's criterion 2 \(behaviour it keeps\) is unmet on this head, the integrated one: A parcel with no state is not touched, as today\./);
+});
 test('decision 8 (#607, composed): red CI → one re-run → the author is told the check → the same failure after its fix parks the ticket, its dependent with it; a red CI is never merged', async () => {
   const r = await go('red-ci');
   assert.equal(r.result.exit, 3);
@@ -1091,36 +1104,16 @@ test('#637 MUST-FAIL: a PR head with ANOTHER tree than the verified head is neve
 });
 
 // ── Rule 1 / Rule 3 / #701 (the boucle's defects of host-2 attempt 7) ─────────────────────────────────────────────
-test('Rule 1 (dummy fleet): a choice that NARROWS its ticket opens a point at once; the ticket cannot merge until its reviewer answers `met` on a head — the point settles `addressed` BEFORE the merge, the loop never decides it', async () => {
+test('rank 4 (dummy fleet): a choice that NARROWS its ticket is an annotation — no open point, no order to the implementer (never "implement the sentence as written"), the approve answers it `met`, the ticket merges', async () => {
   const home = tmp();
   const r = await runDummyLoop({ home, scenario: load('narrowing-choice'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
   assert.equal(r.result.exit, 0);
   const s = readLoopState(home, 'narrowing-choice')!;
-  assert.deepEqual(s.openPoints!.map((p) => [p.id, p.from, p.about, p.choice, p.status, p.settled?.how]), [[1, 'T1', 'T1', 1, 'settled', 'addressed']], 'one point, about the choosing ticket, settled by its reviewer');
-  assert.match(s.openPoints![0].text, /^Choice 1 of T1 .*narrows the ticket sentence « A later manual trigger gets the same effect as the carrier status\. »/);
-  const ev = r.world.events;
-  const merged = ev.findIndex((e) => e.ev === 'merge' && e.ticket === 'T1');
-  assert.ok(merged > ev.findIndex((e) => e.ev === 'review-record' && e.ticket === 'T1' && e.verdict === 'approve'), 'merged after its approve');
-  assert.ok(ev.some((e) => e.ev === 'point-order' && e.ticket === 'T1'), 'the implementer was ordered to check its option against the sentence');
-  assert.ok(!r.log.some((l) => /decided by the fixed rule/.test(l)), 'the loop decided nothing');
+  assert.equal(s.openPoints, undefined, 'no point was opened by the choice');
+  assert.ok(!r.world.events.some((e) => e.ev === 'point-order'), 'no order about it');
+  assert.ok(!r.log.some((l) => /STRICT|as written/.test(l)));
   assert.equal(s.tickets.T1.reviews!.at(-1)!.choices!['1'], 'met', 'the approve answered the choice');
   assert.equal(s.tickets.T1.reviews![0].choices, undefined, 'a changes-requested needs no verdict');
-});
-test('Rule 1 (dummy fleet): the fixed rule does NOT close a choice point — 2 orders and no new head: the STRICT reading is ordered once, the point stays OPEN, the ticket is never merged (parked at the stall bound)', async () => {
-  const home = tmp();
-  const r = await runDummyLoop({ home, scenario: load('narrowing-choice-strict'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
-  const s = readLoopState(home, 'narrowing-choice-strict')!;
-  assert.equal(s.openPoints![0].status, 'open', 'still open: no decision');
-  assert.ok(!r.world.events.some((e) => e.ev === 'merge'), 'never merged');
-  assert.equal(r.result.exit, 3);
-  assert.deepEqual(r.result.report.merged, []);
-  const orders = r.world.events.filter((e) => e.ev === 'point-order');
-  assert.ok(orders.length >= 3, `orders: ${orders.length}`);
-  assert.equal(orders.filter((e) => e.strict).length, 1, 'the strict reading once');
-  assert.equal(orders.at(-1)!.strict, true, 'and last');
-  assert.ok(r.log.some((l) => /STRICT reading ordered to /.test(l)));
-  assert.ok(!r.log.some((l) => /decided by the fixed rule/.test(l)));
-  assert.match(renderReport(r.result.report), /STILL OPEN/);
 });
 test('Rule 3 (dummy fleet): a MINOR finding with action "fix" puts the ticket BACK to its implementer (a corrections batch, then a fix read) — it is not a follow-up', async () => {
   const home = tmp();

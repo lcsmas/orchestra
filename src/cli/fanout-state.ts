@@ -216,6 +216,13 @@ export function fileOnHead(runner: Runner, head: string, file: string, cwd: stri
   return /\b404\b|Not Found/i.test(a.stderr) ? false : null;
 }
 
+/** #708 (R-B) — the text of `file` on `head` (`git show <head>:<file>`, the head fetched first by `ensureHeadFetched`); null = unreadable (head not local, no such file, not a blob). */
+export function fileTextOnHead(runner: Runner, head: string, file: string, cwd: string): string | null {
+  if (!SHA_ARG.test(head) || file.startsWith('-') || file.startsWith('/') || file.includes('..')) return null;
+  const r = runner('git', ['show', `${head}:${file}`], cwd);
+  return r.code === 0 ? r.stdout : null;
+}
+
 /** #676 — make `head` readable by `fileOnHead` BEFORE a demonstration is checked: when the commit is not in this repository, fetch the ticket's branch (then the sha itself) from origin. true = the commit is now local; false = it is not
  *  (no origin / no network / branch deleted): `fileOnHead` then falls back to the forge, as before. The refusal "`<file>` does not exist on head" was a read of a head nobody had fetched (4/4 demonstrations of the trial run). */
 export function ensureHeadFetched(runner: Runner, head: string, branch: string | null, cwd: string): boolean {

@@ -11366,6 +11366,7 @@
     "scripts/fanout-relaunch-mutants.mjs",
     "src/shared/fanout-checks.ts",
     "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria.ts",
     "src/shared/fanout-demonstration.ts",
     "src/shared/fanout-open-point.ts",
     "src/shared/fanout-relaunch.ts",
