@@ -104,8 +104,10 @@ export interface ReviewEntry { n: number; reviewer: string; head: string; tree: 
   /** #680 — the reviewer's answer per contract the ticket is part of (`fanout record --json contracts`), and the evidence line a consumer gives for a `met`. */
   contracts?: Record<string, 'met' | 'unmet'>;
   contractEvidence?: Record<string, string>;
-  /** Rule 1 — the reviewer's verdict per `narrows` choice of the ticket (`fanout record --json choices`): `met`, or the id of the finding of this record that says the choice cuts the sentence. */
-  choices?: Record<string, string> }
+  /** #708 — the reviewer's verdict per `narrows` choice of the ticket (`fanout record --json choices`): `met`, or the id of the finding of this record that says the choice cuts the sentence. */
+  choices?: Record<string, string>;
+  /** #708 (R-A) — the answer per "preserved behaviour" criterion of an OWNER ticket the ticket consumes (`fanout record --json ownerCriteria`, key `<owner>#<n>`), judged on the integrated head. */
+  ownerCriteria?: Record<string, 'met' | 'unmet'> }
 
 export interface TicketState {
   /** Work branch (the nominated ref NAME is frozen once nominated). */
@@ -176,12 +178,16 @@ export interface TicketState {
 
 /** #680 — `must` = the behaviour the owner provides, one printable line; `consumers` = the tickets that rely on it (never the owner). */
 /** Rule 2 — what sets a contract off: a STATE (a column / field value the owner writes) or an EVENT other code may already emit, with the places that emit it today (`<path>:<line>` or `new <path>`). */
-export interface ContractTrigger { kind: 'state' | 'event'; name: string; emitters?: string[] }
+export interface ContractTrigger { kind: 'state' | 'event'; name: string; emitters?: string[]; /** #708 (R-B) — a regexp (source, no flags) the CONSUMER's code must contain near the line its `contractEvidence` cites; absent = no check */ read?: string }
+export const CONTRACT_SCOPE_MAX = 600;
+export const TRIGGER_READ_MAX = 200;
 export const TRIGGER_NAME_MAX = 200;
 /** One emitter: `path/to/file.ts:123` (an emit site that exists today) or `new path/to/file.ts` (the owner ticket creates the event). */
 export const EMITTER_RE = /^(?:new [^\s:]+|[^\s:]+:[1-9][0-9]*(?:-[1-9][0-9]*)?)$/;
-export interface ContractRecord { id: string; owner: string; must: string; consumers: string[]; /** absent on a plan written before Rule 2 */ trigger?: ContractTrigger }
+export interface ContractRecord { id: string; owner: string; must: string; consumers: string[]; /** absent on a plan written before Rule 2 */ trigger?: ContractTrigger; /** #708 (R-B) — which entities the contract covers, copied from the owner's criteria (shown in every brief of the contract) */ scope?: string }
 export const CONTRACT_ID = /^[A-Za-z0-9][A-Za-z0-9._#:-]{0,39}$/;
+/** #708 (R-A) — `<owner ticket>#<n of its criterion>` */
+export const OWNER_CRITERION_KEY = /^[A-Za-z0-9][A-Za-z0-9._#:-]{0,63}#[1-9][0-9]{0,3}$/;
 export const CONTRACT_MUST_MAX = 500;
 
 // ── #603 (ledger #613 FROZEN NAMES v1): parked, the situation fingerprint, the agents' recorded choices, the run's pause ──
@@ -198,7 +204,7 @@ export interface ChoiceRecord { n: number; ticket: string; question: string; rul
 /** #676 — a point a ticket leaves OPEN about ANOTHER ticket (`orchestra fanout open-point`): run state, not prose. It blocks `from` and `about` (and the follow-up carrying it) until settled. */
 export interface OpenPointSettled { how: 'addressed' | 'decided'; at: string; by: string; /** addressed: the ticket whose reviewer approved (the `about` ticket or its follow-up) and the head it approved */ ticket?: string; head?: string; /** decided: the reason (the loop's fixed rule, or the coordinator's) */ text?: string }
 export interface OpenPoint { id: number; from: string; about: string; text: string; at: string; status: 'open' | 'settled'; /** the head / tree of `about` when the point was raised: only a NEW head can address it */ aboutHead: string | null; aboutTree: string | null; /** the follow-up ticket the loop opened because `about` was already merged */ followUp?: string; settled?: OpenPointSettled;
-  /** Rule 1 — set when the LOOP-side rule opened it: the point is about the ticket's OWN choice n that narrows its ticket (`from` = `about` = that ticket). Only its reviewer's `met` / `addressed` or a recorded decision settles it. */
+  /** LEGACY (v0.5.398, removed by #708): a point a `--narrows` choice used to open about its own ticket. Never written now; a state that holds one still reads, and the point is handled like any other. */
   choice?: number }
 /** The ONLY pause of slice 1: `prs` = the pull requests red on the same `check` (null = no single check named). */
 export interface PauseRecord { at: string; reason: string; check: string | null; prs: number[];
@@ -812,7 +818,7 @@ function contractsParse(v: unknown): ContractRecord[] {
   return v.map((e, i) => {
     const where = `contracts[${i}]`;
     if (!isObj(e)) throw new FanoutStateError(`${where} must be an object`);
-    refuseUnknown(e, new Set(['id', 'owner', 'must', 'consumers', 'trigger']), where);
+    refuseUnknown(e, new Set(['id', 'owner', 'must', 'consumers', 'trigger', 'scope']), where);
     const id = checked(typeof e.id === 'string' ? e.id : null, CONTRACT_ID, `${where}.id`) as string;
     if (!id) throw new FanoutStateError(`${where}.id must be a contract id`);
     if (seen.has(id)) throw new FanoutStateError(`${where}: contract id ${id} appears twice`);
@@ -823,12 +829,14 @@ function contractsParse(v: unknown): ContractRecord[] {
     let trigger: ContractTrigger | undefined;
     if (e.trigger !== undefined) {
       if (!isObj(e.trigger)) throw new FanoutStateError(`${where}.trigger must be {kind, name, emitters?}`);
-      refuseUnknown(e.trigger, new Set(['kind', 'name', 'emitters']), `${where}.trigger`);
+      refuseUnknown(e.trigger, new Set(['kind', 'name', 'emitters', 'read']), `${where}.trigger`);
       const kind = enumOf(e.trigger.kind, ['state', 'event'] as const, `${where}.trigger.kind`);
       const emitters = e.trigger.emitters === undefined ? undefined : (Array.isArray(e.trigger.emitters) && e.trigger.emitters.every((x) => typeof x === 'string' && EMITTER_RE.test(x)) ? (e.trigger.emitters as string[]) : (() => { throw new FanoutStateError(`${where}.trigger.emitters must be a list of "<path>:<line>" or "new <path>"`); })());
-      trigger = { kind, name: lineOf(e.trigger.name, `${where}.trigger.name`, TRIGGER_NAME_MAX), ...(emitters ? { emitters } : {}) };
+      const read = e.trigger.read === undefined ? undefined : lineOf(e.trigger.read, `${where}.trigger.read`, TRIGGER_READ_MAX);
+      if (read !== undefined) { try { new RegExp(read); } catch { throw new FanoutStateError(`${where}.trigger.read is not a valid regular expression`); } }
+      trigger = { kind, name: lineOf(e.trigger.name, `${where}.trigger.name`, TRIGGER_NAME_MAX), ...(emitters ? { emitters } : {}), ...(read !== undefined ? { read } : {}) };
     }
-    return { id, owner: e.owner, must: lineOf(e.must, `${where}.must`, CONTRACT_MUST_MAX), consumers: [...new Set(e.consumers as string[])], ...(trigger ? { trigger } : {}) };
+    return { id, owner: e.owner, must: lineOf(e.must, `${where}.must`, CONTRACT_MUST_MAX), consumers: [...new Set(e.consumers as string[])], ...(trigger ? { trigger } : {}), ...(e.scope !== undefined ? { scope: lineOf(e.scope, `${where}.scope`, CONTRACT_SCOPE_MAX) } : {}) };
   });
 }
 /** #682 — the stored `noSharedBehaviour`: a non-empty list of `"<ticket>-<ticket>"` lines. */
@@ -850,11 +858,11 @@ function reviewsOf(v: unknown, where: string): ReviewEntry[] {
   return v.map((e, i) => {
     const at = `${where}: reviews[${i}]`;
     if (!isObj(e)) throw new FanoutStateError(`${at} must be an object`);
-    refuseUnknown(e, new Set(['n', 'reviewer', 'head', 'tree', 'verdict', 'findings', 'closed', 'at', 'criteria', 'contracts', 'contractEvidence', 'choices']), at);
+    refuseUnknown(e, new Set(['n', 'reviewer', 'head', 'tree', 'verdict', 'findings', 'closed', 'at', 'criteria', 'contracts', 'contractEvidence', 'choices', 'ownerCriteria']), at);
     if (!Number.isInteger(e.n) || (e.n as number) !== i + 1) throw new FanoutStateError(`${at}.n must be ${i + 1} (reviews are numbered 1.. in order)`);
     if (typeof e.head !== 'string' || !HEX_SHA.test(e.head)) throw new FanoutStateError(`${at}.head must be a 7-40 lowercase hex sha`);
     const ids = (x: unknown, k: string): string[] => { if (!Array.isArray(x) || x.some((d) => typeof d !== 'string' || !FINDING_ID.test(d))) throw new FanoutStateError(`${at}.${k} must be an array of finding ids`); return x as string[]; };
-    return { n: e.n as number, reviewer: lineOf(e.reviewer, `${at}.reviewer`, 200), head: e.head, tree: treeOrNull(e.tree, `${at}.tree`), verdict: enumOf(e.verdict, ['approve', 'changes-requested'] as const, `${at}.verdict`), findings: ids(e.findings, 'findings'), closed: ids(e.closed, 'closed'), at: isoOf(e.at, `${at}.at`), ...(e.criteria !== undefined ? { criteria: criteriaOf(e.criteria, `${at}.criteria`) } : {}), ...(e.contracts !== undefined ? { contracts: criteriaOf(e.contracts, `${at}.contracts`, CONTRACT_ID) } : {}), ...(e.contractEvidence !== undefined ? { contractEvidence: contractEvidenceOf(e.contractEvidence, `${at}.contractEvidence`) } : {}), ...(e.choices !== undefined ? { choices: choiceVerdictsOf(e.choices, `${at}.choices`) } : {}) };
+    return { n: e.n as number, reviewer: lineOf(e.reviewer, `${at}.reviewer`, 200), head: e.head, tree: treeOrNull(e.tree, `${at}.tree`), verdict: enumOf(e.verdict, ['approve', 'changes-requested'] as const, `${at}.verdict`), findings: ids(e.findings, 'findings'), closed: ids(e.closed, 'closed'), at: isoOf(e.at, `${at}.at`), ...(e.criteria !== undefined ? { criteria: criteriaOf(e.criteria, `${at}.criteria`) } : {}), ...(e.contracts !== undefined ? { contracts: criteriaOf(e.contracts, `${at}.contracts`, CONTRACT_ID) } : {}), ...(e.contractEvidence !== undefined ? { contractEvidence: contractEvidenceOf(e.contractEvidence, `${at}.contractEvidence`) } : {}), ...(e.choices !== undefined ? { choices: choiceVerdictsOf(e.choices, `${at}.choices`) } : {}), ...(e.ownerCriteria !== undefined ? { ownerCriteria: criteriaOf(e.ownerCriteria, `${at}.ownerCriteria`, OWNER_CRITERION_KEY) } : {}) };
   });
 }
 function findingsOf(v: unknown): Record<string, FindingRecord> {

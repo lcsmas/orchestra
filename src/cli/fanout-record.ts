@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FanoutStateError, SeatRefusal, readState, resolveFanoutRun, seatRecordsOn, stateFile, updateState } from '../shared/fanout-state.ts';
 import { isVouched, resolveCaller } from '../shared/fanout-caller.ts';
-import { countsThrough, onChoiceDenial, parseRecordJson, recordReview, reviewerDoneRefusal } from '../shared/fanout-record.ts';
+import { countsThrough, onChoiceDenial, parseRecordJson, recordReview, reviewerDoneRefusal, unfoundedFixes } from '../shared/fanout-record.ts';
+import { evidenceCitation } from '../shared/fanout-contracts.ts';
 import { citationsOf, isProductPath } from '../shared/fanout-demonstration.ts';
-import { ensureHeadFetched, fileOnHead, homeOf, parseArgs, runOf, treeOfSha, type FanoutDeps, type RunResult } from './fanout-state.ts';
+import { ensureHeadFetched, fileOnHead, fileTextOnHead, homeOf, parseArgs, runOf, treeOfSha, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
 export const RECORD_USAGE = `usage: orchestra fanout record <ticket> --head <sha> --verdict approve|changes-requested --json <file|-> [--on-choice <finding>=<n>[,<finding>=<n>]] [--run <id>]
          (#589, switch seatRecords=on) the ticket's RECORDED REVIEWER records its verdict and its findings for the exact head it read — the only source of a review verdict: \`fanout gate\` and
@@ -14,9 +15,10 @@ export const RECORD_USAGE = `usage: orchestra fanout record <ticket> --head <sha
          The --json: {"findings":{"<id>":{"severity":"BLOCKING|MAJOR|MINOR","evidence":"measured|argued","text":"<the finding>","action":"fix|later","demonstration"?:{…},"report"?:{…},"action":"fix|later","specSentence"?:"<verbatim spec text>","kind"?:"code|process"}},
                       "fixed":["<id of an open finding you raised on an earlier head and have now read fixed on THIS head>",…],
                       "criteria"?:{"1":"met|unmet",…}}   (#675: when the ticket text has numbered acceptance criteria — the brief lists them — an approve answers EVERY one ([criteria-missing]); an "unmet" one is recorded as a BLOCKING finding \`criterion-<n>\`; [criteria-unknown] [criteria-finding-clash]. The severity / report / specSentence / demonstration rules are those of \`state set --finding-json\`)
-         "action":"fix|later" (Rule 3, MANDATORY on every finding): \`fix\` = the ticket goes back to its implementer, whatever the severity (a MINOR with \`fix\` blocks your approve and is sent in the corrections batch); \`later\` = a follow-up. A finding with none is refused: [finding-action] (names the finding).
-         "choices"?:{"<n>":"met|<finding id>"} (Rule 1): one verdict per choice of THIS ticket that narrows one of its sentences (the brief lists them; \`orchestra fanout choice --narrows\` opened an open point for each) — an approve answers EVERY one ([choices-missing]); \`met\` = the head does the sentence as written (it settles the choice's point); a finding id = the finding of THIS record that says it does not (the point stays open). [choices-unknown] [choices-finding-unknown].
-         "contracts"?:{"<id>":"met|unmet",…}, "contractEvidence"?:{"<id>":"<file:line>"} (#680): when the ticket is the OWNER or a CONSUMER of a contract of the plan (the brief lists them) an approve answers EVERY one ([contracts-missing]); "unmet" is recorded as a BLOCKING finding \`contract-<id>\`; a CONSUMER's "met" needs its evidence line ([contracts-evidence-missing]); [contracts-unknown] [contracts-finding-clash].
+         "action":"fix|later" (Rule 3, MANDATORY on every finding): \`fix\` = the ticket goes back to its implementer, whatever the severity (a MINOR with \`fix\` blocks your approve and is sent in the corrections batch); \`later\` = a follow-up. A finding with none is refused: [finding-action] (names the finding). (#708) A \`fix\` needs \`"evidence":"measured"\` or a \`file:line\` in its text: otherwise, at ANY severity, it is recorded as a MINOR \`later\` that holds nothing (exit 0, a note names it, the original severity stays in its text). A \`process\` finding is exempt.
+         "choices"?:{"<n>":"met|<finding id>"} (#708): one verdict per choice of THIS ticket that narrows one of its sentences (an ANNOTATION: the brief lists them, nothing is opened or ordered) — an approve answers EVERY one ([choices-missing]); \`met\` = the head does the sentence as written; a finding id = the finding of THIS record that says it does not (it blocks by its own severity). [choices-unknown] [choices-finding-unknown].
+         "ownerCriteria"?:{"<owner>#<n>":"met|unmet",…} (#708): for a CONSUMER of a contract, the owner tickets' "as today / unchanged / still" criteria listed in the brief — an approve answers EVERY one, judged on the integrated head ([owner-criteria-missing] [owner-criteria-unknown]); "unmet" is recorded as a BLOCKING finding \`kept-<owner>#<n>\`.
+         "contracts"?:{"<id>":"met|unmet",…}, "contractEvidence"?:{"<id>":"<file:line>"} (#680): when the ticket is the OWNER or a CONSUMER of a contract of the plan (the brief lists them) an approve answers EVERY one ([contracts-missing]); "unmet" is recorded as a BLOCKING finding \`contract-<id>\`; a CONSUMER's "met" needs its evidence line ([contracts-evidence-missing]); when the contract names what the consumer must read (trigger.read), the cited line ±3 must match it ([contracts-evidence-read]); [contracts-unknown] [contracts-finding-clash].
          "addressed":[<n>,…] (#676): open points (\`orchestra fanout open-point\`, listed in your brief) that THIS approved head addresses — only the reviewer of the \`about\` ticket (or its follow-up), only on a NEW head, only with approve: [addressed-not-approved] [addressed-unknown] [addressed-wrong-ticket] [addressed-same-head].
          --on-choice (#641): a finding of THIS record whose subject is the ticket's recorded choice n (\`orchestra fanout choice\`) — it is listed in the closing report and never blocks the merge. A finding that the code does not do what the choice says is a normal finding: do not pass it here. (#675) It does NOT exempt a finding whose accepted specSentence is the sentence the choice \`--narrows\`, nor — for a choice that declared none — a specSentence quoting an acceptance criterion: that finding keeps its severity (a note says so).
          Counts (BLOCKING / MAJOR / MINOR) are DERIVED from the open findings, never typed. approve is refused while a BLOCKING / MAJOR (or a blocking MINOR under this run's minorPolicy) finding is open; changes-requested needs one.
@@ -59,11 +61,13 @@ function record(args: string[], deps: FanoutDeps): RunResult {
     const obs = (f.demonstration as { observed?: unknown } | undefined)?.observed;
     if (/^[0-9a-f]{7,40}$/.test(head) && typeof obs === 'string') for (const c of citationsOf(obs)) if (isProductPath(c.path) && !known.has(c.path)) known.set(c.path, fileOnHead(deps.runner, head, c.path, deps.cwd, repo));
   }
+  const texts = new Map<string, string | null>(); // #708 (R-B): the files a contract's evidence cites, read before the lock
+  if (/^[0-9a-f]{7,40}$/.test(head)) for (const ev of Object.values(input.contractEvidence ?? {})) { const c = evidenceCitation(ev); if (c && !texts.has(c.path)) texts.set(c.path, fileTextOnHead(deps.runner, head, c.path, deps.cwd)); }
   const caller = resolveCaller(cur, deps.env, deps.identity); // #588: the host's answer for THIS call, never the env alone
   const onChoice = parseOnChoice(p.vals['--on-choice']);
   const next = updateState(file, (s) => {
     if (!s) throw new FanoutStateError(`no state at ${file}`);
-    return recordReview(s, ticket, { head, verdict: p.vals['--verdict'], input, callerId: caller.id, callerVouched: isVouched(caller), tree, now: deps.now(), fileOnHead: (h, f) => (known.has(f) ? known.get(f)! : null), ...(onChoice ? { onChoice } : {}) });
+    return recordReview(s, ticket, { head, verdict: p.vals['--verdict'], input, callerId: caller.id, callerVouched: isVouched(caller), tree, now: deps.now(), fileOnHead: (h, f) => (known.has(f) ? known.get(f)! : null), textOnHead: (f) => texts.get(f) ?? null, ...(onChoice ? { onChoice } : {}) });
   });
   const t = next.tickets[ticket];
   const rv = t.reviews![t.reviews!.length - 1];
@@ -73,7 +77,8 @@ function record(args: string[], deps: FanoutDeps): RunResult {
     const why = onChoiceDenial(next, ticket, input.findings[id] ?? {}, (next.choices ?? []).find((c) => c.n === n) ?? { n });
     return [`note: --on-choice ${id}=${n} NOT applied (#675): ${why ?? 'see the record'} — ${id} keeps its severity (${t.findings[id]?.severity ?? '?'}) (the exemption does not apply)\n`];
   });
-  const note = denied.join('') + (tree ? '' : `note: the tree of ${head.slice(0, 8)} is unreadable (not fetched? gh?): this verdict stays keyed on the sha, not the content\n`);
+  const later = unfoundedFixes(input.findings).map((id) => `note: ${id} (${String(input.findings[id].severity)}) is recorded as a MINOR "later", not "fix" (#708): its evidence is "argued" and its text cites no file:line — a fix needs a measured finding or a cited file:line; it holds nothing (the original severity is kept in its text)\n`);
+  const note = later.join('') + denied.join('') + (tree ? '' : `note: the tree of ${head.slice(0, 8)} is unreadable (not fetched? gh?): this verdict stays keyed on the sha, not the content\n`);
   return { code: 0, stdout: `${ticket}: review ${rv.n} recorded by ${rv.reviewer} on ${rv.head.slice(0, 12)}: ${rv.verdict} — ${c.blocking} BLOCKING / ${c.major} MAJOR / ${c.minor} MINOR open${c.open.length ? ` (${c.open.join(', ')})` : ''}; raised ${rv.findings.length}, closed ${rv.closed.length}\n`, stderr: r.note + note };
 }
 

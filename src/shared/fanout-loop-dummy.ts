@@ -10,7 +10,7 @@ import type { Plan } from './fanout-plan.ts';
 import { decideReview, claimReviewer, recordWake, reviewerName, nthReviewer, settleReviewer } from './fanout-review.ts';
 import { recordImplementerChoice, recordReview, reviewHeadOf } from './fanout-record.ts';
 import { criteriaLines } from './fanout-criteria.ts';
-import { contractsOf } from './fanout-contracts.ts';
+import { contractsOf, ownerCriteriaOf } from './fanout-contracts.ts';
 import { LOOP_BRIEF } from './fanout-implementer-brief.ts';
 import { implementerName, startRun, type StartResult } from './fanout-start.ts';
 import { applyPlan, type PlanContract } from './fanout-plan.ts';
@@ -395,18 +395,20 @@ export class DummyWorld {
     if (step.do === 'die') { this.revs.delete(r.ws); this.ev('review-died', r.ticket, { ws: r.ws }); return; }
     if (step.do === 'silent') { this.ev('review-silent', r.ticket, { ws: r.ws }); return; }
     const open = Object.entries(t.findings).filter(([, f]) => !f.settled && !f.decision && f.onChoice === undefined).map(([id]) => id);
-    const findings = step.do === 'changes' || (step.do === 'approve' && step.findings?.length) ? Object.fromEntries((step.findings ?? (step.unmet ? [] : ['F1'])).map((id) => [id, { severity: step.severity ?? (step.do === 'approve' ? 'MINOR' : 'BLOCKING'), evidence: 'argued', action: step.action ?? 'fix', ...(step.sentence !== undefined ? { text: 'the scripted challenge of a choice', specSentence: step.sentence } : {}), ...(step.severity === undefined || step.severity === 'BLOCKING' || step.severity === 'MAJOR' ? { report: { input: 'the scripted input', happens: 'the scripted failure', where: 'src/x.ts:1', proof: 'scripted' } } : {}) }])) : {};
+    const findings = step.do === 'changes' || (step.do === 'approve' && step.findings?.length) ? Object.fromEntries((step.findings ?? (step.unmet ? [] : ['F1'])).map((id) => [id, { severity: step.severity ?? (step.do === 'approve' ? 'MINOR' : 'BLOCKING'), evidence: 'argued', action: step.action ?? 'fix', ...(step.sentence !== undefined ? { text: 'src/x.ts:1 the scripted challenge of a choice', specSentence: step.sentence } : { text: 'src/x.ts:1 the scripted finding' }) /* #708 rank 5: a `fix` cites a file:line */, ...(step.severity === undefined || step.severity === 'BLOCKING' || step.severity === 'MAJOR' ? { report: { input: 'the scripted input', happens: 'the scripted failure', where: 'src/x.ts:1', proof: 'scripted' } } : {}) }])) : {};
     const nCriteria = criteriaLines(effectiveSpec(s, t).specText).length;
     const criteria = nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => [String(k + 1), 'met' as const])) : undefined; // the dummy reviewer finds every numbered criterion met (a scenario that needs `unmet` scripts findings instead)
     const mine = contractsOf(s, r.ticket); // #680: a dummy reviewer answers every contract of its ticket (met, unless its script says unmet; a consumer's met carries an evidence line)
     const contracts = mine.length ? Object.fromEntries(mine.map((x) => [x.c.id, step.do === 'changes' && step.unmet?.includes(x.c.id) ? 'unmet' as const : 'met' as const])) : undefined;
     const contractEvidence = mine.length ? Object.fromEntries(mine.filter((x) => x.role === 'consumer' && contracts![x.c.id] === 'met').map((x) => [x.c.id, `src/${r.ticket}.ts:1`])) : undefined;
+    const kept = ownerCriteriaOf(s, r.ticket); // #708 (R-A): a consumer's approve answers every owner criterion (met unless the script lists it in `unmet`)
+    const ownerCriteria = kept.length ? Object.fromEntries(kept.map((x) => [x.key, step.do === 'changes' && step.unmet?.includes(x.key) ? 'unmet' as const : 'met' as const])) : undefined;
     const narrowing = (s.choices ?? []).filter((c) => c.ticket === r.ticket && c.narrows !== undefined); // Rule 1: an approve answers every choice that narrows the ticket (met unless the script says otherwise)
     const choices = narrowing.length && step.do === 'approve' ? Object.fromEntries(narrowing.map((c) => [String(c.n), step.choices?.[String(c.n)] ?? 'met'])) : undefined;
     const onChoice = step.do === 'changes' && step.onChoice !== undefined ? Object.fromEntries((step.findings ?? ['F1']).map((id) => [id, step.onChoice!])) : undefined;
     const tree = this.commits.get(head)?.tree ?? null;
     try {
-      updateLoopState(this.home, this.run, (cur) => withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && step.addressed?.length ? { addressed: step.addressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(choices ? { choices } : {}) }, callerId: r.ws, callerVouched: true, tree, now: this.iso(), ...(onChoice ? { onChoice } : {}) }), cur!.loop));
+      updateLoopState(this.home, this.run, (cur) => withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && step.addressed?.length ? { addressed: step.addressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) }, callerId: r.ws, callerVouched: true, tree, now: this.iso(), ...(onChoice ? { onChoice } : {}) }), cur!.loop));
       this.ev('review-record', r.ticket, { ws: r.ws, head, tree, verdict: step.do === 'changes' ? 'changes-requested' : 'approve' });
       this.post('worker_done', r.ws, r.ticket, `recorded ${step.do} on ${head}`);
     } catch (e) { this.ev('review-error', r.ticket, { error: e instanceof Error ? e.message : String(e) }); }

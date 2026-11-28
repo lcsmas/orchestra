@@ -822,7 +822,7 @@ test('record-json: a finding id outside the id alphabet and a text over 2000 cha
   refused(rec(home, 'rev1', 'T1', A, 'changes-requested', { fixed: ['bad id'] }), 'record-json');
   refused(rec(home, 'rev1', 'T1', A, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: 'x'.repeat(2001) } } }), 'record-json');
   assert.equal(T(home).reviews, undefined, 'nothing recorded by the refusals');
-  assert.equal(rec(home, 'rev1', 'T1', A, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: 'x'.repeat(2000) } } }).code, 0);
+  assert.equal(rec(home, 'rev1', 'T1', A, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: `src/a.ts:1 ${'x'.repeat(1989)}` } } }).code, 0);
 });
 
 test('deliver [no-verified-head]: under seatRecords=on the delivered head must be a FULL 40-hex sha (the merge is bound to it) — a short ticket head with no --verified-head is could-not-check', async (t) => {

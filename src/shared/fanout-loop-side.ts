@@ -30,7 +30,7 @@ export interface LoopSide {
   /** The host's pause of the run, when the loop last saw one (ISO of the first pass that saw it; absent = not paused): what makes the resume reset run exactly once, even over a loop restart. */
   hostPause?: { since: string; by: string | null };
   /** #676 — open point id → the orders sent for it: `head` the `about` ticket had, `n` orders for that head, `at` the last, `total` over every head (the fixed rule decides at the cap). */
-  pointOrders: Record<string, { head: string; n: number; at: string; total: number; /** Rule 1 — the STRICT reading was ordered for a choice point: the loop keeps waiting, it never closes it */ strict?: true }>;
+  pointOrders: Record<string, { head: string; n: number; at: string; total: number }>;
 }
 /** `FanoutState` + the sidecar.  */
 export type LoopState = FanoutState & { loop: LoopSide };
