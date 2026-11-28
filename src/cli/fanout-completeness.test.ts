@@ -227,7 +227,7 @@ test('rank 4 must-FAIL: an approve with no verdict for a narrowing choice is ref
   assert.equal(nofind.code, 2); assert.match(nofind.stderr, /^\[choices-finding-unknown\].*F9 is not a finding of this record/);
   const bad = recRaw(home, 'approve', { ...CRIT, choices: { '1': 'two words' } });
   assert.equal(bad.code, 2); assert.match(bad.stderr, /^\[record-json\]/);
-  const cr = recRaw(home, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: 'the manual trigger has no effect', action: 'fix' } } });
+  const cr = recRaw(home, 'changes-requested', { findings: { F1: { severity: 'MAJOR', evidence: 'argued', text: 'src/a.ts:9 the manual trigger has no effect', action: 'fix' } } });
   assert.equal(cr.code, 0, cr.stderr);
 });
 test('rank 4: an approve answering the choice `met` records it and merges free; a finding id on an approve is the finding\'s own severity (a MINOR later does not hold) — no point either way', (t) => {
@@ -285,20 +285,30 @@ test('rank 5: `unfoundedFixes` — an argued `fix` with no file:line is unfounde
   const f = (o: Record<string, unknown>) => ({ severity: 'MINOR', evidence: 'argued', text: 'the mark reads the whole history', action: 'fix', ...o });
   assert.deepEqual(unfoundedFixes({ A: f({}), B: f({ evidence: 'measured' }), C: f({ text: 'src/a/b.ts:42 reads the whole history' }), D: f({ action: 'later' }), E: f({ kind: 'process' }), G: f({ text: 'see readAftershipTracking.ts:61-63' }), H: f({ text: 'the 12:30 job runs twice' }), I: f({ text: 'not verified against the docs, version 2:1' }) }), ['A', 'H', 'I'], 'a clock time or a ratio is no file:line');
 });
-test('rank 5: an argued `fix` with no file:line is recorded as `later` — exit 0, a note names it; the ticket is NOT sent back for a MINOR; measured or cited stays `fix`', async (t) => {
+test('rank 5: an argued `fix` with no file:line is recorded as a MINOR `later` at ANY severity — exit 0, a note names it, it holds nothing (no round, no refused approve); measured or cited stays what it was', async (t) => {
   const home = mkHome(t); seed(home);
-  const body = { findings: { F1: { severity: 'MINOR', evidence: 'argued', text: 'the mark reads the whole history (not verified: the docs gave 403)', action: 'fix' }, F2: { severity: 'MINOR', evidence: 'measured', text: 'the mark reads the whole history', action: 'fix', report: { input: 'a stale fault then a refusal', happens: 'the mark is set', where: 'src/x.ts:61', proof: 'ran it' } }, F3: { severity: 'MAJOR', evidence: 'argued', text: 'src/x.ts:61 reads every checkpoint', action: 'fix' } } };
+  const body = { findings: { F1: { severity: 'BLOCKING', evidence: 'argued', text: 'the mark reads the whole history (not verified: the docs gave 403)', action: 'fix', specSentence: S1 }, F2: { severity: 'MINOR', evidence: 'measured', text: 'the mark reads the whole history', action: 'fix', report: { input: 'a stale fault then a refusal', happens: 'the mark is set', where: 'src/x.ts:61', proof: 'ran it' } }, F3: { severity: 'MAJOR', evidence: 'argued', text: 'src/x.ts:61 reads every checkpoint', action: 'fix' } } };
   const r = recRaw(home, 'changes-requested', body);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stderr, /note: F1 is recorded as "later", not "fix" \(#708\)/);
-  assert.doesNotMatch(r.stderr, /note: F[23] is recorded/);
+  assert.match(r.stderr, /note: F1 \(BLOCKING\) is recorded as a MINOR "later", not "fix" \(#708\)/);
+  assert.doesNotMatch(r.stderr, /note: F[23] /);
   const st = load(home);
-  assert.deepEqual([st.tickets.T1.findings.F1.action, st.tickets.T1.findings.F2.action, st.tickets.T1.findings.F3.action], ['later', 'fix', 'fix']);
+  const f1 = st.tickets.T1.findings.F1;
+  assert.deepEqual([f1.severity, f1.action, f1.specSentence], ['MINOR', 'later', undefined]);
+  assert.match(f1.text!, /^\[argued BLOCKING, no file:line: recorded as a MINOR "later", it holds nothing\] the mark reads the whole history/, 'the original severity stays in the text');
+  assert.deepEqual([st.tickets.T1.findings.F2.action, st.tickets.T1.findings.F3.severity, st.tickets.T1.findings.F3.action], ['fix', 'MAJOR', 'fix']);
   const { mustFixOf } = await import('../shared/fanout-loop-corrections.ts');
   assert.deepEqual(mustFixOf(st, 'T1', { n: 1 }).fix.sort(), ['F2', 'F3'], 'F1 is not sent back');
   const home2 = mkHome(t); seed(home2);
   const only = recRaw(home2, 'changes-requested', { findings: { F1: body.findings.F1 } });
-  assert.equal(only.code, 2); assert.match(only.stderr, /^\[changes-no-finding\]/, 'a downgraded MINOR is no reason to send the ticket back');
+  assert.equal(only.code, 2); assert.match(only.stderr, /^\[changes-no-finding\].*F1 was argued with no file:line, so recorded as a MINOR "later" that holds nothing/, 'nothing held: no round, and the refusal says why');
+  const home3 = mkHome(t); seed(home3);
+  const ap = recRaw(home3, 'approve', { ...CRIT, findings: { F1: body.findings.F1 } });
+  assert.equal(ap.code, 0, ap.stderr); assert.match(ap.stderr, /F1 \(BLOCKING\) is recorded as a MINOR "later"/);
+  const home4 = mkHome(t); seed(home4);
+  assert.equal(recRaw(home4, 'approve', { ...CRIT, findings: { F3: body.findings.F3 } }).code, 2, 'a BLOCKING/MAJOR that cites file:line still holds the approve');
+  const home5 = mkHome(t); seed(home5);
+  assert.equal(recRaw(home5, 'approve', { ...CRIT, findings: { F1: { ...body.findings.F1, evidence: 'measured', report: { input: 'x y z', happens: 'x y z', where: 'src/x.ts:61', proof: 'ran it' } } } }).code, 2, 'a measured BLOCKING still holds the approve');
 });
 
 // ── #708 R-A — the owner's "as today" criteria reach the consumer's review ───────────────────────────────────────

@@ -102,7 +102,7 @@ export function parseRecordJson(text: string): RecordInput {
 // ── #708 rank 5 — a `fix` needs ground
 /** A `file:line` in free text (`src/a/b.ts:42`, `x.py:3-9`). */
 export const FILE_LINE = /(?:^|[\s"'`(\[,])[\w@./\-\[\]]+\.[A-Za-z0-9]{1,8}:[1-9][0-9]*/;
-/** The ids of the findings whose `action: fix` has no ground: not `measured`, and the text cites no `file:line`. They are recorded as `later`. A `process` finding is about the PR text, not code: never downgraded. */
+/** The ids of the findings whose `action: fix` has no ground: not `measured`, and the text cites no `file:line`. They are recorded as a MINOR `later` (any severity: it holds nothing). A `process` finding is about the PR text, not code: never downgraded. */
 export const unfoundedFixes = (findings: RecordInput['findings']): string[] => Object.entries(findings).filter(([, f]) => f.action === 'fix' && f.evidence !== 'measured' && f.kind !== 'process' && !FILE_LINE.test(String(f.text ?? ''))).map(([id]) => id);
 
 // ── derived counts ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -235,7 +235,8 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
     if (missing.length) recordRefuse('choices-missing', `approve without a verdict for choice ${missing.join(', ')} of ${ticketId}, which narrows its ticket: add "choices":{${narrowing.map((c) => `"${c.n}":"met|<finding id>"`).join(',')}} to the --json — \`met\` = the head does the ticket's sentence as written (« ${narrowing.filter((c) => missing.includes(String(c.n))).map((c) => c.narrows!.replace(/\s+/g, ' ').slice(0, 120)).join(' » | « ')} »), or the id of the finding of this record that says it does not`);
   }
   const fin: Record<string, Record<string, unknown>> = { ...a.input.findings };
-  for (const id of unfoundedFixes(a.input.findings)) fin[id] = { ...fin[id], action: 'later' }; // #708 rank 5: an unverified premise does not send the ticket back (the CLI says so)
+  const unfounded = unfoundedFixes(a.input.findings);
+  for (const id of unfounded) { const { specSentence: _s, demonstration: _d, ...f } = fin[id]; fin[id] = { ...f, severity: 'MINOR', action: 'later', text: `[argued ${String(f.severity)}, no file:line: recorded as a MINOR "later", it holds nothing] ${String(f.text)}`.slice(0, 2000) }; } // #708 rank 5: an unverified premise neither sends the ticket back NOR holds the approve, whatever its severity (the CLI says so; the original severity stays in the text)
   for (const [k, v] of Object.entries(chAnswers)) if (v !== 'met' && !fin[v]) recordRefuse('choices-finding-unknown', `"choices" ${k}: ${v} is not a finding of this record (raised now: ${Object.keys(fin).join(', ') || 'none'}) — name the finding that says choice ${k} cuts its sentence, or answer "met"`);
   for (const [k, v] of Object.entries(cAnswers)) {
     if (v !== 'unmet') continue;
@@ -296,7 +297,7 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   const c = countsThrough(nt, entry.n);
   const heldIds = [...new Set([...c.open.filter((id) => nt.findings[id].severity !== 'MINOR'), ...blockingMinors(out, ticketId).filter((id) => c.open.includes(id))])];
   if (a.verdict === 'approve' && heldIds.length) recordRefuse('approve-open-finding', `approve with ${heldIds.length} open finding(s) that block the merge (${heldIds.map((id) => `${id} ${nt.findings[id].severity}`).join(', ')}) — record changes-requested, or close them with "fixed" if you read their fix on this head (policy: minorPolicy=${switchesOf(state).minorPolicy})`);
-  if (a.verdict === 'changes-requested' && heldIds.length === 0) recordRefuse('changes-no-finding', 'changes-requested with no open BLOCKING / MAJOR finding (nor a blocking MINOR under this run\'s minorPolicy): list the finding that stops the merge in "findings", or record approve');
+  if (a.verdict === 'changes-requested' && heldIds.length === 0) recordRefuse('changes-no-finding', 'changes-requested with no open BLOCKING / MAJOR finding (nor a blocking MINOR under this run\'s minorPolicy): list the finding that stops the merge in "findings", or record approve' + (unfounded.length ? ` (${unfounded.join(', ')} ${unfounded.length === 1 ? 'was' : 'were'} argued with no file:line, so recorded as a MINOR "later" that holds nothing: measure it or cite its file:line)` : ''));
   return a.input.addressed?.length ? settleAddressed(out, ticketId, a.input.addressed, { head, tree: a.tree, verdict: a.verdict, by: a.callerId!, now: a.now }) : out; // #676: the approved head addresses these open points
 }
 
