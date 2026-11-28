@@ -150,8 +150,8 @@ function importersOf(target: string, files = sourceFiles()): string[] {
 }
 
 const WRITERS = new Set(['setRunPause', 'setRunHold', 'beginReprise', 'beginRepriseCore', 'releaseMembers']);
-/** Object-literal arguments of a writer call may carry ONLY these properties (a spread / computed key / another name could relay an authority bypass): the CLI verbs pass `reason`; the host auto-Reprises (usage-limit #256, memory #290) `host` + `reason`; the UI layer its own. */
-const ALLOWED_PROPS: Record<string, string[]> = { 'src/main/pause-ui.ts': ['human', 'ownRuns', 'reason'], 'src/main/pause-auto.ts': ['host', 'reason'], 'src/main/pause-memory.ts': ['host', 'reason'] };
+/** Object-literal arguments of a writer call may carry ONLY these properties (a spread / computed key / another name could relay an authority bypass): the CLI verbs pass `reason`; the host auto-Reprises (usage-limit #256, memory #290) `host` + `reason`; the Reprise sweep (#710, no-agent coordinator's members, explicit targets) `host`; the UI layer its own. */
+const ALLOWED_PROPS: Record<string, string[]> = { 'src/main/pause-ui.ts': ['human', 'ownRuns', 'reason'], 'src/main/pause-auto.ts': ['host', 'reason'], 'src/main/pause-memory.ts': ['host', 'reason'], 'src/main/pause-reprise.ts': ['host'] };
 
 const unwrapCallee = (e: ts.Expression): ts.Expression => {
   while (ts.isNonNullExpression(e) || ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertionExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
@@ -208,6 +208,7 @@ test('ENUMERATION (importers + call sites): the UI entry points uiPause / uiResu
     'src/cli/bus-verbs.ts': ['beginReprise/4:PropertyAccessExpression,Identifier,Identifier,ObjectLiteralExpression', 'releaseMembers/4:PropertyAccessExpression,Identifier,Identifier,Identifier', 'setRunHold/4:PropertyAccessExpression,Identifier,Identifier,Identifier', 'setRunPause/4:PropertyAccessExpression,Identifier,FalseKeyword,Identifier', 'setRunPause/5:PropertyAccessExpression,Identifier,TrueKeyword,Identifier,Identifier'],
     'src/main/bus-pause.ts': ['beginRepriseCore/5:Identifier,Identifier,Identifier,Identifier,CallExpression'], // the RepriseEntry wrapper `beginReprise` relays its (typed) opts to the core — the ONE place a relayed opts object legitimately flows
     'src/main/pause-auto.ts': ['beginReprise/4:Identifier,PropertyAccessExpression,StringLiteral,ObjectLiteralExpression'],
+    'src/main/pause-reprise.ts': ['releaseMembers/6:Identifier,PropertyAccessExpression,Identifier,Identifier,CallExpression,ObjectLiteralExpression'], // #710: the host sweep releases the members of a NO-AGENT coordinator's run (explicit targets; nobody there can run `release`)
     'src/main/pause-memory.ts': ['beginReprise/4:Identifier,PropertyAccessExpression,StringLiteral,ObjectLiteralExpression'], // #290: the memory guard's automatic Reprise — the second (and last) host caller
     'src/main/pause-ui.ts': ['beginReprise/4:Identifier,PropertyAccessExpression,Identifier,ObjectLiteralExpression', 'releaseMembers/6:Identifier,BinaryExpression,Identifier,PropertyAccessExpression,CallExpression,ObjectLiteralExpression', 'setRunHold/5:Identifier,PropertyAccessExpression,FalseKeyword,Identifier,ObjectLiteralExpression', 'setRunPause/6:Identifier,PropertyAccessExpression,TrueKeyword,Identifier,PropertyAccessExpression,ObjectLiteralExpression'],
   }, 'the CLI verbs (typed deps), the host auto-Reprise and the human\'s UI layer — no other file calls a writer');
