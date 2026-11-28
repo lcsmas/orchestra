@@ -448,3 +448,16 @@ test('#4-fu (seat 1 W5) a DANGLING live chain (the parent is missing from the li
   assert.equal(containersOwed(db, 'O'), false, 'the live chain dangles at L: the bus tree still says L stands');
   db.close();
 });
+
+test('#710 a no-agent coordinator\'s members are NOT released by the host while a container restart is owed — only after the container step', async () => {
+  const { db, pausedAt } = rig({ o1: { stopped: [stop('db', 'stopped', 'g-db'), stop('web', 'stopped', 'g-web')] } });
+  beginReprise(db, 'L', 'L');
+  const deps = { ...sweepDepsOf(db), isNoAgent: () => true };
+  for (let i = 0; i < 2; i++) sweepReprise(deps);
+  assert.equal(readRoster(db, 'L', pausedAt).find((r) => r.wsId === 'o1')!.releasedAt, null, 'nobody starts before its containers are back');
+  await restartOwedContainers({ getBus: () => db, api: stoppedDocker(), now: () => 5 });
+  sweepReprise(deps);
+  const o1 = readRoster(db, 'L', pausedAt).find((r) => r.wsId === 'o1')!;
+  assert.deepEqual([o1.releasedAt !== null, o1.releasedBy], [true, 'host'], 'once the containers are back the host releases it');
+  db.close();
+});

@@ -173,6 +173,7 @@ export function buildPauseTrapDeps(): TrapDeps {
     killBrowserReliquats: (m, opts) => stopBrowserReliquatsOf(m.wsId, { ...(opts.stillPaused ? { stillWanted: opts.stillPaused } : {}), ...(opts.onProgress ? { onProgress: opts.onProgress } : {}), ...(opts.humanWindows ? { humanWindows: opts.humanWindows } : {}), ...(opts.ignoreWindow === false ? { ignoreWindow: false } : {}) }),
     stopTask: (m, taskId) => stopWithin(STOP_TASK_TIMEOUT_MS, sdkStopTaskForPause(m.wsId, taskId)),
     storeReady: () => store.loadedFromDisk,
+    isNoAgent: (id) => store.getWorkspace(id)?.noAgent === true, // #710
   };
 }
 

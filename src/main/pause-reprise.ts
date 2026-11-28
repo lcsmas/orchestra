@@ -871,7 +871,7 @@ export function releaseMembers(
   actor: string,
   targets: readonly string[] | 'all',
   now = Date.now(),
-  opts?: { human?: boolean; ownRuns?: readonly string[] },
+  opts?: { human?: boolean; ownRuns?: readonly string[]; /** #710: the HOST releases members whose run coordinator is a no-agent workspace (nobody there can run `release`): no authority check, `released_by` = host. Explicit targets only. */ host?: boolean },
 ): ReleaseResult {
   const tx = db.transaction((): ReleaseResult => {
     const res: ReleaseResult = { error: null, phase: null, released: [], already: [], refused: [], below: [], unknown: [], finished: false };
@@ -898,7 +898,8 @@ export function releaseMembers(
     const bilans = new Map(readBilanRecs(db, carrierRunId, pausedAt).map((b) => [b.wsId, b]));
     const tree = liveTree();
     const human = opts?.human === true;
-    const by = human ? PAUSE_HUMAN_BY : actor;
+    const host = opts?.host === true && targets !== 'all';
+    const by = human ? PAUSE_HUMAN_BY : host ? HOST_SENDER : actor;
     const mine = targets === 'all' ? (human ? [...(opts?.ownRuns ?? [])] : ownRuns(db, tree, actor)) : [];
     for (const row of rows) {
       if (row.releasedAt !== null) {
@@ -906,7 +907,7 @@ export function releaseMembers(
         continue;
       }
       const may = releasers(db, tree, row, carrierRunId);
-      if (!human && !may.some((c) => isCoordinatorHandle(c, actor))) {
+      if (!human && !host && !may.some((c) => isCoordinatorHandle(c, actor))) {
         res.refused.push({ wsId: row.wsId, mayBe: may });
         continue;
       }
@@ -1034,7 +1035,24 @@ export interface RepriseSweepDeps {
   subtree: (db: BusDb, rootRunId: string) => string[];
   /** The store is loaded from disk (an unloaded store reads as "no members" — never complete a roster over it). */
   storeReady?: () => boolean;
+  /** #710: is this workspace a no-agent one (a fanout coordinator)? Nobody runs `orchestra run release` there: the sweep releases the members of its run itself. Absent = never. */
+  isNoAgent?: (wsId: string) => boolean;
+  info?: (msg: string) => void;
   warn?: (msg: string, err?: unknown) => void;
+}
+
+/** #710: the unreleased workers of a RESUMING carrier whose run is coordinated by a no-agent workspace, grouped by that coordinator. Nothing while a container restart is owed or a coordinator is parked
+ *  (NOBODY is told they may start before their containers are back — the same rule as the coordinators'). */
+export function noAgentOwnedWorkers(db: BusDb, carrierRunId: string, pausedAt: number, isNoAgent: (wsId: string) => boolean): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (containersOwed(db, carrierRunId) || parkedCoordinators(db, carrierRunId, pausedAt)) return out;
+  for (const r of readRoster(db, carrierRunId, pausedAt)) {
+    if (r.releasedAt !== null || r.role !== 'worker') continue;
+    const coordinator = getRun(db, r.memberRun ?? carrierRunId)?.coordinator;
+    if (!coordinator || !isNoAgent(coordinator)) continue;
+    out.set(coordinator, [...(out.get(coordinator) ?? []), r.wsId]);
+  }
+  return out;
 }
 
 /**
@@ -1091,7 +1109,16 @@ export function sweepReprise(deps: RepriseSweepDeps): string[] {
           }
         }).immediate();
       }
-      if (finishRepriseIfDone(db, c.id)) done.push(c.id);
+      let finished = false;
+      if (deps.isNoAgent && (!deps.storeReady || deps.storeReady())) {
+        const owned = noAgentOwnedWorkers(db, c.id, Number(c.paused_at), deps.isNoAgent);
+        for (const [coordinator, wsIds] of owned) {
+          const res = releaseMembers(db, c.id, HOST_SENDER, wsIds, Date.now(), { host: true });
+          if (res.released.length > 0) deps.info?.(`reprise sweep: run ${c.id} — its coordinator ${coordinator} is a no-agent workspace, the host released ${res.released.length} member(s) (${res.released.join(', ')}) with no \`orchestra run release\``);
+          finished = finished || res.finished;
+        }
+      }
+      if (finishRepriseIfDone(db, c.id) || finished) done.push(c.id);
     } catch (e) {
       deps.warn?.(`reprise sweep: carrier ${c.id} failed`, e);
     }

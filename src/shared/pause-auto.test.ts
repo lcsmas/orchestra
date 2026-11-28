@@ -5,6 +5,8 @@ import {
   RESET_GRACE_MS,
   REPRISE_STREAK_WINDOW_MS,
   TRAP_WAIT_MAX_MS,
+  UNKNOWN_RESET_LIFT_MS,
+  liftResetMs,
   decideRunReprise,
   encodePauseAuto,
   heldAddresseesKey,
@@ -163,4 +165,18 @@ test('HELD codec (R4): encode/parse round-trips for ITS epoch only; malformed or
   assert.equal(parseAutoHeld('{', T0), null);
   assert.equal(parseAutoHeld(JSON.stringify({ reason: 'auth', wsIds: [], accountIds: [], epoch: T0, held }), T0), null, 'a hold on a non-auto pause is nothing');
   assert.deepEqual(heldAddresseesKey([{ wsId: 'Zd', runId: 'Zd' }, { wsId: 'Zc', runId: 'R' }]), ['Zc@R', 'Zd@Zd']);
+});
+
+// ─── #710: an auto pause always has a lift date ─────────────────────────────────────────────────────────────────────────────────────────
+test('LIFT date: stored ON the pause (round-trips for its epoch), the latest trigger reset wins, a past one dates nothing, none known ⇒ pause + 15 min', () => {
+  const stored = encodePauseAuto({ reason: 'usage_limit', wsIds: ['a'], accountIds: [null], resetsAtMs: 5_000_000 }, 1_000);
+  assert.equal(parsePauseAuto(stored, 1_000)?.resetsAtMs, 5_000_000);
+  assert.equal(parsePauseAuto(encodePauseAuto({ reason: 'usage_limit', wsIds: ['a'], accountIds: [null] }, 1_000), 1_000)?.resetsAtMs, undefined);
+  const m1 = mergePauseAuto(null, { wsId: 'a', accountId: null, resetsAtMs: 4_000_000 });
+  assert.equal(mergePauseAuto(m1, { wsId: 'b', accountId: null, resetsAtMs: 5_000_000 }).resetsAtMs, 5_000_000);
+  assert.equal(mergePauseAuto(m1, { wsId: 'b', accountId: null, resetsAtMs: null }).resetsAtMs, 4_000_000, 'a trigger with no date does not erase the known one');
+  assert.equal(liftResetMs(3_000_000, { pausedAt: 1_000, resetsAtMs: 5_000_000 }), 5_000_000);
+  assert.equal(liftResetMs(null, { pausedAt: 1_000, resetsAtMs: 5_000_000 }), 5_000_000, 'a trigger that lost its marker: the pause still has the date');
+  assert.equal(liftResetMs(500, { pausedAt: 1_000 }), 1_000 + UNKNOWN_RESET_LIFT_MS, 'a reset already past when the pause began dates nothing');
+  assert.equal(liftResetMs(null, { pausedAt: 1_000 }), 1_000 + UNKNOWN_RESET_LIFT_MS);
 });
