@@ -48,6 +48,9 @@ export interface Account {
    *  optional base URL is here (both live in secrets.json, keyed by account id)
    *  — only the mode. See {@link accountAgentEnv}. */
   auth?: AccountAuth;
+  /** #700: `false` = the host does NOT set {@link ARTIFACT_ENV} for this account's agents (no Artifact tool in SDK mode). Absent = ON;
+   *  only a literal `false` is stored. */
+  artifact?: false;
 }
 
 /** Auth mode for an account. `oauth`: the `.credentials.json` login in
@@ -226,6 +229,22 @@ export function sanitizeAccountAuth(v: unknown): AccountAuth | undefined {
   // migration lifts it into the keystore, and keeping a copy here would leave
   // the private hostname in plain config. See legacyStoreBaseUrl.
   return { mode: 'apiKey' };
+}
+
+/** #700: Claude Code turns the Artifact tool off in SDK mode unless this env is set (the `enableArtifact` setting alone does not). */
+export const ARTIFACT_ENV = 'CLAUDE_CODE_ARTIFACT';
+
+/** Normalize an untrusted `artifact` value (store.json / IPC): only a literal `false` survives, so absent / garbage reads as ON. */
+export function sanitizeAccountArtifact(v: unknown): false | undefined {
+  return v === false ? false : undefined;
+}
+
+/** #700: set {@link ARTIFACT_ENV}=1 on `env` (a session's launch env) unless the account turned it off or `env` already carries a
+ *  value (ambient or the account's own `env` — an explicit 0 wins). Call AFTER the account env is applied. Pure on `env` only. */
+export function applyArtifactEnv(env: Record<string, string | undefined>, account: Pick<Account, 'artifact'> | undefined): void {
+  if (account?.artifact === false) return;
+  if ((env[ARTIFACT_ENV] ?? '').trim() !== '') return;
+  env[ARTIFACT_ENV] = '1';
 }
 
 /** Read a legacy `auth.baseUrl` off a raw stored account, for the one-shot

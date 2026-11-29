@@ -24,6 +24,8 @@ interface Row {
   inheritMcp: string[];
   /** New scratch/orchestrator sessions pin this account (at most one row). */
   scratchDefault: boolean;
+  /** #700: the host sets CLAUDE_CODE_ARTIFACT=1 for this account's agents (Artifact tool). */
+  artifact: boolean;
   /** Per-account env as `KEY=value` lines (see Account.env). */
   env: string;
   /** Auth mode: the OAuth login in the config dir, or a stored API key. */
@@ -50,6 +52,7 @@ function rowFromAccount(a: Account): Row {
     inheritSkills: a.inherit?.skills ?? [],
     inheritMcp: a.inherit?.mcpServers ?? [],
     scratchDefault: a.scratchDefault ?? false,
+    artifact: a.artifact !== false,
     env: formatEnvLines(a.env),
     authMode: a.auth?.mode === 'apiKey' ? 'apiKey' : 'oauth',
     baseUrl: '',
@@ -189,6 +192,7 @@ export function AccountsSettings({ onClose }: Props) {
         inheritSkills: [],
         inheritMcp: [],
         scratchDefault: false,
+        artifact: true,
         env: '',
         authMode: 'oauth',
         baseUrl: '',
@@ -251,6 +255,7 @@ export function AccountsSettings({ onClose }: Props) {
           label: r.label.trim(),
           configDir: r.configDir.trim(),
           ...(r.scratchDefault ? { scratchDefault: true } : {}),
+          ...(r.artifact ? {} : { artifact: false as const }),
           ...(inherit ? { inherit } : {}),
           ...(env ? { env } : {}),
           ...(auth ? { auth } : {}),
@@ -539,6 +544,14 @@ export function AccountsSettings({ onClose }: Props) {
                     <span>
                       Default for scratch sessions
                       <em> new scratch / orchestrator sessions run as this account</em>
+                    </span>
+                  </label>
+
+                  <label className="account-inherit-check">
+                    <input type="checkbox" checked={r.artifact} onChange={(e) => update(r.id, { artifact: e.target.checked })} />
+                    <span>
+                      Artifact tool
+                      <em> agents get Claude Code&apos;s Artifact tool (<code>CLAUDE_CODE_ARTIFACT=1</code>); an explicit value in the env above wins</em>
                     </span>
                   </label>
 
