@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Account, BrowserProfile, PinnedTicket, RepoEntry, RepoScripts, Workspace } from '../shared/types';
 import {
   legacyStoreBaseUrl,
+  sanitizeAccountArtifact,
   sanitizeAccountAuth,
   sanitizeAccountEnv,
   sanitizeAccountInherit,
@@ -399,6 +400,7 @@ class Store {
       const inherit = sanitizeAccountInherit(a?.inherit);
       const env = sanitizeAccountEnv(a?.env);
       const auth = sanitizeAccountAuth(a?.auth);
+      const artifact = sanitizeAccountArtifact(a?.artifact);
       const scratchDefault = a?.scratchDefault === true && !scratchDefaultSeen;
       if (scratchDefault) scratchDefaultSeen = true;
       cleaned.push({
@@ -409,6 +411,7 @@ class Store {
         ...(inherit ? { inherit } : {}),
         ...(env ? { env } : {}),
         ...(auth ? { auth } : {}),
+        ...(artifact === false ? { artifact } : {}),
       });
     }
     this.data.accounts = cleaned;

@@ -11447,6 +11447,22 @@
     "scripts/role-guard/**"
    ],
    "group": 8
+  },
+  {
+   "id": "test:artifact-env-mutants",
+   "command": "pnpm run test:artifact-env-mutants",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 10,
+   "wallSec": 10,
+   "paths": [
+    "scripts/artifact-env-mutants.mjs",
+    "src/main/agent-sdk.ts",
+    "src/main/store.ts",
+    "src/shared/accounts.ts",
+    "src/main/artifact-env-wiring.test.ts",
+    "src/shared/artifact-env.test.ts"
+   ],
+   "group": 11
   }
  ]
 }

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { accountAgentEnv, isApiKeyAccount } from '../shared/accounts';
+import { accountAgentEnv, applyArtifactEnv, isApiKeyAccount } from '../shared/accounts';
 import { attachmentContentBlock } from '../shared/attachments';
 // TYPE-ONLY import: erased at compile time, so it emits NO runtime require().
 // @anthropic-ai/claude-agent-sdk is a pure-ESM package (type:module, exports
@@ -854,6 +854,7 @@ async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): P
     for (const k of acct.strip) delete env[k];
     Object.assign(env, acct.set);
   }
+  applyArtifactEnv(env, workspaceAccount(ws)); // #700: after the account env, so an explicit value (ambient or account) wins
   env.ORCHESTRA_BRANCH = ws.branch;
   env.ORCHESTRA_KIND = ws.kind ?? 'worktree';
   // #134 — the WAVE run id (nearest-orchestrator anchor). The STRUCTURED session

@@ -14,7 +14,7 @@ under different accounts by injecting that dir into the spawned `claude` PTY.
 **Orchestra never mints/refreshes tokens** — Claude Code does; Orchestra only
 reads them transiently to query usage.
 
-`Account = {id, label, configDir, scratchDefault?, inherit?, env?}` (`accounts.ts:18`).
+`Account = {id, label, configDir, scratchDefault?, inherit?, env?, auth?, artifact?}` (`accounts.ts:18`).
 `configDir` supports templates (`~`, `${VAR}`) expanded by
 `expandConfigDir(template, home, source)` `:230`.
 
@@ -58,6 +58,13 @@ reads them transiently to query usage.
   `loginFailureHint` naming `orchestra migrate-account <id> <account>` (no restart advice: the kept-child message already carries it).
   Rig: `scripts/e2e-spawn-account-inherit.mjs [tree]` (real dispatch + store over the fake SDK seam,
   scratch home; run it against an `origin/master` worktree for the must-FAIL arm).
+- **Artifact tool (#700):** Claude Code turns the `Artifact` tool OFF in SDK mode unless `CLAUDE_CODE_ARTIFACT` is set (the `enableArtifact`
+  setting alone does not — measured on 2.1.332). `buildSdkEnv` (`agent-sdk.ts`, the ONE launch env of every SDK session: start / restart / wake
+  via `ensureSessionInner`, plus the probe / `/status` / `!cmd` callers) calls `applyArtifactEnv(env, account)` (`accounts.ts`) AFTER the account
+  env: sets `=1` unless the account has `artifact: false` (Accounts dialog checkbox "Artifact tool"; only a literal `false` is stored) or the env
+  already carries a non-blank value (ambient or the account's own `env` — an explicit `0` wins). No-account (default login) is always ON unless
+  ambient. Not set in `self-tune.ts` (headless `claude -p` pipeline, no agent). Tests `shared/artifact-env.test.ts` +
+  `main/artifact-env-wiring.test.ts`, mutants `node scripts/artifact-env-mutants.mjs`.
 - **Scratch default:** scratch/orchestrator sessions have no repo to take an
   account from, so creation pins the one account flagged `scratchDefault: true`
   (`scratchDefaultAccountId(accounts)`, pure; `createScratchLikeWorkspace` in
