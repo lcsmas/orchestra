@@ -22,22 +22,22 @@ export async function hostPauseGate(ctx: LoopCtx): Promise<PauseGate> {
   let p: Awaited<ReturnType<NonNullable<typeof deps.fleet.runPause>>>;
   try { p = await deps.fleet.runPause(); } catch (e) {
     if (e instanceof LoopKilled || e instanceof SeatRefusal) throw e;
-    ctx.note(`host pause unreadable: ${e instanceof Error ? e.message : String(e)} — nothing is done this pass (unknown is never "not paused")`);
+    ctx.note(`host pause unreadable: ${e instanceof Error ? e.message : String(e)} — nothing is done this pass (unknown is never "not paused")`, { kind: 'error', reason: 'host-pause-unreadable', error: e instanceof Error ? e.message : String(e) });
     return 'paused';
   }
   const s = readLoopState(deps.home, deps.run);
   const now = deps.now();
   if (p) {
-    if (!s) { ctx.note('the run is paused by the host — the loop waits'); return 'paused'; }
+    if (!s) { ctx.note('the run is paused by the host — the loop waits', { kind: 'skip', reason: 'host-paused-no-state-yet' }); return 'paused'; }
     if (!s.loop.hostPause) {
       updateLoopState(deps.home, deps.run, (cur) => withLoop(cur!, { ...cur!.loop, hostPause: { since: now, by: p.by } }));
-      deps.log(`[pass ${ctx.pass}] host pause: the run is paused${p.by ? ` by ${p.by}` : ''}${p.resuming ? ' (Reprise under way)' : ''} — the loop waits: no stall clock, no order counted, no decision, no replacement, no spawn`);
+      ctx.say(`[pass ${ctx.pass}] host pause: the run is paused${p.by ? ` by ${p.by}` : ''}${p.resuming ? ' (Reprise under way)' : ''} — the loop waits: no stall clock, no order counted, no decision, no replacement, no spawn`, { kind: 'pause', by: 'host', reason: 'host-pause', ...(p.by ? { actor: p.by } : {}), resuming: !!p.resuming });
     }
     return 'paused';
   }
   if (!s?.loop.hostPause) return 'clear';
   const since = s.loop.hostPause.since;
   updateLoopState(deps.home, deps.run, (cur) => resetAfterPause(cur!, now));
-  deps.log(`[pass ${ctx.pass}] host pause lifted after ${Math.round((Date.parse(now) - Date.parse(since)) / 60_000)} min — orders, waits and idle marks start again`);
+  ctx.say(`[pass ${ctx.pass}] host pause lifted after ${Math.round((Date.parse(now) - Date.parse(since)) / 60_000)} min — orders, waits and idle marks start again`, { kind: 'lift', by: 'host', reason: 'host-resume', waitedMs: Date.parse(now) - Date.parse(since), since });
   return 'resumed';
 }

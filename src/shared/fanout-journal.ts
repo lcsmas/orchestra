@@ -1,0 +1,61 @@
+// The events of the verbs that act OUTSIDE the loop's own passes — `fanout record`, `open-point`, `choice`, `state set` — built from the state before / after, so the live CLI and the dummy world journal the same line for the same act.
+// Each is appended to the run's events.jsonl (best effort: the verb never fails on the journal). No text of a finding, a point or a brief: ids, severities, actions, counts.
+import { head12, journalFromVerb, type EventInput } from './fanout-loop-events.ts';
+import { countsThrough, unfoundedFixes, type RecordInput } from './fanout-record.ts';
+import { openPointsOf } from './fanout-open-point.ts';
+import type { FanoutState } from './fanout-state.ts';
+
+const answers = (o: Record<string, string> | undefined): string[] | undefined => (o && Object.keys(o).length ? Object.entries(o).map(([k, v]) => `${k}=${v}`) : undefined);
+
+/** `record`: the verdict and everything it carried — findings `id:SEVERITY:action`, the rule-3 downgrades (`id:ARGUED>MINOR`), the answers to the criteria / contracts / "as today" owner criteria / narrowing choices, the open points it addressed, the counts still open. */
+export function recordEvent(next: FanoutState, ticket: string, input: RecordInput): EventInput {
+  const t = next.tickets[ticket];
+  const rv = t.reviews![t.reviews!.length - 1];
+  const c = countsThrough(t, rv.n);
+  const down = unfoundedFixes(input.findings);
+  const crit = answers(rv.criteria), cont = answers(rv.contracts), own = answers(rv.ownerCriteria), ch = answers(rv.choices);
+  return {
+    kind: 'record', ticket, head: head12(rv.head), verdict: rv.verdict, actor: rv.reviewer, reason: 'recorded', review: rv.n,
+    findings: rv.findings.map((id) => `${id}:${t.findings[id]?.severity ?? '?'}:${t.findings[id]?.action ?? 'none'}`),
+    closed: rv.closed, blocking: c.blocking, major: c.major, minor: c.minor,
+    ...(down.length ? { downgraded: down.map((id) => `${id}:${String(input.findings[id]?.severity ?? '?')}>MINOR`) } : {}),
+    ...(crit ? { criteria: crit } : {}), ...(cont ? { contracts: cont } : {}), ...(own ? { ownerCriteria: own } : {}), ...(ch ? { choices: ch } : {}),
+    ...(input.addressed?.length ? { addressed: input.addressed } : {}),
+  };
+}
+
+/** The points that were open before and are settled after (a `record --addressed` on an approved head): one `point-settle` each. */
+export function settledPointEvents(prev: FanoutState, next: FanoutState, actor: string): EventInput[] {
+  const was = new Set(openPointsOf(prev).filter((p) => p.status === 'open').map((p) => p.id));
+  return openPointsOf(next).filter((p) => was.has(p.id) && p.status !== 'open').map((p) => ({ kind: 'point-settle' as const, point: p.id, ticket: p.about, actor, reason: 'addressed-on-approved-head', from: p.from }));
+}
+
+/** The whole journal of one `record`: the record, then the points it settled. Called by the CLI after the state is written, and by the dummy reviewer. */
+export function journalRecord(home: string, run: string, prev: FanoutState, next: FanoutState, ticket: string, input: RecordInput, now: string, step = 'cli:record'): void {
+  const rv = next.tickets[ticket].reviews!.slice(-1)[0];
+  journalFromVerb(home, run, step, recordEvent(next, ticket, input), now);
+  for (const e of settledPointEvents(prev, next, rv.reviewer)) journalFromVerb(home, run, step, e, now);
+}
+
+/** `state set <ticket> …`: what a person (or the coordinator) typed into the state by hand — the park / unpark as their own kinds, every other key as ONE `command` naming the keys (never the values, but a status and the ids of decided / settled findings). */
+export function journalStateSet(home: string, run: string, ticket: string, patch: Record<string, unknown>, actor: string | null, now: string): void {
+  const by = actor ?? 'unidentified';
+  const park = patch.park as { cause?: string; reason?: string } | undefined;
+  if (park) journalFromVerb(home, run, 'cli:state-set', { kind: 'park', ticket, by: 'command', actor: by, cause: String(park.cause ?? '?'), reason: 'manual-park', ...(park.reason ? { detail: park.reason } : {}) }, now);
+  if (patch.unpark) journalFromVerb(home, run, 'cli:state-set', { kind: 'unpark', ticket, by: 'command', actor: by, reason: 'manual-unpark' }, now);
+  const keys = Object.keys(patch).filter((k) => k !== 'park' && k !== 'unpark');
+  if (!keys.length) return;
+  const ids = (k: string): string[] | undefined => (patch[k] && typeof patch[k] === 'object' ? Object.keys(patch[k] as object) : undefined);
+  journalFromVerb(home, run, 'cli:state-set', {
+    kind: 'command', ticket, actor: by, reason: 'state-set', keys,
+    ...(typeof patch.status === 'string' ? { status: patch.status } : {}),
+    ...(ids('decide') ? { decided: ids('decide') } : {}), ...(ids('settle') ? { settled: ids('settle') } : {}),
+  }, now);
+}
+/** `state set --pause` / `--resume-run`: the person's pause and its lifting. */
+export function journalRunPause(home: string, run: string, what: 'pause' | 'resume', actor: string | null, now: string, detail?: { reason?: string; check?: string | null; prs?: number[]; wasPaused?: boolean }): void {
+  if (what === 'resume' && detail?.wasPaused === false) return; // nothing was lifted
+  journalFromVerb(home, run, 'cli:state-set', what === 'pause'
+    ? { kind: 'pause', by: 'human', actor: actor ?? 'unidentified', reason: 'manual-pause', ...(detail?.reason ? { detail: detail.reason } : {}), ...(detail?.check ? { check: detail.check } : {}), ...(detail?.prs?.length ? { prs: detail.prs } : {}) }
+    : { kind: 'lift', by: 'human', actor: actor ?? 'unidentified', reason: 'manual-resume' }, now);
+}

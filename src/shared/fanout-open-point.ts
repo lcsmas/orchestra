@@ -127,14 +127,15 @@ export function unconnectedTowards(state: FanoutState, about: string, from: stri
   if (!t) return [];
   return t.dependsOn.filter((d) => isLive(state, d) && (d === from || dependsTransitively(state, d, from)) && !t.builtOn?.[d]);
 }
-/** The hold lines of ticket `id` for the loop's log: each open point holding it, who can lift it. */
-export function openPointHoldLines(state: FanoutState, id: string): string[] {
+/** The hold lines of ticket `id` for the loop's log: each open point holding it (`point` = its id, for the journal), who can lift it. */
+export function openPointHolds(state: FanoutState, id: string): Array<{ point: number; line: string }> {
   const rel = pointReleases(state);
   return openPointsOpen(state).filter((p) => (p.from === id && !rel.has(p.id)) || p.about === id || p.followUp === id).map((p) => {
     const carrier = liftTicketOf(p);
-    return `${id}: approval held by open point ${p.id} (${p.from} → ${p.about}${p.followUp ? `, carried by ${p.followUp}` : ''}): “${p.text.replace(/\s+/g, ' ').slice(0, 100)}” — lifted by the reviewer of ${carrier} approving a NEW head with it addressed, a coordinator decision (fanout open-point --decide ${p.id}=<reason>), or the loop's fixed rule after its orders`;
+    return { point: p.id, line: `${id}: approval held by open point ${p.id} (${p.from} → ${p.about}${p.followUp ? `, carried by ${p.followUp}` : ''}): “${p.text.replace(/\s+/g, ' ').slice(0, 100)}” — lifted by the reviewer of ${carrier} approving a NEW head with it addressed, a coordinator decision (fanout open-point --decide ${p.id}=<reason>), or the loop's fixed rule after its orders` };
   });
 }
+export const openPointHoldLines = (state: FanoutState, id: string): string[] => openPointHolds(state, id).map((h) => h.line);
 
 /** The refusal of `gate` / `deliver` / the loop's approval for ticket `id`: an unsettled point it raised (unless #691 releases the raiser), is about, or carries (as a follow-up). A merged / dropped ticket is not judged (nothing left to deliver). null = free. */
 export function openPointRefusal(state: FanoutState, id: string): FollowUpRefusal | null {

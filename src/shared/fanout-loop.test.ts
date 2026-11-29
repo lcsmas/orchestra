@@ -14,6 +14,7 @@ import { startRun } from './fanout-start.ts';
 import { applyTicketPatch, CHOICES_MAX, newState, parkTicket, pauseRun, recordChoice, resumeRun, sha256Hex, TICKET_STATUSES } from './fanout-state.ts';
 import { buildReport, renderReport } from './fanout-report.ts';
 import { LOOP_BRIEF, renderImplementerBrief } from './fanout-implementer-brief.ts';
+import { eventsFile, readEvents } from './fanout-loop-events.ts';
 
 const dir = path.join(path.dirname(new URL(import.meta.url).pathname), 'fanout-loop-scenarios');
 const load = (name: string): Scenario => parseScenario(JSON.parse(fs.readFileSync(path.join(dir, `${name}.json`), 'utf8')));
@@ -1035,12 +1036,15 @@ for (const [name, about, via] of [['open-point-deadlock', 'T2', 'direct'], ['ope
 test('loop log: a refusal note that repeats is printed again on a later pass — at most once per NOTE_REPEAT_PASSES', () => {
   const lines: string[] = [];
   const seen = new Map<string, number>();
-  const deps = { log: (l: string) => lines.push(l) } as unknown as LoopDeps;
-  for (let pass = 1; pass <= 25; pass++) newCtx(deps, pass, seen).note('T2: merge refused by the forge — merge-conflict');
+  const home = tmp();
+  const deps = { log: (l: string) => lines.push(l), home, run: 'log-run', now: () => '2026-11-29T00:00:00.000Z' } as unknown as LoopDeps;
+  const ev = { kind: 'deliver-refused', ticket: 'T2', reason: 'merge-conflict' } as const;
+  for (let pass = 1; pass <= 25; pass++) newCtx(deps, pass, seen).note('T2: merge refused by the forge — merge-conflict', ev);
   assert.deepEqual(lines.map((l) => /\[pass (\d+)\]/.exec(l)![1]), ['1', String(1 + NOTE_REPEAT_PASSES), String(1 + 2 * NOTE_REPEAT_PASSES)]);
   const other = newCtx(deps, 26, seen);
-  other.note('another line');
+  other.note('another line', { kind: 'skip', reason: 'another' });
   assert.equal(lines.length, 4, 'a different line prints at once');
+  assert.deepEqual(readEvents(eventsFile(home, 'log-run')).events.map((e) => e.pass), [1, 11, 21, 26], 'the journal follows the same gate: one event per printed line, never more often');
 });
 test('#625: --tickets and no plan → the loop asks the planner (the plan agent), waits for the accepted plan, then leads the run; the plan agent is released (#629)', async () => {
   const r = await go('plan-agent');

@@ -52,6 +52,7 @@ import { acceptanceOn, acceptancePhase, claimIsStale } from '../shared/fanout-ac
 import { callerRefusal, resolveCaller } from '../shared/fanout-caller.ts';
 import { assertDecideCaller, countsThrough, unrecordedReviewers } from '../shared/fanout-record.ts';
 import { renderHold } from '../shared/fanout-closeout.ts';
+import { journalRunPause, journalStateSet } from '../shared/fanout-journal.ts';
 
 /** `hostCalls` (#515): requests the verb leaves for the HOST (the app owns the spawn and the bus) — index.ts sends each to its socket route after the state is written. */
 export interface HostCall { route: '/fanoutAcceptance'; body: Record<string, unknown> }
@@ -454,6 +455,8 @@ function runState(args: string[], deps: FanoutDeps): RunResult {
         line = `choice ${n.choices!.length} recorded (${n.choices![n.choices!.length - 1].rule}, ${n.choices![n.choices!.length - 1].ticket})`;
         return n;
       });
+      if (which[0] === '--pause') journalRunPause(homeOf(deps.env), rr.run, 'pause', deps.env.ORCHESTRA_WS_ID?.trim() || null, deps.now(), { reason: p.vals['--pause'] as string, check: p.vals['--pause-check'] ?? null, prs });
+      else if (which[0] === '--resume-run') journalRunPause(homeOf(deps.env), rr.run, 'resume', deps.env.ORCHESTRA_WS_ID?.trim() || null, deps.now(), { wasPaused: !line.startsWith('not paused') });
       return { code: 0, stdout: `${line}\n`, stderr: rr.note };
     }
     if (p.vals['--round-fingerprint'] !== undefined) {
@@ -578,6 +581,7 @@ function runState(args: string[], deps: FanoutDeps): RunResult {
     const t = next.tickets[ticket];
     const parkMoved = parkedTickets(next).map((x) => x.ticket).filter((x) => x !== ticket && !parkedBefore.includes(x)); // #603: the dependents this parking took with it
     const unparkMoved = parkedBefore.filter((x) => x !== ticket && next.tickets[x]?.status !== 'parked');
+    journalStateSet(homeOf(deps.env), r.run, ticket, patch, deps.env.ORCHESTRA_WS_ID?.trim() || null, deps.now()); // a person's typed change, in the run's events.jsonl
     // #515: a ticket that carries a spec and has no live writer, no frozen tests and no waiver gets its `accept-` writer from the HOST (the call is made after the state is on disk).
     const accOn = acceptanceOn(next); // #554: acceptance off — no writer spawn, no frozen-status post, no pending notice
     const hostCalls: HostCall[] = accOn && needsAcceptor(t, deps.now()) ? [spawnCall(r.run, ticket, deps)] : [];

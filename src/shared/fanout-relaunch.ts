@@ -3,6 +3,7 @@
 // #605's `stepReconcile(ctx)` / `stepEnd(ctx)` stubs call these with the ports the loop already holds. Ports and the park helper are structural (the frozen names of ledger #613), so this file builds before #603 / #605 land.
 import { applyWriteBack, readState, reconcile, sameContent, stateFile, updateState, type Divergence, type FanoutState, type Reality, type TicketReality, type TicketState } from './fanout-state.ts';
 import { buildReport, collectCosts, isParked, parkedOf, reportExit, type ParkCauseView, type Report, type TokenCost } from './fanout-report.ts';
+import type { EventInput } from './fanout-loop-events.ts';
 
 // ── ports: the structural subset of the frozen GitPort / ForgePort this step reads (read-only: it never merges, opens or closes anything) ──
 export interface RelaunchGit { head(branch: string): Promise<string | null>; tree(sha: string): Promise<string | null>; isMerged(branch: string, base: string): Promise<boolean> }
@@ -20,7 +21,8 @@ export function fileStatePort(home: string, run: string): StatePort {
   };
 }
 
-export interface RelaunchCtx { now: () => string; log: (line: string) => void; git: RelaunchGit; forge: RelaunchForge; state: StatePort; park: ParkFn }
+/** `log` = the prose line AND its typed event in the same call (fanout-loop-events.ts). */
+export interface RelaunchCtx { now: () => string; log: (line: string, ev: EventInput) => void; git: RelaunchGit; forge: RelaunchForge; state: StatePort; park: ParkFn }
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const short = (sha: string | null | undefined): string => (sha ?? '?').slice(0, 8);
@@ -114,12 +116,12 @@ export async function stepReconcile(ctx: RelaunchCtx): Promise<ReconcileOutcome>
   const writeBack = writeBackFor(state0, reality, plan.writeBack);
   const out: ReconcileOutcome = { adopted: [], parked: [], released: [], diverged: [], unreadable: [] };
   for (const d of plan.divergences) {
-    if (d.kind === 'reality-unreadable') { out.unreadable.push(d.ticket); ctx.log(`reconcile: ${d.ticket}: ${d.detail}`); }
+    if (d.kind === 'reality-unreadable') { out.unreadable.push(d.ticket); ctx.log(`reconcile: ${d.ticket}: ${d.detail}`, { kind: 'error', ticket: d.ticket, reason: 'reality-unreadable' }); }
   }
   const toPark = plan.divergences.map((d) => ({ d, why: parkReason(d, state0.tickets[d.ticket]) })).filter((x): x is { d: Divergence; why: { cause: ParkCauseView; reason: string } } => x.why !== null && !isParked(state0.tickets[x.d.ticket]) && !TERMINAL.has(state0.tickets[x.d.ticket].status));
   if (!writeBack.length && !toPark.length) {
     out.diverged = plan.divergences.filter((d) => d.kind !== 'reality-unreadable' && !(parkReason(d, state0.tickets[d.ticket]) && isParked(state0.tickets[d.ticket])));
-    for (const d of out.diverged) ctx.log(`reconcile: ${d.ticket}: ${d.kind}: ${d.detail}`);
+    for (const d of out.diverged) ctx.log(`reconcile: ${d.ticket}: ${d.kind}: ${d.detail}`, { kind: 'diverge', ticket: d.ticket, reason: d.kind });
     return out;
   }
   const after = ctx.state.update((cur) => {
@@ -141,14 +143,14 @@ export async function stepReconcile(ctx: RelaunchCtx): Promise<ReconcileOutcome>
     return s;
   });
   out.diverged = plan.divergences.filter((d) => d.kind !== 'reality-unreadable' && !(parkReason(d, state0.tickets[d.ticket]) && isParked(after.tickets[d.ticket])) && !out.adopted.includes(d.ticket)); // a parking kind is handled once its ticket is parked; on a ticket recorded merged it stays visible
-  for (const id of out.adopted) ctx.log(`reconcile: ${id}: merged outside the loop (or by the loop before a kill) — adopted`);
-  for (const id of out.released) ctx.log(`reconcile: ${id}: its parked upstream was merged — released`);
-  for (const p of out.parked) ctx.log(`reconcile: ${p.ticket}: parked [${p.cause}] ${p.reason}`);
-  for (const d of out.diverged) ctx.log(`reconcile: ${d.ticket}: ${d.kind}: ${d.detail}`);
+  for (const id of out.adopted) ctx.log(`reconcile: ${id}: merged outside the loop (or by the loop before a kill) — adopted`, { kind: 'adopt', ticket: id, reason: 'merged-outside-the-loop' });
+  for (const id of out.released) ctx.log(`reconcile: ${id}: its parked upstream was merged — released`, { kind: 'unpark', ticket: id, reason: 'parked-upstream-merged' });
+  for (const p of out.parked) ctx.log(`reconcile: ${p.ticket}: parked [${p.cause}] ${p.reason}`, { kind: 'park', ticket: p.ticket, reason: p.reason, cause: p.cause, actor: 'a person' });
+  for (const d of out.diverged) ctx.log(`reconcile: ${d.ticket}: ${d.kind}: ${d.detail}`, { kind: 'diverge', ticket: d.ticket, reason: d.kind });
   return out;
 }
 
-export interface EndCtx { now: () => string; log: (line: string) => void; state: StatePort; park: ParkFn; costOf: (ticket: string) => Promise<TokenCost | null> }
+export interface EndCtx { now: () => string; log: (line: string, ev: EventInput) => void; state: StatePort; park: ParkFn; costOf: (ticket: string) => Promise<TokenCost | null> }
 export interface EndOutcome {
   /** true = the loop stops now: every ticket is merged / parked / dropped, or the run is paused. */
   done: boolean;
@@ -163,7 +165,7 @@ function parkBehindDropped(state: FanoutState, ctx: EndCtx): FanoutState {
   for (const [id, t] of Object.entries(state.tickets)) {
     if (TERMINAL.has(t.status) || isParked(t)) continue;
     const dropped = t.dependsOn.find((u) => s.tickets[u]?.status === 'dropped');
-    if (dropped && !isParked(s.tickets[id])) s = ctx.park(s, id, { cause: 'situation', reason: `blocked by ${dropped} (dropped, never merged)` }, ctx.now()); // 'upstream' is never a chosen cause (#603): the dependents of THIS ticket get it
+    if (dropped && !isParked(s.tickets[id])) { s = ctx.park(s, id, { cause: 'situation', reason: `blocked by ${dropped} (dropped, never merged)` }, ctx.now()); ctx.log(`end: ${id} parked — blocked by ${dropped} (dropped, never merged)`, { kind: 'park', ticket: id, reason: 'upstream-dropped', cause: 'situation', actor: 'a person', upstream: dropped }); } // 'upstream' is never a chosen cause (#603): the dependents of THIS ticket get it
   }
   return s;
 }
@@ -178,6 +180,6 @@ export async function stepEnd(ctx: EndCtx): Promise<EndOutcome> {
   if (!paused && unfinished) return { done: false, exit: null, report: null };
   const report = buildReport(state, await collectCosts(state, ctx.costOf));
   const exit = reportExit(report);
-  ctx.log(`end: ${paused ? 'paused' : 'every ticket merged, parked or dropped'} → exit ${exit}`);
+  ctx.log(`end: ${paused ? 'paused' : 'every ticket merged, parked or dropped'} → exit ${exit}`, { kind: 'end', reason: paused ? 'paused' : 'every-ticket-settled', exit, merged: report.merged.length, parked: report.parked.length });
   return { done: true, exit, report };
 }

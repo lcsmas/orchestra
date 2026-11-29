@@ -9,11 +9,12 @@ import { LoopKilled } from './fanout-loop-kill.ts';
 import { flakyAtMerge, stepCi as runCi, stepPauseWatch as runPauseWatch, stepStartCheck as runStartCheck } from './fanout-loop-ci.ts';
 import { runCorrections } from './fanout-loop-corrections.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
+import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type EventOrDup } from './fanout-loop-events.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
-import { idleDecision, idleNote, idleNow, owedAgent } from './fanout-loop-idle.ts';
+import { idleDecision, idleEvent, idleNote, idleNow, owedAgent } from './fanout-loop-idle.ts';
 import { hostPauseGate } from './fanout-loop-pause.ts';
 import { ownerCriteriaOf } from './fanout-contracts.ts';
-import { openPointBlocked, openPointHoldLines, openPointsOpen, pointReleases } from './fanout-open-point.ts';
+import { openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile } from './fanout-relaunch.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
 import { blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
@@ -91,10 +92,17 @@ export interface LoopCtx {
   approved: Map<string, Approval>;
   progress: string[];
   finished: boolean;
-  /** log a line once per distinct text, again when it repeats on a later pass — at most once per `NOTE_REPEAT_PASSES` (a log filter, not state: a restart merely logs it again) */
-  note(line: string): void;
+  /** Every prose line goes with its TYPED EVENT in the same call (fanout-loop-events.ts): `DUP` only where another call of the same pass journals the same decision (listed by the enumeration test). */
+  /** log a line once per distinct text, again when it repeats on a later pass — at most once per `NOTE_REPEAT_PASSES` (a log filter, not state: a restart merely logs it again); its event goes out with the line, never more often */
+  note(line: string, ev: EventOrDup): void;
   /** log a line ONCE per distinct text (#712: one line per review; a restart merely logs it again) */
-  once(line: string): void;
+  once(line: string, ev: EventOrDup): void;
+  /** a line logged exactly as given (no pass prefix, no dedupe) with its event */
+  say(line: string, ev: EventOrDup): void;
+  /** an event that has no prose line of its own */
+  event(ev: EventInput): void;
+  /** the step being run (journal field) */
+  step: string;
   /** work is under way that the loop cannot see as a state change (a held start, a CI running, a reviewer reading): it counts as progress for the stall clock */
   busy: boolean;
   /** a BOUNDED wait: true (and the stall clock is fed) while `key` has been waited on for less than `boundMs`; false once it ran out — then the ticket is stalled for real. */
@@ -103,7 +111,7 @@ export interface LoopCtx {
   guard(label: string, fn: () => Promise<void>): Promise<boolean>;
   st(): LoopState;
   update(fn: (s: LoopState) => FanoutState | LoopState): LoopState;
-  did(msg: string): void;
+  did(msg: string, ev: EventOrDup): void;
   /** #701 — end of a pass whose steps all ran: say (log only) the waits that were not waited on this pass */
   closeWaits(): void;
 }
@@ -141,11 +149,11 @@ export async function stepReconcile(ctx: LoopCtx): Promise<void> {
   // `readReality` turns a failed read into "unknown" (never "gone"); a process death (LoopKilled, the tests' seam) must still end the pass
   let killed: LoopKilled | null = null;
   const trap = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => { try { return await f(...a); } catch (e) { if (e instanceof LoopKilled) killed = e; throw e; } };
-  const o = await runReconcile({ now: deps.now, log: (l) => ctx.note(l), git: { head: trap((b) => deps.git.head(b)), tree: trap((x) => deps.git.tree(x)), isMerged: trap((b, base) => deps.git.isMerged(b, base)) }, forge: { prState: trap((n) => reopenClosed(ctx, n)) }, state: fileStatePort(deps.home, deps.run), park: parkTicket });
+  const o = await runReconcile({ now: deps.now, log: (l, ev) => ctx.note(l, ev), git: { head: trap((b) => deps.git.head(b)), tree: trap((x) => deps.git.tree(x)), isMerged: trap((b, base) => deps.git.isMerged(b, base)) }, forge: { prState: trap((n) => reopenClosed(ctx, n)) }, state: fileStatePort(deps.home, deps.run), park: parkTicket });
   if (killed) throw killed;
-  for (const id of o.adopted) ctx.did(`adopted ${id}: merged outside the loop`);
-  for (const id of o.released) ctx.did(`released ${id}: its parked upstream was merged`);
-  for (const p of o.parked) ctx.did(`parked ${p.ticket} [${p.cause}]: ${p.reason}`);
+  for (const id of o.adopted) ctx.did(`adopted ${id}: merged outside the loop`, DUP); // journaled by runReconcile (adopt)
+  for (const id of o.released) ctx.did(`released ${id}: its parked upstream was merged`, DUP); // journaled by runReconcile (unpark)
+  for (const p of o.parked) ctx.did(`parked ${p.ticket} [${p.cause}]: ${p.reason}`, DUP); // journaled by runReconcile (park)
 }
 /** #715 — a ticket's PR found CLOSED without a merge is reopened in the same pass (once per PR: a second close is a person's decision) — reconcile then reads it OPEN. Refused / already tried / no `reopen` on the port ⇒ read as closed: reconcile parks the ticket with the reason. */
 async function reopenClosed(ctx: LoopCtx, n: number): Promise<{ state: 'open' | 'merged' | 'closed'; head: string }> {
@@ -155,9 +163,9 @@ async function reopenClosed(ctx: LoopCtx, n: number): Promise<{ state: 'open' | 
   const key = `reopen:${n}`;
   if (!id || (ctx.st().loop.replaced[key] ?? 0) >= 1) return p;
   ctx.update((x) => ({ ...x, loop: { ...x.loop, replaced: { ...x.loop.replaced, [key]: 1 } } })); // counted BEFORE the call: a refused reopen is not retried every pass
-  try { await deps.forge.reopen!(n); } catch (e) { ctx.note(`${id}: PR #${n} was closed without merging — reopen refused (${e instanceof Error ? e.message : String(e)}); parked for a person`); return p; }
+  try { await deps.forge.reopen!(n); } catch (e) { ctx.note(`${id}: PR #${n} was closed without merging — reopen refused (${e instanceof Error ? e.message : String(e)}); parked for a person`, { kind: 'reopen', ticket: id, reason: 'refused', pr: n, actor: 'a person', error: e instanceof Error ? e.message : String(e) }); return p; }
   const q = await deps.forge.prState(n);
-  if (q.state === 'open') ctx.did(`${id}: PR #${n} was closed without merging — reopened (its branch is still there)`);
+  if (q.state === 'open') ctx.did(`${id}: PR #${n} was closed without merging — reopened (its branch is still there)`, { kind: 'reopen', ticket: id, reason: 'reopened', pr: n });
   return q;
 }
 /** #683 — a started ticket whose tracked branch is not on the remote but whose separator twin is (`impl/X` pushed for `impl-X`): the ticket follows the twin (head, PR as if tracked), said in the log. Unreadable remote ⇒ nothing adopted. */
@@ -171,12 +179,12 @@ export async function adoptBranchTwins(ctx: LoopCtx): Promise<void> {
     const tw = await deps.git.twin(t.branch);
     if (!tw || tw === t.branch) continue;
     ctx.update((x) => withLoop(applyTicketPatch(x, id, { branch: tw }, deps.now()), x.loop));
-    ctx.did(`adopted ${tw} as the branch of ${id}: ${t.branch} is not on the remote, ${tw} is (same name apart from its separators)`);
+    ctx.did(`adopted ${tw} as the branch of ${id}: ${t.branch} is not on the remote, ${tw} is (same name apart from its separators)`, { kind: 'adopt', ticket: id, reason: 'branch-twin', branch: tw, was: t.branch });
   }
 }
 /** #607 — what a CI step reads from the loop: the deps, the state (read now) and the atomic write (the loop's own side file rides along untouched). */
 const ciCtxOf = (ctx: LoopCtx): Parameters<typeof runCi>[0] => ({
-  deps: { run: ctx.deps.run, now: ctx.deps.now, sleep: ctx.deps.sleep, log: (l) => ctx.note(l), fleet: ctx.deps.fleet, forge: ctx.deps.forge, git: ctx.deps.git, options: ctx.deps.options },
+  deps: { run: ctx.deps.run, now: ctx.deps.now, sleep: ctx.deps.sleep, log: (l, ev) => ctx.note(l, ev), fleet: ctx.deps.fleet, forge: ctx.deps.forge, git: ctx.deps.git, options: ctx.deps.options },
   state: ctx.st(),
   update: (m) => ctx.update((x) => m(x)),
 });
@@ -187,34 +195,34 @@ export async function stepStartCheck(ctx: LoopCtx): Promise<void> {
   if (r.ok && r.flaky?.length) { // #654: red, then green on the one re-run — listed for the report
     const names = r.flaky;
     ctx.update((x) => ({ ...x, startFlaky: [...new Set([...(x.startFlaky ?? []), ...names])], updatedAt: ctx.deps.now() }));
-    for (const n of names) ctx.did(`flaky: start-check/${n}`);
+    for (const n of names) ctx.did(`flaky: start-check/${n}`, { kind: 'flaky', reason: 'start-check-green-on-rerun', check: n });
   }
-  if (!r.skipped) ctx.did('start check passed (an empty pull request, its checks green, closed)');
+  if (!r.skipped) ctx.did('start check passed (an empty pull request, its checks green, closed)', { kind: 'start-check', reason: 'passed' });
 }
 /** #607 (decision 8) — red CI: one re-run of the red jobs, then the author gets the check name and the log extract, the same failure after its fix parks the ticket; the same check red on several PRs pauses the run (the loop stops after this step). */
 export async function stepCi(ctx: LoopCtx): Promise<void> {
   const r = await runCi(ciCtxOf(ctx));
-  for (const id of r.reran) ctx.did(`re-ran the red CI jobs of ${id}`);
-  for (const id of r.told) ctx.did(`told the author of ${id} which check is red`);
-  for (const id of r.parked) ctx.did(`parked ${id}: the same CI failure after its fix`);
-  for (const f of r.flaky) ctx.did(`flaky: ${f}`);
+  for (const id of r.reran) ctx.did(`re-ran the red CI jobs of ${id}`, DUP); // journaled by stepCi (ci-rerun)
+  for (const id of r.told) ctx.did(`told the author of ${id} which check is red`, DUP); // journaled by stepCi (order ci)
+  for (const id of r.parked) ctx.did(`parked ${id}: the same CI failure after its fix`, DUP); // journaled by stepCi (park)
+  for (const f of r.flaky) ctx.did(`flaky: ${f}`, DUP); // journaled by stepCi (flaky)
   const pause = pausedOf(ctx.st());
-  if (pause && r.paused) ctx.did(`PAUSED: ${pause.reason}`);
+  if (pause && r.paused) ctx.did(`PAUSED: ${pause.reason}`, DUP); // journaled by stepCi (pause)
 }
 /** #655 — an automatic pause: the loop stays alive, re-runs the red checks with backoff and lifts the pause on the first green (a pause set by hand is untouched). */
 export async function stepPauseWatch(ctx: LoopCtx): Promise<void> {
   const r = await runPauseWatch(ciCtxOf(ctx));
-  for (const n of r.reran) ctx.did(`pause: re-ran the red checks of #${n}`);
-  if (r.lifted) ctx.did(`pause lifted by itself after ${Math.round(r.waitedMs / 60_000)} min: the red check is green again`);
+  for (const n of r.reran) ctx.did(`pause: re-ran the red checks of #${n}`, DUP); // journaled by stepPauseWatch (ci-rerun)
+  if (r.lifted) ctx.did(`pause lifted by itself after ${Math.round(r.waitedMs / 60_000)} min: the red check is green again`, DUP); // journaled by stepPauseWatch (lift)
 }
 /** #606 — findings in ONE batch to the same author, the same reviewer reads the fix, the same situation (open findings + tree) twice parks the ticket. */
 export async function stepCorrections(ctx: LoopCtx): Promise<void> {
-  const out = await runCorrections({ deps: ctx.deps, guard: ctx.guard });
+  const out = await runCorrections({ deps: { ...ctx.deps, log: (l, ev) => ctx.say(l, ev) }, guard: ctx.guard });
   for (const o of out) {
-    if (o.action === 'sent') ctx.did(`${o.ticket}: round ${o.round} sent to ${o.to} (${o.findings.join(', ')})`);
-    else if (o.action === 'parked') ctx.did(`parked ${o.ticket}: ${o.why} (${o.findings.join(', ')})`);
-    else if (o.action === 'reviewer-woken') ctx.note(`${o.ticket}: reviewer ${o.reviewer} reads ${o.head.slice(0, 12)}`); // NOT progress: the host op is a no-op on a head the reviewer already holds, so a silent reviewer would feed the stall clock every pass for ever
-    else if (o.action === 'blocked') ctx.note(`${o.ticket}: corrections blocked — ${o.why}`);
+    if (o.action === 'sent') ctx.did(`${o.ticket}: round ${o.round} sent to ${o.to} (${o.findings.join(', ')})`, DUP); // journaled by sendBatch (order corrections)
+    else if (o.action === 'parked') ctx.did(`parked ${o.ticket}: ${o.why} (${o.findings.join(', ')})`, DUP); // journaled by runCorrections (park)
+    else if (o.action === 'reviewer-woken') ctx.note(`${o.ticket}: reviewer ${o.reviewer} reads ${o.head.slice(0, 12)}`, DUP); // journaled by stepReview (review-brief), which runs first and is the one that really briefs the head — this call is the host's no-op on a head already briefed; NOT progress: the host op is a no-op on a head the reviewer already holds, so a silent reviewer would feed the stall clock every pass for ever
+    else if (o.action === 'blocked') ctx.note(`${o.ticket}: corrections blocked — ${o.why}`, DUP); // journaled by sendBatch (skip / error)
   }
   await runOpenPoints(ctx); // #676: the open points of the tickets: an order to the `about` implementer, a follow-up ticket when it is merged, the fixed rule when nobody addresses it
 }
@@ -226,20 +234,20 @@ export async function stepPlan(ctx: LoopCtx): Promise<void> {
   let s = readLoopState(deps.home, deps.run);
   if (!s) {
     s = updateLoopState(deps.home, deps.run, (cur) => cur ?? withLoop(newState(deps.run, { target: o.target, repo: o.repo, switches: { seatRecords: 'on', minorPolicy: o.minorPolicy, verifier: 'off' }, now: deps.now() })));
-    ctx.did('state initialised (seatRecords=on)');
+    ctx.did('state initialised (seatRecords=on)', { kind: 'plan', reason: 'state-initialised' });
   }
   if (s.plan && planMissing(s).length === 0) return;
   if (!o.plan && o.tickets?.length && deps.planner) { // #625: no plan file, tickets named: the plan agent is spawned (by the shipped `fanout plan`) and awaited
-    ctx.did(`asking for a plan of ${o.tickets.join(', ')} (the plan agent is spawned)`);
+    ctx.did(`asking for a plan of ${o.tickets.join(', ')} (the plan agent is spawned)`, { kind: 'plan', reason: 'asked-plan-agent', tickets: o.tickets });
     await deps.planner(o.tickets);
     s = ctx.st();
-    if (s.plan && planMissing(s).length === 0) { ctx.did(`plan accepted: ${s.plan.tickets.join(', ')}`); return; }
+    if (s.plan && planMissing(s).length === 0) { ctx.did(`plan accepted: ${s.plan.tickets.join(', ')}`, { kind: 'plan', reason: 'accepted', tickets: s.plan.tickets }); return; }
     throw new LoopRefusal('run-plan-incomplete', `the plan agent's plan is incomplete: ${planMissing(s).join('; ')}`);
   }
   if (!o.plan) throw new LoopRefusal('run-plan-needed', `run ${deps.run} has no complete plan${s.plan ? `: ${planMissing(s).join('; ')}` : ''} — pass --plan <plan.json> (#604's file) or --tickets a,b,c (the plan agent is spawned)`);
   const plan = o.plan;
   updateLoopState(deps.home, deps.run, (cur) => ({ ...withLoop(applyPlan(cur!, plan, deps.now()), cur!.loop) }));
-  ctx.did(`plan applied: ${plan.tickets.map((t) => t.id).join(', ')}`);
+  ctx.did(`plan applied: ${plan.tickets.map((t) => t.id).join(', ')}`, { kind: 'plan', reason: 'applied', tickets: plan.tickets.map((t) => t.id) });
   const after = ctx.st();
   if (planMissing(after).length) throw new LoopRefusal('run-plan-incomplete', `the plan is incomplete: ${planMissing(after).join('; ')}`);
 }
@@ -254,6 +262,7 @@ export async function stepStart(ctx: LoopCtx): Promise<void> {
   const heldNow = activeTickets(s).filter((id) => id in s.loop.held && (s.tickets[id].head ?? '') === s.loop.held[id]);
   for (const id of heldNow) ctx.waitOn(`held:${id}`, holdMs); // reported earlier, not released yet: a wait, not a stall — for `holdMs`
   const over = Object.keys(s.loop.held).filter((id) => !heldNow.includes(id));
+  for (const id of over) ctx.event({ kind: 'release-hold', ticket: id, reason: 'hold-episode-over', ...(s.tickets[id]?.head ? { head: head12(s.tickets[id].head) } : {}) });
   if (over.length) ctx.update((x) => ({ ...x, loop: { ...x.loop, held: Object.fromEntries(Object.entries(x.loop.held).filter(([id]) => !over.includes(id))), busySince: Object.fromEntries(Object.entries(x.loop.busySince).filter(([k]) => !over.some((id) => k === `held:${id}`))) } }));
   let need = activeTickets(s).filter((id) => { const t = s.tickets[id]; return (t.status === 'todo' || t.status === 'started') && (!t.implementer || !deps.fleet.live(t.implementer)); });
   for (const id of need) { // an implementer that is recorded but gone is a DEATH: replaced up to the cap
@@ -263,7 +272,7 @@ export async function stepStart(ctx: LoopCtx): Promise<void> {
     if (n >= cap) {
       const reason = `implementer died ${n} times (replaced ${n}×, last at ${t.head ? t.head.slice(0, 12) : 'no head'})`;
       ctx.update((x) => (ticketParked(x, id) ? x : parkTicket(x, id, { cause: 'situation', reason }, deps.now())));
-      ctx.did(`parked ${id}: ${reason}`);
+      ctx.did(`parked ${id}: ${reason}`, { kind: 'park', ticket: id, reason: 'implementer-died-too-often', cause: 'situation', actor: 'a person', deaths: n, ...(t.head ? { head: head12(t.head) } : {}) });
     }
   }
   const s2 = ctx.st();
@@ -271,26 +280,26 @@ export async function stepStart(ctx: LoopCtx): Promise<void> {
   if (!need.length) return;
   if (deps.options.startCheck && !Object.values(s.tickets).some((t) => t.start)) await stepStartCheck(ctx);
   const r = await deps.fleet.start();
-  for (const x of r.started) ctx.did(`started ${x.ticket} (${x.ws})`);
+  for (const x of r.started) ctx.did(`started ${x.ticket} (${x.ws})`, { kind: 'start', ticket: x.ticket, actor: x.ws, reason: 'first-start' });
   for (const x of r.respawned) {
-    if (s.loop.orders[x.ticket]?.replacing) { ctx.update((y) => ({ ...y, loop: { ...y.loop, orders: { ...y.loop.orders, [x.ticket]: { ...y.loop.orders[x.ticket], replacing: undefined, n: 0 } } } })); ctx.did(`replaced the implementer of ${x.ticket} (${x.ws}) on its branch`); continue; }
+    if (s.loop.orders[x.ticket]?.replacing) { ctx.update((y) => ({ ...y, loop: { ...y.loop, orders: { ...y.loop.orders, [x.ticket]: { ...y.loop.orders[x.ticket], replacing: undefined, n: 0 } } } })); ctx.did(`replaced the implementer of ${x.ticket} (${x.ws}) on its branch`, { kind: 'start', ticket: x.ticket, actor: x.ws, reason: 'respawn-after-release' }); continue; }
     const key = `impl:${x.ticket}:${s.tickets[x.ticket]?.head ?? ''}`;
     ctx.update((y) => ({ ...y, loop: { ...y.loop, replaced: { ...y.loop.replaced, [key]: (y.loop.replaced[key] ?? 0) + 1 } } }));
-    ctx.did(`restarted ${x.ticket} (${x.ws})`);
+    ctx.did(`restarted ${x.ticket} (${x.ws})`, { kind: 'replace', role: 'implementer', ticket: x.ticket, actor: x.ws, reason: 'died', n: (s.loop.replaced[key] ?? 0) + 1, ...(s.tickets[x.ticket]?.head ? { head: head12(s.tickets[x.ticket].head) } : {}) });
   }
   if (r.waiting.length) {
     const fresh = r.waiting; // `startRun` reports a held start exactly once, in the call that spawned it: each report is a NEW hold episode and starts its own clock
     ctx.update((y) => ({ ...y, loop: { ...y.loop, held: { ...y.loop.held, ...Object.fromEntries(r.waiting.map((x) => [x.ticket, y.tickets[x.ticket]?.head ?? ''])) }, busySince: Object.fromEntries(Object.entries(y.loop.busySince).filter(([k]) => !fresh.some((x) => k === `held:${x.ticket}`))) } }));
   }
-  for (const x of r.waiting) { ctx.waitOn(`held:${x.ticket}`, holdMs); ctx.note(`waiting: ${x.ticket} — ${x.why}`); } // an Admission hold is a wait, not a fault, and not a stall
-  for (const x of r.failed) ctx.note(`could not start ${x.ticket}: ${x.error} (tried again next pass)`);
+  for (const x of r.waiting) { ctx.waitOn(`held:${x.ticket}`, holdMs); ctx.note(`waiting: ${x.ticket} — ${x.why}`, DUP); ctx.event({ kind: 'hold', ticket: x.ticket, reason: 'admission', why: x.why }); } // each report is a NEW hold episode: its event does not follow the line's dedupe // an Admission hold is a wait, not a fault, and not a stall
+  for (const x of r.failed) ctx.note(`could not start ${x.ticket}: ${x.error} (tried again next pass)`, { kind: 'error', ticket: x.ticket, reason: 'start-failed', error: x.error });
 }
 
 /** An agent's text goes into `choices` / a park reason: control characters would be refused by the state ([choice-bad]) and the message would be retried for ever. */
 const loopClean = (t: string): string => t.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim() || '(empty)';
 /** `recordChoice`, except past the state's cap (`CHOICES_MAX`): the choice is NOT listed (said in the log) — the answer still goes out; a refused listing would poison every restart. */
-function listChoice(x: FanoutState, e: Parameters<typeof recordChoice>[1], now: string, note: (l: string) => void): FanoutState {
-  if ((x.choices?.length ?? 0) >= CHOICES_MAX) { note(`choices are full (${CHOICES_MAX}): "${e.question.slice(0, 60)}" is not listed (it stays in the agent's PR body)`); return x; }
+function listChoice(x: FanoutState, e: Parameters<typeof recordChoice>[1], now: string, note: LoopCtx['note']): FanoutState {
+  if ((x.choices?.length ?? 0) >= CHOICES_MAX) { note(`choices are full (${CHOICES_MAX}): "${e.question.slice(0, 60)}" is not listed (it stays in the agent's PR body)`, { kind: 'skip', ticket: e.ticket, reason: 'choices-full', max: CHOICES_MAX }); return x; }
   return recordChoice(x, e, now);
 }
 
@@ -307,13 +316,17 @@ export async function stepMail(ctx: LoopCtx): Promise<void> {
       const h = s.loop.handled[m.seq];
       if (h === 'done') return;
       const ticket = m.ticket ?? implementerTicket(s, m.sender);
-      if (m.kind === 'status' || m.kind === 'worker_done') ctx.note(`mail #${m.seq} ${m.kind} from ${m.sender}${ticket ? ` (${ticket})` : ''}: ${loopClip(m.body, MAIL_LOG_MAX)}`); // #701: an agent's own words, truncated — log only, nothing is forwarded
+      if (m.kind === 'status' || m.kind === 'worker_done') ctx.note(`mail #${m.seq} ${m.kind} from ${m.sender}${ticket ? ` (${ticket})` : ''}: ${loopClip(m.body, MAIL_LOG_MAX)}`, { kind: 'mail', reason: m.kind, seq: m.seq, from: m.sender, ...(ticket ? { ticket } : {}) }); // #701: an agent's own words, truncated — log only, nothing is forwarded
       if (m.kind === 'ask') {
         const first = loopClean(m.body.split('\n')[0]).slice(0, ASK_MAX); // `recordChoice` refuses longer text ([choice-bad]); the full text stays in the agent's PR body
-        if (!h) ctx.update((x) => { const y = listChoice(x, { ticket: ticket ?? m.sender, question: first, rule: 'reversible-default', answer: FIXED_ANSWER }, deps.now(), ctx.note); return { ...y, loop: { ...x.loop, handled: { ...x.loop.handled, [m.seq]: 'listed' as const } } }; });
+        if (!h) {
+          let listed = false;
+          ctx.update((x) => { const y = listChoice(x, { ticket: ticket ?? m.sender, question: first, rule: 'reversible-default', answer: FIXED_ANSWER }, deps.now(), ctx.note); listed = (y.choices?.length ?? 0) > (x.choices?.length ?? 0); return { ...y, loop: { ...x.loop, handled: { ...x.loop.handled, [m.seq]: 'listed' as const } } }; });
+          if (listed) ctx.event({ kind: 'choice', ticket: ticket ?? m.sender, rule: 'reversible-default', reason: 'listed-from-ask', seq: m.seq });
+        }
         await deps.fleet.send(m.sender, FIXED_ANSWER, 'answer');
         markDone(m.seq);
-        ctx.did(`answered ${ticket ?? m.sender}'s question with the fixed answer`);
+        ctx.did(`answered ${ticket ?? m.sender}'s question with the fixed answer`, { kind: 'answer', ticket: ticket ?? m.sender, rule: 'reversible-default', reason: 'fixed-answer', actor: m.sender, seq: m.seq });
       } else if ((m.kind === 'status' || m.kind === 'worker_done') && ticket && s.tickets[ticket]?.implementer === m.sender) {
         ctx.signals.add(ticket);
         ctx.update((x) => ({ ...x, loop: { ...x.loop, signalled: { ...x.loop.signalled, [ticket]: true as const }, handled: { ...x.loop.handled, [m.seq]: 'done' as const } } })); // durable before the ack: the mail is gone once acked
@@ -389,16 +402,16 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
     } catch (e) {
       if (!(e instanceof FanoutStateError)) throw e;
       // the state refuses this nomination (e.g. `--follows` not recorded): the head is kept, the ticket stays as it was, the author is told what to fix — one ticket's omission never ends the run
-      ctx.note(`${id}: cannot be ${want} yet — ${e.message}`);
+      ctx.note(`${id}: cannot be ${want} yet — ${e.message}`, { kind: 'skip', ticket: id, reason: 'nomination-refused', want, error: e.message });
       written = t.status === 'nominated' || t.status === 'gated' ? 'started' : t.status;
       ctx.update((x) => withLoop(applyTicketPatch(x, id, { head, ...(connected ? { builtOn } : {}), status: written }, deps.now(), derived), x.loop));
-      if ((headChanged || connected) && t.implementer && deps.fleet.live(t.implementer)) await deps.fleet.send(t.implementer, `orchestra could not nominate ${id}: ${e.message}`, 'status');
+      if ((headChanged || connected) && t.implementer && deps.fleet.live(t.implementer)) { await deps.fleet.send(t.implementer, `orchestra could not nominate ${id}: ${e.message}`, 'status'); ctx.event({ kind: 'order', order: 'nomination-fix', ticket: id, actor: t.implementer, reason: 'nomination-refused', head: head12(head) }); }
     }
     spend();
-    if (followed && written === want) ctx.did(`${id}: recorded follows ${Object.entries(followsNew).map(([u, v]) => `${u}=${v}`).join(',')}`);
-    if (headChanged) ctx.did(`${id} ${written === 'nominated' ? 'nominated' : 'has a head'} at ${head.slice(0, 12)}`);
-    if (connected) ctx.did(`${id} is connected to ${Object.keys(s.loop.asked[id] ?? {}).filter((u) => builtOn[u]).join(', ')}`);
-    if (spent715) { ctx.update((x) => { const { [id]: _o, ...orders } = x.loop.orders; return { ...x, loop: { ...x.loop, orders } }; }); ctx.did(`${id}: the new head holds the merged upstream — built-on recorded, the verdict is read again on it`); }
+    if (followed && written === want) ctx.did(`${id}: recorded follows ${Object.entries(followsNew).map(([u, v]) => `${u}=${v}`).join(',')}`, { kind: 'head', ticket: id, reason: 'follows-recorded', head: head12(head), upstream: Object.keys(followsNew).join(',') });
+    if (headChanged) ctx.did(`${id} ${written === 'nominated' ? 'nominated' : 'has a head'} at ${head.slice(0, 12)}`, { kind: written === 'nominated' ? 'nominate' : 'head', ticket: id, reason: written === 'nominated' ? 'nominated' : 'new-head', head: head12(head), status: written });
+    if (connected) ctx.did(`${id} is connected to ${Object.keys(s.loop.asked[id] ?? {}).filter((u) => builtOn[u]).join(', ')}`, { kind: 'head', ticket: id, reason: 'connected', head: head12(head), upstream: Object.keys(s.loop.asked[id] ?? {}).filter((u) => builtOn[u]).join(',') });
+    if (spent715) { ctx.update((x) => { const { [id]: _o, ...orders } = x.loop.orders; return { ...x, loop: { ...x.loop, orders } }; }); ctx.did(`${id}: the new head holds the merged upstream — built-on recorded, the verdict is read again on it`, { kind: 'head', ticket: id, reason: 'upstream-rebase-seen', head: head12(head) }); }
   });
 }
 
@@ -410,7 +423,7 @@ export async function stepOpen(ctx: LoopCtx): Promise<void> {
     if ((t.status !== 'nominated' && t.status !== 'gated') || !t.head || !t.branch || t.pr) return;
     const { n } = await deps.forge.openPr({ branch: t.branch, base: ctx.st().target, title: `${id}${t.spec ? `: ${t.spec}` : ''}`.slice(0, 120) });
     ctx.update((x) => withLoop(applyTicketPatch(x, id, { pr: n }, deps.now()), x.loop));
-    ctx.did(`opened PR #${n} for ${id}`);
+    ctx.did(`opened PR #${n} for ${id}`, { kind: 'pr-open', ticket: id, reason: 'nominated', pr: n, head: head12(t.head) });
   });
 }
 
@@ -432,7 +445,7 @@ export async function stepReview(ctx: LoopCtx): Promise<void> {
     if (last && loopSameSha(last.head, t.head) && (!rv || deps.fleet.live(rv))) { // briefed on this head and the reviewer is alive: it owes its record (bounded); a DEAD reviewer is replaced below
       const head = t.head;
       if (rv) { // idle-rule: alive but idle with no record: woken again, then released (the next pass replaces it like a dead one); once released and still there it is no progress
-        const v = await owedAgent(ctx, { key: `rev:${rv}:${t.head}`, ws: rv, ticket: id, what: `a review record on ${t.head.slice(0, 12)}`, wake: () => deps.fleet.wake(rv, renderReviewReminder(t, last.text, head)), replace: async () => { await deps.fleet.replaceReviewer?.(id); } });
+        const v = await owedAgent(ctx, { key: `rev:${rv}:${t.head}`, ws: rv, ticket: id, role: 'reviewer', head, what: `a review record on ${t.head.slice(0, 12)}`, wake: () => deps.fleet.wake(rv, renderReviewReminder(t, last.text, head)), replace: async () => { await deps.fleet.replaceReviewer?.(id); } });
         if (v === 'stalled' || v === 'replaced') return;
       }
       ctx.waitOn(`review:${id}:${t.head}`, deps.options.stallMs);
@@ -445,13 +458,15 @@ export async function stepReview(ctx: LoopCtx): Promise<void> {
       if (died >= cap) {
         const reason = `reviewer died ${died} times on ${t.head.slice(0, 12)}`;
         ctx.update((x) => (ticketParked(x, id) ? x : parkTicket(x, id, { cause: 'situation', reason }, deps.now())));
-        ctx.did(`parked ${id}: ${reason}`);
+        ctx.did(`parked ${id}: ${reason}`, { kind: 'park', ticket: id, reason: 'reviewer-died-too-often', cause: 'situation', actor: 'a person', deaths: died, head: head12(t.head) });
         return;
       }
     }
+    const releasedOnPurpose = !!rv && !!ctx.st().loop.idle[`rev:${rv}:${t.head}`]?.replacedAt; // the idle rule released it: the respawn is that replacement's second half, not a death
     const r = await deps.fleet.spawnReviewer(id, t.head);
     if (last && loopSameSha(last.head, t.head)) ctx.update((x) => ({ ...x, loop: { ...x.loop, replaced: { ...x.loop.replaced, [key]: died + 1 } } })); // counted AFTER the spawn succeeded: a host op that fails (busy, down) is retried, never charged to the cap
-    ctx.did(`reviewer ${r.id} reads ${id} at ${t.head.slice(0, 12)}`);
+    const sameHead = !!last && loopSameSha(last.head, t.head);
+    ctx.did(`reviewer ${r.id} reads ${id} at ${t.head.slice(0, 12)}`, sameHead && !releasedOnPurpose ? { kind: 'replace', role: 'reviewer', ticket: id, actor: r.id, reason: 'died', head: head12(t.head), ...(rv ? { was: rv } : {}) } : { kind: 'review-brief', ticket: id, actor: r.id, reason: sameHead ? 'after-release' : last ? 'new-head' : 'first-brief', head: head12(t.head) });
   });
 }
 
@@ -463,22 +478,36 @@ export function ownerCriteriaLine(s: LoopState, id: string): string | null {
   return `${id}: review ${rev.n} (${rev.verdict}) on ${rev.head.slice(0, 12)} — owner criteria kept: ${kept.map((c) => `${c.key} ${rev.ownerCriteria?.[c.key] ?? 'unanswered'}`).join(', ')}`;
 }
 
+/** #712 — the journal's twin of `ownerCriteriaLine`: the answers by criterion key (met / unmet / unanswered), no text. null = none. */
+export function ownerCriteriaEvent(s: LoopState, id: string): EventInput | null {
+  const kept = ownerCriteriaOf(s, id);
+  const rev = (s.tickets[id]?.reviews ?? []).at(-1);
+  if (!kept.length || !rev) return null;
+  return { kind: 'criteria', ticket: id, reason: 'owner-criteria-answered', head: head12(rev.head), verdict: rev.verdict, review: rev.n, answers: kept.map((c) => `${c.key}=${rev.ownerCriteria?.[c.key] ?? 'unanswered'}`) };
+}
+/** `held:T` / `review:T:head` / `ci:T:head` / `point:…` → the part before the first colon. */
+const waitKindOf = (key: string): string => key.split(':')[0];
+/** what makes two notes the SAME event: the kind and the ids it is about (never the wording). */
+const eventIdentity = (ev: EventInput): string => [ev.kind, ev.ticket, ev.reason, ev.head, ev.upstream, ev.point, ev.order, ev.actor, ev.wait, ev.label].map((x) => (x === undefined ? '' : String(x))).join('|');
+/** the ticket (or open point) a wait key is about: `held:T` / `review:T:head` / `ci:T:head` / `point:<n>:…` */
+const waitSubject = (key: string): { ticket?: string; point?: number } => { const [k, a] = key.split(':'); return k === 'point' ? (Number.isInteger(Number(a)) ? { point: Number(a) } : {}) : a ? { ticket: a } : {}; };
+
 /** Approved = a RECORDED approve on the current content with nothing blocking left open. The loop never types a verdict. */
 export async function stepApprovals(ctx: LoopCtx): Promise<void> {
   ctx.approved.clear();
   const s = ctx.st();
-  for (const r of pointReleases(s).values()) ctx.note(r.text); // #691: a hold cycle is said, never waited out silently
+  for (const r of pointReleases(s).values()) ctx.note(r.text, { kind: 'deadlock-break', point: r.id, reason: r.kind }); // #691: a hold cycle is said, never waited out silently
   for (const id of activeTickets(s)) {
     const t = s.tickets[id];
     const kept = ownerCriteriaLine(s, id);
-    if (kept) ctx.once(kept);
+    if (kept) ctx.once(kept, ownerCriteriaEvent(s, id)!);
     if (!t.head) continue;
     const r = recordedVerdictOf(s, id, t.head, t.tree);
     if (!r.ok || r.recorded.verdict !== 'approve') continue;
-    if (r.recorded.blocking > 0 || r.recorded.major > 0) { ctx.note(`${id}: approval held — ${r.recorded.blocking} BLOCKING / ${r.recorded.major} MAJOR finding(s) still open on the recorded approve; lifted by ${id}'s implementer fixing them and its reviewer recording again`); continue; }
+    if (r.recorded.blocking > 0 || r.recorded.major > 0) { ctx.note(`${id}: approval held — ${r.recorded.blocking} BLOCKING / ${r.recorded.major} MAJOR finding(s) still open on the recorded approve; lifted by ${id}'s implementer fixing them and its reviewer recording again`, { kind: 'approval-held', ticket: id, reason: 'open-findings', head: head12(t.head), blocking: r.recorded.blocking, major: r.recorded.major }); continue; }
     const minors = blockingMinors(s, id);
-    if (minors.length) { ctx.note(`${id}: approval held — unsettled finding(s) ${minors.join(', ')} (a MINOR the policy blocks on); lifted by the fix (state set ${id} --settle <finding>=fixed:<head>) or the coordinator's decision (--decide)`); continue; }
-    if (openPointBlocked(s, id)) { for (const l of openPointHoldLines(s, id)) ctx.note(l); continue; } // #676: an unsettled open point holds the approval — the merge and the CONNECT of its dependents (#691: not the raiser's, when the point is about its dependent)
+    if (minors.length) { ctx.note(`${id}: approval held — unsettled finding(s) ${minors.join(', ')} (a MINOR the policy blocks on); lifted by the fix (state set ${id} --settle <finding>=fixed:<head>) or the coordinator's decision (--decide)`, { kind: 'approval-held', ticket: id, reason: 'blocking-minors', head: head12(t.head), findings: minors }); continue; }
+    if (openPointBlocked(s, id)) { for (const h of openPointHolds(s, id)) ctx.note(h.line, { kind: 'approval-held', ticket: id, reason: 'open-point', point: h.point, head: head12(t.head) }); continue; } // #676: an unsettled open point holds the approval — the merge and the CONNECT of its dependents (#691: not the raiser's, when the point is about its dependent)
     const entry = reviewOn(t, t.head, t.tree);
     if (entry) ctx.approved.set(id, { head: t.head, at: entry.at, round: r.recorded.round });
   }
@@ -500,7 +529,7 @@ export async function stepConnect(ctx: LoopCtx): Promise<void> {
       if (asked && loopSameSha(asked, a.head) && s.loop.askedTo[id]?.[up] === t.implementer) { // once per (dependent, upstream, head, AUTHOR): a respawned author is asked again
         if (!connected) { // idle-rule: asked, alive, idle, still not connected: the same CONNECT again, then a fresh author (asked again on its own)
           const ws = t.implementer;
-          await owedAgent(ctx, { key: `connect:${id}:${up}:${a.head}:${ws}`, ws, ticket: id, what: `the connection to ${up} at ${a.head.slice(0, 12)}`, wake: () => deps.fleet.wake(ws, renderConnectAsk({ ticket: id, upstream: up, branch: u.branch, head: a.head, choices: renderRunChoices(ctx.st()) })), replace: async () => { await releaseImplementer(ctx, id, 'idle'); ctx.update((x) => { const { [id]: _a, ...asked } = x.loop.asked; const { [id]: _t, ...askedTo } = x.loop.askedTo; return { ...x, loop: { ...x.loop, asked, askedTo, idle: Object.fromEntries(Object.entries(x.loop.idle).filter(([k]) => !k.startsWith(`connect:${id}:`))) } }; }); } }); // the fresh author starts clean: asked again, whatever its workspace id
+          await owedAgent(ctx, { key: `connect:${id}:${up}:${a.head}:${ws}`, ws, ticket: id, role: 'implementer', upstream: up, head: a.head, what: `the connection to ${up} at ${a.head.slice(0, 12)}`, wake: () => deps.fleet.wake(ws, renderConnectAsk({ ticket: id, upstream: up, branch: u.branch, head: a.head, choices: renderRunChoices(ctx.st()) })), replace: async () => { await releaseImplementer(ctx, id, 'idle'); ctx.update((x) => { const { [id]: _a, ...asked } = x.loop.asked; const { [id]: _t, ...askedTo } = x.loop.askedTo; return { ...x, loop: { ...x.loop, asked, askedTo, idle: Object.fromEntries(Object.entries(x.loop.idle).filter(([k]) => !k.startsWith(`connect:${id}:`))) } }; }); } }); // the fresh author starts clean: asked again, whatever its workspace id
         }
         continue;
       }
@@ -508,7 +537,7 @@ export async function stepConnect(ctx: LoopCtx): Promise<void> {
       await deps.fleet.wake(t.implementer, renderConnectAsk({ ticket: id, upstream: up, branch: u.branch, head: a.head, choices: renderRunChoices(ctx.st()) }));
       const moved = !!asked && !loopSameSha(asked, a.head); // #649: a CONNECT sent again because the upstream moved (a respawned author re-asked on the SAME head is not one)
       ctx.update((x) => ({ ...x, loop: { ...x.loop, ...(moved ? { reconnects: { ...x.loop.reconnects, [id]: (x.loop.reconnects[id] ?? 0) + 1 } } : {}), asked: { ...x.loop.asked, [id]: { ...(x.loop.asked[id] ?? {}), [up]: a.head } }, askedTo: { ...x.loop.askedTo, [id]: { ...(x.loop.askedTo[id] ?? {}), [up]: t.implementer! } } } }));
-      ctx.did(`asked ${id} to connect to ${up} at ${a.head.slice(0, 12)}`);
+      ctx.did(`asked ${id} to connect to ${up} at ${a.head.slice(0, 12)}`, { kind: 'order', order: 'connect', ticket: id, upstream: up, actor: t.implementer, head: head12(a.head), reason: moved ? 'upstream-moved' : 'upstream-approved', n: 1 });
     }
   });
 }
@@ -550,7 +579,7 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
   const send = async (n: number): Promise<void> => {
     await deps.fleet.wake(t.implementer!, renderSyncOrder({ ticket: id, target: ctx.st().target, pr: t.pr!, reason, detail }));
     ctx.update((x) => ({ ...x, loop: { ...x.loop, orders: { ...x.loop.orders, [id]: { head: t.head!, n, at: now, reason } } } }));
-    ctx.did(`${id}: ${reason} — order ${n} sent to ${t.implementer}`);
+    ctx.did(`${id}: ${reason} — order ${n} sent to ${t.implementer}`, { kind: 'order', order: reason === 'merge-conflict' ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head) });
   };
   if (!sameHead) return send(1); // a new head = progress: the count starts again
   if (replacing) { // released on purpose but still alive (the release failed): again
@@ -562,11 +591,11 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
   const idle = idleNow(ctx, t.implementer);
   const act = idleDecision({ idle, woken: o.n >= 2 }); // idle-rule: session idle, nothing queued for it, the order unanswered: the next rung of the ladder comes at the next pass, without waiting `orderWaitMs` (a running implementer keeps that wait)
   if (waited < (deps.options.orderWaitMs ?? 15 * 60_000) && act === 'none') { ctx.busy = true; return; } // the implementer is on it
-  if (act !== 'none') ctx.did(idleNote(id, t.implementer, idle!, `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head`, act === 'wake' ? 'woken again' : 'replaced'));
+  if (act !== 'none') ctx.did(idleNote(id, t.implementer, idle!, `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head`, act === 'wake' ? 'woken again' : 'replaced'), idleEvent(id, t.implementer, idle!, `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head`, act));
   if (o.n < 2) return send(o.n + 1);
   // 2 orders, the head never moved: a fresh implementer on the same branch (state first: `started` is what `fanout start` respawns; the release after — a failed release is retried)
   await releaseImplementer(ctx, id, reason, o);
-  ctx.did(`${id}: ${o.n} orders without a new head — implementer ${t.implementer} replaced by a fresh one on the same branch`);
+  ctx.did(`${id}: ${o.n} orders without a new head — implementer ${t.implementer} replaced by a fresh one on the same branch`, { kind: 'replace', role: 'implementer', ticket: id, actor: t.implementer, reason: 'orders-without-new-head', orders: o.n, head: head12(t.head) });
 }
 
 /** #628 / idle-rule — end the ticket's implementer ON PURPOSE (state first: `started` is what `fanout start` respawns; the release after — a failed release is retried). `replacing` keeps it from being charged as a death. */
@@ -603,16 +632,16 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
   for (const id of activeTickets(s0)) await ctx.guard(`${id} deliver`, async () => {
     const t = s0.tickets[id];
     const a = ctx.approved.get(id);
-    if (!t.head) { ctx.note(`${id}: not delivered — no head yet (status ${t.status})`); return; } // #701: a skip is said, never silent
-    if (!t.pr) { ctx.note(`${id}: not delivered — no PR yet (status ${t.status}, head ${t.head.slice(0, 12)})`); return; }
-    if (!a) { ctx.note(`${id}: not delivered — no recorded approval on ${t.head.slice(0, 12)} yet — ${stuckWhy(s0, id)}`); return; }
+    if (!t.head) { ctx.note(`${id}: not delivered — no head yet (status ${t.status})`, { kind: 'skip', ticket: id, reason: 'no-head', status: t.status }); return; } // #701: a skip is said, never silent
+    if (!t.pr) { ctx.note(`${id}: not delivered — no PR yet (status ${t.status}, head ${t.head.slice(0, 12)})`, { kind: 'skip', ticket: id, reason: 'no-pr', status: t.status, head: head12(t.head) }); return; }
+    if (!a) { ctx.note(`${id}: not delivered — no recorded approval on ${t.head.slice(0, 12)} yet — ${stuckWhy(s0, id)}`, { kind: 'skip', ticket: id, reason: 'no-approval', head: head12(t.head), turn: turnOf(s0, id, (ws) => deps.fleet.live(ws)) }); return; }
     const unmerged = t.dependsOn.filter((u) => !ticketMerged(s0, u));
-    if (unmerged.length) { ctx.note(`${id}: not delivered — waits for upstream ${unmerged.join(', ')} to merge first`); return; } // an unmerged upstream: never first
+    if (unmerged.length) { ctx.note(`${id}: not delivered — waits for upstream ${unmerged.join(', ')} to merge first`, { kind: 'skip', ticket: id, reason: 'upstream-unmerged', upstream: unmerged.join(',') }); return; } // an unmerged upstream: never first
     const pr = await deps.forge.prState(t.pr);
-    if (pr.state === 'closed') { ctx.note(`${id}: not delivered — PR #${t.pr} is closed; the next pass's reconcile reopens it (once) or parks the ticket for a person`); return; }
+    if (pr.state === 'closed') { ctx.note(`${id}: not delivered — PR #${t.pr} is closed; the next pass's reconcile reopens it (once) or parks the ticket for a person`, { kind: 'skip', ticket: id, reason: 'pr-closed', pr: t.pr }); return; }
     if (pr.state === 'merged') { // merged by hand: git and the forge overrule the state (#608 does the general case)
       ctx.update((x) => withLoop(applyTicketPatch(flakyAtMerge(x, id, deps.now()), id, { status: 'merged' }, deps.now()), x.loop));
-      ctx.did(`${id} was already merged on the forge: adopted`);
+      ctx.did(`${id} was already merged on the forge: adopted`, { kind: 'adopt', ticket: id, reason: 'merged-on-forge', pr: t.pr });
       return;
     }
     // upstreams: merged on the forge at the head this ticket was built on, and this head sits on it
@@ -630,7 +659,7 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
       });
     }
     const upDecision = decideUpstreams(facts.map((f) => (f.builtOn === null ? { ...f, builtOn: f.pr?.headRefOid ?? null } : f)), s0.target); // never connected: it must at least contain the merged head
-    if (!upDecision.ok) { ctx.note(`${id}: not deliverable — ${upDecision.reason}: ${upDecision.detail}`); if (upDecision.reason === 'upstream-changed') await orderImplementer(ctx, id, upDecision.reason, upDecision.detail); return; } // #715: the verdict is void and only the implementer can bring the merged upstream in: ONE order, counted like the others
+    if (!upDecision.ok) { ctx.note(`${id}: not deliverable — ${upDecision.reason}: ${upDecision.detail}`, { kind: 'deliver-refused', ticket: id, reason: upDecision.reason, by: 'upstreams', head: head12(t.head) }); if (upDecision.reason === 'upstream-changed') await orderImplementer(ctx, id, upDecision.reason, upDecision.detail); return; } // #715: the verdict is void and only the implementer can bring the merged upstream in: ONE order, counted like the others
     const checks = await deps.forge.checks(t.pr, t.head);
     // `decideDelivery`'s own guards, fed with what the forge says: the check set must be IDENTICAL on two polls of this head (kept in the sidecar) and a green check must have run ≥1 step
     const names = checks.map((c) => c.name).sort().join(',');
@@ -639,7 +668,7 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     const dc: DeliverCheck[] = checks.map((c) => ({ name: c.name, state: c.status === 'green' ? 'success' : c.status === 'red' ? 'failure' : 'pending', steps: c.steps ?? null }));
     const verdict = recordedVerdictOf(s0, id, t.head, t.tree);
     const rec = verdict.ok ? verdict.recorded : null;
-    if (!rec) { ctx.note(`${id}: not delivered — no recorded verdict on ${t.head.slice(0, 12)} (${!verdict.ok ? verdict.detail.slice(0, 160) : 'none'})`); return; } // no recorded verdict on this content: nothing to merge on (defence in depth: `ctx.approved` already says so)
+    if (!rec) { ctx.note(`${id}: not delivered — no recorded verdict on ${t.head.slice(0, 12)} (${!verdict.ok ? verdict.detail.slice(0, 160) : 'none'})`, { kind: 'skip', ticket: id, reason: 'no-verdict', head: head12(t.head) }); return; } // no recorded verdict on this content: nothing to merge on (defence in depth: `ctx.approved` already says so)
     // #637 (#512's content key, as `fanout deliver` reads it): a head with another sha and the SAME git tree is covered by the verdict (`reviewOn` matched it), and so is a PR head that differs from the state's
     const covering = reviewOn(t, t.head, t.tree); // matched by sha or by tree: a different sha here IS the same tree
     const verdictSameTree = !!covering && !loopSameSha(covering.head, t.head);
@@ -651,23 +680,23 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
       waitedMs: 0, noChecksGraceMs: Number.MAX_SAFE_INTEGER, stable, requiredChecks: deps.options.requiredChecks ?? [], verdictSameTree, headSameTree, treesDiffer: !loopSameSha(pr.head, t.head) && !!prTree && !headSameTree,
     });
     if (dec.action === 'wait') { ctx.waitOn(`ci:${id}:${t.head}`, deps.options.stallMs); return; } // a CI running / registering is work under way (bounded)
-    if (dec.action !== 'merge') { if (dec.action === 'refuse') { ctx.note(`${id}: not deliverable — ${dec.reason}: ${dec.detail}`); await orderImplementer(ctx, id, dec.reason, dec.detail); } return; }
+    if (dec.action !== 'merge') { if (dec.action === 'refuse') { ctx.note(`${id}: not deliverable — ${dec.reason}: ${dec.detail}`, { kind: 'deliver-refused', ticket: id, reason: dec.reason, by: 'rules', head: head12(t.head), detail: dec.detail }); await orderImplementer(ctx, id, dec.reason, dec.detail); } return; }
     const upMergedAt = Math.max(0, ...t.dependsOn.map((u) => loopMs(s0.tickets[u].updatedAt)));
     const checkAt = Math.max(0, ...checks.map((c) => (c.at ? loopMs(c.at) : 0)));
     ready.push({ id, readyAt: Math.max(loopMs(a.at), checkAt, upMergedAt), order: plan.indexOf(id), head: dec.head, pr: t.pr, dependents: dependents[id] ?? 0 });
   });
   for (const r of sortReady(ready)) await ctx.guard(`${r.id} merge`, async () => {
     const res = await deps.forge.merge(r.pr, r.head, 'merge'); // a MERGE COMMIT, never a squash (decision 3: dependents connect by merge commit)
-    if (!res.ok) { ctx.note(`${r.id}: merge refused by the forge — ${res.reason ?? 'unknown'}${res.detail ? `: ${res.detail}` : ''}`); await orderImplementer(ctx, r.id, res.reason ?? 'unknown', res.detail ?? ''); return; }
+    if (!res.ok) { ctx.note(`${r.id}: merge refused by the forge — ${res.reason ?? 'unknown'}${res.detail ? `: ${res.detail}` : ''}`, { kind: 'deliver-refused', ticket: r.id, reason: res.reason ?? 'unknown', by: 'forge', pr: r.pr, head: head12(r.head), ...(res.detail ? { detail: res.detail } : {}) }); await orderImplementer(ctx, r.id, res.reason ?? 'unknown', res.detail ?? ''); return; }
     ctx.update((x) => withLoop(applyTicketPatch(flakyAtMerge(x, r.id, deps.now()), r.id, { status: 'merged' }, deps.now()), x.loop));
-    ctx.did(`merged ${r.id} (PR #${r.pr})`);
+    ctx.did(`merged ${r.id} (PR #${r.pr})`, { kind: 'merge', ticket: r.id, reason: 'approved-green-upstreams-merged', pr: r.pr, head: head12(r.head), dependents: r.dependents });
   });
 }
 
 /** #608 — a ticket waiting behind a DROPPED upstream is parked (it can never be ready); the run is finished when every plan ticket is merged, dropped or parked (a parked ticket parks its dependents). The report itself is built at the exit (`finish`), with the per-ticket token costs. */
 export async function stepEnd(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
-  await runEnd({ now: deps.now, log: (l) => ctx.note(l), state: fileStatePort(deps.home, deps.run), park: parkTicket, costOf: (t) => deps.fleet.costOf(t) });
+  await runEnd({ now: deps.now, log: (l, ev) => ctx.note(l, ev), state: fileStatePort(deps.home, deps.run), park: parkTicket, costOf: (t) => deps.fleet.costOf(t) });
   ctx.finished = activeTickets(ctx.st()).length === 0;
 }
 
@@ -678,30 +707,47 @@ const LOOP_STEP_FNS: Record<LoopStep, (ctx: LoopCtx) => Promise<void>> = {
 
 export function newCtx(deps: LoopDeps, pass: number, seen: Map<string, number>, waits: Map<string, string> = new Map()): LoopCtx {
   const touched = new Set<string>(); // the wait keys asked for in THIS pass (#701: a key that was waited on and is not any more has ENDED)
+  let journalFailed = false;
+  /** the journal: one JSON line per decision (fanout-loop-events.ts). A write that fails is said once and never ends the run (the journal is evidence, not a gate). */
+  const emit = (ev: EventOrDup): void => {
+    if (ev === DUP) return;
+    try { appendEvent(eventsFile(deps.home, deps.run), { ...ev, ts: deps.now(), pass, step: ctx.step }); } catch (e) { if (!journalFailed) { journalFailed = true; deps.log(`[pass ${pass}] journal: cannot write events.jsonl (${e instanceof Error ? e.message : String(e)}) — the run goes on`); } }
+  };
   const ctx: LoopCtx = {
-    note: (line) => { const last = seen.get(line); if (last === undefined || pass - last >= NOTE_REPEAT_PASSES) { seen.set(line, pass); deps.log(`[pass ${pass}] ${line}`); } },
-    once: (line) => { const key = `once:${line}`; if (!seen.has(key)) { seen.set(key, pass); deps.log(`[pass ${pass}] ${line}`); } },
+    note: (line, ev) => {
+      const last = seen.get(line);
+      const print = last === undefined || pass - last >= NOTE_REPEAT_PASSES;
+      if (print) { seen.set(line, pass); deps.log(`[pass ${pass}] ${line}`); }
+      if (ev === DUP) return;
+      // the journal's gate is the event's IDENTITY, not the line's text: a refusal with the same words on a NEW head is a new event (no log line then); the line printed again is the same event said again (`repeat: n`)
+      const key = `ev:${eventIdentity(ev)}`;
+      if (!seen.has(key)) { seen.set(key, pass); emit(ev); } else if (print) { const k = (seen.get(`rep:${key}`) ?? 0) + 1; seen.set(`rep:${key}`, k); emit({ ...ev, repeat: k }); }
+    },
+    once: (line, ev) => { const key = `once:${line}`; if (!seen.has(key)) { seen.set(key, pass); deps.log(`[pass ${pass}] ${line}`); emit(ev); } },
+    say: (line, ev) => { deps.log(line); emit(ev); },
+    event: (ev) => emit(ev),
+    step: 'pass',
     deps, run: deps.run, pass, signals: new Set(), approved: new Map(), progress: [], finished: false, busy: false,
     waitOn: (key, boundMs) => {
       let since = ctx.st().loop.busySince[key];
       if (!since) { since = deps.now(); const at = since; ctx.update((x) => ({ ...x, loop: { ...x.loop, busySince: { ...x.loop.busySince, [key]: at } } })); }
       touched.add(key);
-      if (!waits.has(key)) { waits.set(key, since); deps.log(`[pass ${pass}] wait start: ${key} (since ${since}, counted as progress for ${Math.round(boundMs / 60_000)} min)`); } // #701: a wait is said when it begins, not only when it runs out
+      if (!waits.has(key)) { waits.set(key, since); ctx.say(`[pass ${pass}] wait start: ${key} (since ${since}, counted as progress for ${Math.round(boundMs / 60_000)} min)`, { kind: 'stall-wait-start', reason: waitKindOf(key), wait: key, ...waitSubject(key), since, boundMin: Math.round(boundMs / 60_000) }); } // #701: a wait is said when it begins, not only when it runs out
       if (loopMs(deps.now()) - loopMs(since) <= boundMs) { ctx.busy = true; return true; }
-      ctx.note(`${key}: waited ${Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000)} min — no longer counted as progress`);
+      ctx.note(`${key}: waited ${Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000)} min — no longer counted as progress`, { kind: 'skip', reason: 'wait-expired', wait: key, ...waitSubject(key), since, waitedMin: Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000) });
       return false;
     },
     guard: async (label, fn) => {
       try { await fn(); return true; } catch (e) {
         if (e instanceof LoopKilled || e instanceof SeatRefusal) throw e;
-        ctx.note(`${label}: ${e instanceof Error ? e.message : String(e)} (retried next pass)`);
+        ctx.note(`${label}: ${e instanceof Error ? e.message : String(e)} (retried next pass)`, { kind: 'error', reason: 'port-error-retried', label, error: e instanceof Error ? e.message : String(e) });
         return false;
       }
     },
     st: () => { const s = readLoopState(deps.home, deps.run); if (!s) throw new LoopRefusal('run-no-state', `no state for run ${deps.run}`); return s; },
     update: (fn) => updateLoopState(deps.home, deps.run, (cur) => fn(cur!)),
-    did: (msg) => { ctx.progress.push(msg); deps.log(`[pass ${pass}] ${msg}`); },
-    closeWaits: () => { for (const [key, since] of [...waits]) if (!touched.has(key)) { waits.delete(key); deps.log(`[pass ${pass}] wait end: ${key} after ${Math.max(0, Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000))} min (since ${since})`); } },
+    did: (msg, ev) => { ctx.progress.push(msg); deps.log(`[pass ${pass}] ${msg}`); emit(ev); },
+    closeWaits: () => { for (const [key, since] of [...waits]) if (!touched.has(key)) { waits.delete(key); ctx.say(`[pass ${pass}] wait end: ${key} after ${Math.max(0, Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000))} min (since ${since})`, { kind: 'stall-wait-end', reason: waitKindOf(key), wait: key, ...waitSubject(key), since, waitedMin: Math.max(0, Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000)) }); } },
   };
   return ctx;
 }
@@ -763,6 +809,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   const seen = new Map<string, number>();
   const finish = async (exit: LoopResult['exit'], reason?: string): Promise<LoopResult> => {
     const s = readLoopState(deps.home, deps.run) ?? withLoop({ version: 1, run: deps.run, target: deps.options.target, repo: null, tickets: {}, updatedAt: deps.now(), reconciledAt: null });
+    try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'exit', reason: reason ? reason.slice(0, 200) : exit === 0 ? 'all-settled' : 'exit', exit, passes, ts: deps.now(), pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
     const report = buildReport(s, await collectCosts(s, (t) => deps.fleet.costOf(t)), s.loop.reconnects); // story 21: the cost per ticket is READ from the transcripts, not left null
     // a finished run with nothing parked exits through the report's own rule (0, or 1 when nothing merged at all)
     return { exit: exit === 0 ? reportExit(report) === 1 ? 1 : 0 : exit, report, passes, ...(reason ? { reason } : {}) };
@@ -771,9 +818,11 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     passes++;
     const ctx = newCtx(deps, passes, seen, waits);
     try {
+      ctx.step = 'pause';
       const gate = await hostPauseGate(ctx); // the HOST's pause of the run: every member is frozen, so the loop does nothing this pass and its stall clock does not run
       if (gate === 'paused') {
         lastProgress = loopMs(deps.now());
+        syncEvents(eventsFile(deps.home, deps.run));
         if (passes >= deps.options.maxPasses) return await finish(4, 'paused by the host: pass limit');
         await deps.sleep(deps.options.pollMs);
         continue;
@@ -781,28 +830,34 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
       if (gate === 'resumed') lastProgress = loopMs(deps.now());
       let cut = false; // a paused run skips the rest of the steps: no wait is judged ended then
       for (const step of LOOP_STEPS) {
+        ctx.step = step;
         await LOOP_STEP_FNS[step](ctx);
         // a paused run (decision 8: the same check red on several PRs, or a pause set by hand) starts, merges and answers nothing more until it is resumed
         if (step === 'reconcile' || step === 'ci') { const cur = readLoopState(deps.home, deps.run); if (cur && pausedOf(cur)) { cut = true; break; } }
       }
+      ctx.step = 'waits';
       if (!cut) ctx.closeWaits();
     } catch (e) {
-      if (e instanceof SeatRefusal) { deps.log(`refused ${e.message}`); return await finish(2, e.message); }
+      if (e instanceof SeatRefusal) { ctx.step = 'refusal'; ctx.say(`refused ${e.message}`, { kind: 'end', phase: 'refused', reason: e.message.slice(0, 200) }); syncEvents(eventsFile(deps.home, deps.run)); return await finish(2, e.message); }
       throw e;
     }
+    ctx.step = 'pass-end';
     if (ctx.progress.length || ctx.busy) lastProgress = loopMs(deps.now());
     const s = ctx.st();
     const every = deps.options.stateEvery ?? DEFAULT_STATE_EVERY;
-    if (every > 0 && passes % every === 0 && !ctx.finished) for (const id of activeTickets(s)) deps.log(`[pass ${passes}] ${stateLineOf(s, id, (ws) => deps.fleet.live(ws))}`); // #701: where each ticket stands, whatever the notes' dedupe
+    if (every > 0 && passes % every === 0 && !ctx.finished) for (const id of activeTickets(s)) ctx.say(`[pass ${passes}] ${stateLineOf(s, id, (ws) => deps.fleet.live(ws))}`, { kind: 'state', ticket: id, reason: 'periodic', status: s.tickets[id].status, ...(s.tickets[id].head ? { head: head12(s.tickets[id].head) } : {}), why: stuckWhy(s, id).slice(0, 160), turn: turnOf(s, id, (ws) => deps.fleet.live(ws)).slice(0, 120) }); // #701: where each ticket stands, whatever the notes' dedupe
     // #655: an automatic pause is waited out (the wait is progress, never a stall); only a pause set by hand ends the run
-    if (pausedOf(s)?.auto) { await stepPauseWatch(ctx); lastProgress = loopMs(deps.now()); if (!pausedOf(ctx.st())) continue; }
-    else if (pausedOf(s)) return await finish(4, `paused: ${pausedOf(s)!.reason}`);
+    if (pausedOf(s)?.auto) { ctx.step = 'pause-watch'; await stepPauseWatch(ctx); lastProgress = loopMs(deps.now()); if (!pausedOf(ctx.st())) { syncEvents(eventsFile(deps.home, deps.run)); continue; } }
+    else if (pausedOf(s)) { syncEvents(eventsFile(deps.home, deps.run)); return await finish(4, `paused: ${pausedOf(s)!.reason}`); }
+    syncEvents(eventsFile(deps.home, deps.run)); // the pass boundary: what this pass journaled is on the disk
     if (ctx.finished) return await finish(parkedTickets(s).length ? 3 : 0);
     const stalled = loopMs(deps.now()) - lastProgress > deps.options.stallMs;
     if (stalled || passes >= deps.options.maxPasses) {
       const reason = stalled ? `stalled ${Math.round(deps.options.stallMs / 60_000)} min: ${activeTickets(s).map((id) => `${id} ${stuckWhy(s, id)}`).join('; ')}` : `pass limit ${deps.options.maxPasses}`;
-      for (const id of activeTickets(s)) ctx.update((x) => (ticketParked(x, id) ? x : parkTicket(x, id, { cause: 'situation', reason }, deps.now())));
-      deps.log(`ending: ${reason}; the unfinished tickets are parked`);
+      for (const id of activeTickets(s)) { ctx.update((x) => (ticketParked(x, id) ? x : parkTicket(x, id, { cause: 'situation', reason }, deps.now()))); ctx.event({ kind: 'park', ticket: id, reason: stalled ? 'stalled' : 'pass-limit', cause: 'situation', actor: 'a person' }); }
+      ctx.step = 'end';
+      ctx.say(`ending: ${reason}; the unfinished tickets are parked`, { kind: 'end', phase: 'stopped', reason: stalled ? 'stalled' : 'pass-limit', parked: activeTickets(s).length });
+      syncEvents(eventsFile(deps.home, deps.run));
       return await finish(3, reason);
     }
     await deps.sleep(deps.options.pollMs);

@@ -5,10 +5,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FleetPort, ForgeCheck, ForgePort, GitPort, LoopMail } from './fanout-loop-ports.ts';
-import { readLoopState, updateLoopState, withLoop } from './fanout-loop-side.ts';
+import { readLoopState, updateLoopState, withLoop, type LoopState } from './fanout-loop-side.ts';
 import type { Plan } from './fanout-plan.ts';
 import { decideReview, claimReviewer, recordWake, reviewerName, nthReviewer, settleReviewer } from './fanout-review.ts';
-import { recordImplementerChoice, recordReview, reviewHeadOf } from './fanout-record.ts';
+import { recordImplementerChoice, recordReview, reviewHeadOf, type RecordInput } from './fanout-record.ts';
+import { journalFromVerb } from './fanout-loop-events.ts';
+import { journalRecord } from './fanout-journal.ts';
 import { criteriaLines } from './fanout-criteria.ts';
 import { contractsOf, ownerCriteriaOf } from './fanout-contracts.ts';
 import { LOOP_BRIEF } from './fanout-implementer-brief.ts';
@@ -245,6 +247,7 @@ export class DummyWorld {
       case 'die': { this.impls.delete(a.ws); this.ev('impl-died', a.ticket, { ws: a.ws }); return; }
       case 'choice': {
         updateLoopState(this.home, this.run, (cur) => withLoop(recordImplementerChoice(cur!, a.ticket, { question: step.question ?? 'which option?', taken: step.taken ?? 'the reversible one', ...(step.narrows !== undefined ? { narrows: step.narrows } : {}), callerId: a.ws, callerVouched: true, now: this.iso() }), cur!.loop));
+        journalFromVerb(this.home, this.run, 'dummy:choice', { kind: 'choice', ticket: a.ticket, rule: 'reversible-default', reason: 'implementer-choice', actor: a.ws, narrows: step.narrows !== undefined }, this.iso());
         this.ev('choice', a.ticket, { ws: a.ws, narrows: step.narrows ?? null });
         break;
       }
@@ -266,6 +269,7 @@ export class DummyWorld {
       }
       case 'point': { // #691: `fanout open-point <this ticket> --about <about> --text <t>`, raised by the ticket's own implementer
         updateLoopState(this.home, this.run, (cur) => withLoop(recordOpenPoint(cur!, a.ticket, { about: step.about ?? '', text: step.text ?? `${a.ticket} needs ${step.about} to do the thing in src/${step.about}.ts`, callerId: a.ws, callerVouched: true, now: this.iso() }).state, cur!.loop));
+        journalFromVerb(this.home, this.run, 'dummy:open-point', { kind: 'point-open', ticket: step.about ?? '', from: a.ticket, actor: a.ws, reason: 'raised', point: (readLoopState(this.home, this.run)?.openPoints ?? []).slice(-1)[0]?.id ?? 0 }, this.iso());
         this.ev('point', a.ticket, { ws: a.ws, about: step.about });
         break;
       }
@@ -412,7 +416,10 @@ export class DummyWorld {
     const onChoice = step.do === 'changes' && step.onChoice !== undefined ? Object.fromEntries((step.findings ?? ['F1']).map((id) => [id, step.onChoice!])) : undefined;
     const tree = this.commits.get(head)?.tree ?? null;
     try {
-      updateLoopState(this.home, this.run, (cur) => withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && step.addressed?.length ? { addressed: step.addressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) }, callerId: r.ws, callerVouched: true, tree, now: this.iso(), ...(onChoice ? { onChoice } : {}) }), cur!.loop));
+      const recInput = { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && step.addressed?.length ? { addressed: step.addressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) } as never as RecordInput;
+      let prevS: LoopState | null = null;
+      const nextS = updateLoopState(this.home, this.run, (cur) => { prevS = cur; return withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: recInput, callerId: r.ws, callerVouched: true, tree, now: this.iso(), ...(onChoice ? { onChoice } : {}) }), cur!.loop); });
+      journalRecord(this.home, this.run, prevS!, nextS, r.ticket, recInput, this.iso(), 'dummy:record'); // what `fanout record` journals on the live path
       this.ev('review-record', r.ticket, { ws: r.ws, head, tree, verdict: step.do === 'changes' ? 'changes-requested' : 'approve' });
       this.post('worker_done', r.ws, r.ticket, `recorded ${step.do} on ${head}`);
     } catch (e) { this.ev('review-error', r.ticket, { error: e instanceof Error ? e.message : String(e) }); }
