@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Account, AccountInherit } from '../../shared/types';
-import { formatEnvLines, parseEnvLines, sanitizeAccountEnv } from '../../shared/accounts';
+import { artifactChecked, artifactFromChecked, formatEnvLines, parseEnvLines, sanitizeAccountEnv } from '../../shared/accounts';
 import type { AccountAuth } from '../../shared/accounts';
 import { AccountLoginModal } from './AccountLoginModal';
 import { SecretsNotice } from './SecretsNotice';
@@ -52,7 +52,7 @@ function rowFromAccount(a: Account): Row {
     inheritSkills: a.inherit?.skills ?? [],
     inheritMcp: a.inherit?.mcpServers ?? [],
     scratchDefault: a.scratchDefault ?? false,
-    artifact: a.artifact !== false,
+    artifact: artifactChecked(a),
     env: formatEnvLines(a.env),
     authMode: a.auth?.mode === 'apiKey' ? 'apiKey' : 'oauth',
     baseUrl: '',
@@ -255,7 +255,7 @@ export function AccountsSettings({ onClose }: Props) {
           label: r.label.trim(),
           configDir: r.configDir.trim(),
           ...(r.scratchDefault ? { scratchDefault: true } : {}),
-          ...(r.artifact ? {} : { artifact: false as const }),
+          ...artifactFromChecked(r.artifact),
           ...(inherit ? { inherit } : {}),
           ...(env ? { env } : {}),
           ...(auth ? { auth } : {}),

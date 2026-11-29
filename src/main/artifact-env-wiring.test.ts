@@ -18,5 +18,8 @@ test('buildSdkEnv — the ONE launch env of every SDK session — applies the Ar
 
 test('the store persists the per-account setting and the Accounts dialog edits it', () => {
   assert.ok(/artifact === false \? \{ artifact \}/.test(codeOf('src/main/store.ts')));
-  assert.ok(/artifact: false as const/.test(codeOf('src/renderer/components/AccountsSettings.tsx')));
+  const ui = codeOf('src/renderer/components/AccountsSettings.tsx');
+  assert.ok(/artifact: artifactChecked\(a\),/.test(ui) && /\.\.\.artifactFromChecked\(r\.artifact\),/.test(ui), 'row <-> stored account through the pure helpers');
+  assert.ok(/checked=\{r\.artifact\} onChange=\{\(e\) => update\(r\.id, \{ artifact: e\.target\.checked \}\)\}/.test(ui), 'the checkbox shows and edits the row');
+  assert.ok(/artifact: true,\n/.test(ui), 'a NEW account row starts checked');
 });

@@ -1,7 +1,7 @@
 // #700 — the host turns Claude Code's Artifact tool on (CLAUDE_CODE_ARTIFACT=1) in every session's launch env; off per account; an explicit value wins.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ARTIFACT_ENV, applyArtifactEnv, sanitizeAccountArtifact } from './accounts.ts';
+import { ARTIFACT_ENV, applyArtifactEnv, artifactChecked, artifactFromChecked, sanitizeAccountArtifact } from './accounts.ts';
 
 test('default: no account / an account without the setting ⇒ the launch env carries CLAUDE_CODE_ARTIFACT=1', () => {
   const none: Record<string, string> = {};
@@ -31,4 +31,11 @@ test('an explicit value already in the env is kept — an explicit 0 is not over
 test('the stored setting: only a literal false survives (absent / garbage reads as ON)', () => {
   assert.equal(sanitizeAccountArtifact(false), false);
   for (const v of [undefined, true, 0, 'false', null, {}]) assert.equal(sanitizeAccountArtifact(v), undefined);
+});
+
+test('the Accounts dialog checkbox: checked by default, unchecked when artifact=false, and an unchecked box saves artifact=false (a checked one saves nothing)', () => {
+  assert.equal(artifactChecked({}), true);
+  assert.equal(artifactChecked({ artifact: false }), false);
+  assert.deepEqual(artifactFromChecked(true), {});
+  assert.deepEqual(artifactFromChecked(false), { artifact: false });
 });

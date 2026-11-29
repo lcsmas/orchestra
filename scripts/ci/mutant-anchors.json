@@ -1,6 +1,11 @@
 {
  "_doc": "#665 — where each mutant rig script keeps its mutant list (top-level const names), read by scripts/ci/mutant-anchors.mjs without running the rig. `dir`: directory of bare file names; `file`: the file every entry edits. A mutant rig of .github/ci-rigs.json must reach a script here or be in `exempt` with a reason (guard: src/shared/mutant-anchors.test.ts).",
  "scripts": {
+  "scripts/artifact-env-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
+  },
   "scripts/attach-any-agent-mutants.mjs": {
    "check": "own"
   },

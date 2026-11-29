@@ -13,6 +13,8 @@ const MUTANTS = [
   ['explicit value overridden', 'src/shared/accounts.ts', "if ((env[ARTIFACT_ENV] ?? '').trim() !== '') return;", 'if (false) return;'],
   ['blank value counts as set', 'src/shared/accounts.ts', "(env[ARTIFACT_ENV] ?? '').trim() !== ''", "(env[ARTIFACT_ENV] ?? '') !== ''"],
   ['the launch never applies it', 'src/main/agent-sdk.ts', '  applyArtifactEnv(env, workspaceAccount(ws)); // #700: after the account env, so an explicit value (ambient or account) wins\n', ''],
+  ['unchecked box saves nothing', 'src/shared/accounts.ts', "(checked ? {} : { artifact: false })", "({})"],
+  ['the checkbox ignores a stored false', 'src/shared/accounts.ts', "a.artifact !== false;", "true;"],
   ['store drops the per-account setting', 'src/main/store.ts', '...(artifact === false ? { artifact } : {}),', ''],
 ];
 

@@ -239,6 +239,11 @@ export function sanitizeAccountArtifact(v: unknown): false | undefined {
   return v === false ? false : undefined;
 }
 
+/** #700: the Accounts dialog checkbox for a stored account: checked unless `artifact === false`. */
+export const artifactChecked = (a: Pick<Account, 'artifact'>): boolean => a.artifact !== false;
+/** #700: the stored field for a checkbox state: `{ artifact: false }` when unchecked, nothing when checked. */
+export const artifactFromChecked = (checked: boolean): { artifact?: false } => (checked ? {} : { artifact: false });
+
 /** #700: set {@link ARTIFACT_ENV}=1 on `env` (a session's launch env) unless the account turned it off or `env` already carries a
  *  value (ambient or the account's own `env` — an explicit 0 wins). Call AFTER the account env is applied. Pure on `env` only. */
 export function applyArtifactEnv(env: Record<string, string | undefined>, account: Pick<Account, 'artifact'> | undefined): void {
