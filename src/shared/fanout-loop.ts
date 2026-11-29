@@ -705,13 +705,40 @@ const LOOP_STEP_FNS: Record<LoopStep, (ctx: LoopCtx) => Promise<void>> = {
   approvals: stepApprovals, connect: stepConnect, ci: stepCi, corrections: stepCorrections, deliver: stepDeliver, end: stepEnd,
 };
 
+/** #717 — a pass that starts after journal writes failed says so IN the journal (once the file can be written again): `lost` events are missing between the last line before the gap and this one. */
+export function reportJournalGap(deps: Pick<LoopDeps, 'home' | 'run' | 'now'>, pass: number): void {
+  try {
+    const jf = readLoopState(deps.home, deps.run)?.loop.journalFailed;
+    if (!jf || jf.count <= (jf.reported ?? 0)) return;
+    appendEvent(eventsFile(deps.home, deps.run), { kind: 'error', reason: 'journal-write-failed', lost: jf.count - (jf.reported ?? 0), total: jf.count, last: jf.last, since: jf.at, ts: deps.now(), pass, step: 'journal' });
+    updateLoopState(deps.home, deps.run, (cur) => withLoop(cur!, { ...cur!.loop, journalFailed: { ...cur!.loop.journalFailed!, reported: jf.count } }));
+  } catch { /* still not writable: the next pass tries again */ }
+}
+
 export function newCtx(deps: LoopDeps, pass: number, seen: Map<string, number>, waits: Map<string, string> = new Map()): LoopCtx {
   const touched = new Set<string>(); // the wait keys asked for in THIS pass (#701: a key that was waited on and is not any more has ENDED)
   let journalFailed = false;
-  /** the journal: one JSON line per decision (fanout-loop-events.ts). A write that fails is said once and never ends the run (the journal is evidence, not a gate). */
+  /** a journal write that failed never ends the run (the journal is evidence, not a gate) but is never silent: a prose line (once per pass), a counter in loop.json that `fanout audit` reads, a journal event once it can be written again */
+  let updating = 0; // > 0 while inside a state update: the counter is written once it is out (a second lock taken from inside the first would wait for it)
+  const lost: string[] = [];
+  const bump = (): void => {
+    const msgs = lost.splice(0);
+    if (!msgs.length) return;
+    try {
+      if (!readLoopState(deps.home, deps.run)) return;
+      updateLoopState(deps.home, deps.run, (cur) => withLoop(cur!, { ...cur!.loop, journalFailed: { ...cur!.loop.journalFailed, count: (cur!.loop.journalFailed?.count ?? 0) + msgs.length, last: msgs[msgs.length - 1].slice(0, 200), at: deps.now() } }));
+    } catch { /* the counter could not be written either: the prose line is what is left */ }
+  };
+  const journalFailure = (e: unknown): void => {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (!journalFailed) { journalFailed = true; deps.log(`[pass ${pass}] journal-write-failed: cannot write events.jsonl (${msg}) — the run goes on and the event is lost (counted in loop.json; said in the journal once it can be written again)`); }
+    lost.push(msg);
+    if (!updating) bump();
+  };
+  /** the journal: one JSON line per decision (fanout-loop-events.ts). */
   const emit = (ev: EventOrDup): void => {
     if (ev === DUP) return;
-    try { appendEvent(eventsFile(deps.home, deps.run), { ...ev, ts: deps.now(), pass, step: ctx.step }); } catch (e) { if (!journalFailed) { journalFailed = true; deps.log(`[pass ${pass}] journal: cannot write events.jsonl (${e instanceof Error ? e.message : String(e)}) — the run goes on`); } }
+    try { appendEvent(eventsFile(deps.home, deps.run), { ...ev, ts: deps.now(), pass, step: ctx.step }); } catch (e) { journalFailure(e); }
   };
   const ctx: LoopCtx = {
     note: (line, ev) => {
@@ -745,7 +772,7 @@ export function newCtx(deps: LoopDeps, pass: number, seen: Map<string, number>, 
       }
     },
     st: () => { const s = readLoopState(deps.home, deps.run); if (!s) throw new LoopRefusal('run-no-state', `no state for run ${deps.run}`); return s; },
-    update: (fn) => updateLoopState(deps.home, deps.run, (cur) => fn(cur!)),
+    update: (fn) => { updating++; try { return updateLoopState(deps.home, deps.run, (cur) => fn(cur!)); } finally { updating--; if (!updating) bump(); } },
     did: (msg, ev) => { ctx.progress.push(msg); deps.log(`[pass ${pass}] ${msg}`); emit(ev); },
     closeWaits: () => { for (const [key, since] of [...waits]) if (!touched.has(key)) { waits.delete(key); ctx.say(`[pass ${pass}] wait end: ${key} after ${Math.max(0, Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000))} min (since ${since})`, { kind: 'stall-wait-end', reason: waitKindOf(key), wait: key, ...waitSubject(key), since, waitedMin: Math.max(0, Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000)) }); } },
   };
@@ -817,6 +844,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   for (;;) {
     passes++;
     const ctx = newCtx(deps, passes, seen, waits);
+    reportJournalGap(deps, passes);
     try {
       ctx.step = 'pause';
       const gate = await hostPauseGate(ctx); // the HOST's pause of the run: every member is frozen, so the loop does nothing this pass and its stall clock does not run
