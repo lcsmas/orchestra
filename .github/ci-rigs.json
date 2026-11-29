@@ -11487,7 +11487,8 @@
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
     "src/cli/fanout-journal-cli.test.ts",
-    "src/shared/fanout-loop-events.test.ts"
+    "src/shared/fanout-loop-events.test.ts",
+    "src/shared/fanout-relaunch.test.ts"
    ],
    "group": 6
   },
