@@ -129,6 +129,11 @@
    "file": "dist-electron/cli.js",
    "build": "build:cli"
   },
+  "scripts/fanout-audit-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
+  },
   "scripts/fanout-journal-mutants.mjs": {
    "lists": [
     "MUTANTS"

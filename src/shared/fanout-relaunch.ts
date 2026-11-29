@@ -180,6 +180,6 @@ export async function stepEnd(ctx: EndCtx): Promise<EndOutcome> {
   if (!paused && unfinished) return { done: false, exit: null, report: null };
   const report = buildReport(state, await collectCosts(state, ctx.costOf));
   const exit = reportExit(report);
-  ctx.log(`end: ${paused ? 'paused' : 'every ticket merged, parked or dropped'} → exit ${exit}`, { kind: 'end', reason: paused ? 'paused' : 'every-ticket-settled', exit, merged: report.merged.length, parked: report.parked.length });
+  ctx.log(`end: ${paused ? 'paused' : 'every ticket merged, parked or dropped'} → exit ${exit}`, { kind: 'end', phase: 'settled', reason: paused ? 'paused' : 'every-ticket-settled', exit, merged: report.merged.length, parked: report.parked.length });
   return { done: true, exit, report };
 }

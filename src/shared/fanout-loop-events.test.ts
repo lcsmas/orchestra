@@ -8,7 +8,8 @@ import path from 'node:path';
 import ts from 'typescript';
 import { DUP, EVENT_KINDS, EVENT_STR_MAX, FORBIDDEN_FIELDS, appendEvent, eventsFile, head12, readEvents, sanitizeEvent, type LoopEvent } from './fanout-loop-events.ts';
 import { parseScenario, runDummyLoop } from './fanout-loop-dummy.ts';
-import { FIXED_ANSWER, newCtx, type LoopDeps } from './fanout-loop.ts';
+import { FIXED_ANSWER, newCtx, reportJournalGap, type LoopDeps } from './fanout-loop.ts';
+import { readLoopState, updateLoopState, withLoop } from './fanout-loop-side.ts';
 import { recordEvent } from './fanout-journal.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -317,6 +318,38 @@ test('A5 the journal is gated by the event\'s IDENTITY, not the line\'s words: t
   const evs = readEvents(eventsFile(home, 'id-run')).events;
   assert.deepEqual(evs.map((e) => [e.pass, e.head, e.repeat]), [[1, 'h1', undefined], [2, 'h2', undefined], [11, 'h2', 1]]);
   assert.equal(lines.length, 2, 'the log keeps its own gate (pass 1 and pass 11)');
+});
+
+// ── C!. a journal that cannot be written ─────────────────────────────────────────────────────────────────────────
+test('C! a journal write that fails never ends the run, is never silent: a prose line, a counter in loop.json, and — once writable again — a journal event with the number lost', async () => {
+  const name = 'rts7';
+  const scenario = parseScenario(JSON.parse(fs.readFileSync(path.join(scenarioDir, `${name}.json`), 'utf8')));
+  const run = scenario.run ?? 'dummy-run';
+  const normal = await runDummyLoop({ home: tmp(), scenario, options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
+  const home = tmp();
+  fs.mkdirSync(eventsFile(home, run), { recursive: true }); // a directory where the journal should be: every append fails (EISDIR)
+  const r = await runDummyLoop({ home, scenario, options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
+  assert.equal(r.result.exit, normal.result.exit, 'the run is the same run');
+  assert.deepEqual(r.result.report.merged, normal.result.report.merged);
+  const lines = r.log.filter((l) => l.includes('journal-write-failed'));
+  assert.ok(lines.length > 0 && lines.every((l) => /cannot write events\.jsonl/.test(l)), 'a prose line says it');
+  assert.ok(lines.length < r.result.passes + 1, 'at most one line per pass, not one per event');
+  const jf = readLoopState(home, run)!.loop.journalFailed!;
+  assert.ok(jf.count > lines.length, `the counter counts EVERY lost event (${jf.count} events, ${lines.length} lines)`);
+  assert.match(jf.last, /EISDIR/);
+  fs.rmSync(eventsFile(home, run), { recursive: true });
+  const deps = { home, run, now: () => '2026-11-29T12:00:00.000Z' };
+  reportJournalGap(deps, 77);
+  const evs = readEvents(eventsFile(home, run)).events;
+  assert.equal(evs.length, 1);
+  assert.deepEqual([evs[0].kind, evs[0].reason, evs[0].lost, evs[0].total, evs[0].pass, evs[0].step], ['error', 'journal-write-failed', jf.count, jf.count, 77, 'journal']);
+  reportJournalGap(deps, 78);
+  assert.equal(readEvents(eventsFile(home, run)).events.length, 1, 'said once');
+  assert.equal(readLoopState(home, run)!.loop.journalFailed!.reported, jf.count);
+  updateLoopState(home, run, (cur) => withLoop(cur!, { ...cur!.loop, journalFailed: { ...cur!.loop.journalFailed!, count: jf.count + 2 } })); // two more lost since
+  reportJournalGap(deps, 79);
+  const again = readEvents(eventsFile(home, run)).events;
+  assert.deepEqual([again.length, again[1].lost, again[1].total], [2, 2, jf.count + 2], 'a second gap says only what is new');
 });
 
 // ── D. what is NOT in the journal ─────────────────────────────────────────────────────────────────────────────────

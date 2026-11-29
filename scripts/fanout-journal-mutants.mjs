@@ -69,8 +69,15 @@ export const MUTANTS = [
   ['M46-event-of-an-unknown-kind', L, [["{ kind: 'adopt', ticket: id, reason: 'merged-on-forge', pr: t.pr }", "{ kind: 'adoptt', ticket: id, reason: 'merged-on-forge', pr: t.pr } as never"]]],
   ['M47-log-line-without-a-typed-event', L, [["{ kind: 'skip', ticket: id, reason: 'no-head', status: t.status }", 'undefined as never']]],
   ['M48-skip-journaled-elsewhere-without-saying-so', L, [["{ kind: 'skip', ticket: id, reason: 'no-pr', status: t.status, head: head12(t.head) }", 'DUP']]],
+  // a journal that cannot be written: never silent (prose line, counter in loop.json, a journal event once writable), never fatal
+  ['M49-failed-write-not-counted', L, [["updateLoopState(deps.home, deps.run, (cur) => withLoop(cur!, { ...cur!.loop, journalFailed: { ...cur!.loop.journalFailed, count: (cur!.loop.journalFailed?.count ?? 0) + msgs.length,", "void ((cur: LoopState) => withLoop(cur!, { ...cur!.loop, journalFailed: { ...cur!.loop.journalFailed, count: (cur!.loop.journalFailed?.count ?? 0) + msgs.length,"], ["last: msgs[msgs.length - 1].slice(0, 200), at: deps.now() } }));", "last: msgs[msgs.length - 1].slice(0, 200), at: deps.now() } }));"]]],
+  ['M50-failed-write-not-said-in-prose', L, [["if (!journalFailed) { journalFailed = true; deps.log(", "if (false as boolean) { journalFailed = true; deps.log("]]],
+  ['M51-failed-write-ends-the-run', L, [["{ ...ev, ts: deps.now(), pass, step: ctx.step }); } catch (e) { journalFailure(e); }", "{ ...ev, ts: deps.now(), pass, step: ctx.step }); } catch (e) { journalFailure(e); throw e; }"]]],
+  ['M52-gap-never-said-in-the-journal', L, [["    if (!jf || jf.count <= (jf.reported ?? 0)) return;\n    appendEvent(", "    if (true as boolean) return;\n    appendEvent("]]],
+  ['M53-gap-said-every-pass', L, [["journalFailed: { ...cur!.loop.journalFailed!, reported: jf.count } }));", "journalFailed: { ...cur!.loop.journalFailed! } }));"]]],
+  ['M54-gap-lost-count-is-the-total', L, [["lost: jf.count - (jf.reported ?? 0), total: jf.count,", "lost: jf.count, total: jf.count,"]]],
   // equivalent: the `ts` of an event is read after the same clock tick — moving `pass` before `ts` in the object changes no value a reader sees
-  ['E01-field-order-in-the-line', L, [["{ ...ev, ts: deps.now(), pass, step: ctx.step }); } catch (e) { if (!journalFailed)", "{ ...ev, pass, ts: deps.now(), step: ctx.step }); } catch (e) { if (!journalFailed)"]], 'equivalent'],
+  ['E01-field-order-in-the-line', L, [["{ ...ev, ts: deps.now(), pass, step: ctx.step }); } catch (e) { journalFailure(e); }", "{ ...ev, pass, ts: deps.now(), step: ctx.step }); } catch (e) { journalFailure(e); }"]], 'equivalent'],
 ];
 
 function copyTree(from, to) {
