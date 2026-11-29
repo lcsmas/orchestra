@@ -167,5 +167,11 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
       if (v.state !== 'OPEN') return; // closing a merged / closed PR is a no-op, never an error
       await gh(['pr', 'close', String(n), ...repoArgs]);
     },
+
+    async reopen(n) {
+      const v = await json<{ state: string }>(['pr', 'view', String(n), '--json', 'state', ...repoArgs]);
+      if (v.state !== 'CLOSED') return; // open / merged: nothing to reopen
+      await gh(['pr', 'reopen', String(n), ...repoArgs]);
+    },
   };
 }

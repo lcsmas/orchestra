@@ -71,7 +71,7 @@ const TERMINAL = new Set(['merged', 'dropped']);
 
 /** The park rules, one per divergence kind that leaves a ticket nobody can continue without a person: only these three. null = not a parking divergence. */
 function parkReason(d: Divergence, t: TicketState): { cause: ParkCauseView; reason: string } | null {
-  if (d.kind === 'pr-closed-unmerged') return { cause: 'situation', reason: `PR #${t.pr} was closed without merging` };
+  if (d.kind === 'pr-closed-unmerged') return { cause: 'situation', reason: `PR #${t.pr} was closed without merging — a person must reopen it or re-nominate the branch` };
   // only a ticket that PUBLISHED something (a PR or a recorded head) loses work when its branch vanishes; a fresh one is merely not created yet (nothing is pushed before the CI wave: the port reads the refs the agent works on)
   if (d.kind === 'branch-gone' && (t.pr !== null || t.head)) return { cause: 'situation', reason: `branch ${t.branch} is gone: nothing to respawn an agent on` };
   if (d.kind === 'merged-at-ungated-head') return { cause: 'situation', reason: d.detail.split(': re-gate')[0].slice(0, 300) };

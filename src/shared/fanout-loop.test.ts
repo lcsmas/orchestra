@@ -1186,3 +1186,125 @@ test('#701: every 10 passes one state line per active ticket — status, head, w
   const none = await go('rts7', { stateEvery: 0 });
   assert.equal(none.log.filter((l) => /\] state T\d: /.test(l)).length, 0);
 });
+
+// ── #715: an approved ticket whose upstream merged at ANOTHER head than the one it was built on gets ONE rebase order (it stalled with `turn: CI / the forge`) ──
+import { stateLineOf } from './fanout-loop.ts';
+test('#715: upstream merged at another head → ONE SYNC order to the implementer, its merge commit, built-on recorded by the loop, the reviewer reads the new head, merged — the state line names the implementer, never CI', async () => {
+  const r = await go('upstream-merged-moved', { stallMs: 4 * 3_600_000, maxPasses: 3000, stateEvery: 1 });
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+  assert.deepEqual(mergeOrder(r.world.events), ['T1', 'T2']);
+  const orders = r.world.events.filter((e) => e.ev === 'sync-order');
+  assert.equal(orders.length, 1, 'one order was enough');
+  assert.match(String(orders[0].text), /^SYNC main/);
+  assert.ok(r.log.some((l) => /T2: not deliverable — upstream-changed/.test(l)));
+  assert.equal(r.world.events.filter((e) => e.ev === 'spawn' && e.ticket === 'T2').length, 1, 'the same implementer did it');
+  const recs = r.world.events.filter((e) => e.ev === 'review-record' && e.ticket === 'T2');
+  assert.ok(recs.length >= 2 && String(recs.at(-1)!.head) === String(r.world.events.find((e) => e.ev === 'sync-done')!.head), 'the reviewer read the new head');
+  assert.ok(r.log.some((l) => /T2: the new head holds the merged upstream — built-on recorded/.test(l)));
+  const between = r.log.filter((l) => /\] state T2: .*rebase on T1@/.test(l));
+  assert.ok(between.length >= 1, 'while the order is owed, the state line names the implementer and the upstream head');
+  assert.ok(!between.some((l) => /CI \/ the forge/.test(l)));
+  assert.deepEqual(r.result.report.parked, []);
+  assert.deepEqual(r.violations, []);
+});
+test('#715: the implementer ignores 2 orders (no new head) → replaced by a fresh one on the same branch, order sent again (the #628 ladder) — nothing parked', async () => {
+  const base = load('upstream-merged-moved');
+  const scn: Scenario = { ...base, agents: { ...base.agents, T2: { implementer: [{ do: 'code' }, { do: 'nominate' }, { do: 'connect' }, { do: 'wait' }, { do: 'wait' }], respawn: [{ do: 'wait' }, { do: 'sync' }] } } };
+  const r = await runDummyLoop({ home: tmp(), scenario: scn, options: { stallMs: 4 * 3_600_000, maxPasses: 3000, maxReplacements: 0 } });
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+  assert.deepEqual(mergeOrder(r.world.events), ['T1', 'T2']);
+  assert.ok(r.world.events.filter((e) => e.ev === 'sync-order').length >= 2, 'the order was repeated');
+  assert.equal(r.world.events.filter((e) => e.ev === 'impl-replaced' && e.ticket === 'T2').length, 1);
+});
+test('#715: a head that does NOT hold the merged upstream records nothing — the order stays, the next refusal orders again', async () => {
+  const w = upstreamWorld(false);
+  await stepNominations(w.ctx);
+  const s = w.st();
+  assert.equal(s.tickets.T2.builtOn.T1, OLD);
+  assert.equal(s.loop.orders.T2?.reason, 'upstream-changed');
+});
+test('#715: a head that holds the merged upstream → the LOOP records builtOn (the implementer cannot), the order is spent', async () => {
+  const w = upstreamWorld(true);
+  await stepNominations(w.ctx);
+  const s = w.st();
+  assert.equal(s.tickets.T2.builtOn.T1, MERGED);
+  assert.equal(s.tickets.T2.head, NEWHEAD);
+  assert.equal(s.loop.orders.T2, undefined);
+});
+test('#715: the state line of a refused ticket names its owner — the implementer for an order outstanding on the head (upstream-changed or merge-conflict), the loop for a replaced one, CI only when nothing was refused', () => {
+  const w = upstreamWorld(false);
+  const live = (ws: string): boolean => ws === 'impl-T2';
+  const line = stateLineOf(w.st(), 'T2', live);
+  assert.match(line, /turn: the implementer impl-T2 \(rebase on T1@bbbbbbbb — order 1 sent\)/);
+  assert.match(line, /upstream merged at another head/);
+  const conflict = stateLineOf(withOrder(w.st(), { head: OLD_HEAD, n: 1, at: '2026-11-29T10:00:00.000Z', reason: 'merge-conflict' }), 'T2', live);
+  assert.match(conflict, /turn: the implementer impl-T2 \(merge-conflict: merge the target in — order 1 sent\)/);
+  const replacing = stateLineOf(withOrder(w.st(), { head: OLD_HEAD, n: 0, at: '2026-11-29T10:00:00.000Z', reason: 'upstream-changed', replacing: true }), 'T2', live);
+  assert.match(replacing, /turn: the loop \(a fresh implementer is started/);
+  const none = stateLineOf(withOrder(w.st(), undefined), 'T2', live);
+  assert.match(none, /turn: CI \/ the forge/);
+  const moved = stateLineOf(withOrder(w.st(), { head: 'c'.repeat(40), n: 1, at: '2026-11-29T10:00:00.000Z', reason: 'upstream-changed' }), 'T2', live);
+  assert.match(moved, /turn: CI \/ the forge/, 'an order on an OLDER head is spent');
+});
+test('#715: the order text says merge commit, push, report — and not `fanout state set` (the loop records built-on)', () => {
+  const t = renderSyncOrder({ ticket: 'T2', target: 'main', pr: 3, reason: 'upstream-changed', detail: 'upstream T1 merged at bbbbbbbbbbbb but this ticket was built and gated on aaaaaaaaaaaa (different content): its verdict is void — rebase onto the merged upstream, re-gate, then `fanout state set <ticket> --built-on T1=<merged head>`' });
+  assert.match(t, /^SYNC main\n/);
+  assert.match(t, /upstream T1 merged at bbbbbbbbbbbb but this ticket was built and gated on aaaaaaaaaaaa/);
+  assert.match(t, /MERGE COMMIT/);
+  assert.match(t, /send a status with the new head sha/);
+  assert.match(t, /Do not run `fanout state set`/);
+  assert.ok(!/re-gate, then/.test(t), 'the contradictory tail of the refusal detail is not repeated');
+});
+
+const OLD = 'a'.repeat(40), MERGED = 'b'.repeat(40), OLD_HEAD = 'd'.repeat(40), NEWHEAD = 'e'.repeat(40);
+function withOrder(s: ReturnType<typeof readLoopState> & object, o: { head: string; n: number; at: string; reason: string; replacing?: true } | undefined) {
+  const { T2: _drop, ...rest } = s.loop.orders;
+  return { ...s, loop: { ...s.loop, orders: o ? { ...rest, T2: o } : rest } };
+}
+/** T1 merged at MERGED on the forge, T2 was built on OLD, approved at OLD_HEAD, told to rebase (order 1); T2's branch now shows NEWHEAD, which holds MERGED or not. */
+function upstreamWorld(holds: boolean) {
+  const home = tmp();
+  const run = 'up715';
+  const d = buildDummy({ home, run, scenario: load('upstream-merged-moved') });
+  const now = d.now();
+  updateLoopState(home, run, () => {
+    let s = applyPlan(newState(run, { target: 'main', switches: { seatRecords: 'on', minorPolicy: 'demonstrated', verifier: 'off' }, now }), d.plan, now);
+    s = applyTicketPatch(s, 'T1', { branch: 'impl-T1', pr: 1, head: MERGED, status: 'merged' }, now);
+    s = applyTicketPatch(s, 'T2', { branch: 'impl-T2', implementer: 'impl-T2', pr: 2, head: OLD_HEAD, status: 'started' }, now);
+    s = applyTicketPatch(s, 'T2', { builtOn: { T1: OLD } }, now);
+    s = { ...s, tickets: { ...s.tickets, T2: { ...s.tickets.T2, reviews: [{ n: 1, reviewer: 'rev-T2', head: OLD_HEAD, tree: null, verdict: 'approve', findings: [], closed: [], at: now }] } } } as typeof s; // approved on OLD_HEAD
+    return withLoop(s, { ...withLoop(s).loop, orders: { T2: { head: OLD_HEAD, n: 1, at: now, reason: 'upstream-changed' } } });
+  });
+  const lines: string[] = [];
+  const deps = { home, run, caller: run, fleet: { ...d.fleet, live: () => true }, forge: { ...d.forge, prState: async () => ({ state: 'merged' as const, head: MERGED, mergeable: 'MERGEABLE' }) }, git: { ...d.git, head: async () => NEWHEAD, tree: async () => 'f'.repeat(40), isMerged: async () => holds }, now: d.now, sleep: d.sleep, log: (l: string) => lines.push(l), options: { ...DEFAULT_OPTIONS } } as unknown as LoopDeps;
+  const ctx = newCtx(deps, 1, new Map());
+  ctx.signals.add('T2');
+  return { ctx, st: () => readLoopState(home, run)! };
+}
+
+// ── #715: a PR closed without merging mid-run is no longer a silent path ──
+test('#715: a PR closed by hand mid-run is REOPENED in the same pass (once), the run goes on — merged, nothing parked', async () => {
+  const r = await go('pr-closed-reopen', { stallMs: 4 * 3_600_000, maxPasses: 3000 });
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+  assert.deepEqual([...mergeOrder(r.world.events)].sort(), ['T1', 'T2']);
+  assert.equal(r.world.events.filter((e) => e.ev === 'pr-closed-by-hand').length, 1);
+  assert.equal(r.world.events.filter((e) => e.ev === 'pr-reopen' && e.ticket === 'T2').length, 1, 'reopened once');
+  assert.ok(r.log.some((l) => /T2: PR #\d+ was closed without merging — reopened/.test(l)));
+  assert.deepEqual(r.result.report.parked, []);
+});
+test('#715: a PR the forge REFUSES to reopen parks its ticket with the reason and who acts (a person) — the run goes on without it, exit 3', async () => {
+  const r = await go('pr-closed-refused', { stallMs: 4 * 3_600_000, maxPasses: 3000 });
+  assert.equal(r.result.exit, 3);
+  assert.deepEqual(mergeOrder(r.world.events), ['T1']);
+  assert.equal(r.world.events.filter((e) => e.ev === 'pr-reopen-refused').length, 1, 'tried once, never every pass');
+  assert.deepEqual(r.result.report.parked.map((p) => p.ticket), ['T2']);
+  assert.match(String(r.result.report.parked[0].reason), /PR #\d+ was closed without merging — a person must reopen it or re-nominate the branch/);
+  assert.ok(r.log.some((l) => /T2: PR #\d+ was closed without merging — reopen refused/.test(l)));
+});
+test('#715: a PR closed AGAIN after the loop reopened it is a person\'s decision — reopened once, then the ticket is parked', async () => {
+  const r = await go('pr-closed-twice', { stallMs: 4 * 3_600_000, maxPasses: 3000 });
+  assert.equal(r.result.exit, 3);
+  assert.equal(r.world.events.filter((e) => e.ev === 'pr-reopen' && e.ticket === 'T2').length, 1, 'one reopen, never a loop of reopens');
+  assert.deepEqual(r.result.report.parked.map((p) => p.ticket), ['T2']);
+  assert.match(String(r.result.report.parked[0].reason), /a person must reopen it/);
+});

@@ -140,7 +140,7 @@ test('a closed PR parks its ticket and the dependents of it; a second pass is a 
   w.branch('b3', sha('d')).branch('b4', sha('e'));
   const out = await stepReconcile(rctx(w, port));
   assert.deepEqual(out.parked.map((p) => p.ticket), ['A']);
-  assert.equal(parkedOf(port.cur, 'A').reason, 'PR #1 was closed without merging');
+  assert.equal(parkedOf(port.cur, 'A').reason, 'PR #1 was closed without merging — a person must reopen it or re-nominate the branch');
   assert.equal(status(port.cur, 'B'), 'parked');
   assert.deepEqual([parkedOf(port.cur, 'B').cause, parkedOf(port.cur, 'B').blockedBy], ['upstream', 'A']);
   assert.equal(status(port.cur, 'C'), 'parked'); // transitive
