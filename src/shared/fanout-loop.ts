@@ -340,6 +340,24 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
       connected = true;
     }
     const headChanged = !t.head || !loopSameSha(head, t.head);
+    // #715: after an `upstream-changed` order the implementer cannot write the state — once the new head HOLDS the merged upstream, the loop records `builtOn` and the order is spent (a new head restarts the count)
+    const o715 = s.loop.orders[id];
+    let spent715 = false;
+    if (o715?.reason === 'upstream-changed' && !o715.replacing && !loopSameSha(o715.head, head)) {
+      let stale = false;
+      for (const up of t.dependsOn) {
+        const u = s.tickets[up];
+        if (!u?.pr || u.mergedAccepted || !ticketMerged(s, up) || !builtOn[up]) continue;
+        const mh = (await deps.forge.prState(u.pr)).head;
+        if (loopSameSha(builtOn[up], mh)) continue;
+        if (!(await deps.git.isMerged(mh, head))) { stale = true; continue; }
+        builtOn[up] = mh;
+        const tr = await deps.git.tree(mh);
+        if (tr) builtOnTree[up] = tr; else delete builtOnTree[up];
+        connected = true;
+      }
+      spent715 = !stale;
+    }
     // #629: the implementer cannot record `--follows` (role guard: one writer) — the loop does, for every upstream with an interface this ticket is connected to (it sent the CONNECT) or whose merge it builds on
     const followsNew: Record<string, number> = {};
     for (const up of t.dependsOn) { const f = s.tickets[up]?.iface; if (f && t.follows?.[up] === undefined && (builtOn[up] || ticketMerged(s, up))) followsNew[up] = f.version; }
@@ -367,6 +385,7 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
     if (followed && written === want) ctx.did(`${id}: recorded follows ${Object.entries(followsNew).map(([u, v]) => `${u}=${v}`).join(',')}`);
     if (headChanged) ctx.did(`${id} ${written === 'nominated' ? 'nominated' : 'has a head'} at ${head.slice(0, 12)}`);
     if (connected) ctx.did(`${id} is connected to ${Object.keys(s.loop.asked[id] ?? {}).filter((u) => builtOn[u]).join(', ')}`);
+    if (spent715) { ctx.update((x) => { const { [id]: _o, ...orders } = x.loop.orders; return { ...x, loop: { ...x.loop, orders } }; }); ctx.did(`${id}: the new head holds the merged upstream — built-on recorded, the verdict is read again on it`); }
   });
 }
 
@@ -481,10 +500,18 @@ export async function stepConnect(ctx: LoopCtx): Promise<void> {
   });
 }
 
-/** #628 — refusals another step already has a rule for (CI waits and parks, the corrections / review steps, the nominations step reading a moved head, an unfinished upstream, a closed PR): noted only. Every OTHER refusal goes to the ticket's implementer. */
-export const RULED_REFUSALS: ReadonlySet<string> = new Set(['head-moved', 'ci-red', 'no-checks', 'zero-steps', 'review-blocking', 'verdict-head-mismatch', 'upstream-not-merged', 'upstream-changed', 'pr-closed', 'record-missing', 'no-verdict', 'timeout', 'acceptance-pending', 'gh-failed', 'pr-not-open', 'pr-mismatch', 'no-ticket']);
+/** #628 — refusals another step already has a rule for (CI waits and parks, the corrections / review steps, the nominations step reading a moved head, an unfinished upstream, a closed PR): noted only. Every OTHER refusal goes to the ticket's implementer (#715: `upstream-changed` too — nobody else owes the rebase). */
+export const RULED_REFUSALS: ReadonlySet<string> = new Set(['head-moved', 'ci-red', 'no-checks', 'zero-steps', 'review-blocking', 'verdict-head-mismatch', 'upstream-not-merged', 'pr-closed', 'record-missing', 'no-verdict', 'timeout', 'acceptance-pending', 'gh-failed', 'pr-not-open', 'pr-mismatch', 'no-ticket']);
 export function renderSyncOrder(i: { ticket: string; target: string; pr: number; reason: string; detail: string }): string {
   const conflict = i.reason === 'merge-conflict';
+  if (i.reason === 'upstream-changed') { // #715: the upstream merged at another head than the one this ticket was built on — the merged content comes in by a merge commit, the LOOP records --built-on, the reviewer reads the new head
+    return [
+      `SYNC ${i.target}`,
+      `${i.ticket}: PR #${i.pr} cannot merge — ${i.detail.split(' — ')[0]}; the verdict on your head is void.`,
+      `Merge ${i.target} (it holds the upstream's merge) into your branch with a MERGE COMMIT (git fetch origin && git merge --no-ff origin/${i.target} — never rebase, never squash), resolve the conflicts, run the checks, push,`,
+      'then send a status with the new head sha. Do not run `fanout state set` (the loop records what you were built on) and do not wait for anything else.',
+    ].join('\n');
+  }
   return [
     conflict ? `SYNC ${i.target}` : `FIX ${i.reason}`,
     `${i.ticket}: the forge refuses to merge PR #${i.pr}: ${i.reason}${i.detail ? ` — ${i.detail}` : ''}.`,
@@ -522,7 +549,7 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
   const idle = idleNow(ctx, t.implementer);
   const act = idleDecision({ idle, woken: o.n >= 2 }); // idle-rule: session idle, nothing queued for it, the order unanswered: the next rung of the ladder comes at the next pass, without waiting `orderWaitMs` (a running implementer keeps that wait)
   if (waited < (deps.options.orderWaitMs ?? 15 * 60_000) && act === 'none') { ctx.busy = true; return; } // the implementer is on it
-  if (act !== 'none') ctx.did(idleNote(id, t.implementer, idle!, `the ${reason === 'merge-conflict' ? 'SYNC' : 'FIX'} order's new head`, act === 'wake' ? 'woken again' : 'replaced'));
+  if (act !== 'none') ctx.did(idleNote(id, t.implementer, idle!, `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head`, act === 'wake' ? 'woken again' : 'replaced'));
   if (o.n < 2) return send(o.n + 1);
   // 2 orders, the head never moved: a fresh implementer on the same branch (state first: `started` is what `fanout start` respawns; the release after — a failed release is retried)
   await releaseImplementer(ctx, id, reason, o);
@@ -590,7 +617,7 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
       });
     }
     const upDecision = decideUpstreams(facts.map((f) => (f.builtOn === null ? { ...f, builtOn: f.pr?.headRefOid ?? null } : f)), s0.target); // never connected: it must at least contain the merged head
-    if (!upDecision.ok) { ctx.note(`${id}: not deliverable — ${upDecision.reason}: ${upDecision.detail}`); return; }
+    if (!upDecision.ok) { ctx.note(`${id}: not deliverable — ${upDecision.reason}: ${upDecision.detail}`); if (upDecision.reason === 'upstream-changed') await orderImplementer(ctx, id, upDecision.reason, upDecision.detail); return; } // #715: the verdict is void and only the implementer can bring the merged upstream in: ONE order, counted like the others
     const checks = await deps.forge.checks(t.pr, t.head);
     // `decideDelivery`'s own guards, fed with what the forge says: the check set must be IDENTICAL on two polls of this head (kept in the sidecar) and a green check must have run ≥1 step
     const names = checks.map((c) => c.name).sort().join(',');
@@ -678,7 +705,15 @@ function stuckWhy(s: LoopState, id: string): string {
   const open = t.dependsOn.filter((u) => !ticketMerged(s, u));
   const held = openPointsOpen(s).filter((p) => (p.from === id || p.about === id || p.followUp === id) && openPointBlocked(s, id)).map((p) => p.id);
   if (held.length) return `is approved but held by open point${held.length > 1 ? 's' : ''} ${held.join(', ')}`;
+  const ord = orderOwed(s, id);
+  if (ord) return ord.reason === 'upstream-changed' ? `is approved but its upstream merged at another head than the one it was built on (verdict void) — ${ord.n} order(s) to rebase sent, no new head yet` : `is approved but the forge refuses to merge it (${ord.reason}) — ${ord.n} order(s) sent, no new head yet`;
   return open.length ? `waits for ${open.join(', ')}` : 'is approved but not mergeable (CI or the forge)';
+}
+/** #715 — a delivery-refusal order outstanding on the ticket's CURRENT head: the implementer owes the next action, not CI. */
+function orderOwed(s: LoopState, id: string): { reason: string; n: number; replacing: boolean } | null {
+  const t = s.tickets[id];
+  const o = s.loop.orders[id];
+  return o && t.head && loopSameSha(o.head, t.head) ? { reason: o.reason, n: o.n, replacing: !!o.replacing } : null;
 }
 
 /** #701 — whose move it is for ticket `id`, read from the state and the fleet. */
@@ -696,6 +731,12 @@ export function turnOf(s: LoopState, id: string, live: (ws: string) => boolean):
   if (last.verdict === 'changes-requested') return `the implementer ${t.implementer} (corrections)`;
   if (openPointBlocked(s, id)) return 'the implementer / reviewer named by the open point';
   if (t.dependsOn.some((u) => !ticketMerged(s, u))) return 'the upstream ticket';
+  const ord = orderOwed(s, id);
+  if (ord) { // #715: refused at delivery and told to the implementer — the turn is theirs
+    if (ord.replacing) return 'the loop (a fresh implementer is started on the same branch)';
+    const ups = t.dependsOn.map((u) => `${u}@${(s.tickets[u]?.mergedHead ?? '').slice(0, 8) || 'merged'}`).join(', ');
+    return `the implementer ${t.implementer} (${ord.reason === 'upstream-changed' ? `rebase on ${ups}` : `${ord.reason}: merge the target in`} — order ${ord.n} sent)`;
+  }
   return 'CI / the forge (the loop merges when green)';
 }
 /** #701 — one state line of an active ticket. */
