@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import { parkTicket, StartCheckIdentityError, pausedOf, pauseRun, resumeRun, situationFingerprint, type CiRecord, type FanoutState, type TicketState } from './fanout-state.ts';
 import type { FleetPort, ForgeCheck, ForgePort, GitPort } from './fanout-loop-ports.ts';
+import type { EventInput } from './fanout-loop-events.ts';
 
 type CheckInfo = ForgeCheck;
 type CiState = FanoutState;
@@ -40,7 +41,8 @@ export interface CiDeps {
   run: string;
   now(): string;
   sleep(ms: number): Promise<void>;
-  log(line: string): void;
+  /** the prose line AND its typed event, in the same call (fanout-loop-events.ts) */
+  log(line: string, ev: EventInput): void;
   fleet: Pick<FleetPort, 'wake' | 'live'>;
   forge: ForgePort;
   git: GitPort & Partial<StartProbeGit>;
@@ -121,7 +123,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
   for (const id of ciTicketIds(state)) {
     const t = state.tickets[id];
     try { rows.push({ id, pr: t.pr as number, head: t.head as string, checks: await deps.forge.checks(t.pr as number, t.head as string) }); }
-    catch (e) { deps.log(`ci: ${id} #${t.pr}: checks unreadable (${(e as Error).message}) — next pass`); }
+    catch (e) { deps.log(`ci: ${id} #${t.pr}: checks unreadable (${(e as Error).message}) — next pass`, { kind: 'error', ticket: id, reason: 'ci-checks-unreadable', pr: t.pr as number, error: (e as Error).message }); }
   }
   // a new head (the author pushed) starts a fresh record, keeping `reruns`, `seen`, `tells` + `flaky`.
   if (rows.some((r) => state.tickets[r.id].ci?.head !== r.head)) {
@@ -164,7 +166,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       }
       return n;
     });
-    deps.log(`ci: PAUSE — ${reason}`);
+    deps.log(`ci: PAUSE — ${reason}`, { kind: 'pause', by: 'ci', check: name, prs, reason: 'same-check-red-on-several-prs' });
     res.paused = true;
     return res;
   }
@@ -185,11 +187,11 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       const flaky = (rc.rerun?.names ?? []).filter((n) => !rc.env.some((e) => e.name === n) && !rc.flaky.includes(n));
       // a green closes the episode: what the author was told no longer counts against a later red on another head
       if (flaky.length > 0 || rc.rerun !== null || rc.seen.length > 0 || Object.keys(rc.tells).length > 0) state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, flaky: uniq([...x.flaky, ...flaky]), rerun: null, seen: [], tells: {} }), deps.now())); // the re-run is judged once
-      if (flaky.length > 0) { res.flaky.push(...flaky.map((n) => `${id}:${n}`)); deps.log(`ci: ${id} #${r.pr}: ${flaky.join(', ')} green on the re-run — flaky`); }
+      if (flaky.length > 0) { res.flaky.push(...flaky.map((n) => `${id}:${n}`)); deps.log(`ci: ${id} #${r.pr}: ${flaky.join(', ')} green on the re-run — flaky`, { kind: 'flaky', ticket: id, reason: 'green-on-rerun', pr: r.pr, checks: flaky }); }
       continue;
     }
     if (rc.told) continue; // the author has the red of THIS head; waiting for a fix
-    if (carried(id)) { deps.log(`ci: ${id} #${r.pr}: red on ${reds.map((c) => c.name).join(', ')} while an upstream is not merged nor settled green — not its own, waiting`); continue; }
+    if (carried(id)) { deps.log(`ci: ${id} #${r.pr}: red on ${reds.map((c) => c.name).join(', ')} while an upstream is not merged nor settled green — not its own, waiting`, { kind: 'skip', ticket: id, reason: 'ci-red-carried-from-upstream', pr: r.pr, checks: reds.map((c) => c.name) }); continue; }
     const own = reds;
 
     const names = own.map((c) => c.name).sort();
@@ -203,8 +205,8 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       const mark = (done: boolean) => (s0: CiState) => withCi(s0, id, (x) => ({ ...x, env: x.env.map((e) => (en.includes(e.name) ? { ...e, reran: done } : e)), ...(done && canTell ? { rerun: { at: deps.now(), names: en, jobs: Object.fromEntries(envOpen.filter((c) => c.jobId).map((c) => [c.name, c.jobId as string])) } } : {}) }), deps.now());
       state = ctx.update(mark(true));
       if (canTell) {
-        try { await deps.forge.rerun(r.pr, en); res.reran.push(id); deps.log(`ci: ${id} #${r.pr}: environment re-run ${en.join(', ')}`); }
-        catch (e) { deps.log(`ci: ${id} #${r.pr}: environment re-run failed (${(e as Error).message}) — retried next pass`); state = ctx.update(mark(false)); }
+        try { await deps.forge.rerun(r.pr, en); res.reran.push(id); deps.log(`ci: ${id} #${r.pr}: environment re-run ${en.join(', ')}`, { kind: 'ci-rerun', ticket: id, reason: 'environment', pr: r.pr, checks: en }); }
+        catch (e) { deps.log(`ci: ${id} #${r.pr}: environment re-run failed (${(e as Error).message}) — retried next pass`, { kind: 'error', ticket: id, reason: 'ci-rerun-failed', pr: r.pr, error: (e as Error).message }); state = ctx.update(mark(false)); }
         continue;
       }
     }
@@ -213,11 +215,11 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       const jobs: Record<string, string> = {};
       for (const c of own) if (c.jobId) jobs[c.name] = c.jobId;
       state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, reruns: x.reruns + 1, rerun: { at: deps.now(), names, jobs } }), deps.now()));
-      try { await deps.forge.rerun(r.pr, names); res.reran.push(id); deps.log(`ci: ${id} #${r.pr}: re-run ${names.join(', ')}`); }
-      catch (e) { deps.log(`ci: ${id} #${r.pr}: re-run failed (${(e as Error).message}) — retried next pass`); state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, reruns: x.reruns - 1, rerun: null }), deps.now())); }
+      try { await deps.forge.rerun(r.pr, names); res.reran.push(id); deps.log(`ci: ${id} #${r.pr}: re-run ${names.join(', ')}`, { kind: 'ci-rerun', ticket: id, reason: 'red-first-time', pr: r.pr, checks: names }); }
+      catch (e) { deps.log(`ci: ${id} #${r.pr}: re-run failed (${(e as Error).message}) — retried next pass`, { kind: 'error', ticket: id, reason: 'ci-rerun-failed', pr: r.pr, error: (e as Error).message }); state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, reruns: x.reruns - 1, rerun: null }), deps.now())); }
       continue;
     }
-    if (rc.reruns === 0) deps.log(`ci: ${id} #${r.pr}: no job id from the forge — no automatic re-run, the author is told`);
+    if (rc.reruns === 0) deps.log(`ci: ${id} #${r.pr}: no job id from the forge — no automatic re-run, the author is told`, { kind: 'skip', ticket: id, reason: 'ci-no-job-id-no-rerun', pr: r.pr });
     // the environment (a check the run blamed at its pause) is waited out, not told
     const tellReds = own;
 
@@ -229,15 +231,15 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
       const reason = `CI: ${tellNames.join(', ')} still red after the author's fix (the same failure twice)`;
       state = ctx.update((s) => parkTicket(s, id, { cause: 'ci', reason }, deps.now()));
       res.parked.push(id);
-      deps.log(`ci: ${id} #${r.pr}: parked — ${reason}`);
+      deps.log(`ci: ${id} #${r.pr}: parked — ${reason}`, { kind: 'park', ticket: id, reason: 'ci-same-failure-twice', cause: 'ci', pr: r.pr, checks: tellNames, actor: 'a person' });
       continue;
     }
-    if (!t.implementer) { deps.log(`ci: ${id} #${r.pr}: red on ${tellNames.join(', ')} and no recorded author to tell`); continue; }
+    if (!t.implementer) { deps.log(`ci: ${id} #${r.pr}: red on ${tellNames.join(', ')} and no recorded author to tell`, { kind: 'skip', ticket: id, reason: 'ci-red-no-author', pr: r.pr, checks: tellNames }); continue; }
     try { await deps.fleet.wake(t.implementer, renderCiMessage(r.pr, r.head, tellReds, rc.reruns === 0)); }
-    catch (e) { deps.log(`ci: ${id} #${r.pr}: author not reachable (${(e as Error).message}) — next pass`); continue; }
+    catch (e) { deps.log(`ci: ${id} #${r.pr}: author not reachable (${(e as Error).message}) — next pass`, { kind: 'error', ticket: id, reason: 'ci-author-not-reachable', pr: r.pr, actor: t.implementer, error: (e as Error).message }); continue; }
     state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, told: { at: deps.now(), names: tellNames }, seen: uniq([...x.seen, fp]), tells: { ...x.tells, [key]: (x.tells[key] ?? 0) + 1 } }), deps.now()));
     res.told.push(id);
-    deps.log(`ci: ${id} #${r.pr}: author told — ${tellNames.join(', ')}`);
+    deps.log(`ci: ${id} #${r.pr}: author told — ${tellNames.join(', ')}`, { kind: 'order', order: 'ci', ticket: id, reason: 'ci-red', pr: r.pr, actor: t.implementer, head: r.head.slice(0, 12), checks: tellNames });
   }
   res.paused = !!pausedOf(state);
   return res;
@@ -262,7 +264,7 @@ export async function stepPauseWatch(ctx: CiCtx): Promise<PauseWatchResult> {
     const t = ctx.state.tickets[id];
     if (pause.prs.length && !pause.prs.includes(t.pr as number)) continue;
     try { rows.push({ id, pr: t.pr as number, checks: (await deps.forge.checks(t.pr as number, t.head as string)).filter(mine) }); }
-    catch (e) { deps.log(`pause: #${t.pr} checks unreadable (${(e as Error).message}) — next pass`); }
+    catch (e) { deps.log(`pause: #${t.pr} checks unreadable (${(e as Error).message}) — next pass`, { kind: 'error', ticket: id, reason: 'pause-checks-unreadable', pr: t.pr as number, error: (e as Error).message }); }
   }
   const now = deps.now();
   const waitedMs = Date.parse(now) - Date.parse(pause.at);
@@ -273,7 +275,7 @@ export async function stepPauseWatch(ctx: CiCtx): Promise<PauseWatchResult> {
       const lifted = resumeRun(s, now);
       return { ...lifted, waited: [...(lifted.waited ?? []), { at: p.at, until: now, ms: waitedMs, check: p.check, prs: p.prs, reruns: p.auto.tries }] };
     });
-    deps.log(`pause: lifted by itself after ${Math.round(waitedMs / 60_000)} min and ${auto.tries} re-run(s) — check ${pause.check ?? '(any)'} is green`);
+    deps.log(`pause: lifted by itself after ${Math.round(waitedMs / 60_000)} min and ${auto.tries} re-run(s) — check ${pause.check ?? '(any)'} is green`, { kind: 'lift', by: 'ci', reason: 'check-green-again', waitedMs, reruns: auto.tries, ...(pause.check ? { check: pause.check } : {}) });
     return { lifted: true, reran: [], waitedMs };
   }
   if (Date.parse(now) < Date.parse(auto.nextAt)) return out;
@@ -284,8 +286,8 @@ export async function stepPauseWatch(ctx: CiCtx): Promise<PauseWatchResult> {
   for (const r of rows) {
     const reds = r.checks.filter((c) => c.status === 'red').map((c) => c.name).sort();
     if (!reds.length) continue;
-    try { await deps.forge.rerun(r.pr, reds); out.reran.push(r.pr); deps.log(`pause: #${r.pr} re-run ${reds.join(', ')} (try ${tries}, next in ${Math.round(pauseBackoffMs(tries) / 60_000)} min)`); }
-    catch (e) { deps.log(`pause: #${r.pr} re-run failed (${(e as Error).message}) — next try in ${Math.round(pauseBackoffMs(tries) / 60_000)} min`); }
+    try { await deps.forge.rerun(r.pr, reds); out.reran.push(r.pr); deps.log(`pause: #${r.pr} re-run ${reds.join(', ')} (try ${tries}, next in ${Math.round(pauseBackoffMs(tries) / 60_000)} min)`, { kind: 'ci-rerun', ticket: r.id, reason: 'pause-backoff', pr: r.pr, checks: reds, tries }); }
+    catch (e) { deps.log(`pause: #${r.pr} re-run failed (${(e as Error).message}) — next try in ${Math.round(pauseBackoffMs(tries) / 60_000)} min`, { kind: 'error', ticket: r.id, reason: 'pause-rerun-failed', pr: r.pr, error: (e as Error).message }); }
   }
   out.waitedMs = waitedMs;
   return out;
@@ -319,14 +321,14 @@ export async function stepStartCheck(ctx: CiCtx): Promise<StartCheckResult> {
     try { ({ head } = await emptyBranch.call(deps.git, branch, base)); }
     catch (e) { if (e instanceof StartCheckIdentityError) return { ok: false, code: 'start-check-identity', detail: e.message, checks: [] }; throw e; }
     pr = (await deps.forge.openPr({ branch, base, title: `start-check: empty pull request of run ${deps.run} — do not merge` })).n;
-    deps.log(`start-check: #${pr} (${branch} → ${base}) opened, waiting for its checks`);
+    deps.log(`start-check: #${pr} (${branch} → ${base}) opened, waiting for its checks`, { kind: 'start-check', reason: 'opened', pr, branch });
     let waited = 0;
     let lastError: string | null = null;
     // #654: a red is re-run ONCE before it refuses the start; the old run still showing is waited out (same job id; no id: the settle time)
     let rerun: { names: string[]; at: number; jobs: Record<string, string> } | null = null;
     for (;;) {
       let checks: CheckInfo[] = [];
-      try { checks = await deps.forge.checks(pr, head); lastError = null; } catch (e) { lastError = (e as Error).message; deps.log(`start-check: checks unreadable (${lastError})`); }
+      try { checks = await deps.forge.checks(pr, head); lastError = null; } catch (e) { lastError = (e as Error).message; deps.log(`start-check: checks unreadable (${lastError})`, { kind: 'error', reason: 'start-check-checks-unreadable', error: lastError }); }
       const red = checks.filter((c) => c.status === 'red');
       const stale = (c: CheckInfo): boolean => rerun !== null && waited - rerun.at < (deps.options.rerunExpireMs ?? 600_000) && ((c.jobId !== undefined && rerun.jobs[c.name] === c.jobId) || (!c.jobId && waited - rerun.at < settleOf(deps.options)));
       if (red.length > 0 && red.every(stale)) { await deps.sleep(poll); waited += poll; continue; }
@@ -335,8 +337,8 @@ export async function stepStartCheck(ctx: CiCtx): Promise<StartCheckResult> {
         const jobs: Record<string, string> = {};
         for (const c of red) if (c.jobId) jobs[c.name] = c.jobId;
         rerun = { names, at: waited, jobs };
-        try { await deps.forge.rerun(pr, names); deps.log(`start-check: #${pr} red on ${names.join(', ')} — re-run once before any verdict`); await deps.sleep(poll); waited += poll; continue; }
-        catch (e) { deps.log(`start-check: re-run failed (${(e as Error).message}) — the red stands`); }
+        try { await deps.forge.rerun(pr, names); deps.log(`start-check: #${pr} red on ${names.join(', ')} — re-run once before any verdict`, { kind: 'start-check', reason: 'red-rerun', pr, checks: names }); await deps.sleep(poll); waited += poll; continue; }
+        catch (e) { deps.log(`start-check: re-run failed (${(e as Error).message}) — the red stands`, { kind: 'error', reason: 'start-check-rerun-failed', error: (e as Error).message }); }
       }
       if (red.length > 0) return { ok: false, code: 'start-check-red', detail: `check ${red.map((c) => `"${c.name}"`).join(', ')} is red on the empty pull request #${pr} into ${base}${red[0].logExtract ? `\n${red[0].logExtract.slice(-500)}` : ''}`, checks: red.map((c) => c.name) };
       if (checks.length > 0 && checks.every((c) => c.status === 'green')) return rerun ? { ok: true, flaky: rerun.names } : { ok: true };
@@ -346,7 +348,7 @@ export async function stepStartCheck(ctx: CiCtx): Promise<StartCheckResult> {
       waited += poll;
     }
   } finally { // the PR and its branch are removed whatever happened (a kill mid-check leaves them: the next start adopts the same branch)
-    if (pr !== null) { try { await deps.forge.close(pr); } catch (e) { deps.log(`start-check: closing #${pr} failed (${(e as Error).message})`); } }
-    try { await deleteBranch.call(deps.git, branch); } catch (e) { deps.log(`start-check: deleting ${branch} failed (${(e as Error).message})`); }
+    if (pr !== null) { try { await deps.forge.close(pr); } catch (e) { deps.log(`start-check: closing #${pr} failed (${(e as Error).message})`, { kind: 'error', reason: 'start-check-close-failed', pr, error: (e as Error).message }); } }
+    try { await deleteBranch.call(deps.git, branch); } catch (e) { deps.log(`start-check: deleting ${branch} failed (${(e as Error).message})`, { kind: 'error', reason: 'start-check-delete-failed', branch, error: (e as Error).message }); }
   }
 }

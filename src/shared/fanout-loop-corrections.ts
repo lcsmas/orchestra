@@ -4,6 +4,7 @@
 import { countsThrough } from './fanout-record.ts';
 import { LoopKilled } from './fanout-loop-kill.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
+import type { EventInput } from './fanout-loop-events.ts';
 import {
   applyTicketPatch, blockingMinors, parkTicket, readState, recordRound, sameContent, situationFingerprint, stateFile, switchesOf, updateState,
   type FanoutState, type FindingRecord, type ReviewEntry, type TicketState,
@@ -15,7 +16,8 @@ export interface CorrectionsDeps {
   home: string;
   run: string;
   now(): string;
-  log(line: string): void;
+  /** the prose line AND its typed event, in the same call (fanout-loop-events.ts) */
+  log(line: string, ev: EventInput): void;
   fleet: {
     live(ws: string): boolean;
     wake(ws: string, text: string): Promise<void>;
@@ -105,7 +107,7 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
       if (seenFp || seenTree) {
         const why = seenFp ? 'same-situation' : 'same-tree';
         cur = store.update((s) => parkTicket(keep(s), id, { cause: 'situation', reason: `${why === 'same-situation' ? 'the same open findings on the same tree' : 'the same tree again'} (${x.fix.join(', ')} on ${short(x.r.tree ?? x.r.head)}) — seen twice` }, deps.now()));
-        deps.log(`corrections: ${id} parked — ${why} (${x.fix.join(', ')})`);
+        deps.log(`corrections: ${id} parked — ${why} (${x.fix.join(', ')})`, { kind: 'park', ticket: id, reason: why, cause: 'situation', actor: 'a person', findings: x.fix, round: x.r.n, head: x.r.head.slice(0, 12) });
         out.push({ ticket: id, action: 'parked', why, findings: x.fix });
         stop = true;
         break;
@@ -146,7 +148,7 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
     if (last && want && done(store.read()!, last) && !reviewed(head)) {
       const live = deps.fleet.live(want);
       const got = await deps.fleet.spawnReviewer(id, head); // a NEW sha (even with the same tree) is read: a finding raised on a head is only closed on a later one
-      if (live && got.id !== want) { deps.log(`corrections: ${id} — a second reviewer ${got.id} for the live ${want}: its verdict is not the one that read the findings`); out.push({ ticket: id, action: 'reviewer-changed', expected: want, got: got.id }); return; }
+      if (live && got.id !== want) { deps.log(`corrections: ${id} — a second reviewer ${got.id} for the live ${want}: its verdict is not the one that read the findings`, { kind: 'error', ticket: id, reason: 'second-reviewer-for-live-one', actor: got.id, expected: want, head: head.slice(0, 12) }); out.push({ ticket: id, action: 'reviewer-changed', expected: want, got: got.id }); return; }
       out.push({ ticket: id, action: 'reviewer-woken', head, reviewer: got.id });
     }
   };
@@ -166,13 +168,14 @@ async function sendBatch(ctx: CorrectionsCtx, state: FanoutState, id: string, x:
     if (state.tickets[id].status === 'nominated' || state.tickets[id].status === 'gated') store.update((s) => applyTicketPatch(s, id, { status: 'started' }, deps.now()));
     await deps.fleet.start(); // only a ticket with NO live implementer is (re)started there
     const again = store.read()!.tickets[id].implementer;
-    if (!again || !deps.fleet.live(again)) { deps.log(`corrections: ${id} — no live author yet (${author ?? 'none recorded'}); the batch waits for the next pass`); return { kind: 'blocked', why: 'no-live-author' }; }
+    if (!again || !deps.fleet.live(again)) { deps.log(`corrections: ${id} — no live author yet (${author ?? 'none recorded'}); the batch waits for the next pass`, { kind: 'skip', ticket: id, reason: 'no-live-author', round, ...(author ? { actor: author } : {}) }); return { kind: 'blocked', why: 'no-live-author' }; }
     replaced = true; // the previous author was NOT live: whoever is live now is a fresh session, even under the same workspace id (the dummy reuses it)
+    deps.log(`corrections: ${id} — author ${author ?? 'none recorded'} is not live: a fresh author ${again} was started on its branch`, { kind: 'replace', role: 'implementer', ticket: id, actor: again, reason: 'died', via: 'corrections', ...(author ? { was: author } : {}) });
     author = again;
   }
   const text = renderBatch(store.read()!, id, x, round, replaced);
-  try { await deps.fleet.wake(author, text); } catch (e) { if (e instanceof LoopKilled) throw e; deps.log(`corrections: ${id} — wake of ${author} failed (${(e as Error).message}); retried on the next pass`); return { kind: 'blocked', why: 'wake-failed' }; }
-  deps.log(`corrections: ${id} — one batch of ${x.fix.length} to ${author}${x.noted.length ? `; noted, not sent: ${x.noted.join(', ')}` : ''}`);
+  try { await deps.fleet.wake(author, text); } catch (e) { if (e instanceof LoopKilled) throw e; deps.log(`corrections: ${id} — wake of ${author} failed (${(e as Error).message}); retried on the next pass`, { kind: 'error', ticket: id, reason: 'corrections-wake-failed', actor: author, round, error: (e as Error).message }); return { kind: 'blocked', why: 'wake-failed' }; }
+  deps.log(`corrections: ${id} — one batch of ${x.fix.length} to ${author}${x.noted.length ? `; noted, not sent: ${x.noted.join(', ')}` : ''}`, { kind: 'order', order: 'corrections', ticket: id, reason: 'changes-requested', actor: author, round, findings: x.fix, noted: x.noted, head: x.r.head.slice(0, 12), fresh: replaced });
   return { kind: 'sent', to: author, replaced, round };
 }
 

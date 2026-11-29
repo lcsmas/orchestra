@@ -4,6 +4,7 @@ import { FanoutStateError, SeatRefusal, readState, seatRecordsOn, stateFile, upd
 import { isVouched, resolveCaller } from '../shared/fanout-caller.ts';
 import { decideOpenPoint, recordOpenPoint } from '../shared/fanout-open-point.ts';
 import { assertDecideCaller } from '../shared/fanout-record.ts';
+import { journalFromVerb } from '../shared/fanout-loop-events.ts';
 import { homeOf, parseArgs, runOf, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
 export const OPEN_POINT_USAGE = `usage: orchestra fanout open-point <ticket> --about <other ticket> --text "<the point>" [--run <id>]
@@ -42,18 +43,22 @@ function openPoint(args: string[], deps: FanoutDeps): RunResult {
       by = caller.id ?? 'unidentified';
       return decideOpenPoint(s, Number(m[1]), { by, text: m[2], now: deps.now() });
     });
+    journalFromVerb(homeOf(deps.env), r.run, 'cli:open-point', { kind: 'point-decide', point: Number(m[1]), rule: 'coordinator', actor: by, reason: 'decided-by-coordinator' }, deps.now());
     return { code: 0, stdout: `open point ${m[1]}: decided — listed in the closing report\n`, stderr: r.note };
   }
   if (!ticket || extra.length || p.vals['--about'] === undefined || p.vals['--text'] === undefined) throw new FanoutStateError(OPEN_POINT_USAGE);
   let n = 0;
   let fresh = true;
+  let by: string | null = null;
   updateState(file, (s) => {
     if (!s) throw new FanoutStateError(`no state at ${file}`);
     const caller = resolveCaller(s, deps.env, deps.identity); // the host's answer for THIS call, never the env alone (#588)
+    by = caller.id;
     const out = recordOpenPoint(s, ticket, { about: p.vals['--about'], text: p.vals['--text'], callerId: caller.id, callerVouched: isVouched(caller), now: deps.now() });
     n = out.point.id;
     fresh = out.fresh;
     return out.state;
   });
+  if (fresh) journalFromVerb(homeOf(deps.env), r.run, 'cli:open-point', { kind: 'point-open', point: n, ticket: p.vals['--about'], from: ticket, ...(by ? { actor: by } : {}), reason: 'raised' }, deps.now());
   return { code: 0, stdout: `${ticket}: open point ${n} ${fresh ? 'recorded' : 'already recorded'} about ${p.vals['--about']} — ${ticket} and ${p.vals['--about']} are blocked until it settles\n`, stderr: r.note };
 }

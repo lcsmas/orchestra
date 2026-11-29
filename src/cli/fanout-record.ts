@@ -2,10 +2,11 @@
 // and each finding of the exact head it read; counts are derived. `gate` / `deliver` read nothing else. Rule = `recordReview` (src/shared/fanout-record.ts); the caller = `resolveCaller` (#588).
 import fs from 'node:fs';
 import path from 'node:path';
-import { FanoutStateError, SeatRefusal, readState, resolveFanoutRun, seatRecordsOn, stateFile, updateState } from '../shared/fanout-state.ts';
+import { FanoutStateError, SeatRefusal, readState, resolveFanoutRun, seatRecordsOn, stateFile, updateState, type FanoutState } from '../shared/fanout-state.ts';
 import { isVouched, resolveCaller } from '../shared/fanout-caller.ts';
 import { countsThrough, onChoiceDenial, parseRecordJson, recordReview, reviewerDoneRefusal, unfoundedFixes } from '../shared/fanout-record.ts';
 import { evidenceCitation } from '../shared/fanout-contracts.ts';
+import { journalRecord } from '../shared/fanout-journal.ts';
 import { citationsOf, isProductPath } from '../shared/fanout-demonstration.ts';
 import { ensureHeadFetched, fileOnHead, fileTextOnHead, homeOf, parseArgs, runOf, treeOfSha, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
@@ -65,10 +66,13 @@ function record(args: string[], deps: FanoutDeps): RunResult {
   if (/^[0-9a-f]{7,40}$/.test(head)) for (const ev of Object.values(input.contractEvidence ?? {})) { const c = evidenceCitation(ev); if (c && !texts.has(c.path)) texts.set(c.path, fileTextOnHead(deps.runner, head, c.path, deps.cwd)); }
   const caller = resolveCaller(cur, deps.env, deps.identity); // #588: the host's answer for THIS call, never the env alone
   const onChoice = parseOnChoice(p.vals['--on-choice']);
+  let prevState: FanoutState | null = null;
   const next = updateState(file, (s) => {
     if (!s) throw new FanoutStateError(`no state at ${file}`);
+    prevState = s;
     return recordReview(s, ticket, { head, verdict: p.vals['--verdict'], input, callerId: caller.id, callerVouched: isVouched(caller), tree, now: deps.now(), fileOnHead: (h, f) => (known.has(f) ? known.get(f)! : null), textOnHead: (f) => texts.get(f) ?? null, ...(onChoice ? { onChoice } : {}) });
   });
+  journalRecord(homeOf(deps.env), r.run, prevState!, next, ticket, input, deps.now()); // the run's events.jsonl: verdict, findings, downgrades, answers — best effort
   const t = next.tickets[ticket];
   const rv = t.reviews![t.reviews!.length - 1];
   const c = countsThrough(t, rv.n);

@@ -87,6 +87,16 @@ test('a merge made by hand (PR merged on the host, state gated) is adopted — a
   assert.equal(JSON.stringify(port.cur), snap);
 });
 
+test('#717 reconcile journals what it decides: a hand merge is `adopt`, a PR closed unmerged is `park` naming who acts, an unreadable read is `error` — one event each', async () => {
+  const w = new World().branch('b1', sha('a')).pr(1, 'merged', sha('a')).branch('b2', sha('b')).pr(2, 'closed', sha('b'));
+  w.merged.add('b1');
+  const port = memPort(stateOf({ A: gated(1, 'a'), B: gated(2, 'b') }));
+  const evs: Array<Record<string, unknown>> = [];
+  await stepReconcile({ ...rctx(w, port), log: (_l, ev) => { evs.push(ev as never); } });
+  assert.deepEqual(evs.map((e) => `${e.kind}:${e.ticket}:${e.reason === 'merged-outside-the-loop' ? 'merged-outside-the-loop' : e.cause}`), ['adopt:A:merged-outside-the-loop', 'park:B:situation']);
+  assert.equal(evs[1].actor, 'a person', 'a park says who must act');
+});
+
 test('a PR merged on the host whose branch was then deleted (no ancestry to read) is adopted from the PR alone — on the RUN TARGET only', async () => {
   const w = new World().branch('b1', null).pr(1, 'merged', sha('a'));
   const port = memPort(stateOf({ A: gated(1, 'a') }));

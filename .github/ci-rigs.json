@@ -132,9 +132,11 @@
    "src/shared/fanout-harness.ts",
    "src/shared/fanout-implementer-brief.ts",
    "src/shared/fanout-implementer-skill.ts",
+   "src/shared/fanout-journal.ts",
    "src/shared/fanout-loop-ci.ts",
    "src/shared/fanout-loop-corrections.ts",
    "src/shared/fanout-loop-dummy.ts",
+   "src/shared/fanout-loop-events.ts",
    "src/shared/fanout-loop-idle.ts",
    "src/shared/fanout-loop-judge.ts",
    "src/shared/fanout-loop-kill.ts",
@@ -334,9 +336,11 @@
    "src/shared/fanout-harness.ts",
    "src/shared/fanout-implementer-brief.ts",
    "src/shared/fanout-implementer-skill.ts",
+   "src/shared/fanout-journal.ts",
    "src/shared/fanout-loop-ci.ts",
    "src/shared/fanout-loop-corrections.ts",
    "src/shared/fanout-loop-dummy.ts",
+   "src/shared/fanout-loop-events.ts",
    "src/shared/fanout-loop-idle.ts",
    "src/shared/fanout-loop-judge.ts",
    "src/shared/fanout-loop-kill.ts",
@@ -524,9 +528,11 @@
    "src/shared/fanout-harness.ts",
    "src/shared/fanout-implementer-brief.ts",
    "src/shared/fanout-implementer-skill.ts",
+   "src/shared/fanout-journal.ts",
    "src/shared/fanout-loop-ci.ts",
    "src/shared/fanout-loop-corrections.ts",
    "src/shared/fanout-loop-dummy.ts",
+   "src/shared/fanout-loop-events.ts",
    "src/shared/fanout-loop-idle.ts",
    "src/shared/fanout-loop-judge.ts",
    "src/shared/fanout-loop-kill.ts",
@@ -1024,6 +1030,7 @@
     "src/shared/fanout-implementer-skill.ts",
     "src/shared/fanout-loop-ci.ts",
     "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-kill.ts",
     "src/shared/fanout-loop-live-git.ts",
@@ -1374,6 +1381,7 @@
     "src/shared/fanout-implementer-skill.ts",
     "src/shared/fanout-loop-ci.ts",
     "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-kill.ts",
     "src/shared/fanout-loop-live-git.ts",
@@ -1702,7 +1710,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-closeout.mjs"
    ],
-   "group": 16
+   "group": 14
   },
   {
    "id": "test:fanout-acceptance",
@@ -1745,7 +1753,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-jest-config.mjs"
    ],
-   "group": 4
+   "group": 13
   },
   {
    "id": "test:fanout-tree-verdict",
@@ -1770,7 +1778,7 @@
     "scripts/e2e-fanout-tree-verdict.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 2
+   "group": 4
   },
   {
    "id": "test:fanout-switches",
@@ -1815,6 +1823,8 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-live-git.ts",
     "src/shared/fanout-loop-ports.ts",
     "src/shared/fanout-open-point.ts",
@@ -1888,6 +1898,8 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-live-git.ts",
     "src/shared/fanout-loop-ports.ts",
     "src/shared/fanout-open-point.ts",
@@ -1913,7 +1925,7 @@
     "src/shared/fanout-loop-skill.test.ts",
     "src/shared/fanout-role-texts.test.ts"
    ],
-   "group": 14
+   "group": 12
   },
   {
    "id": "test:fanout-review-mutants",
@@ -1944,6 +1956,8 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-live-git.ts",
     "src/shared/fanout-loop-ports.ts",
     "src/shared/fanout-open-point.ts",
@@ -1968,7 +1982,7 @@
     "src/shared/types.ts",
     "src/cli/fanout-review.test.ts"
    ],
-   "group": 9
+   "group": 11
   },
   {
    "id": "test:fanout-park-mutants",
@@ -1982,7 +1996,7 @@
     "src/shared/fanout-park.test.ts"
    ],
    "wallSec": 258,
-   "group": 9
+   "group": 10
   },
   {
    "id": "test:fanout-plan",
@@ -2016,7 +2030,7 @@
     "src/cli/fanout-plan.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 2
+   "group": 1
   },
   {
    "id": "test:fanout-switches-mutants",
@@ -2061,6 +2075,8 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-live-git.ts",
     "src/shared/fanout-loop-ports.ts",
     "src/shared/fanout-open-point.ts",
@@ -2158,6 +2174,8 @@
     "src/shared/fanout-demonstration.ts",
     "src/shared/fanout-freeze-classify.ts",
     "src/shared/fanout-harness.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-open-point.ts",
     "src/shared/fanout-record.ts",
     "src/shared/fanout-review-brief.ts",
@@ -2260,6 +2278,8 @@
     "src/shared/fanout-demonstration.ts",
     "src/shared/fanout-freeze-classify.ts",
     "src/shared/fanout-harness.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-open-point.ts",
     "src/shared/fanout-record.ts",
     "src/shared/fanout-review-brief.ts",
@@ -2295,7 +2315,7 @@
     "src/shared/watcher-status.ts",
     "src/cli/fanout-record.test.ts"
    ],
-   "group": 6
+   "group": 10
   },
   {
    "id": "test:fanout-checks",
@@ -2318,6 +2338,8 @@
     "src/shared/fanout-demonstration.ts",
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-open-point.ts",
     "src/shared/fanout-record.ts",
     "src/shared/fanout-reviewer-skill.ts",
@@ -2351,6 +2373,8 @@
     "src/shared/fanout-demonstration.ts",
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-open-point.ts",
     "src/shared/fanout-record.ts",
     "src/shared/fanout-reviewer-skill.ts",
@@ -2360,7 +2384,7 @@
     "src/shared/verified-fanout-skill.ts",
     "src/cli/fanout-check.test.ts"
    ],
-   "group": 13
+   "group": 16
   },
   {
    "id": "test:fanout-seat-records",
@@ -2382,6 +2406,8 @@
     "src/shared/fanout-demonstration.ts",
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-open-point.ts",
     "src/shared/fanout-record.ts",
     "src/shared/fanout-reviewer-skill.ts",
@@ -2413,6 +2439,8 @@
     "src/shared/fanout-demonstration.ts",
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-open-point.ts",
     "src/shared/fanout-record.ts",
     "src/shared/fanout-reviewer-skill.ts",
@@ -2422,7 +2450,7 @@
     "src/shared/verified-fanout-skill.ts",
     "src/cli/fanout-seat-records.test.ts"
    ],
-   "group": 8
+   "group": 9
   },
   {
    "id": "test:fanout-start",
@@ -2458,6 +2486,8 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-live-git.ts",
     "src/shared/fanout-loop-ports.ts",
     "src/shared/fanout-open-point.ts",
@@ -2522,6 +2552,8 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-live-git.ts",
     "src/shared/fanout-loop-ports.ts",
     "src/shared/fanout-open-point.ts",
@@ -2550,7 +2582,7 @@
     "src/main/fanout-start-wiring.test.ts",
     "src/main/git-reuse-branch.test.ts"
    ],
-   "group": 1
+   "group": 7
   },
   {
    "id": "test:fanout-run",
@@ -2615,7 +2647,7 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:fanout-run-mutants-2",
@@ -2648,7 +2680,7 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 13
+   "group": 14
   },
   {
    "id": "test:fanout-run-mutants-3",
@@ -2681,7 +2713,7 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 14
+   "group": 15
   },
   {
    "id": "test:fanout-run-mutants-4",
@@ -2714,7 +2746,7 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 15
+   "group": 16
   },
   {
    "id": "test:acceptance-forced",
@@ -2739,7 +2771,7 @@
     "scripts/e2e-fanout-acceptance-forced.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 16
+   "group": 4
   },
   {
    "id": "test:harness-brief",
@@ -2764,7 +2796,7 @@
     "pnpm-lock.yaml",
     "scripts/e2e-fanout-harness-brief.mjs"
    ],
-   "group": 1
+   "group": 9
   },
   {
    "id": "test:freeze-check",
@@ -2789,7 +2821,7 @@
     "scripts/e2e-fanout-freeze-check.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 11
+   "group": 12
   },
   {
    "id": "test:harness-amend",
@@ -2814,7 +2846,7 @@
     "scripts/e2e-fanout-harness-amend.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 12
+   "group": 15
   },
   {
    "id": "test:role-guard-cli",
@@ -3351,7 +3383,7 @@
     "src/main/migrate-account-wiring.test.ts",
     "src/main/transcript-move.test.ts"
    ],
-   "group": 11
+   "group": 15
   },
   {
    "id": "test:pause-trap",
@@ -4444,9 +4476,11 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
     "src/shared/fanout-loop-ci.ts",
     "src/shared/fanout-loop-corrections.ts",
     "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-judge.ts",
     "src/shared/fanout-loop-kill.ts",
@@ -4570,7 +4604,7 @@
     "src/main/wave-run-anchor-wiring.test.ts",
     "src/shared/bus-switches.test.ts"
    ],
-   "group": 6
+   "group": 16
   },
   {
    "id": "test:mail-strangers-mutants",
@@ -4645,9 +4679,11 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
     "src/shared/fanout-loop-ci.ts",
     "src/shared/fanout-loop-corrections.ts",
     "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-judge.ts",
     "src/shared/fanout-loop-kill.ts",
@@ -4712,7 +4748,7 @@
     "src/main/bus-asks-gates.test.ts",
     "src/main/mail-between-strangers.test.ts"
    ],
-   "group": 8
+   "group": 6
   },
   {
    "id": "test:old-channel-closed",
@@ -4817,7 +4853,7 @@
     "src/shared/bus-switches.test.ts",
     "src/shared/peer-messages.test.ts"
    ],
-   "group": 6
+   "group": 1
   },
   {
    "id": "test:run-close-mutants",
@@ -4901,9 +4937,11 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
     "src/shared/fanout-loop-ci.ts",
     "src/shared/fanout-loop-corrections.ts",
     "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-judge.ts",
     "src/shared/fanout-loop-kill.ts",
@@ -4967,7 +5005,7 @@
     "!**/*.test.mjs",
     "src/main/bus-run-close.test.ts"
    ],
-   "group": 11
+   "group": 10
   },
   {
    "id": "test:git-identity-mutants",
@@ -5768,9 +5806,11 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
     "src/shared/fanout-loop-ci.ts",
     "src/shared/fanout-loop-corrections.ts",
     "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-judge.ts",
     "src/shared/fanout-loop-kill.ts",
@@ -6371,9 +6411,11 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
     "src/shared/fanout-loop-ci.ts",
     "src/shared/fanout-loop-corrections.ts",
     "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-judge.ts",
     "src/shared/fanout-loop-kill.ts",
@@ -6436,7 +6478,7 @@
     "!**/*.test.mjs",
     "src/main/spawn-dispatch.test.ts"
    ],
-   "group": 10
+   "group": 8
   },
   {
    "id": "test:attach-any-agent-mutants",
@@ -6512,9 +6554,11 @@
     "src/shared/fanout-harness.ts",
     "src/shared/fanout-implementer-brief.ts",
     "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
     "src/shared/fanout-loop-ci.ts",
     "src/shared/fanout-loop-corrections.ts",
     "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-judge.ts",
     "src/shared/fanout-loop-kill.ts",
@@ -6581,7 +6625,7 @@
     "src/shared/dnd-attach-zone.test.ts",
     "src/shared/move-exchanges.test.ts"
    ],
-   "group": 4
+   "group": 7
   },
   {
    "id": "test:composed-night-mutants",
@@ -6883,7 +6927,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 9
+   "group": 1
   },
   {
    "id": "canary:memhog",
@@ -7277,7 +7321,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 10
+   "group": 11
   },
   {
    "id": "test:turn-boundary",
@@ -8029,7 +8073,7 @@
     "src/shared/memory-scope.test.ts",
     "src/shared/scope-net.test.ts"
    ],
-   "group": 1
+   "group": 12
   },
   {
    "id": "test:pause-containers",
@@ -8369,7 +8413,7 @@
     "!**/*.test.mjs",
     "src/shared/builtin-command-output.test.ts"
    ],
-   "group": 15
+   "group": 4
   },
   {
    "id": "test:command-output-e2e",
@@ -8676,6 +8720,7 @@
     "src/shared/fanout-implementer-skill.ts",
     "src/shared/fanout-loop-ci.ts",
     "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-kill.ts",
     "src/shared/fanout-loop-live-git.ts",
@@ -8991,6 +9036,7 @@
     "src/shared/fanout-implementer-skill.ts",
     "src/shared/fanout-loop-ci.ts",
     "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-kill.ts",
     "src/shared/fanout-loop-live-git.ts",
@@ -9330,7 +9376,7 @@
     "src/shared/reparent-run.test.ts",
     "src/shared/session-identity.test.ts"
    ],
-   "group": 15
+   "group": 11
   },
   {
    "id": "test:restart-row-shot",
@@ -9643,7 +9689,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 7
+   "group": 2
   },
   {
    "id": "scripts/e2e-acces-mobile.sh",
@@ -11245,7 +11291,7 @@
     "scripts/e2e-contained-rig.sh",
     "scripts/run-rig-selftest.sh"
    ],
-   "group": 7
+   "group": 2
   },
   {
    "id": "scripts/e2e-memory-banner.sh",
@@ -11368,6 +11414,7 @@
     "src/shared/fanout-contracts.ts",
     "src/shared/fanout-criteria.ts",
     "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-loop-events.ts",
     "src/shared/fanout-open-point.ts",
     "src/shared/fanout-relaunch.ts",
     "src/shared/fanout-report.ts",
@@ -11375,7 +11422,74 @@
     "src/shared/fanout-relaunch.test.ts",
     "src/shared/fanout-report.test.ts"
    ],
-   "group": 10
+   "group": 6
+  },
+  {
+   "id": "test:fanout-journal-mutants",
+   "command": "pnpm run test:fanout-journal-mutants",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 45,
+   "wallSec": 330,
+   "paths": [
+    "scripts/fanout-journal-mutants.mjs",
+    "src/cli/fanout-choice.ts",
+    "src/cli/fanout-loop-help.ts",
+    "src/cli/fanout-open-point.ts",
+    "src/cli/fanout-record.ts",
+    "src/cli/fanout-state.ts",
+    "src/shared/accounts.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-brief-common.ts",
+    "src/shared/fanout-caller.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-closeout.ts",
+    "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria.ts",
+    "src/shared/fanout-deliver.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-harness.ts",
+    "src/shared/fanout-implementer-brief.ts",
+    "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-ci.ts",
+    "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-loop-idle.ts",
+    "src/shared/fanout-loop-judge.ts",
+    "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-live-git.ts",
+    "src/shared/fanout-loop-pause.ts",
+    "src/shared/fanout-loop-points.ts",
+    "src/shared/fanout-loop-ports.ts",
+    "src/shared/fanout-loop-side.ts",
+    "src/shared/fanout-loop.ts",
+    "src/shared/fanout-open-point.ts",
+    "src/shared/fanout-plan.ts",
+    "src/shared/fanout-record.ts",
+    "src/shared/fanout-relaunch.ts",
+    "src/shared/fanout-report.ts",
+    "src/shared/fanout-review-brief.ts",
+    "src/shared/fanout-review.ts",
+    "src/shared/fanout-reviewer-skill.ts",
+    "src/shared/fanout-start.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/fanout-switch-render.ts",
+    "src/shared/fanout-test-actions.ts",
+    "src/shared/fanout-ticket-branch.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/session-identity.ts",
+    "src/shared/types.ts",
+    "src/cli/fanout-journal-cli.test.ts",
+    "src/shared/fanout-loop-events.test.ts"
+   ],
+   "group": 6
   },
   {
    "id": "scripts/e2e-live-ports-scratch.mjs",
@@ -11425,7 +11539,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 6
+   "group": 8
   },
   {
    "id": "test:role-guard-matrix-vf2",
@@ -11446,7 +11560,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 8
+   "group": 9
   },
   {
    "id": "test:artifact-env-mutants",
@@ -11462,7 +11576,7 @@
     "src/main/artifact-env-wiring.test.ts",
     "src/shared/artifact-env.test.ts"
    ],
-   "group": 11
+   "group": 14
   }
  ]
 }

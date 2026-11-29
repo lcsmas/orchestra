@@ -5,7 +5,8 @@ import type { LoopCtx } from './fanout-loop.ts';
 import { withLoop } from './fanout-loop-side.ts';
 import { OPEN_POINT_FIXED_RULE, decideOpenPoint, openFollowUp, openPointsOf, openPointsOpen, renderPointOrder, unconnectedTowards } from './fanout-open-point.ts';
 import { reviewOn } from './fanout-record.ts';
-import { idleDecision, idleNote, idleNow } from './fanout-loop-idle.ts';
+import { idleDecision, idleEvent, idleNote, idleNow } from './fanout-loop-idle.ts';
+import { head12 } from './fanout-loop-events.ts';
 
 /** Orders for ONE point over every head (a new head that approves without addressing it earns a new order): past this the fixed rule decides. */
 export const MAX_POINT_ORDERS = 4;
@@ -21,12 +22,12 @@ export async function stepOpenPoints(ctx: LoopCtx): Promise<void> {
     const now = deps.now();
     const decide = (why: string): void => {
       ctx.update((x) => withLoop(decideOpenPoint(x, p.id, { by: 'loop', text: `${OPEN_POINT_FIXED_RULE} — ${why}`, now }), x.loop));
-      ctx.did(`open point ${p.id} (${p.from} → ${p.about}) decided by the fixed rule: ${why}`);
+      ctx.did(`open point ${p.id} (${p.from} → ${p.about}) decided by the fixed rule: ${why}`, { kind: 'point-decide', point: p.id, ticket: p.about, rule: 'fixed-rule', actor: 'loop', reason: why.slice(0, 200), from: p.from });
     };
     const about = s.tickets[p.about];
     if (!p.followUp && about?.status === 'merged') { // the ticket it is about is already in the target: a follow-up ticket carries the point (the normal steps start, review and merge it)
       ctx.update((x) => withLoop(openFollowUp(x, p.id, now), x.loop));
-      ctx.did(`open point ${p.id}: ${p.about} is merged — follow-up ticket ${openPointsOf(ctx.st()).find((x) => x.id === p.id)?.followUp} opened (followUpOf ${p.about})`);
+      ctx.did(`open point ${p.id}: ${p.about} is merged — follow-up ticket ${openPointsOf(ctx.st()).find((x) => x.id === p.id)?.followUp} opened (followUpOf ${p.about})`, { kind: 'follow-up', point: p.id, ticket: openPointsOf(ctx.st()).find((x) => x.id === p.id)?.followUp ?? p.about, reason: 'about-ticket-merged', about: p.about });
       return;
     }
     const target = p.followUp ?? p.about;
@@ -36,13 +37,13 @@ export async function stepOpenPoints(ctx: LoopCtx): Promise<void> {
     const impl = tt.implementer;
     const o = s.loop.pointOrders[String(p.id)];
     const unconnected = o ? [] : unconnectedTowards(s, target, p.from); // #691: a ticket that depends on the raiser gets the order once it is CONNECTED to it (before, it cannot even be reviewed): the connection is the loop's own step, bounded here
-    if (unconnected.length) { ctx.waitOn(`point:${p.id}:connect`, deps.options.stallMs); ctx.note(`open point ${p.id}: order to ${target} waits for its connection to ${unconnected.join(', ')}`); return; }
+    if (unconnected.length) { ctx.waitOn(`point:${p.id}:connect`, deps.options.stallMs); ctx.note(`open point ${p.id}: order to ${target} waits for its connection to ${unconnected.join(', ')}`, { kind: 'skip', point: p.id, ticket: target, reason: 'point-order-waits-for-connection', upstream: unconnected.join(',') }); return; }
     if (!impl || !deps.fleet.live(impl)) { ctx.waitOn(`point:${p.id}:start`, deps.options.stallMs); return; } // `start` puts a fresh implementer on the ticket; the order follows next pass
     const head = tt.head ?? '';
     const send = async (n: number, total: number): Promise<void> => {
       await deps.fleet.wake(impl, renderPointOrder(s, p, n));
       ctx.update((x) => ({ ...x, loop: { ...x.loop, pointOrders: { ...x.loop.pointOrders, [String(p.id)]: { head, n, at: now, total } } } }));
-      ctx.did(`open point ${p.id}: order ${n} sent to ${impl} (${p.about})`);
+      ctx.did(`open point ${p.id}: order ${n} sent to ${impl} (${p.about})`, { kind: 'order', order: 'point', point: p.id, ticket: p.about, actor: impl, reason: 'open-point', n, total, ...(head ? { head: head12(head) } : {}) });
     };
     if (!o) return send(1, 1);
     if (!pointSameSha(o.head, head) && (o.head || head)) { // the implementer pushed since the order: the reviewer reads it (it was briefed with the point)
@@ -54,7 +55,7 @@ export async function stepOpenPoints(ctx: LoopCtx): Promise<void> {
     const idle = idleNow(ctx, impl);
     const act = idleDecision({ idle, woken: o.n >= 2 }); // idle-rule: session idle, nothing queued for it, the order unanswered: the next rung comes at the next pass, without waiting `orderWaitMs` (a running implementer keeps that wait; the last rung is the fixed rule, not a replacement)
     if (pointMs(now) - pointMs(o.at) < (deps.options.orderWaitMs ?? 15 * 60_000) && act === 'none') { ctx.busy = true; return; } // the implementer is on it
-    if (o.n < 2) { if (act === 'wake') ctx.did(idleNote(p.about, impl, idle!, `the answer to open point ${p.id}`, 'woken again')); return send(o.n + 1, o.total + 1); }
+    if (o.n < 2) { if (act === 'wake') ctx.did(idleNote(p.about, impl, idle!, `the answer to open point ${p.id}`, 'woken again'), { ...idleEvent(p.about, impl, idle!, `the answer to open point ${p.id}`, 'wake'), point: p.id }); return send(o.n + 1, o.total + 1); }
     decide(`${o.n} orders to ${impl} and ${p.about} has no new head`);
   });
 }

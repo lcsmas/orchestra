@@ -3,6 +3,7 @@
 import { FanoutStateError, SeatRefusal, readState, stateFile, updateState } from '../shared/fanout-state.ts';
 import { isVouched, resolveCaller } from '../shared/fanout-caller.ts';
 import { recordImplementerChoice } from '../shared/fanout-record.ts';
+import { journalFromVerb } from '../shared/fanout-loop-events.ts';
 import { homeOf, parseArgs, runOf, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
 export const CHOICE_USAGE = `usage: orchestra fanout choice <ticket> --question "<the open question>" --taken "<the reversible option you took>" [--narrows "<verbatim ticket sentence>"] [--run <id>]
@@ -30,12 +31,15 @@ function choice(args: string[], deps: FanoutDeps): RunResult {
   const file = stateFile(homeOf(deps.env), r.run);
   if (!readState(file)) throw new FanoutStateError(`no state at ${file} — pass --run <the coordinator's run id>`);
   let n = 0;
+  let by: string | null = null;
   updateState(file, (s) => {
     if (!s) throw new FanoutStateError(`no state at ${file}`);
     const caller = resolveCaller(s, deps.env, deps.identity); // the host's answer for THIS call, never the env alone (#588)
+    by = caller.id;
     const out = recordImplementerChoice(s, ticket, { question: p.vals['--question'], taken: p.vals['--taken'], ...(p.vals['--narrows'] !== undefined ? { narrows: p.vals['--narrows'] } : {}), callerId: caller.id, callerVouched: isVouched(caller), now: deps.now() });
     n = out.choices!.length;
     return out;
   });
+  journalFromVerb(homeOf(deps.env), r.run, 'cli:choice', { kind: 'choice', ticket, rule: 'reversible-default', reason: 'implementer-choice', n, narrows: p.vals['--narrows'] !== undefined, ...(by ? { actor: by } : {}) }, deps.now());
   return { code: 0, stdout: `${ticket}: choice ${n} recorded (reversible-default) — cite it with \`orchestra fanout record --on-choice <finding>=${n}\` if a review finding is about it\n`, stderr: r.note };
 }
