@@ -141,11 +141,24 @@ export async function stepReconcile(ctx: LoopCtx): Promise<void> {
   // `readReality` turns a failed read into "unknown" (never "gone"); a process death (LoopKilled, the tests' seam) must still end the pass
   let killed: LoopKilled | null = null;
   const trap = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => { try { return await f(...a); } catch (e) { if (e instanceof LoopKilled) killed = e; throw e; } };
-  const o = await runReconcile({ now: deps.now, log: (l) => ctx.note(l), git: { head: trap((b) => deps.git.head(b)), tree: trap((x) => deps.git.tree(x)), isMerged: trap((b, base) => deps.git.isMerged(b, base)) }, forge: { prState: trap((n) => deps.forge.prState(n)) }, state: fileStatePort(deps.home, deps.run), park: parkTicket });
+  const o = await runReconcile({ now: deps.now, log: (l) => ctx.note(l), git: { head: trap((b) => deps.git.head(b)), tree: trap((x) => deps.git.tree(x)), isMerged: trap((b, base) => deps.git.isMerged(b, base)) }, forge: { prState: trap((n) => reopenClosed(ctx, n)) }, state: fileStatePort(deps.home, deps.run), park: parkTicket });
   if (killed) throw killed;
   for (const id of o.adopted) ctx.did(`adopted ${id}: merged outside the loop`);
   for (const id of o.released) ctx.did(`released ${id}: its parked upstream was merged`);
   for (const p of o.parked) ctx.did(`parked ${p.ticket} [${p.cause}]: ${p.reason}`);
+}
+/** #715 — a ticket's PR found CLOSED without a merge is reopened in the same pass (once per PR: a second close is a person's decision) — reconcile then reads it OPEN. Refused / already tried / no `reopen` on the port ⇒ read as closed: reconcile parks the ticket with the reason. */
+async function reopenClosed(ctx: LoopCtx, n: number): Promise<{ state: 'open' | 'merged' | 'closed'; head: string }> {
+  const { deps } = ctx;
+  const p = await deps.forge.prState(n);
+  const id = p.state === 'closed' && deps.forge.reopen ? activeTickets(ctx.st()).find((x) => ctx.st().tickets[x].pr === n) : undefined;
+  const key = `reopen:${n}`;
+  if (!id || (ctx.st().loop.replaced[key] ?? 0) >= 1) return p;
+  ctx.update((x) => ({ ...x, loop: { ...x.loop, replaced: { ...x.loop.replaced, [key]: 1 } } })); // counted BEFORE the call: a refused reopen is not retried every pass
+  try { await deps.forge.reopen!(n); } catch (e) { ctx.note(`${id}: PR #${n} was closed without merging — reopen refused (${e instanceof Error ? e.message : String(e)}); parked for a person`); return p; }
+  const q = await deps.forge.prState(n);
+  if (q.state === 'open') ctx.did(`${id}: PR #${n} was closed without merging — reopened (its branch is still there)`);
+  return q;
 }
 /** #683 — a started ticket whose tracked branch is not on the remote but whose separator twin is (`impl/X` pushed for `impl-X`): the ticket follows the twin (head, PR as if tracked), said in the log. Unreadable remote ⇒ nothing adopted. */
 export async function adoptBranchTwins(ctx: LoopCtx): Promise<void> {
@@ -596,7 +609,7 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     const unmerged = t.dependsOn.filter((u) => !ticketMerged(s0, u));
     if (unmerged.length) { ctx.note(`${id}: not delivered — waits for upstream ${unmerged.join(', ')} to merge first`); return; } // an unmerged upstream: never first
     const pr = await deps.forge.prState(t.pr);
-    if (pr.state === 'closed') { ctx.note(`${id}: not delivered — PR #${t.pr} is closed`); return; }
+    if (pr.state === 'closed') { ctx.note(`${id}: not delivered — PR #${t.pr} is closed; the next pass's reconcile reopens it (once) or parks the ticket for a person`); return; }
     if (pr.state === 'merged') { // merged by hand: git and the forge overrule the state (#608 does the general case)
       ctx.update((x) => withLoop(applyTicketPatch(flakyAtMerge(x, id, deps.now()), id, { status: 'merged' }, deps.now()), x.loop));
       ctx.did(`${id} was already merged on the forge: adopted`);

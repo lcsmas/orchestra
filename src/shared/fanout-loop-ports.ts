@@ -42,6 +42,8 @@ export interface ForgePort {
   /** A MERGE COMMIT bound to `matchHead` (refused with `reason: 'head-moved'` when the PR head is another). */
   merge(n: number, matchHead: string, method: 'merge' | 'squash' | 'rebase'): Promise<{ ok: boolean; reason?: string; detail?: string }>;
   close(n: number): Promise<void>;
+  /** #715 — reopen a PR closed without merging (its branch still exists); absent = a port that cannot, the closed PR parks its ticket. Refuses (throws) when the forge does. */
+  reopen?(n: number): Promise<void>;
 }
 
 export interface GitPort {

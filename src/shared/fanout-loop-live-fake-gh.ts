@@ -130,6 +130,13 @@ export class FakeForge {
       pr.state = 'CLOSED';
       return this.ok('');
     }
+    if (a === 'pr' && b === 'reopen') {
+      const pr = this.prs.get(Number(args[2]));
+      if (!pr || pr.state !== 'CLOSED') return this.no('pull request is not closed');
+      if (!this.heads.get(pr.branch)) return this.no('Could not open the pull request: the head branch was deleted');
+      pr.state = 'OPEN';
+      return this.ok('');
+    }
     if (a === 'pr' && b === 'merge') {
       const pr = this.prs.get(Number(args[2]));
       const sha = this.flag(args, '--match-head-commit');

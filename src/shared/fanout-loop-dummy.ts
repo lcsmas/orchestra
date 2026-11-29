@@ -44,7 +44,7 @@ export interface Scenario {
   events?: Record<string, Array<{ at: string; kind: 'question' | 'no-safe-option'; /** the ask's exact body (default: a well-formed one) */ body?: string }>>;
   /** the state already holds a COMPLETE plan written by hand (no `loopPlan` marker) when the loop starts: `stepPlan` adopts it and starts */
   prePlanned?: boolean;
-  faults?: { stealMail?: boolean; /** tickets whose agent never records `--follows` before it nominates */ noFollows?: string[]; /** ticket → ms after its CI starts before the `build`/`test` checks register (only `lint` exists before) */ noChecks?: string[]; lateCheck?: Record<string, number>; /** tickets whose green checks report 0 steps */ zeroStepCi?: string[]; /** #628: tickets whose merge the forge refuses with `merge-conflict` while their branch lacks the target's tip (until their `sync` step merges it in) */ conflictOnStale?: string[]; /** #689: tickets whose PR READS `mergeable: CONFLICTING` while their branch lacks the target's tip — and, as on GitHub, no Actions run starts on it (only an external check shows) */ conflictVisible?: string[]; /** #625: the plan is NOT handed to the loop — the planner port (the plan agent) writes it */ viaPlanner?: boolean; /** the HOST's hard pause of the run (a 429 on the pool, a human): from `afterMs` every agent is frozen (steps and reviews wait, a message to it is parked) until `afterMs + forMs` (the auto-resume); `forMs` null = never lifted */ pause?: Array<{ afterMs: number; forMs: number | null; by?: string }> };
+  faults?: { stealMail?: boolean; /** tickets whose agent never records `--follows` before it nominates */ noFollows?: string[]; /** ticket → ms after its CI starts before the `build`/`test` checks register (only `lint` exists before) */ noChecks?: string[]; lateCheck?: Record<string, number>; /** tickets whose green checks report 0 steps */ zeroStepCi?: string[]; /** #628: tickets whose merge the forge refuses with `merge-conflict` while their branch lacks the target's tip (until their `sync` step merges it in) */ conflictOnStale?: string[]; /** #689: tickets whose PR READS `mergeable: CONFLICTING` while their branch lacks the target's tip — and, as on GitHub, no Actions run starts on it (only an external check shows) */ conflictVisible?: string[]; /** #715: someone closes a ticket's PR (without merging) `afterMs` into the run (retried every 30 s until the PR exists and is open) */ closePr?: Array<{ ticket: string; afterMs: number }>; /** #715: tickets whose PR the forge refuses to reopen */ reopenRefused?: string[]; /** #625: the plan is NOT handed to the loop — the planner port (the plan agent) writes it */ viaPlanner?: boolean; /** the HOST's hard pause of the run (a 429 on the pool, a human): from `afterMs` every agent is frozen (steps and reviews wait, a message to it is parked) until `afterMs + forMs` (the auto-resume); `forMs` null = never lifted */ pause?: Array<{ afterMs: number; forMs: number | null; by?: string }> };
   timing?: { codeMs?: number; nominateMs?: number; connectMs?: number; reviewMs?: number; ciMs?: number };
 }
 
@@ -125,6 +125,10 @@ export class DummyWorld {
     this.home = home; this.run = run; this.sc = sc; this.target = target;
     const root = this.commit([], 'root', 'root');
     this.branches.set(target, root);
+    for (const c of sc.faults?.closePr ?? []) {
+      const fire = (): void => { const p = [...this.prs.values()].find((x) => x.ticket === c.ticket && x.state === 'open'); if (p) { this.closePr(p.n); this.ev('pr-closed-by-hand', c.ticket, { n: p.n }); } else this.after(30_000, fire); };
+      this.after(c.afterMs, fire);
+    }
     for (const p of sc.faults?.pause ?? []) {
       this.after(p.afterMs, () => { this.paused = true; this.pauseBy = p.by ?? 'host:usage_limit'; this.pauseSince = this.t; this.ev('host-pause', undefined, { by: this.pauseBy }); });
       if (p.forMs !== null) this.after(p.afterMs + p.forMs, () => { this.paused = false; this.ev('host-resume', undefined, {}); const parked = this.parked.splice(0); for (const f of parked) f(); });
@@ -453,6 +457,14 @@ export class DummyWorld {
     const red = run.result.startsWith('red:') ? run.result.slice(4) : null;
     return DUMMY_CHECK_NAMES.map((name) => ({ name, jobId: `job-${p.n}-${p.runs.indexOf(run)}-${name}`, steps, status: name === red || (red && !DUMMY_CHECK_NAMES.includes(red) && name === 'test') ? ('red' as const) : ('green' as const), at: this.iso(run.doneAt), ...(name === red ? { logExtract: `FAIL ${name}` } : {}) }));
   }
+  /** #715: reopen a PR closed without merging — refused when its branch is gone or the scenario says the forge refuses (`reopenRefused`) */
+  reopenPr(n: number): void {
+    const p = this.prs.get(n);
+    if (!p || p.state !== 'closed') return;
+    if (!this.branches.has(p.branch) || this.sc.faults?.reopenRefused?.includes(p.ticket)) { this.ev('pr-reopen-refused', p.ticket, { n }); throw new Error(`gh pr reopen ${n}: refused`); }
+    p.state = 'open';
+    this.ev('pr-reopen', p.ticket, { n });
+  }
   closePr(n: number): void { const p = this.prs.get(n); if (p && p.state === 'open') { p.state = 'closed'; this.ev('pr-close', p.ticket, { n }); } }
   rerun(n: number): void { const p = this.prs.get(n)!; this.runFor(p, this.branches.get(p.branch)!, true); }
   merge(n: number, matchHead: string, method: string): { ok: boolean; reason?: string; detail?: string } {
@@ -518,6 +530,7 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     async rerun(n) { w.rerun(n); },
     async merge(n, matchHead, method) { return w.merge(n, matchHead, method); },
     async close(n) { w.closePr(n); },
+    async reopen(n) { w.reopenPr(n); },
   };
   const git: GitPort = {
     async head(branch) { return w.branches.get(branch) ?? null; },

@@ -1281,3 +1281,30 @@ function upstreamWorld(holds: boolean) {
   ctx.signals.add('T2');
   return { ctx, st: () => readLoopState(home, run)! };
 }
+
+// ── #715: a PR closed without merging mid-run is no longer a silent path ──
+test('#715: a PR closed by hand mid-run is REOPENED in the same pass (once), the run goes on — merged, nothing parked', async () => {
+  const r = await go('pr-closed-reopen', { stallMs: 4 * 3_600_000, maxPasses: 3000 });
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+  assert.deepEqual([...mergeOrder(r.world.events)].sort(), ['T1', 'T2']);
+  assert.equal(r.world.events.filter((e) => e.ev === 'pr-closed-by-hand').length, 1);
+  assert.equal(r.world.events.filter((e) => e.ev === 'pr-reopen' && e.ticket === 'T2').length, 1, 'reopened once');
+  assert.ok(r.log.some((l) => /T2: PR #\d+ was closed without merging — reopened/.test(l)));
+  assert.deepEqual(r.result.report.parked, []);
+});
+test('#715: a PR the forge REFUSES to reopen parks its ticket with the reason and who acts (a person) — the run goes on without it, exit 3', async () => {
+  const r = await go('pr-closed-refused', { stallMs: 4 * 3_600_000, maxPasses: 3000 });
+  assert.equal(r.result.exit, 3);
+  assert.deepEqual(mergeOrder(r.world.events), ['T1']);
+  assert.equal(r.world.events.filter((e) => e.ev === 'pr-reopen-refused').length, 1, 'tried once, never every pass');
+  assert.deepEqual(r.result.report.parked.map((p) => p.ticket), ['T2']);
+  assert.match(String(r.result.report.parked[0].reason), /PR #\d+ was closed without merging — a person must reopen it or re-nominate the branch/);
+  assert.ok(r.log.some((l) => /T2: PR #\d+ was closed without merging — reopen refused/.test(l)));
+});
+test('#715: a PR closed AGAIN after the loop reopened it is a person\'s decision — reopened once, then the ticket is parked', async () => {
+  const r = await go('pr-closed-twice', { stallMs: 4 * 3_600_000, maxPasses: 3000 });
+  assert.equal(r.result.exit, 3);
+  assert.equal(r.world.events.filter((e) => e.ev === 'pr-reopen' && e.ticket === 'T2').length, 1, 'one reopen, never a loop of reopens');
+  assert.deepEqual(r.result.report.parked.map((p) => p.ticket), ['T2']);
+  assert.match(String(r.result.report.parked[0].reason), /a person must reopen it/);
+});

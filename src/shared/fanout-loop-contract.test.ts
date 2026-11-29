@@ -223,6 +223,15 @@ const forgeArms: Array<[string, (h: ForgeH) => Promise<void>]> = [
     assert.equal((await h.port.prState(n)).state, 'closed', '[close.closed]');
     await h.port.close(n);
   }],
+  ['reopen (#715): a PR closed without merging reads open again; reopening an open one is fine', async (h) => {
+    h.branch('T1');
+    const { n } = await open(h, 'T1');
+    await h.port.close(n);
+    await h.port.reopen!(n);
+    assert.equal((await h.port.prState(n)).state, 'open', '[reopen.open]');
+    await h.port.reopen!(n);
+    assert.equal((await h.port.prState(n)).state, 'open', '[reopen.twice]');
+  }],
 ];
 for (const [label, mk] of [['dummy', dummyForge], ['live', () => liveForge()]] as const) {
   for (const [name, arm] of forgeArms) test(`ForgePort [${label}] ${name}`, async () => { await arm(mk()); });
