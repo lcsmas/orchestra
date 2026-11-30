@@ -43,7 +43,8 @@ export function fakeBus(d: Dummy, run: string, home: string): { cli: Cli; host: 
     return out('', 1, `fake cli: unsupported: ${args.join(' ')}`);
   };
   const host: Host = async (body) => {
-    if (body.op === 'live') { const live = (body.ids as string[]).filter((id) => d.world.impls.has(id) || d.world.revs.has(id)); return { ok: true, op: 'live', live, idle: Object.fromEntries(live.flatMap((id) => { const ms = d.world.idleFor(id); return ms === null ? [] : [[id, ms]]; })) }; } // idle-rule: the host's idle clock
+    if (body.op === 'live') { const live = (body.ids as string[]).filter((id) => d.world.impls.has(id) || d.world.revs.has(id)); return { ok: true, op: 'live', live, idle: Object.fromEntries(live.flatMap((id) => { const ms = d.world.idleFor(id); return ms === null ? [] : [[id, ms]]; })), turns: Object.fromEntries(live.flatMap((id) => { const ms = d.world.turnStartMs(id); return ms === null ? [] : [[id, ms]]; })) }; } // idle-rule: the host's idle clock; #731: when each turn last started
+    if (body.op === 'last-answer') return { ok: true, op: 'last-answer', answers: Object.fromEntries((body.ids as string[]).map((id) => [id, d.world.lastAnswer(id)])) };
     if (body.op === 'release') { const released = (body.ids as string[]).filter((id) => d.world.impls.has(id) || d.world.revs.has(id)); for (const id of released) { const a = d.world.impls.get(id); if (a) { d.world.impls.delete(id); d.world.ev('impl-replaced', a.ticket, { ws: id }); } else d.world.releaseReviewer(d.world.revs.get(id)!.ticket); } return { ok: true, op: 'release', released }; } // #628: the host archives an implementer (idle-rule: or a reviewer)
     return { ok: false, error: 'unsupported' };
   };

@@ -2693,6 +2693,7 @@
     "src/shared/fanout-loop-idle.test.ts",
     "src/shared/fanout-loop-pause.test.ts",
     "src/shared/fanout-loop-points.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
@@ -2727,6 +2728,7 @@
     "src/shared/fanout-loop-idle.test.ts",
     "src/shared/fanout-loop-pause.test.ts",
     "src/shared/fanout-loop-points.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
@@ -2761,6 +2763,7 @@
     "src/shared/fanout-loop-idle.test.ts",
     "src/shared/fanout-loop-pause.test.ts",
     "src/shared/fanout-loop-points.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
@@ -2795,6 +2798,7 @@
     "src/shared/fanout-loop-idle.test.ts",
     "src/shared/fanout-loop-pause.test.ts",
     "src/shared/fanout-loop-points.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
@@ -2829,6 +2833,7 @@
     "src/shared/fanout-loop-idle.test.ts",
     "src/shared/fanout-loop-pause.test.ts",
     "src/shared/fanout-loop-points.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
@@ -11833,6 +11838,7 @@
     "src/shared/context-usage.ts",
     "src/shared/effort-defaults.ts",
     "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-audit.ts",
     "src/shared/fanout-brief-common.ts",
     "src/shared/fanout-caller.ts",
     "src/shared/fanout-checks.ts",
@@ -11852,6 +11858,7 @@
     "src/shared/fanout-loop-idle.ts",
     "src/shared/fanout-loop-judge.ts",
     "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-live-fleet.ts",
     "src/shared/fanout-loop-live-git.ts",
     "src/shared/fanout-loop-pause.ts",
     "src/shared/fanout-loop-points.ts",
@@ -11883,6 +11890,7 @@
     "src/shared/types.ts",
     "src/cli/fanout-journal-cli.test.ts",
     "src/shared/fanout-loop-events.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
     "src/shared/fanout-relaunch.test.ts"
    ],
    "group": 6

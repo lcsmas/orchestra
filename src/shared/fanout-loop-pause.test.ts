@@ -80,7 +80,7 @@ test('resetAfterPause: an order already sent counts as ONE with its wait restart
   s = applyTicketPatch(s, 'A', { dependsOn: [] }, old);
   const loop = { asked: {}, askedTo: {}, signalled: {}, handled: {}, checksSeen: {}, held: {}, busySince: { 'review:A:h': old }, replaced: { 'rev:A:h': 1 }, reconnects: {}, orders: { A: { head: 'h', n: 2, at: old, reason: 'merge-conflict' }, B: { head: 'h', n: 1, at: old, reason: 'x', replacing: true as const } }, pointOrders: { '1': { head: 'h', n: 2, at: old, total: 3 }, '2': { head: 'h', n: 1, at: old, total: 1 } }, idle: { 'rev:ws:h': { wokenAt: old } }, hostPause: { since: old, by: 'host:usage_limit' } };
   const out = resetAfterPause(withLoop(s, loop), t).loop;
-  assert.deepEqual(out.orders.A, { head: 'h', n: 1, at: t, reason: 'merge-conflict' });
+  assert.deepEqual(out.orders.A, { head: 'h', n: 1, at: t, reason: 'merge-conflict', sentAt: old } /* #731: the turn reading keeps the send time */);
   assert.equal(out.orders.B.replacing, true, 'a release in progress stays');
   assert.deepEqual(out.pointOrders['1'], { head: 'h', n: 1, at: t, total: 2 });
   assert.deepEqual(out.pointOrders['2'], { head: 'h', n: 1, at: t, total: 1 });

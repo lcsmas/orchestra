@@ -68,7 +68,7 @@ test('A4 record event: findings with severity/action, the rule-3 downgrade, the 
 // ── B. the enumeration ───────────────────────────────────────────────────────────────────────────────────────────
 const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
 const sourceOf = (f: string): ts.SourceFile => ts.createSourceFile(f, fs.readFileSync(path.join(here, f), 'utf8'), ts.ScriptTarget.Latest, true);
-const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', settledPointEvents: 'point-settle', owedAgent: 'wake|replace' };
+const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', settledPointEvents: 'point-settle', outcomeEvent: 'wake-outcome', owedAgent: 'wake|replace' };
 const kindsOfExpr = (e: ts.Expression): string[] | null => {
   if (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isAsExpression(e)) return kindsOfExpr(e.expression);
   if (ts.isIdentifier(e) && e.text === 'DUP') return ['DUP'];
@@ -111,7 +111,7 @@ function emitSites(): { sites: Site[]; bad: string[]; byFn: Map<string, Set<stri
         const callee = n.expression.getText(sf);
         // a `deps.log` / `deps0.log` inside the journal's own plumbing (newCtx, runLoop's prefixing wrapper) is not a decision
         const plumbing = f === 'fanout-loop.ts' && ((['newCtx', 'runLoop'].includes(topFunctionOf(n)) && callee === 'deps.log') || (topFunctionOf(n) === 'newCtx' && callee === 'appendEvent')); // the journal's own writer and the log's time prefix
-        if (callee === 'owedAgent') { const key = `${f}#${topFunctionOf(n)}`; byFn.set(key, new Set([...(byFn.get(key) ?? []), 'wake', 'replace'])); sites.push({ file: f, fn: topFunctionOf(n), callee, kinds: ['wake', 'replace'], text: '' }); } // the helper journals the wake / the replace itself
+        if (callee === 'owedAgent') { const key = `${f}#${topFunctionOf(n)}`; byFn.set(key, new Set([...(byFn.get(key) ?? []), 'wake', 'replace', 'reorder', 'escalate', 'wake-outcome'])); sites.push({ file: f, fn: topFunctionOf(n), callee, kinds: ['wake', 'replace', 'reorder', 'escalate', 'wake-outcome'], text: '' }); } // the helper journals the wake / the replace itself
         if (callee in EMITTERS && !plumbing) {
           const at = `${f}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`;
           const arg = n.arguments[EMITTERS[callee]];
@@ -197,7 +197,7 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop.ts#stepStart:fleet.start': 1,
   'fanout-loop.ts#stepMail:fleet.send': 1,
   'fanout-loop.ts#stepNominations:fleet.send': 1,
-  'fanout-loop.ts#stepNominateOrders:fleet.wake': 1, // #724: the NOMINATE order (journaled as an `order` event by the same closure)
+  'fanout-loop.ts#stepNominateOrders:fleet.wake': 2, // #724: the NOMINATE order (journaled as an `order` event by the same closure); #731: and the same order behind the one explicit re-order (`owedAgent` journals it)
   'fanout-loop.ts#stepReview:fleet.wake': 1,
   'fanout-loop.ts#stepReview:fleet.replaceReviewer': 1,
   'fanout-loop.ts#stepReview:fleet.spawnReviewer': 1,
@@ -249,19 +249,20 @@ const n = (events: LoopEvent[], f: (e: LoopEvent) => boolean): number => events.
 for (const name of names) {
   test(`C ${name}: the journal's counts equal the dummy world's ledger (merges, PRs, records, orders by type, wakes, replacements, points, pauses)`, async () => {
     const { events, world: w, exit, worldEvents } = await journalOf(name);
+    const lostOrIgnored = (re: RegExp): number => worldEvents.filter((x) => (x.ev === 'message-ignored' || x.ev === 'message-lost') && re.test(String(x.text))).length; // #731: a message the agent never read (no turn) / read and did not act on is still a message the loop sent
     const sent = (re: RegExp): number => worldEvents.filter((x) => x.ev === 'sync-order' && re.test(String(x.text))).length;
     assert.ok(events.length > 0, 'a non-empty journal');
     const k = (kind: string, more: (e: LoopEvent) => boolean = () => true): number => n(events, (e) => e.kind === kind && more(e));
     assert.equal(k('merge'), w.merge ?? 0, 'merge');
     assert.equal(k('pr-open'), w['pr-open'] ?? 0, 'pr-open');
     assert.equal(k('record'), w['review-record'] ?? 0, 'record');
-    assert.equal(k('order', (e) => ['sync', 'rebase'].includes(String(e.order))), sent(/^SYNC /), 'SYNC orders (a merge conflict, or an upstream merged at another head)');
-    assert.equal(k('order', (e) => e.order === 'fix'), sent(/^FIX /), 'FIX orders (any other refusal the forge gives)');
-    assert.equal(k('order', (e) => e.order === 'connect') + k('wake', (e) => e.role === 'implementer' && e.upstream !== undefined), w['connect-ask'] ?? 0, 'CONNECT asks (+ the idle rule\'s same CONNECT again)');
+    assert.equal(k('order', (e) => ['sync', 'rebase'].includes(String(e.order))) + k('reorder', (e) => ['sync', 'rebase'].includes(String(e.order))), sent(/^SYNC /), 'SYNC orders (a merge conflict, or an upstream merged at another head)');
+    assert.equal(k('order', (e) => e.order === 'fix') + k('reorder', (e) => e.order === 'fix'), sent(/^FIX /), 'FIX orders (any other refusal the forge gives)');
+    assert.equal(k('order', (e) => e.order === 'connect') + k('wake', (e) => e.role === 'implementer' && e.upstream !== undefined) + k('reorder', (e) => e.order === 'connect'), (w['connect-ask'] ?? 0) + lostOrIgnored(/^CONNECT /), 'CONNECT asks (+ the idle rule\'s same CONNECT again, + the one explicit re-order of it)');
     assert.equal(k('order', (e) => e.order === 'point'), w['point-order'] ?? 0, 'open-point orders');
     assert.equal(k('order', (e) => e.order === 'corrections'), w['corrections-batch'] ?? 0, 'corrections batches');
     assert.equal(k('order', (e) => e.order === 'ci'), w['ci-told'] ?? 0, 'CI told to the author');
-    assert.equal(k('wake', (e) => e.role === 'reviewer'), w['review-reminder'] ?? 0, 'reviewer reminders');
+    assert.equal(k('wake', (e) => e.role === 'reviewer') + k('reorder', (e) => e.role === 'reviewer'), w['review-reminder'] ?? 0, 'reviewer reminders (+ the one explicit re-order)');
     assert.equal(k('answer'), w.answered ?? 0, 'fixed answers');
     assert.equal(k('point-open'), w.point ?? 0, 'points raised');
     assert.equal(k('reopen', (e) => e.reason === 'reopened'), w['pr-reopen'] ?? 0, 'PRs reopened');

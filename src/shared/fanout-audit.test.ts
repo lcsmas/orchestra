@@ -93,16 +93,18 @@ for (const name of names) {
   test(`B ${name}: the audit's numbers are the world's (merges, orders by type, wakes, replacements, pauses, records, parks, exit, passes)`, async () => {
     const { r, w, st, s, worldEvents } = await audited(name);
     const sent = (re: RegExp): number => worldEvents.filter((x) => x.ev === 'sync-order' && re.test(String(x.text))).length;
+    const unread = (re: RegExp): number => worldEvents.filter((x) => (x.ev === 'message-ignored' || x.ev === 'message-lost') && re.test(String(x.text))).length; // #731: sent, never acted on
+    const again = (...o: string[]): number => o.reduce((n, k) => n + (s.reorders.byOrder[k] ?? 0), 0); // the one explicit re-order, per order it repeats
     assert.equal(s.merges, w.merge ?? 0);
     assert.equal(s.records.total, w['review-record'] ?? 0);
-    assert.equal((s.orders.byType.sync ?? 0) + (s.orders.byType.rebase ?? 0), sent(/^SYNC /));
-    assert.equal(s.orders.byType.fix ?? 0, sent(/^FIX /));
-    assert.equal((s.orders.byType.connect ?? 0) + (s.wakes.byRole.implementer ?? 0), w['connect-ask'] ?? 0);
+    assert.equal((s.orders.byType.sync ?? 0) + (s.orders.byType.rebase ?? 0) + again('sync', 'rebase'), sent(/^SYNC /));
+    assert.equal((s.orders.byType.fix ?? 0) + again('fix'), sent(/^FIX /));
+    assert.equal((s.orders.byType.connect ?? 0) + (s.wakes.byRole.implementer ?? 0) + again('connect'), (w['connect-ask'] ?? 0) + unread(/^CONNECT /));
     assert.equal(s.orders.byType.point ?? 0, w['point-order'] ?? 0);
-    assert.equal(s.orders.byType.nominate ?? 0, w['nominate-order'] ?? 0); // #724: the loop's order to nominate
+    assert.equal((s.orders.byType.nominate ?? 0) + again('nominate'), w['nominate-order'] ?? 0); // #724: the loop's order to nominate
     assert.equal(s.orders.byType.corrections ?? 0, w['corrections-batch'] ?? 0);
     assert.equal(s.orders.byType.ci ?? 0, w['ci-told'] ?? 0);
-    assert.equal(s.wakes.byRole.reviewer ?? 0, w['review-reminder'] ?? 0);
+    assert.equal((s.wakes.byRole.reviewer ?? 0) + (s.reorders.byRole.reviewer ?? 0), w['review-reminder'] ?? 0);
     assert.equal(s.pauses.byWho.host ?? 0, w['host-pause'] ?? 0);
     assert.equal(s.points.opened, w.point ?? 0);
     assert.equal(s.points.opened, (st.openPoints ?? []).length, 'the points of the state are the points of the journal');
@@ -135,7 +137,7 @@ test('C the timeline of a ticket holds each of its events once, in order; the "s
   const text = renderAudit(inp, {});
   for (const t of inp.tickets) assert.ok(text.includes(`TICKET ${t.id} — ${t.title} [${t.status}]`), `${t.id}: titled from state.json`);
   assert.match(text, /ORDER sync #1 → ws-impl-T2/);
-  assert.match(text, /REPLACE implementer → ws-impl-T2 — orders-without-new-head \(2 orders\)/);
+  assert.match(text, /REPLACE implementer → ws-impl-T2 — orders-without-new-head \(ended-twice\) \(2 orders\)/);
   assert.match(text, /RECORD approve by ws-review-T1 @[0-9a-f]{12} #1/);
 });
 
