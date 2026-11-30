@@ -3,7 +3,7 @@
 import { renderContracts } from './fanout-contracts.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAN_REASON_CODES, PlanError, applyPlan, checkPlan, interfaceEntries, isWhere, interfaceNames, isExactName, parsePlan, resolveDependencyPair, planHash, validatePlan, type Plan, type PlanContract, type PlanReason, type PlanReasonCode } from './fanout-plan.ts';
+import { PLAN_REASON_CODES, PlanError, applyPlan, canonicalKind, checkPlan, interfaceEntries, isWhere, interfaceNames, isExactName, normaliseEmitter, normaliseWhere, parsePlan, repoPathsIn, resolveDependencyPair, planHash, validatePlan, type Plan, type PlanContract, type PlanReason, type PlanReasonCode } from './fanout-plan.ts';
 import { planAgentName, renderPlanBrief } from './fanout-plan-brief.ts';
 import { roleOfName } from './fleet-roles.ts';
 import { SeatRefusal, addDecision, newState, parseState, planMissing, readyTickets, setSwitches, type FanoutState } from './fanout-state.ts';
@@ -285,11 +285,12 @@ test('brief: ≤ 1 screen for 7 tickets, lists every ticket and the schema, name
   const t7 = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
   const b = renderPlanBrief(t7, { run: 'c77b2530-198b' });
   assert.ok(b.split('\n').length <= 48, `${b.split('\n').length} lines`);
-  assert.ok(b.length <= 5_600, `${b.length} chars`);
+  assert.ok(b.length <= 5_800, `${b.length} chars`); // #720: 5,600 → 5,800 for the 3-round + tolerant-where sentences
   for (const id of t7) assert.match(b, new RegExp(`^- ${id}$`, 'm'));
   assert.match(b, /"version": 1/);
   assert.match(b, /orchestra fanout plan submit <file> --run c77b2530-198b/);
-  assert.match(b, /ONCE more/);
+  assert.match(b, /up to 3 correction rounds[^\n]*A refusal after the 3rd ends the run/);
+  assert.match(b, /ONE repo path is read as it/);
   assert.match(b, /under \$TMPDIR \(scratch only[^\n]*run decision is blocked\)[^\n]*submit -/); // the real explorer guard: scratch Write allowed, a repository file / a run decision blocked
   assert.doesNotMatch(b, /denied/);
   assert.match(b, /ONE token/);
@@ -542,4 +543,154 @@ test('R-B must-fail: a `trigger.read` that is not a valid regexp / is blank / to
   assert.deepEqual(bad({ scope: 'x'.repeat(601) }).map((r) => r.code), ['plan-free-text']);
   const j = JSON.stringify({ ...clone(withContract()), contracts: [{ ...withContract().contracts![0], trigger: { kind: 'state', name: 'x.state', read: 5 } }] });
   assert.deepEqual(validatePlan(j, ids).reasons.map((r) => r.code), ['plan-contract-no-trigger']);
+});
+
+// ── #720: a `where` the agent obviously meant is read, not refused on its wording ───────────────────────────────
+const RUN2_LINE = 'new resolver src/modules/parcel/returned-to-sender-digest.resolver.ts'; // NMC-3507 run 2 (v0.5.402): the line that ended the run
+
+test('#720 normaliseWhere: the run-2 line becomes `new <path>`; prose holding ONE repo path becomes `<path>` or `new <path>`', () => {
+  assert.equal(normaliseWhere(RUN2_LINE), 'new src/modules/parcel/returned-to-sender-digest.resolver.ts');
+  assert.equal(normaliseWhere('new method of ParcelService in src/modules/parcel/parcel.service.ts'), 'new src/modules/parcel/parcel.service.ts');
+  assert.equal(normaliseWhere('the parcel resolver, src/modules/parcel/parcel.resolver.ts:40-60.'), 'src/modules/parcel/parcel.resolver.ts:40-60');
+  assert.equal(normaliseWhere('New resolver `packages/api-v2/src/a.resolver.ts`'), 'new packages/api-v2/src/a.resolver.ts');
+  assert.equal(normaliseWhere('extends apps/web/lib/parcel.rb (ParcelState)'), 'apps/web/lib/parcel.rb');
+  assert.equal(normaliseWhere('new resolver in src/a.ts and/or its spec, i.e. src/a.ts:12'), 'new src/a.ts', 'the same file twice (one with a :line) is ONE path; `and/or` and `i.e.` are no path');
+});
+
+test('#720 normaliseWhere: a value that is already a path / `new <path>` is returned as written (nothing to log)', () => {
+  for (const w of ['src/orders/order.ts', 'src/orders/order.ts:42', 'new src/orders/events.ts', 'new: src/orders/events.ts', 'New libs/x/y.ts', 'schema.sql']) assert.equal(normaliseWhere(w), w);
+});
+
+test('#720 normaliseWhere: NO path → null (a sentence, a name, `new` alone, a bare word, a url)', () => {
+  for (const w of ['', 'new', 'new resolver in the parcel module', 'the order entity', 'TBD', 'orders', 'see https://example.com/a/b', 'and/or both']) assert.equal(normaliseWhere(w), null, w);
+});
+
+test('#720 normaliseWhere: TWO or more paths → null (which one is the name\'s home?)', () => {
+  assert.equal(normaliseWhere('new Hasura migration in src/db/a.sql, mapped in src/db/b.ts'), null);
+  assert.equal(normaliseWhere('src/a.ts or packages/b/c.ts'), null);
+});
+
+test('#720 repoPathsIn: a token with a `/` that exists in the tree is a path; a bare word is never one (a dir named `test` is no path)', () => {
+  const exists = (p: string): boolean => ['lib/core', 'test'].includes(p);
+  assert.deepEqual(repoPathsIn('new test helper in lib/core', exists), ['lib/core']);
+  assert.deepEqual(repoPathsIn('new test helper in lib/other', exists), []);
+  assert.equal(normaliseWhere('new module lib/core', exists), 'new lib/core');
+  assert.equal(normaliseWhere('new module lib/core'), null, 'without the tree, `lib/core` is no repo path');
+});
+
+test('#720 validatePlan: the run-2 plan is ok, the recorded interface holds the canonical where, and `normalised` says what was rewritten (field, from, to)', () => {
+  const p = good(); p.interfaces.A = `${E('orders.status', 'column', 'string', RUN2_LINE)}\n${E('OrderCreated', 'event', '{ orderId: string }', 'new src/orders/events.ts')}`;
+  const r = validatePlan(p, ids);
+  assert.equal(r.ok, true, JSON.stringify(r.reasons));
+  assert.deepEqual(r.normalised, [{ field: 'interfaces.A `orders.status` where', from: RUN2_LINE, to: 'new src/modules/parcel/returned-to-sender-digest.resolver.ts' }]);
+  assert.match(r.plan!.interfaces.A, /where: new src\/modules\/parcel\/returned-to-sender-digest\.resolver\.ts\n/);
+  assert.doesNotMatch(r.plan!.interfaces.A, /new resolver/);
+  assert.notEqual(planHash(r.plan!), planHash(good()));
+  assert.deepEqual(validatePlan(good(), ids).normalised, [], 'a plan already in canonical form says nothing');
+  assert.equal(applyPlan(seatState(), r.plan!, NOW).loopPlan?.attempts, 1, 'the re-check inside applyPlan accepts the recorded form');
+});
+
+test('#720 validatePlan: a where in backticks is read too (the path is not a second name once rewritten)', () => {
+  const p = good(); p.interfaces.A = '`orders.status` — kind: column; shape: string; where: new resolver `src/orders/order.resolver.ts`';
+  const r = validatePlan(p, ids);
+  assert.equal(r.ok, true, JSON.stringify(r.reasons));
+  assert.match(r.plan!.interfaces.A, /where: new src\/orders\/order\.resolver\.ts$/);
+});
+
+test('#720 validatePlan: 0 and 2 paths are refused naming the field and the VALUE RECEIVED; a fixed line is no longer listed', () => {
+  const p = good(); p.interfaces.A = [E('a.one', 'column', 'string', 'new resolver in the parcel module'), E('a.two', 'column', 'string', 'new migration in src/db/a.sql, mapped in src/db/b.ts'), E('a.three', 'column', 'string', 'new resolver src/ok.ts')].join('\n');
+  const r = validatePlan(p, ids);
+  assert.deepEqual(codes(r), ['plan-interface-no-where', 'plan-interface-no-where']);
+  assert.match(r.reasons[0].detail, /interfaces\.A[^]*a\.one[^]*where received: "new resolver in the parcel module"; no repo path in it/);
+  assert.match(r.reasons[1].detail, /a\.two[^]*where received: "new migration in src\/db\/a\.sql, mapped in src\/db\/b\.ts"; 2 repo paths in it \(src\/db\/a\.sql, src\/db\/b\.ts\)/);
+  assert.equal(r.reasons.some((x) => /a\.three/.test(x.detail)), false);
+  const absent = good(); absent.interfaces.A = '`a.one` — kind: column; shape: string';
+  assert.match(validatePlan(absent, ids).reasons.find((x) => x.code === 'plan-interface-no-where')!.detail, /where received: \(absent\)/);
+});
+
+test('#720 validatePlan: kind and shape refusals quote the value received too', () => {
+  const p = good(); p.interfaces.A = '`a.one` — kind: widget; shape: TBD; where: src/a.ts';
+  const r = validatePlan(p, ids);
+  assert.match(r.reasons.find((x) => x.code === 'plan-interface-no-kind')!.detail, /kind received: "widget"/);
+  assert.match(r.reasons.find((x) => x.code === 'plan-interface-no-shape')!.detail, /shape received: "TBD"/);
+});
+
+test('#720 normaliseEmitter: `new <words> <path>` → `new <path>` (line dropped); a plain emitter, two paths or none are returned as written', () => {
+  assert.equal(normaliseEmitter('new emitter src/orders/shipped.emitter.ts:12'), 'new src/orders/shipped.emitter.ts');
+  assert.equal(normaliseEmitter('New  src/a.ts'), 'new src/a.ts');
+  for (const x of ['src/orders/order.ts:40', 'new src/a.ts', 'new bus src/a.ts and src/b.ts', 'the order service']) assert.equal(normaliseEmitter(x), x);
+});
+
+test('#720 validatePlan: an event contract whose emitter reads `new <word> <path>` is accepted and recorded as `new <path>`; none / two paths stay refused', () => {
+  const mk = (...emitters: string[]): Plan => { const p = good(); p.noSharedBehaviour = undefined; p.contracts = [{ id: 'c1', owner: 'A', must: 'every path sets the status through the service', consumers: ['B'], trigger: { kind: 'event', name: 'OrderShipped', emitters } }]; return p; };
+  const ok = validatePlan(mk('new emitter src/orders/shipped.emitter.ts', 'src/orders/order.ts:40'), ids);
+  assert.equal(ok.ok, true, JSON.stringify(ok.reasons));
+  assert.deepEqual(ok.plan!.contracts![0].trigger.emitters, ['new src/orders/shipped.emitter.ts', 'src/orders/order.ts:40']);
+  assert.deepEqual(ok.normalised.map((x) => [x.from, x.to]), [['new emitter src/orders/shipped.emitter.ts', 'new src/orders/shipped.emitter.ts']]);
+  for (const bad of [['the order service'], ['new bus src/a.ts and src/b.ts']]) assert.deepEqual(codes(validatePlan(mk(...bad), ids)), ['plan-contract-no-emitters'], bad.join());
+});
+
+// ── #720 (coordinator's second ask): the other refusals whose intent is unambiguous ───────────────────────────────
+test('#720 ticket ids in another case are the run\'s ticket (tickets, dependsOn, interface keys, contract owner / consumers) — logged; an unknown id stays refused', () => {
+  const p = good(); p.noSharedBehaviour = undefined;
+  p.tickets = p.tickets.map((t) => ({ ...t, id: t.id.toLowerCase(), dependsOn: t.dependsOn.map((d) => d.toLowerCase()) }));
+  p.interfaces = { a: p.interfaces.A };
+  p.contracts = [{ id: 'c1', owner: 'a', must: 'every path sets the status through the service', consumers: ['b'], trigger: { kind: 'state', name: 'orders.status' } }];
+  const r = validatePlan(p, ids);
+  assert.equal(r.ok, true, JSON.stringify(r.reasons));
+  assert.deepEqual(r.plan!.tickets.map((t) => t.id), ['A', 'B', 'C']);
+  assert.deepEqual(r.plan!.tickets[1].dependsOn, ['A']);
+  assert.deepEqual(Object.keys(r.plan!.interfaces), ['A']);
+  assert.deepEqual([r.plan!.contracts![0].owner, r.plan!.contracts![0].consumers], ['A', ['B']]);
+  assert.ok(['tickets[0].id', 'tickets[1].dependsOn[0]', 'interfaces.a', 'contracts[0].owner', 'contracts[0].consumers[0]'].every((f) => r.normalised.some((n) => n.field === f)));
+  const unknown = good(); unknown.tickets[2].id = 'zz';
+  assert.deepEqual(codes(validatePlan(unknown, ids)), ['plan-ticket-missing', 'plan-ticket-unknown']);
+  assert.deepEqual(validatePlan(JSON.stringify(good()), ids).normalised, []);
+});
+
+test('#720 a ticket id that matches TWO of the run\'s ids by case is not guessed; an exact match is never rewritten', () => {
+  const two = ['Ab', 'aB'];
+  const p = good(); p.tickets = [{ ...good().tickets[0], id: 'AB' }, { ...good().tickets[0], id: 'Ab' }]; p.interfaces = {}; p.noSharedBehaviour = undefined;
+  const r = validatePlan(p, two);
+  assert.equal(r.normalised.some((n) => n.from === 'AB'), false);
+  assert.ok(codes(r).includes('plan-ticket-unknown'));
+  assert.equal(r.normalised.some((n) => n.from === 'Ab'), false);
+});
+
+test('#720 canonicalKind: a plural or a known alias names a kind; a kind, a case variant and a stranger are left alone', () => {
+  for (const [w, k] of [['columns', 'column'], ['Events', 'event'], ['method', 'function'], ['methods', 'function'], ['endpoint', 'route'], ['attribute', 'field'], ['property', 'field']] as const) assert.equal(canonicalKind(w), k, w);
+  for (const w of ['column', 'Column', 'widget', 'table', 'class']) assert.equal(canonicalKind(w), null, w);
+});
+
+test('#720 validatePlan: `kind: columns` / `kind: method` is read as column / function, recorded, logged; `kind: widget` is still refused', () => {
+  const p = good(); p.interfaces.A = [E('orders.status', 'columns'), E('OrderCreated', 'method', '() => void'), E('x.y', 'Endpoint', 'string', 'src/x.ts')].join('\n');
+  const r = validatePlan(p, ids);
+  assert.equal(r.ok, true, JSON.stringify(r.reasons));
+  assert.deepEqual(interfaceEntries(r.plan!.interfaces.A).map((e) => e.kind), ['column', 'function', 'route']);
+  assert.deepEqual(r.normalised.map((n) => [n.field, n.from, n.to]), [['interfaces.A `orders.status` kind', 'columns', 'column'], ['interfaces.A `OrderCreated` kind', 'method', 'function'], ['interfaces.A `x.y` kind', 'Endpoint', 'route']]);
+  const bad = good(); bad.interfaces.A = E('orders.status', 'widget');
+  assert.deepEqual(codes(validatePlan(bad, ids)), ['plan-interface-no-kind']);
+  assert.deepEqual(validatePlan(good(), ids).normalised, []);
+});
+
+test('#720 normaliseEmitter: `path#L42` → `path:42`, `path#L10-L20` → `path:10-20` (an anchor with no line stays refused)', () => {
+  assert.equal(normaliseEmitter('src/orders/order.ts#L42'), 'src/orders/order.ts:42');
+  assert.equal(normaliseEmitter('src/orders/order.ts#L10-L20'), 'src/orders/order.ts:10-20');
+  assert.equal(normaliseEmitter('src/orders/order.ts#section'), 'src/orders/order.ts#section');
+  const mk = (...emitters: string[]): Plan => { const p = good(); p.noSharedBehaviour = undefined; p.contracts = [{ id: 'c1', owner: 'A', must: 'every path sets the status through the service', consumers: ['B'], trigger: { kind: 'event', name: 'OrderShipped', emitters } }]; return p; };
+  const r = validatePlan(mk('src/orders/order.ts#L40', 'src/a.ts#L1-L3'), ids);
+  assert.equal(r.ok, true, JSON.stringify(r.reasons));
+  assert.deepEqual(r.plan!.contracts![0].trigger.emitters, ['src/orders/order.ts:40', 'src/a.ts:1-3']);
+  assert.equal(r.normalised.length, 2);
+  assert.deepEqual(codes(validatePlan(mk('src/orders/order.ts#section'), ids)), ['plan-contract-no-emitters']);
+});
+
+test('#720 validatePlan: `"version": "1"` is version 1, logged; any other version is refused', () => {
+  for (const v of ['1', ' 1 ', '1.0']) {
+    const r = validatePlan({ ...good(), version: v }, ids);
+    assert.equal(r.ok, true, v);
+    assert.deepEqual(r.normalised.map((n) => [n.field, n.to]), [['version', '1']]);
+    assert.equal(r.plan!.version, 1);
+  }
+  for (const v of ['2', 'one', '', '11', 2, null]) assert.deepEqual(codes(validatePlan({ ...good(), version: v }, ids)), ['plan-bad-json'], String(v));
 });

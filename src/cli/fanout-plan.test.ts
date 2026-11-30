@@ -9,7 +9,8 @@ import { runFanout, type FanoutDeps } from './fanout-state.ts';
 import { runPlan } from './fanout-plan.ts';
 import { startRefusal } from '../shared/fanout-start.ts';
 import { blankTicket, readState, stateFile, updateState, type FanoutState } from '../shared/fanout-state.ts';
-import { applyPlanText, dispatchPlan, planSidecarFile, readPlanSidecar, submitPlan, type PlanHostDeps } from '../shared/fanout-plan-host.ts';
+import { PLAN_CORRECTION_ROUNDS, PLAN_MAX_SUBMISSIONS, acceptedNormalised, applyPlanText, dispatchPlan, existsUnder, normalisedText, planSidecarFile, readPlanSidecar, submitPlan, type PlanHostDeps } from '../shared/fanout-plan-host.ts';
+import { eventsFile, readEvents } from '../shared/fanout-loop-events.ts';
 import { renderPlanBrief } from '../shared/fanout-plan-brief.ts';
 import { dispatchFanoutAcceptance, type AcceptanceHostDeps } from '../shared/fanout-acceptance-host.ts';
 import type { Plan } from '../shared/fanout-plan.ts';
@@ -224,27 +225,147 @@ test('submit: refused once → the reasons + one more try → accepted with atte
   const r1 = await submit(bad);
   assert.equal(r1.code, 2);
   assert.match(r1.stderr, /\[plan-interface-no-name\]/);
-  assert.match(r1.stderr, /ONCE more/);
+  assert.match(r1.stderr, /correction round 1 of 3 \(3 left\)/);
+  assert.match(r1.stderr, /a refusal after the last round ends the run/);
   assert.equal(load(home).loopPlan, undefined);
   const r2 = await submit(goodPlan());
   assert.equal(r2.code, 0);
   assert.equal(load(home).loopPlan?.attempts, 2);
 });
 
-test('submit: refused twice → [plan-refused-twice], loopPlan NOT set, a third submission is refused too (the run does not start)', async (t) => {
+test('submit: refused after the last correction round → [plan-refused-twice], loopPlan NOT set, a later submission is refused too (the run does not start)', async (t) => {
   const { home, submit } = await requested(t);
   const bad = { ...goodPlan(), decisions: 'wait for A' };
-  assert.equal((await submit(bad)).code, 2);
-  const r2 = await submit(bad);
-  assert.equal(r2.code, 2);
-  assert.match(r2.stderr, /^\[plan-refused-twice\]/);
-  assert.match(r2.stderr, /\[plan-free-text\]/);
+  for (let k = 1; k <= PLAN_CORRECTION_ROUNDS; k++) { const r = await submit(bad); assert.equal(r.code, 2); assert.doesNotMatch(r.stderr, /^\[plan-refused-twice\]/, `submission ${k} is a correction round, not the end`); }
+  const rLast = await submit(bad);
+  assert.equal(rLast.code, 2);
+  assert.match(rLast.stderr, /^\[plan-refused-twice\] the plan was refused after 4 submissions/);
+  assert.match(rLast.stderr, /\[plan-free-text\]/);
   assert.equal(load(home).loopPlan, undefined);
   assert.equal(readPlanSidecar(home, RUN)!.outcome, 'refused-twice');
-  const r3 = await submit(goodPlan());
-  assert.equal(r3.code, 2);
-  assert.match(r3.stderr, /^\[plan-refused-twice\]/);
+  const r5 = await submit(goodPlan());
+  assert.equal(r5.code, 2);
+  assert.match(r5.stderr, /^\[plan-refused-twice\]/);
   assert.equal(load(home).loopPlan, undefined);
+});
+
+/** #720 — the run-2 line (NMC-3507, v0.5.402): a word between `new` and the path. */
+const RUN2_WHERE = 'new resolver src/modules/parcel/returned-to-sender-digest.resolver.ts';
+const withWhere = (...wheres: string[]): Plan => { const p = goodPlan(); p.interfaces.A = wheres.map((w, i) => `\`orders.s${i}\` — kind: column; shape: string; where: ${w}`).join('\n'); return p; };
+
+test('#720 submit: the run-2 line is ACCEPTED on the first submission, recorded as `new <path>`, logged (prose + typed journal event) — and the sidecar keeps it', async (t) => {
+  const { home, submit } = await requested(t);
+  const r = await submit(withWhere(RUN2_WHERE, 'src/orders/order.ts'));
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /1 value read tolerantly[\s\S]*"new resolver src\/modules[^"]*" -> "new src\/modules\/parcel\/returned-to-sender-digest\.resolver\.ts"/);
+  const st = load(home);
+  assert.equal(st.loopPlan?.attempts, 1);
+  const iface = st.tickets.A.iface!;
+  assert.match(JSON.stringify(iface), /where: new src\/modules\/parcel\/returned-to-sender-digest\.resolver\.ts/);
+  assert.doesNotMatch(JSON.stringify(iface), /new resolver/);
+  assert.deepEqual(acceptedNormalised(home, RUN).map((x) => x.to), ['new src/modules/parcel/returned-to-sender-digest.resolver.ts']);
+  const ev = readEvents(eventsFile(home, RUN)).events.filter((e) => e.kind === 'plan');
+  assert.equal(ev.length, 1);
+  assert.deepEqual([ev[0].reason, ev[0].count, ev[0].submission, ev[0].recorded], ['plan-normalised', 1, 1, true]);
+  assert.match(String((ev[0].fields as string[])[0]), /^interfaces\.A `orders\.s0` where$/);
+  assert.match(String((ev[0].to as string[])[0]), /^new src\/modules\/parcel\/returned/);
+  assert.match(normalisedText(acceptedNormalised(home, RUN)), /read tolerantly/); // the line the coordinator's verb prints
+});
+
+test('#720 plan --tickets: the coordinator\'s verb prints the normalisation line (the run\'s prose log) when the accepted plan was read tolerantly', async (t) => {
+  const { home, d } = run(t);
+  const f = fakeHost(home);
+  const c = clock();
+  c.onTick((n) => { if (n === 3) submitPlan({ home, run: RUN, text: JSON.stringify(withWhere(RUN2_WHERE)), caller: 'plan-ws-1', now: NOW }); });
+  const r = await runPlan(['--tickets', 'A,B'], d, hostVia(f), c);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stderr, /read tolerantly[\s\S]*-> "new src\/modules\/parcel\/returned-to-sender-digest\.resolver\.ts"/);
+});
+
+test('#720 submit: a where with NO path or TWO paths is still refused — the refusal names the field and the value received', async (t) => {
+  const { home, submit } = await requested(t);
+  const r = await submit(withWhere('new resolver in the parcel module', 'new Hasura migration in src/db/a.sql, mapped in src/db/b.ts'));
+  assert.equal(r.code, 2);
+  assert.equal((r.stderr.match(/\[plan-interface-no-where\]/g) ?? []).length, 2);
+  assert.match(r.stderr, /where received: "new resolver in the parcel module"; no repo path in it/);
+  assert.match(r.stderr, /where received: "new Hasura migration in src\/db\/a\.sql, mapped in src\/db\/b\.ts"; 2 repo paths in it \(src\/db\/a\.sql, src\/db\/b\.ts\)/);
+  assert.equal(load(home).loopPlan, undefined);
+});
+
+test('#720 submit: 3 correction rounds — each refusal lists ONLY the lines still wrong, round 3 passes (4th submission, attempts 4)', async (t) => {
+  const { home, submit } = await requested(t);
+  const wrong = (n: number): string[] => Array.from({ length: 3 }, (_, i) => (i < n ? `a place in the parcel module ${i}` : `src/modules/m${i}.ts`));
+  const counts: number[] = [];
+  for (const n of [3, 2, 1]) {
+    const r = await submit(withWhere(...wrong(n)));
+    assert.equal(r.code, 2);
+    assert.doesNotMatch(r.stderr, /^\[plan-refused-twice\]/);
+    counts.push((r.stderr.match(/\[plan-interface-no-where\]/g) ?? []).length);
+    assert.match(r.stderr, new RegExp(`correction round ${counts.length} of 3 \\(${4 - counts.length} left\\)`));
+    for (let i = n; i < 3; i++) assert.doesNotMatch(r.stderr, new RegExp(`orders\\.s${i}`), 'a line that is now right is not listed again');
+  }
+  assert.deepEqual(counts, [3, 2, 1]);
+  assert.equal(load(home).loopPlan, undefined);
+  const ok = await submit(withWhere(...wrong(0)));
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.equal(load(home).loopPlan?.attempts, 4);
+  const sc = readPlanSidecar(home, RUN)!;
+  assert.deepEqual([sc.outcome, sc.attempts.map((a) => a.ok)], ['accepted', [false, false, false, true]]);
+  assert.equal(PLAN_MAX_SUBMISSIONS, 1 + PLAN_CORRECTION_ROUNDS);
+});
+
+test('#720 submit: a run still wrong after correction round 3 ENDS (the 4th refusal is final, the state remembers it, `fanout start` refuses)', async (t) => {
+  const { home, submit } = await requested(t);
+  const still = withWhere('a place in the parcel module');
+  for (let k = 0; k < 3; k++) assert.equal((await submit(still)).code, 2);
+  assert.equal(load(home).planRefusal, undefined, 'three refusals do not end the run');
+  const last = await submit(still);
+  assert.match(last.stderr, /^\[plan-refused-twice\][\s\S]*where received: "a place in the parcel module"/);
+  assert.equal(load(home).planRefusal?.code, 'plan-refused-twice');
+  assert.match(load(home).planRefusal!.detail, /refused after 4 submissions/);
+  assert.ok(startRefusal(load(home), RUN, RUN));
+});
+
+test('#720 submit: an event emitter written `new <word> <path>` is read as `new <path>`; two paths or none stay refused', async (t) => {
+  const { home, submit } = await requested(t);
+  const mk = (...emitters: string[]): Plan => ({ ...goodPlan(), noSharedBehaviour: undefined, contracts: [{ id: 'c1', owner: 'A', must: 'every path sets orders.status through the service', consumers: ['B'], trigger: { kind: 'event', name: 'OrderShipped', emitters } }] });
+  const bad = await submit(mk('new event bus src/a.ts and src/b.ts', 'new emitter'));
+  assert.equal(bad.code, 2);
+  assert.equal((bad.stderr.match(/\[plan-contract-no-emitters\]/g) ?? []).length, 1);
+  const ok = await submit(mk('new emitter src/orders/shipped.emitter.ts:12', 'src/orders/order.ts:40'));
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.deepEqual(load(home).contracts![0].trigger.emitters, ['new src/orders/shipped.emitter.ts', 'src/orders/order.ts:40']);
+  assert.match(ok.stdout, /emitter of OrderShipped/);
+});
+
+test('#720 host + submit: the checkouts the plan agent was given are kept, and a `where` naming a directory that exists under one is a repo path', async (t) => {
+  const { home } = run(t);
+  const root = mkHome(t);
+  fs.mkdirSync(path.join(root, 'lib', 'core'), { recursive: true });
+  const f = fakeHost(home);
+  f.deps.checkouts = async (i) => i.repos.map((repo) => ({ repo, path: root }));
+  updateState(stateFile(home, RUN), (cur) => ({ ...cur!, repo: 'o/r' }));
+  assert.equal(((await ask(f)) as { ok: boolean }).ok, true);
+  assert.deepEqual(readPlanSidecar(home, RUN)!.roots, [root]);
+  const submit = (w: string) => submitPlan({ home, run: RUN, text: JSON.stringify(withWhere(w)), caller: 'plan-ws-1', now: NOW });
+  const no = submit('new module lib/nope');
+  assert.equal(no.kind, 'refused');
+  const ok = submit('new module lib/core');
+  assert.equal(ok.kind, 'accepted');
+  assert.deepEqual((ok as { normalised: Array<{ to: string }> }).normalised.map((x) => x.to), ['new lib/core']);
+}
+);
+
+test('#720 existsUnder: a path that exists under a checkout counts as a repo path, never one that escapes it', (t) => {
+  const root = mkHome(t);
+  fs.mkdirSync(path.join(root, 'lib', 'core'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'outer.txt'), 'x');
+  assert.equal(existsUnder([path.join(root, 'lib')], '../outer.txt'), false, 'outer.txt exists, but outside the checkout');
+  assert.equal(existsUnder([root], 'lib/core'), true);
+  assert.equal(existsUnder([root], 'lib/nope'), false);
+  assert.equal(existsUnder([root], '../x'), false);
+  assert.equal(existsUnder([root], path.join(root, 'lib')), false);
+  assert.equal(existsUnder(undefined, 'lib/core'), false);
 });
 
 test('submit: a plan that is not JSON is refused (counted); the reasons list ALL problems at once', async (t) => {
@@ -354,12 +475,12 @@ test('plan --tickets: spawns the agent, waits, returns {"plan":"accepted"} when 
   assert.match(r.stderr, /spawned \(plan-ws-1\)/);
 });
 
-test('plan --tickets: refused twice → exit 2 [plan-refused-twice], the reasons, loopPlan not set', async (t) => {
+test('plan --tickets: refused after the last correction round → exit 2 [plan-refused-twice], the reasons, loopPlan not set', async (t) => {
   const { home, d } = run(t);
   const f = fakeHost(home);
   const c = clock();
   const bad = { ...goodPlan(), notes: 'x' };
-  c.onTick((n) => { if (n === 2 || n === 3) submitPlan({ home, run: RUN, text: JSON.stringify(bad), caller: 'plan-ws-1', now: NOW }); });
+  c.onTick((n) => { if (n >= 2 && n <= 5) submitPlan({ home, run: RUN, text: JSON.stringify(bad), caller: 'plan-ws-1', now: NOW }); });
   const r = await runPlan(['--tickets', 'A,B'], d, hostVia(f), c);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /\[plan-refused-twice\][\s\S]*\[plan-free-text\]/);
@@ -454,7 +575,7 @@ test('M1: only ticket IDS reach the brief — a ticket "id" holding an order is 
 test('m3: refused twice (or an unrecordable plan) is REMEMBERED by the state — `fanout start` and a new plan request are refused, and deleting the plan record reopens nothing', async (t) => {
   const { home, f, submit } = await requested(t);
   const bad = { ...goodPlan(), notes: 'x' };
-  await submit(bad); await submit(bad);
+  for (let k = 0; k < PLAN_MAX_SUBMISSIONS; k++) await submit(bad);
   const st = load(home);
   assert.equal(st.planRefusal?.code, 'plan-refused-twice');
   assert.equal(st.loopPlan, undefined);

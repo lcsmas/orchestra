@@ -115,7 +115,8 @@ test('CLI: refused twice → both the agent and the coordinator exit 2 with [pla
   const bad = JSON.stringify({ ...PLAN, decisions: 'wait for A' });
   const s1 = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: bad });
   assert.equal(s1.code, 2);
-  assert.match(s1.stderr, /ONCE more[\s\S]*\[plan-free-text\]/);
+  assert.match(s1.stderr, /correction round 1 of 3[\s\S]*\[plan-free-text\]/);
+  for (let k = 2; k <= 3; k++) assert.equal((await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: bad })).code, 2);
   const s2 = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: bad });
   assert.equal(s2.code, 2);
   assert.match(s2.stderr, /^\[plan-refused-twice\]/);

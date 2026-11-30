@@ -26,7 +26,7 @@ export type PlanTrigger = ContractTrigger;
 export interface PlanContract { id: string; owner: string; must: string; consumers: string[]; trigger: PlanTrigger; scope?: string }
 const TRIGGER_FIX = 'add "trigger":{"kind":"state","name":"<the column / field value the owner writes>"} (preferred) or {"kind":"event","name":"<event>","emitters":["<path>:<line>",…]}';
 /** Rule 2 — a contract names its trigger. null = refused (the reason is pushed); the caller keeps a placeholder so the rest of the plan is still checked. */
-function triggerOf(raw: unknown, id: string, reasons: PlanReason[]): PlanTrigger | null {
+function triggerOf(raw: unknown, id: string, reasons: PlanReason[], normalised: PlanNormalisation[], pathExists?: (p: string) => boolean): PlanTrigger | null {
   const where = `contract ${id}`;
   if (raw === undefined || raw === null) { reasons.push({ code: 'plan-contract-no-trigger', detail: `${where}: no trigger — what sets it off? ${TRIGGER_FIX}` }); return null; }
   if (!isObj(raw) || Object.keys(raw).some((k) => !['kind', 'name', 'emitters', 'read'].includes(k)) || (raw.kind !== 'state' && raw.kind !== 'event') || typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > TRIGGER_NAME_MAX || CTRL_LINE.test(raw.name)) {
@@ -47,9 +47,11 @@ function triggerOf(raw: unknown, id: string, reasons: PlanReason[]): PlanTrigger
   }
   const em = raw.emitters;
   if (!Array.isArray(em) || em.length === 0) { reasons.push({ code: 'plan-contract-no-emitters', detail: `${where}: the event trigger ${name} lists no emitters — list every place that emits it today ("<path>:<line>", or "new <path>" when the owner creates it), or use a state trigger (preferred: the state the owner writes, not an event other code may already send)` }); return null; }
-  const bad = em.filter((x) => typeof x !== 'string' || !EMITTER_RE.test(x));
+  const fixed = em.map((x) => (typeof x === 'string' ? normaliseEmitter(x, pathExists) : x));
+  fixed.forEach((to, k) => { const from = em[k]; if (typeof from === 'string' && to !== from && typeof to === 'string' && EMITTER_RE.test(to)) normalised.push({ field: `${where} emitter of ${name}`, from: from.trim(), to }); });
+  const bad = fixed.filter((x) => typeof x !== 'string' || !EMITTER_RE.test(x));
   if (bad.length) { reasons.push({ code: 'plan-contract-no-emitters', detail: `${where}: emitters of ${name} must each be "<path>:<line>" (where it is emitted today) or "new <path>", got ${bad.map((x) => JSON.stringify(x)).join(', ')}` }); return null; }
-  return { kind: 'event', name, emitters: [...new Set(em as string[])], ...(read !== undefined ? { read } : {}) };
+  return { kind: 'event', name, emitters: [...new Set(fixed as string[])], ...(read !== undefined ? { read } : {}) };
 }
 export interface Plan { version: 1; tickets: PlanTicket[]; interfaces: Record<string, string>; /** absent = none (a plan with no contract is what it was) */ contracts?: PlanContract[];
   /** #682 — `["A-B"]`: the dependency pairs the plan states share NO behaviour (no contract needed). Absent = none declared. */ noSharedBehaviour?: string[] }
@@ -62,18 +64,88 @@ export class PlanError extends Error {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const short = (s: string): string => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
+/** #720 — a field value as a refusal quotes it back: the exact text received (cut at 200), or `(absent)`. */
+const received = (v: string | null): string => (v === null ? '(absent)' : JSON.stringify(v.length > 200 ? `${v.slice(0, 199)}…` : v));
+
+/** #720 — a value the check read tolerantly and rewrote to its canonical form (logged by the submit: prose line + typed `plan` event). `field` = where in the plan, `from` = what the agent wrote. */
+export interface PlanNormalisation { field: string; from: string; to: string }
+/** `pathExists` (#720) = does this repo-relative path exist in the target tree (the checkouts the plan agent was given)? Absent = only `src/…`, `packages/…` and `<dir>/<file>.<ext>` count as repo paths. */
+export interface PlanCheckOpts { pathExists?: (p: string) => boolean }
+const WHERE_PATH = /^[\w@.\/-]+(?::\d+(?:-\d+)?)?$/;
+const LINE_SUFFIX = /:\d+(?:-\d+)?$/;
+/** #720 — the distinct repo paths a free text holds (a token with a `/` that starts at `src/` or `packages/`, ends in `.<ext>`, or exists in the tree; the first spelling of each, `:line` kept). `and/or`, `i.e.` and urls are not paths. */
+export function repoPathsIn(text: string, pathExists?: (p: string) => boolean): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of text.split(/[\s,;()\[\]{}<>"'`]+/)) {
+    const tok = raw.replace(/[.:]+$/, '');
+    if (!tok.includes('/') || tok.length > 200 || !WHERE_PATH.test(tok)) continue;
+    const base = tok.replace(LINE_SUFFIX, '');
+    if (!(/^(?:src|packages)\//.test(base) || /[^/]\.[A-Za-z0-9]{2,8}$/.test(base) || pathExists?.(base))) continue;
+    if (!seen.has(base)) { seen.add(base); out.push(tok); }
+  }
+  return out;
+}
+/** #720 — the canonical `where` of a value: one that is already a path / `new <path>` is returned as written; prose holding EXACTLY ONE repo path becomes `new <path>` (it starts with the word `new`) or `<path>`. null = none (zero paths, or two or more). */
+export function normaliseWhere(w: string, pathExists?: (p: string) => boolean): string | null {
+  const v = w.trim();
+  if (isWhere(v)) return v;
+  const paths = repoPathsIn(v, pathExists);
+  if (paths.length !== 1) return null;
+  return /^new\b/i.test(v) ? `new ${paths[0]}` : paths[0];
+}
+const WHERE_CLAUSE = /((?:;\s*|\s)where:\s*)(\S.*?)\s*$/;
+/** #720 — every entry line of an interface text with its `where` rewritten by {@link normaliseWhere} (a line with no usable where is left as written: the check refuses it, naming the value). */
+function normaliseInterfaceText(text: string, key: string, norm: PlanNormalisation[], pathExists?: (p: string) => boolean): string {
+  return text.split('\n').map((line) => {
+    const names = interfaceNames(line);
+    if (!names.length) return line;
+    let raw = line;
+    const km = /(\bkind:\s*)([A-Za-z]+)(?=\s*(?:;|$))/.exec(raw); // #720: `columns` / `method` → the kind the plural / alias names
+    const kto = km ? canonicalKind(km[2]) : null;
+    if (km && kto) { norm.push({ field: `interfaces.${key} \`${names[0]}\` kind`, from: km[2], to: kto }); raw = raw.slice(0, km.index) + km[1] + kto + raw.slice(km.index + km[0].length); }
+    const wm = WHERE_CLAUSE.exec(raw);
+    if (!wm) return raw;
+    const to = normaliseWhere(wm[2], pathExists);
+    if (to === null || to === wm[2].trim()) return raw;
+    norm.push({ field: `interfaces.${key} \`${names[0]}\` where`, from: wm[2].trim(), to });
+    return raw.slice(0, wm.index) + wm[1] + to;
+  }).join('\n');
+}
+/** #720 — a `kind:` word that is no kind but plainly names one: the plural (`columns`) or a known alias (`method` = function, `endpoint` = route, `attribute` / `property` = field). null = it is a kind already, or none. */
+const KIND_ALIASES: Readonly<Record<string, string>> = { method: 'function', endpoint: 'route', attribute: 'field', property: 'field' };
+export function canonicalKind(word: string): string | null {
+  const w = word.toLowerCase();
+  if ((INTERFACE_KINDS as readonly string[]).includes(w)) return null;
+  if (w.endsWith('s') && (INTERFACE_KINDS as readonly string[]).includes(w.slice(0, -1))) return w.slice(0, -1);
+  const a = KIND_ALIASES[w] ?? (w.endsWith('s') ? KIND_ALIASES[w.slice(0, -1)] : undefined);
+  return a ?? null;
+}
+const ANCHOR_EMITTER = /^([^\s:#]+)#L(\d+)(?:-L?(\d+))?$/;
+/** #720 — an event emitter written `new <words> <path>` is `new <path>` (ONE repo path, its `:line` dropped), `path#L42` is `path:42`; anything else is returned as written. */
+export function normaliseEmitter(x: string, pathExists?: (p: string) => boolean): string {
+  const v = x.trim();
+  const an = ANCHOR_EMITTER.exec(v); // #720: `path#L42` / `path#L42-L50` → `path:42` / `path:42-50`
+  if (an && !EMITTER_RE.test(v)) { const r = `${an[1]}:${an[2]}${an[3] ? `-${an[3]}` : ''}`; if (EMITTER_RE.test(r)) return r; }
+  if (EMITTER_RE.test(v) || !/^new\b/i.test(v)) return x;
+  const paths = repoPathsIn(v, pathExists);
+  return paths.length === 1 ? `new ${paths[0].replace(LINE_SUFFIX, '')}` : x;
+}
 
 /** The shape pass: collects every structural reason and builds the plan from what is usable (an unknown key is reported and dropped). `plan` null = nothing usable (not an object, no tickets list). */
-function readPlan(raw: unknown): { plan: Plan | null; reasons: PlanReason[] } {
+function readPlan(raw: unknown, opts: PlanCheckOpts = {}): { plan: Plan | null; reasons: PlanReason[]; normalised: PlanNormalisation[] } {
   const reasons: PlanReason[] = [];
+  const normalised: PlanNormalisation[] = [];
   const bad = (detail: string): void => { reasons.push({ code: 'plan-bad-json', detail }); };
   const free = (detail: string): void => { reasons.push({ code: 'plan-free-text', detail }); };
   let v = raw;
-  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return { plan: null, reasons: [{ code: 'plan-bad-json', detail: `not JSON: ${e instanceof Error ? e.message : String(e)}` }] }; } }
-  if (!isObj(v)) return { plan: null, reasons: [{ code: 'plan-bad-json', detail: 'the plan must be a JSON object {version, tickets, interfaces}' }] };
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return { plan: null, reasons: [{ code: 'plan-bad-json', detail: `not JSON: ${e instanceof Error ? e.message : String(e)}` }], normalised }; } }
+  if (!isObj(v)) return { plan: null, reasons: [{ code: 'plan-bad-json', detail: 'the plan must be a JSON object {version, tickets, interfaces}' }], normalised };
   for (const k of Object.keys(v)) if (!['version', 'tickets', 'interfaces', 'contracts', 'noSharedBehaviour'].includes(k)) free(`unknown key "${k}" at the top of the plan — the plan holds only version, tickets, interfaces, contracts, noSharedBehaviour (no decisions, notes or order)`);
-  if (v.version !== PLAN_VERSION) bad(`version must be ${PLAN_VERSION}`);
-  if (!Array.isArray(v.tickets)) { bad('tickets must be a list of {id, title, spec, specText, dependsOn}'); return { plan: null, reasons }; }
+  let version: unknown = v.version;
+  if (typeof version === 'string' && /^\s*1(?:\.0+)?\s*$/.test(version)) { normalised.push({ field: 'version', from: JSON.stringify(version), to: String(PLAN_VERSION) }); version = PLAN_VERSION; } // #720: "1" is 1
+  if (version !== PLAN_VERSION) bad(`version must be ${PLAN_VERSION}`);
+  if (!Array.isArray(v.tickets)) { bad('tickets must be a list of {id, title, spec, specText, dependsOn}'); return { plan: null, reasons, normalised }; }
   const tickets: PlanTicket[] = [];
   v.tickets.forEach((t, i) => {
     const at = `tickets[${i}]`;
@@ -107,7 +179,7 @@ function readPlan(raw: unknown): { plan: Plan | null; reasons: PlanReason[] } {
     for (const [k, t] of Object.entries(v.interfaces)) {
       if (typeof t !== 'string') { bad(`interfaces.${k} must be a string`); continue; }
       if (t.length > PLAN_IFACE_MAX || CTRL_TEXT.test(t)) { free(`interfaces.${k}: must be printable text of at most ${PLAN_IFACE_MAX} characters`); continue; }
-      ifaceEntries.push([k, t.replace(/\r\n/g, '\n')]);
+      ifaceEntries.push([k, normaliseInterfaceText(t.replace(/\r\n/g, '\n'), k, normalised, opts.pathExists)]);
     }
   }
   const contracts: PlanContract[] = [];
@@ -135,7 +207,7 @@ function readPlan(raw: unknown): { plan: Plan | null; reasons: PlanReason[] } {
         if (typeof c.scope !== 'string' || !c.scope.trim() || c.scope.length > CONTRACT_SCOPE_MAX || CTRL_LINE.test(c.scope)) free(`${where}: scope must be one printable line of at most ${CONTRACT_SCOPE_MAX} characters (which entities the contract covers, copied from the criteria)`);
         else scope = c.scope.trim();
       }
-      const trig = triggerOf(c.trigger, id, reasons);
+      const trig = triggerOf(c.trigger, id, reasons, normalised, opts.pathExists);
       if (trig) contracts.push({ id, owner, must, consumers, trigger: trig, ...(scope !== undefined ? { scope } : {}) });
       else contracts.push({ id, owner, must, consumers, trigger: { kind: 'state', name: '' } }); // refused above (a reason is recorded): placeholder so the other checks still run
     });
@@ -145,7 +217,7 @@ function readPlan(raw: unknown): { plan: Plan | null; reasons: PlanReason[] } {
     if (!Array.isArray(v.noSharedBehaviour) || v.noSharedBehaviour.some((d) => typeof d !== 'string' || !d.trim() || d.length > NO_SHARED_MAX)) bad(`noSharedBehaviour must be a list of "<ticket>-<ticket>" pairs (each at most ${NO_SHARED_MAX} characters; [] = none)`);
     else noShared = [...new Set((v.noSharedBehaviour as string[]).map((d) => d.trim()))];
   }
-  return { plan: { version: PLAN_VERSION, tickets, interfaces: Object.fromEntries(ifaceEntries), ...(contracts.length ? { contracts } : {}), ...(noShared.length ? { noSharedBehaviour: noShared } : {}) }, reasons };
+  return { plan: { version: PLAN_VERSION, tickets, interfaces: Object.fromEntries(ifaceEntries), ...(contracts.length ? { contracts } : {}), ...(noShared.length ? { noSharedBehaviour: noShared } : {}) }, reasons, normalised };
 }
 
 export const NO_SHARED_MAX = 130;
@@ -173,8 +245,8 @@ export function interfaceNames(text: string): string[] {
 /** #682 — what an interface entry says it IS: the kinds a dependent can build against (a table column, a field, an event, a function, a route; a query / mutation of an API). */
 export const INTERFACE_KINDS = ['field', 'column', 'event', 'function', 'route', 'query', 'mutation'] as const;
 /** One interface entry = one line holding ONE name in backticks, then `kind: <kind>; shape: <type, or the payload's fields>; where: <path of the existing code it extends | new <module path>>` (no backticks after the name). */
-export interface InterfaceEntry { line: string; names: string[]; kind: string | null; shape: string | null; where: string | null }
-const WHERE_PATH = /^[\w@.\/-]+(?::\d+(?:-\d+)?)?$/;
+/** `kindRaw` / `shapeRaw` / `whereRaw` (#720) = the value as written (null = the field is absent): what a refusal quotes back. */
+export interface InterfaceEntry { line: string; names: string[]; kind: string | null; shape: string | null; where: string | null; kindRaw: string | null; shapeRaw: string | null; whereRaw: string | null }
 /** #682: `where` = a path (`src/orders/order.ts`, `…:42`) of the code the name extends, or `new <module path>`; `new` alone or a sentence is none. */
 export function isWhere(w: string): boolean {
   const rest = w.trim().replace(/^new\b\s*:?\s*/i, '');
@@ -186,11 +258,12 @@ export function interfaceEntries(text: string): InterfaceEntry[] {
   for (const raw of text.split('\n')) {
     const names = interfaceNames(raw);
     if (!names.length) continue;
+    const kr = /\bkind:\s*([^;\s][^;]*)?/.exec(raw)?.[1]?.trim() ?? null;
     const k = /\bkind:\s*([A-Za-z]+)/.exec(raw)?.[1]?.toLowerCase() ?? null;
     const wm = /(?:;\s*|\s)where:\s*(\S.*?)\s*$/.exec(raw);
     const sh = /\bshape:\s*(\S.*?)\s*$/.exec(wm ? raw.slice(0, wm.index) : raw)?.[1] ?? null;
     const shapeOk = sh !== null && sh.length >= 2 && /[A-Za-z]/.test(sh) && !NOT_A_NAME.has(sh.toLowerCase());
-    out.push({ line: raw.trim(), names, kind: k && (INTERFACE_KINDS as readonly string[]).includes(k) ? k : null, shape: shapeOk ? sh : null, where: wm && isWhere(wm[1]) ? wm[1].trim() : null });
+    out.push({ line: raw.trim(), names, kind: k && (INTERFACE_KINDS as readonly string[]).includes(k) ? k : null, shape: shapeOk ? sh : null, where: wm && isWhere(wm[1]) ? wm[1].trim() : null, kindRaw: kr, shapeRaw: sh, whereRaw: wm ? wm[1].trim() : null });
   }
   return out;
 }
@@ -208,8 +281,8 @@ export function resolveDependencyPair(entry: string, plan: Plan): [string, strin
 const sharesContract = (plan: Plan, a: string, b: string): boolean => (plan.contracts ?? []).some((c) => { const m = [c.owner, ...c.consumers]; return m.includes(a) && m.includes(b); });
 
 /** `raw` = the parsed JSON, or its text. Throws PlanError (every structural reason: bad JSON, a wrong type, a free-text key or an over-long label). The graph is checkPlan's. */
-export function parsePlan(raw: unknown): Plan {
-  const { plan, reasons } = readPlan(raw);
+export function parsePlan(raw: unknown, opts: PlanCheckOpts = {}): Plan {
+  const { plan, reasons } = readPlan(raw, opts);
   if (reasons.length || !plan) throw new PlanError(reasons.length ? reasons : [{ code: 'plan-bad-json', detail: 'unreadable plan' }]);
   return plan;
 }
@@ -252,9 +325,13 @@ export function checkPlan(plan: Plan, ticketIds: string[]): { ok: boolean; reaso
       for (const e of interfaceEntries(text)) { // #682: a name alone is not frozen — its kind and its shape are
         const at = `interfaces.${d} (${by} build on it): "${short(e.line)}"`;
         if (e.names.length > 1) reasons.push({ code: 'plan-interface-multi-name', detail: `${at} holds ${e.names.length} names on one line — ONE entry per line: \`name\` — kind: <${INTERFACE_KINDS.join('|')}>; shape: <type or payload fields>` });
-        if (!e.kind) reasons.push({ code: 'plan-interface-no-kind', detail: `${at} has no kind — add \`kind: <${INTERFACE_KINDS.join('|')}>\`` });
-        if (!e.shape) reasons.push({ code: 'plan-interface-no-shape', detail: `${at} has no shape — add \`shape: <the type, or the payload's fields>\` (e.g. \`shape: string\`, \`shape: { parcelId: string, at: ISO date }\`)` });
-        if (!e.where) reasons.push({ code: 'plan-interface-no-where', detail: `${at} has no where — add \`where: <path of the existing code it extends>\` or \`where: new <module path>\` (e.g. \`where: src/orders/order.ts\`, \`where: new src/orders/events.ts\`): read the target repo, do not guess` });
+        if (!e.kind) reasons.push({ code: 'plan-interface-no-kind', detail: `${at} has no kind (kind received: ${received(e.kindRaw)}) — add \`kind: <${INTERFACE_KINDS.join('|')}>\`` });
+        if (!e.shape) reasons.push({ code: 'plan-interface-no-shape', detail: `${at} has no shape (shape received: ${received(e.shapeRaw)}) — add \`shape: <the type, or the payload's fields>\` (e.g. \`shape: string\`, \`shape: { parcelId: string, at: ISO date }\`)` });
+        if (!e.where) {
+          const found = repoPathsIn(e.whereRaw ?? '');
+          const why = e.whereRaw === null ? 'no where on the line' : found.length ? `${found.length} repo paths in it (${found.join(', ')}): keep the ONE the name lives in` : 'no repo path in it';
+          reasons.push({ code: 'plan-interface-no-where', detail: `${at} has no where (where received: ${received(e.whereRaw)}; ${why}) — add \`where: <path of the existing code it extends>\` or \`where: new <module path>\` (e.g. \`where: src/orders/order.ts\`, \`where: new src/orders/events.ts\`; a line holding ONE repo path is read as that path): read the target repo, do not guess` });
+        }
       }
     }
   }
@@ -286,12 +363,33 @@ function findCycle(plan: Plan): string[] | null {
   return null;
 }
 
+/** #720 — a ticket id written in another case (`nmc-6145` for `NMC-6145`) is the run's ticket when exactly one of the run's ids matches case-insensitively and none matches exactly: in `tickets[].id`, `dependsOn`, the `interfaces` keys and the contracts' owner / consumers. */
+export function normaliseTicketCase(v: unknown, ticketIds: string[], norm: PlanNormalisation[]): unknown {
+  if (!isObj(v)) return v;
+  const fix = (x: unknown, field: string): unknown => {
+    if (typeof x !== 'string' || ticketIds.includes(x.trim())) return x;
+    const m = ticketIds.filter((id) => id.toLowerCase() === x.trim().toLowerCase());
+    if (m.length !== 1) return x;
+    norm.push({ field, from: x, to: m[0] });
+    return m[0];
+  };
+  const out: Record<string, unknown> = { ...v };
+  if (Array.isArray(v.tickets)) out.tickets = v.tickets.map((t, i) => (isObj(t) ? { ...t, ...(t.id !== undefined ? { id: fix(t.id, `tickets[${i}].id`) } : {}), ...(Array.isArray(t.dependsOn) ? { dependsOn: t.dependsOn.map((d, j) => fix(d, `tickets[${i}].dependsOn[${j}]`)) } : {}) } : t));
+  if (isObj(v.interfaces)) out.interfaces = Object.fromEntries(Object.entries(v.interfaces).map(([k, x]) => [fix(k, `interfaces.${k}`) as string, x]));
+  if (Array.isArray(v.contracts)) out.contracts = v.contracts.map((c, i) => (isObj(c) ? { ...c, ...(c.owner !== undefined ? { owner: fix(c.owner, `contracts[${i}].owner`) } : {}), ...(Array.isArray(c.consumers) ? { consumers: c.consumers.map((d, j) => fix(d, `contracts[${i}].consumers[${j}]`)) } : {}) } : c));
+  return out;
+}
+
 /** Shape + graph in one pass (what the submit verb answers with): ALL the reasons, so one retry can fix them all. */
-export function validatePlan(raw: unknown, ticketIds: string[]): { ok: boolean; plan: Plan | null; reasons: PlanReason[] } {
-  const { plan, reasons } = readPlan(raw);
+export function validatePlan(raw: unknown, ticketIds: string[], opts: PlanCheckOpts = {}): { ok: boolean; plan: Plan | null; reasons: PlanReason[]; normalised: PlanNormalisation[] } {
+  const pre: PlanNormalisation[] = [];
+  let input = raw;
+  if (typeof raw === 'string') { try { input = JSON.parse(raw); } catch { input = raw; } } // an unreadable text is readPlan's to refuse
+  input = normaliseTicketCase(input, ticketIds, pre);
+  const { plan, reasons, normalised } = readPlan(input, opts);
   const graph = plan ? checkPlan(plan, ticketIds).reasons : [];
   const all = [...reasons, ...graph];
-  return { ok: all.length === 0, plan: all.length === 0 ? plan : null, reasons: all };
+  return { ok: all.length === 0, plan: all.length === 0 ? plan : null, reasons: all, normalised: [...pre, ...normalised] };
 }
 
 /** sha256 of the normalised plan (tickets in the plan's order, fixed key order): the `loopPlan.hash`. */
