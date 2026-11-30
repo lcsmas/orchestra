@@ -29,6 +29,8 @@ export interface AcceptanceHostDeps {
   refreshSkills?: (ids: string[]) => Promise<string[]>;
   /** #588 — production: re-proves the caller of op `review` against the session-key registry (see ReviewHostDeps). */
   verifyCaller?: ReviewHostDeps['verifyCaller'];
+  /** #724 — is the run led by the loop (its coordinator is a no-agent workspace)? Words the reviewer's brief (see ReviewHostDeps). */
+  isLoopRun?: ReviewHostDeps['isLoopRun'];
   /** #588 — is this workspace alive (exists and is not archived)? Absent = `isWorkspace`: the review host wakes a LIVE reviewer and replaces a dead one. */
   isLive?: (id: string) => boolean;
   /** idle-rule — ms since this workspace went idle (its status is idle; the host's idle clock); null = running / waiting / unknown. Absent = the `live` op reports no idle times and the loop's idle rule never fires. */

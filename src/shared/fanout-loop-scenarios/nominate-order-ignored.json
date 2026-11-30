@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "run": "nominate-order-ignored",
+  "repo": {
+    "tickets": [
+      { "id": "T1", "dependsOn": [], "spec": "spec/T1.md" },
+      { "id": "T2", "dependsOn": ["T1"], "spec": "spec/T2.md" }
+    ]
+  },
+  "agents": {
+    "T1": { "reviewer": [{ "do": "approve", "afterMs": 1200000 }] },
+    "T2": {
+      "implementer": [{ "do": "code" }, { "do": "sync" }],
+      "respawn": [{ "do": "nominate", "viaVerb": true }, { "do": "connect" }]
+    }
+  },
+  "timing": { "ciMs": 3600000 }
+}

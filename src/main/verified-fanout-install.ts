@@ -52,15 +52,30 @@ export async function installVerifiedFanoutSkill(skillsDir: string, onError?: (e
   }
 }
 
+/** #724 — a member of a loop run does not carry the bundled verified-fanout skill (the coordinator's): remove OUR copy (a repo's own unmarked one, or a symlink, is never touched). Never throws. */
+export async function removeVerifiedFanoutSkill(skillsDir: string): Promise<'removed' | 'absent' | 'skipped-foreign'> {
+  try {
+    const dir = path.join(skillsDir, VERIFIED_FANOUT_SKILL_NAME);
+    let st = null;
+    try { st = await lstat(dir); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return 'absent'; throw e; }
+    if (st.isSymbolicLink()) return 'skipped-foreign';
+    let existing: string | null = null;
+    try { existing = await readFile(path.join(dir, 'SKILL.md'), 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+    if (existing !== null && !isGenerated(existing)) return 'skipped-foreign';
+    await rm(dir, { recursive: true, force: true });
+    return 'removed';
+  } catch { return 'skipped-foreign'; }
+}
+
 /** #590: under seatRecords=on write the role texts (reviewer, implementer) to `<worktree>/.orchestra/roles/` — Orchestra's own dir, so they exist whatever `verified-fanout` skill the repo has; off ⇒ none, and an earlier install's copies go. NEVER throws (like the skill install). */
-export async function installFanoutRoleFiles(worktreePath: string, onError?: (e: unknown) => void, switches: Partial<Switches> = DEFAULT_SWITCHES): Promise<'written' | 'removed' | 'skipped-error'> {
+export async function installFanoutRoleFiles(worktreePath: string, onError?: (e: unknown) => void, switches: Partial<Switches> = DEFAULT_SWITCHES, loop = false): Promise<'written' | 'removed' | 'skipped-error'> {
   try {
     const wanted = fanoutRoleFilesWanted(switches);
     for (const r of FANOUT_ROLE_FILES) {
       const dest = path.join(worktreePath, r.worktreePath);
       if (!wanted) { await rm(dest, { force: true }); continue; }
       await mkdir(path.dirname(dest), { recursive: true });
-      await writeAtomic(dest, r.render(switches), 0o644);
+      await writeAtomic(dest, r.render(switches, loop), 0o644); // #724: a run the loop leads gets the loop's role texts at the same paths
     }
     return wanted ? 'written' : 'removed';
   } catch (e) {

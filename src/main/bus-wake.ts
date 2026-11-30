@@ -328,7 +328,7 @@ export const ANSWER_RUN_SQL = '(r.run_id = q.run_id OR r.run_id NOT IN (SELECT v
  */
 export function readPendingReaders(
   db: BusDb,
-  readers: readonly { reader: string; runId: string }[],
+  readers: readonly { reader: string; runId: string; /** #724 — a member of a fanout run: ONLY this sender's messages (its loop's) count as pending for it; any other sender wakes it for nothing (its inbox filters them out) */ onlySender?: string }[],
 ): ReaderPendingState[] {
   // #134 D1a-bis (ledger #135): a reader is pending for mail addressed to it in
   // its OWN run, any DESCENDANT run, OR any ANCESTOR run. The store-less CLI
@@ -362,6 +362,7 @@ export function readPendingReaders(
        )
        AND m.sequence > COALESCE(
              (SELECT c.acked_seq FROM cursors c WHERE c.reader = ? AND c.run_id = m.run_id), 0)
+       AND (? IS NULL OR m.sender = ?)  -- #724: a fanout member is woken by its loop only
      ORDER BY m.sequence DESC
      LIMIT 1
   `);
@@ -376,6 +377,7 @@ export function readPendingReaders(
       FROM messages q
      WHERE q.run_id IN (SELECT value FROM json_each(?))
        AND q.kind = 'question' AND q.recipient = ?
+       AND (? IS NULL OR q.sender = ?)
        AND NOT EXISTS (
          SELECT 1 FROM messages r
           WHERE ${ANSWER_RUN_SQL} AND r.thread_id = CAST(q.sequence AS TEXT)
@@ -403,11 +405,13 @@ export function readPendingReaders(
          )
          AND m.sequence > COALESCE(
                (SELECT c.acked_seq FROM cursors c WHERE c.reader = ? AND c.run_id = m.run_id), 0)
+         AND (? IS NULL OR m.sender = ?)
       UNION
       SELECT q.run_id AS run_id
         FROM messages q
        WHERE q.run_id IN (SELECT value FROM json_each(?))
          AND q.kind = 'question' AND q.recipient = ?
+         AND (? IS NULL OR q.sender = ?)
          AND NOT EXISTS (
            SELECT 1 FROM messages r
             WHERE ${ANSWER_RUN_SQL} AND r.thread_id = CAST(q.sequence AS TEXT)
@@ -418,7 +422,8 @@ export function readPendingReaders(
 
   const out: ReaderPendingState[] = [];
   const closedRuns = closedRunIds(db); // #437
-  for (const { reader, runId } of readers) {
+  for (const { reader, runId, onlySender } of readers) {
+    const only = onlySender ?? null; // #724
     // The reader's run + every ancestor + every descendant, with a depth map.
     // json_each turns the id array into a table so ONE prepared statement covers
     // a variable-size run set.
@@ -430,10 +435,10 @@ export function readPendingReaders(
     // (TWO params post-#168: recipient=?, sender!=?), related m.run_id!=?,
     // relatedRunRecipientSql (?), cursor c.reader=?. The reader is bound 4× — the
     // two own-run recipient/sender slots, the related-run recipient, the cursor.
-    const lot = lotRows.get(runSetJson, runId, reader, reader, runId, reader, reader) as
+    const lot = lotRows.get(runSetJson, runId, reader, reader, runId, reader, reader, only, only) as
       | { run_id: string; seq: number }
       | undefined;
-    const q = questionRows.get(runSetJson, reader, runSetJson) as
+    const q = questionRows.get(runSetJson, reader, only, only, runSetJson) as
       | { run_id: string; seq: number }
       | undefined;
     const hi = Number(lot?.seq ?? 0);
@@ -461,7 +466,7 @@ export function readPendingReaders(
     // The FULL set of runs with pending mail — the wake order names them all (D2).
     const pendingRunIds =
       pendingThroughSeq > 0
-        ? (pendingRunSet.all(runSetJson, runId, reader, reader, runId, reader, reader, runSetJson, reader, runSetJson) as {
+        ? (pendingRunSet.all(runSetJson, runId, reader, reader, runId, reader, reader, only, only, runSetJson, reader, only, only, runSetJson) as {
             run_id: string;
           }[]).map((r) => r.run_id)
         : [];
@@ -610,6 +615,8 @@ export interface WakeableReader {
   sleeping?: boolean;
   /** #287: the reader itself coordinates — its held réveil is released before any worker's. */
   coordinator?: boolean;
+  /** #724 — the reader is a member of a fanout run (its coordinator is the no-agent loop): only that workspace's messages wake it (`readPendingReaders`' `onlySender`), the same rule as its filtered `check`. */
+  onlySender?: string;
 }
 
 let readRoster: () => WakeableReader[] = () => [];

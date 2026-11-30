@@ -83,12 +83,12 @@ export function stackedBase(state: FanoutState, ticket: string): string | null {
 }
 
 /** The brief's input from the state alone (+ the base the CLI computed). The same state + head + base + kind ⇒ the same input ⇒ the same text. */
-export function briefInputOf(state: FanoutState, ticket: string, o: { kind: BriefKind; head: string; base: string | null; reviewerSkillPath?: string | null }): BriefInput {
+export function briefInputOf(state: FanoutState, ticket: string, o: { kind: BriefKind; head: string; base: string | null; reviewerSkillPath?: string | null; /** #724 — the run is led by the loop (a hand-planned one has no `loopPlan` marker) */ loop?: boolean }): BriefInput {
   const t = state.tickets[ticket];
   const own = interfaceOf(state, ticket);
   const follows = t.follows ?? {};
   return {
-    run: state.run, coordinator: state.run, ticket, kind: o.kind,
+    run: state.run, coordinator: state.run, ticket, kind: o.kind, ...((o.loop ?? !!state.loopPlan) ? { loop: true } : {}),
     ticketText: t.specText, ticketRef: t.spec, target: state.target, head: o.head, base: o.base,
     prevHead: o.kind === 'wake' ? t.review?.head ?? null : null, branch: t.branch, pr: t.pr,
     interfacesText: renderInterfaces(state, [...(own ? [ticket] : []), ...t.dependsOn]),

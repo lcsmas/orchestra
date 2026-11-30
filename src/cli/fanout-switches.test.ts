@@ -561,7 +561,7 @@ test('wiring (source-pinned): installOrchestraHooks renders from the run\'s froz
   const wiring = fs.readFileSync(new URL('../main/fanout-acceptance-wiring.ts', import.meta.url), 'utf8');
   const inst = ws.slice(ws.indexOf('export async function installOrchestraHooks('));
   assert.match(inst, /const fanoutSwitches = roleWs \? switchesForRun\(orchestraHome\(\), resolveWaveRunId\(roleWs\)\) : \{ \.\.\.DEFAULT_SWITCHES \};/);
-  assert.match(inst, /const stampValue = switchesStamp\(HOOKS_VERSION, fanoutSwitches\);/);
+  assert.match(inst, /const stampValue = switchesStamp\(HOOKS_VERSION, fanoutSwitches\)( \+ \(loopRun \? '\+loop' : ''\))?;/); // #724: a loop run's role texts differ: the stamp says so
   assert.match(inst, /\.trim\(\) === stampValue\) return;/, 'the skip gate compares the stamp WITH the switches');
   assert.match(inst, /installVerifiedFanoutSkill\(skillsDir, [^\n]*, fanoutSwitches\),/);
   assert.match(inst, /'\.hooks-version'\), stampValue\)/, 'the stamp written is the switched one');

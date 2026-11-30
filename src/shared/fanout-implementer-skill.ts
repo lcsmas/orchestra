@@ -25,17 +25,16 @@ Two rules ride in your brief, verbatim:
 ## Your brief's rules (¤fanout start¤)
 
 1. Work only in your own worktree, on your own branch. Never merge, never push the integration branch, never spawn agents.
-2. Build EXACTLY the names of the frozen interfaces in your brief (columns, queries, mutations, events). If one must change, STOP and ask your coordinator (¤orchestra send --type question¤): you never change an interface yourself.
+2. Build EXACTLY the names of the frozen interfaces in your brief (columns, queries, mutations, events). If one must change, STOP and ask your coordinator (¤orchestra fanout status <ticket> ask "<the question>"¤): you never change an interface yourself.
 3. Commit and push your branch. Your final report names the branch, the head sha, and the VERSION of each interface you built on (e.g. ¤follows A=2¤): a nomination on an older version is refused.
 
 The self-gate before you report and the final ¤worker_done¤ are the rules below.
 
 ## 0b. Budget: messages and gates
 
-- **Every report, verdict and blocking question lands as a LEDGER COMMENT**; the message channel
-  carries ONE thing: the ping "new comment on ledger". **The FINAL report's ping is
-  ¤orchestra send --type worker_done --cap "$(orchestra token)"¤, never ¤status¤**, in the SAME turn as the
-  final act: the host counts a dispatched task finished ONLY on its ¤worker_done¤ (#160); a status-only close leaves it unreleased.
+- **Your report is your nomination: ¤orchestra fanout nominate <ticket>¤** the moment your head is pushed and self-gated — it does NOT wait for a CONNECT
+  (nominate first; merge the CONNECT when the loop sends it). It records your head and the interface versions you built on, pings the loop and closes your task like a ¤worker_done¤
+  (the host counts a dispatched task finished ONLY on its ¤worker_done¤, #160). A progress line is ¤orchestra fanout status <ticket> <code> [note]¤. The loop is your ONLY correspondent: any other bus message is refused (¤fanout-member-send¤).
 - **Fixed report format, ≤15 lines:** ¤STATE: <tip via ls-remote>¤ · each gate
   as ¤command → exact counts/RC¤ side by side · findings · NOT VERIFIED. Only the **delta since the last report**.
 - **One ping per event** — checkpoint, gate verdict, blocking question.

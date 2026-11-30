@@ -26,6 +26,7 @@ import {
   verbAck,
   verbAsk,
   verbToken,
+  retrieveToken,
   verbGate,
   verbRunHold,
   verbRunPause,
@@ -116,6 +117,8 @@ import { runCloseout } from './fanout-closeout.ts';
 import { runCheck } from './fanout-check.ts';
 import { fanoutCompletionRefusal, runRecord, stateSetNeedsHost } from './fanout-record.ts';
 import { runChoice } from './fanout-choice.ts';
+import { runMemberVerb, type MemberPing } from './fanout-member.ts';
+import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memberSendRefusal, type FanoutNode } from '../shared/fanout-member.ts';
 import { runOpenPoint } from './fanout-open-point.ts';
 
 // Standalone Node.js CLI client for the Orchestra Electron app. It speaks plain
@@ -780,6 +783,15 @@ interface OfflineRecord {
   parentId?: unknown;
   kind?: unknown;
   ownsRun?: unknown;
+  noAgent?: unknown;
+}
+
+/** #724 — the workspace tree with the no-agent mark of #612 (a fanout loop's coordinator), read off the store file; `get` is undefined for an unknown id and on any read failure (a member then reads as outside a fanout run: nothing is refused on a guess). */
+function offlineFanoutLookup(file: string = appStoreFile()): (id: string) => FanoutNode | undefined {
+  const records = readOfflineRecords(file);
+  const nodes = toWaveNodes(records);
+  const noAgent = new Set(records.filter((w) => w.noAgent === true && typeof w.id === 'string').map((w) => w.id as string));
+  return (id) => { const n = nodes.get(id); return n ? { ...n, noAgent: noAgent.has(id) } : undefined; };
 }
 
 /** The persisted workspace records off the app's store file — `[]` on any read/parse failure. The ONE reader both offline consumers share. */
@@ -973,6 +985,24 @@ function memberRunForCaller(handle: string): string | undefined {
   return member && member !== runIdOf(me, (x) => nodes.get(x)) ? member : undefined;
 }
 
+/** #724 — the bus ping of `fanout nominate` / `fanout status`: the REAL `verbSend` (capability, fencing, receipts, the reviewer's [record-missing] gate — the worker_done accounting is not re-done here) to the loop coordinator.
+ *  Built WITHOUT the member-send refusal (the verbs' own pings are the allowed channel); a refusal of the send itself is returned, never thrown, so the verb's fact stays written. */
+const fanoutMemberPing: MemberPing = async ({ run, to, kind, body }) => {
+  await settleHostIdentity();
+  let id: { runId: string; handle: string };
+  try { id = busIdentityOrFail({ run: undefined, as: undefined }); } catch (e) { if (e instanceof CliFailure) { process.exitCode = 0; return { ok: false, why: e.message }; } throw e; }
+  const { db, bus, capMod } = await openBusForVerb();
+  try {
+    const ctx = { ...busCtx(db, bus, id, await resolveFencing(db, id.runId, undefined), capMod), memberRunId: memberRunForCaller(id.handle), memberSendRefusal: undefined };
+    const cap = kind === 'worker_done' ? retrieveToken(ctx) : null;
+    verbSend({ ...ctx, out: () => undefined }, { kind: cap === null && kind === 'worker_done' ? 'status' : kind, to, toRunId: null, cap, body }); // no dispatch capability to present: a plain status (the host task cannot be closed without one)
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof CliFailure) { process.exitCode = 0; return { ok: false, why: e.message }; } // `fail` already wrote it to stderr
+    throw e;
+  } finally { db.close(); }
+};
+
 /** Bind a bus verb to this process's stdout and this file's `fail()`.
  *
  *  `fail` is passed in rather than imported by bus-verbs.ts because the throw is
@@ -992,6 +1022,8 @@ function busCtx(
     busSwitch: (db: import('../main/bus.ts').BusDb, runId: string, mechanism: string) => boolean;
   },
 ): BusVerbCtx {
+  let lookupMemo: ((id: string) => FanoutNode | undefined) | undefined; // #724: the store file is read once per command, only when a hook needs it
+  const fanoutLookup = (): ((id: string) => FanoutNode | undefined) => (lookupMemo ??= offlineFanoutLookup());
   return {
     db,
     bus,
@@ -1015,6 +1047,14 @@ function busCtx(
           capMod.countCapabilityReject(db, runId ?? id.runId);
         }
       : undefined,
+    memberSendRefusal: (a) => { // #724: a member of a fanout run (its coordinator is the no-agent loop) writes to the loop only; the verbs' own pings are built without this hook
+      const lookup = fanoutLookup();
+      const why = memberSendRefusal({ sender: id.handle, kind: a.kind, recipient: a.to, lookup });
+      if (why) journalMemberRefusal(fanoutHomeOf(process.env), fanoutCoordinatorOf(id.handle, lookup) ?? id.runId, { sender: id.handle, kind: a.kind, recipient: a.to }, new Date().toISOString());
+      return why;
+    },
+    refuse: (message: string): never => { process.stderr.write(`${message}\n`); exitWith(2); },
+    inboxAdmits: (m) => inboxAdmits({ reader: id.handle, sender: m.sender, lookup: fanoutLookup() }),
     completionRefusal: (sender, runId) => fanoutCompletionRefusal(sender, runId) ?? (selfWorkspaceId() && selfWorkspaceId() !== sender ? fanoutCompletionRefusal(selfWorkspaceId()!, runId) : null), // #589: `--as <other handle>` does not shed the caller's own workspace
   };
 }
@@ -2634,6 +2674,20 @@ async function main(argv: string[]): Promise<void> {
           const q = await request('/fanoutAcceptance', { op: 'children', run: switchRun, from: (process.env.ORCHESTRA_WS_ID || process.env.ORCHESTRA_WS_ID_IDENTITY || '').trim() || undefined }, { timeoutMs: 15_000 });
           fanoutDeps.spawned = q.ok && Array.isArray(q.children) ? (q.children as string[]) : null;
         } catch { fanoutDeps.spawned = null; }
+      }
+      fanoutDeps.isLoopRun = (run) => isLoopRun(run, offlineFanoutLookup()); // #724
+      if ((args[0] === 'nominate' || args[0] === 'status') && !args.includes('--help') && !args.includes('-h')) { // #724 — the member verbs: write the fact + ping the loop (the host vouches for the caller; a keyed session it cannot vouch writes nothing)
+        await settleHostIdentity();
+        fanoutDeps.identity = hostIdentity;
+        if (process.env.ORCHESTRA_SESSION_KEY?.trim() && hostIdentity?.source !== 'host') fail(`refusing to ${args[0]}: the host could not vouch this session (is Orchestra running, and is this the live session of the ticket's agent?). Nothing was recorded.`);
+      }
+      if (args[0] === 'nominate' || args[0] === 'status') {
+        const mr = await runMemberVerb(args[0], args.slice(1), fanoutDeps, fanoutMemberPing);
+        if (mr.stdout) process.stdout.write(mr.stdout);
+        if (mr.code === 1) fail(mr.stderr.trimEnd());
+        if (mr.stderr) process.stderr.write(mr.stderr);
+        if (mr.code !== 0) exitWith(mr.code);
+        return;
       }
       const r = args[0] === 'acceptance' ? runAcceptance(args.slice(1), fanoutDeps) : args[0] === 'review' ? runReview(args.slice(1), fanoutDeps) : args[0] === 'closeout' ? runCloseout(args.slice(1), fanoutDeps) : args[0] === 'check' ? runCheck(args.slice(1), fanoutDeps) : args[0] === 'record' ? runRecord(args.slice(1), fanoutDeps) : args[0] === 'choice' ? runChoice(args.slice(1), fanoutDeps) : args[0] === 'open-point' ? runOpenPoint(args.slice(1), fanoutDeps) : args[0] === 'audit' ? runAudit(args.slice(1), fanoutDeps) : runFanout(args, fanoutDeps); // #553: closeout is read-only
       if (r.stdout) process.stdout.write(r.stdout);

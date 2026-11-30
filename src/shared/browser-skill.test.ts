@@ -57,7 +57,7 @@ test('shellWords: quotes group, $(…) collapses to a ref, a trailing comment is
 test('wiring: installHooks writes the skill into every worktree, from this module, under its own name', () => {
   const src = fs.readFileSync(new URL('../main/workspaces.ts', import.meta.url), 'utf8');
   assert.match(src, /import \{ BROWSER_SKILL, BROWSER_SKILL_NAME \} from '\.\.\/shared\/browser-skill\.ts';/);
-  assert.match(src, /writeSkill\(BROWSER_SKILL_NAME, BROWSER_SKILL\)/);
+  assert.match(src, /\[BROWSER_SKILL_NAME, BROWSER_SKILL\]/); // #724: written through genericSkillsFor
   assert.equal(BROWSER_SKILL_NAME, 'orchestra-browser');
   // already-installed worktrees only reinstall when the HOOKS_VERSION digest moves: the skill text must be IN it
   const hv = src.slice(src.indexOf('const HOOKS_VERSION'), src.indexOf(".digest('hex')"));

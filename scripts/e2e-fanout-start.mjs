@@ -91,7 +91,7 @@ const mutants = [
   ['brief: its own interface is missing', IB, "own ? `Interface you PROVIDE (frozen, v${own.version}):\\n${renderInterfaceEntries(own.entries)}`", "own ? ''"],
   ['brief: the run\'s decisions are missing', IB, "    renderDecisions(state),\n", ""],
   ['brief: the switches are missing', IB, "    renderSwitchesLine(state),\n", ""],
-  ['brief: the rules are missing', IB, "    IMPLEMENTER_RULES,\n", ""],
+  ['brief: the rules are missing', IB, "    loop ? IMPLEMENTER_RULES_LOOP : IMPLEMENTER_RULES,\n", ""],
   ['brief: the branch base is missing', IB, "`Branch base: origin/${state.target}${state.repo ? ` of ${state.repo}` : ''}.`", "''"],
   ['brief: the spec is missing', IB, "t.spec ? `Spec: ${t.spec}` : 'Spec: none registered.',", "''"],
   ['brief: the rules (now the implementer role file, #590) let the agent change an interface', 'src/shared/fanout-implementer-skill.ts', "you never change an interface yourself", "you may change an interface yourself"],

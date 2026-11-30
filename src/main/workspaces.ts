@@ -60,10 +60,12 @@ import { VERIFIED_FANOUT_SKILL, VERIFIED_FANOUT_SKILL_TEMPLATE } from '../shared
 import { DEFAULT_SWITCHES, switchesForRun, switchesStamp } from '../shared/fanout-state.ts';
 import { handSpawnRefusalFor } from '../shared/fanout-start.ts';
 import { VERIFIED_FANOUT_FILES, VERIFIED_FANOUT_V2_REFERENCES } from '../shared/verified-fanout-files.ts';
-import { installVerifiedFanoutSkill } from './verified-fanout-install.ts';
+import { installVerifiedFanoutSkill, removeVerifiedFanoutSkill } from './verified-fanout-install.ts';
 import { installFanoutRoleFiles } from './verified-fanout-install.ts';
+import { isLoopRun } from '../shared/fanout-member.ts';
 import { FANOUT_REVIEWER_SKILL_TEMPLATE } from '../shared/fanout-reviewer-skill.ts';
 import { FANOUT_IMPLEMENTER_SKILL_TEMPLATE } from '../shared/fanout-implementer-skill.ts';
+import { FANOUT_LOOP_IMPLEMENTER_TEMPLATE, FANOUT_LOOP_REVIEWER_TEMPLATE } from '../shared/fanout-loop-roles.ts';
 import { blocHtmlInstructionScript } from '../shared/bloc-html-instruction.ts';
 import { DEFAULT_BUS_SWITCHES, busSwitchNotice, busSwitchNoticeDecision, mechanismFromWire, serializeSwitches } from '../shared/bus-switches.ts';
 import { anyChildLive } from '../shared/refreeze-liveness.ts';
@@ -4550,6 +4552,8 @@ const HOOKS_VERSION = createHash('sha256')
       VERIFIED_FANOUT_SKILL_TEMPLATE, // #554: the per-switch variants (an edit to an off-only block must force the reinstall too)
       FANOUT_REVIEWER_SKILL_TEMPLATE, // #590: the role files (seatRecords=on) — an edit must force the reinstall too
       FANOUT_IMPLEMENTER_SKILL_TEMPLATE,
+      FANOUT_LOOP_IMPLEMENTER_TEMPLATE, // #724: the loop's role texts — an edit forces the reinstall too
+      FANOUT_LOOP_REVIEWER_TEMPLATE,
       JSON.stringify(VERIFIED_FANOUT_FILES),
       JSON.stringify(VERIFIED_FANOUT_V2_REFERENCES),
       HOOK_ACTIVITY_SUBMIT_CMD,
@@ -4842,6 +4846,13 @@ function getLiveSwitchesAllOff() {
   return { ...DEFAULT_BUS_SWITCHES };
 }
 
+/** #724 — the generic capability skills a worktree gets: all of them, except for a member of a run the loop leads — it never gets one whose text teaches a raw `orchestra send` (the host refuses it); those are evicted. Content-driven, pinned by test. */
+export function genericSkillsFor(loopRun: boolean): { write: Array<[string, string]>; evict: string[] } {
+  const all: Array<[string, string]> = [['orchestra-spawn', SPAWN_SKILL], ['orchestra-comms', COMMS_SKILL], ['orchestra-workspace-admin', WORKSPACE_ADMIN_SKILL], ['orchestra-rename', RENAME_SKILL], ['orchestra-status', STATUS_SKILL], [BROWSER_SKILL_NAME, BROWSER_SKILL]];
+  const teachesSend = (body: string): boolean => /orchestra send\b/.test(body);
+  return loopRun ? { write: all.filter(([, b]) => !teachesSend(b)), evict: all.filter(([, b]) => teachesSend(b)).map(([n]) => n) } : { write: all, evict: [] };
+}
+
 export async function installOrchestraHooks(
   worktreePath: string,
 ): Promise<void> {
@@ -4863,7 +4874,8 @@ export async function installOrchestraHooks(
     const stamp = path.join(dir, '.hooks-version');
     // #554 (ledger D2): the verified-fanout skill is rendered from the switches frozen on the run's fanout state; the stamp carries a non-default set so a flip re-renders once.
     const fanoutSwitches = roleWs ? switchesForRun(orchestraHome(), resolveWaveRunId(roleWs)) : { ...DEFAULT_SWITCHES };
-    const stampValue = switchesStamp(HOOKS_VERSION, fanoutSwitches);
+    const loopRun = roleWs ? isLoopRun(resolveWaveRunId(roleWs), (id) => store.getWorkspace(id)) : false; // #724: a run the loop leads gets the loop's role texts
+    const stampValue = switchesStamp(HOOKS_VERSION, fanoutSwitches) + (loopRun ? '+loop' : '');
     if (existsSync(stamp)) {
       try {
         if ((await readFile(stamp, 'utf8')).trim() === stampValue) return;
@@ -4944,18 +4956,15 @@ export async function installOrchestraHooks(
       ),
     );
 
+    // #724: a member of a run the loop leads gets NO skill that teaches `orchestra send` (it is refused for it) — those are evicted; the bundled verified-fanout skill is the coordinator's, not its.
+    const generic = genericSkillsFor(loopRun);
     await Promise.all([
-      writeSkill('orchestra-spawn', SPAWN_SKILL),
-      writeSkill('orchestra-comms', COMMS_SKILL),
-      writeSkill('orchestra-workspace-admin', WORKSPACE_ADMIN_SKILL),
-      writeSkill('orchestra-rename', RENAME_SKILL),
-      writeSkill('orchestra-status', STATUS_SKILL),
-      // #399: how to drive the Browser pane with `orchestra browser` (the in-process mcp__browser__* tools are gone)
-      writeSkill(BROWSER_SKILL_NAME, BROWSER_SKILL),
+      ...generic.write.map(([name, body]) => writeSkill(name, body)), // #399: the Browser pane skill is one of them (the in-process mcp__browser__* tools are gone)
+      ...generic.evict.map((name) => rm(path.join(skillsDir, name), { recursive: true, force: true }).catch(() => undefined)),
       // #470: the bundled verified-fanout v2 + v1's references/ (D8); never overwrites a repo's own unmarked copy; a personal-level copy shadows it (docs/codebase-map/build-release.md)
-      installVerifiedFanoutSkill(skillsDir, (e) => log.warn(`verified-fanout skill install skipped for ${worktreePath}`, e), fanoutSwitches),
+      loopRun ? removeVerifiedFanoutSkill(skillsDir) : installVerifiedFanoutSkill(skillsDir, (e) => log.warn(`verified-fanout skill install skipped for ${worktreePath}`, e), fanoutSwitches),
       // #590: seatRecords=on ⇒ the reviewer's and the implementer's rules in `.orchestra/roles/` (ours, whatever skill the repo has); off ⇒ none
-      installFanoutRoleFiles(worktreePath, (e) => log.warn(`fanout role files install skipped for ${worktreePath}`, e), fanoutSwitches),
+      installFanoutRoleFiles(worktreePath, (e) => log.warn(`fanout role files install skipped for ${worktreePath}`, e), fanoutSwitches, loopRun),
     ]);
 
     const settingsDir = path.join(worktreePath, '.claude');

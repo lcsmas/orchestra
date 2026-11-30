@@ -37,5 +37,12 @@ export function wakeRosterEntry(ws: Workspace): WakeableReader {
     fleetMember: !!coordinatorOf(ws, (id) => store.getWorkspace(id)),
     sleeping: !sdkSessionLive(ws.id),
     coordinator: coordinates(ws),
+    ...fanoutMemberSender(ws),
   };
+}
+
+/** #724 — a member of a fanout run is woken by its loop only: the loop (the member's direct coordinator, a no-agent workspace) is the one sender that counts. */
+function fanoutMemberSender(ws: Workspace): { onlySender?: string } {
+  const c = coordinatorOf(ws, (id) => store.getWorkspace(id));
+  return c && c.noAgent === true ? { onlySender: c.id } : {};
 }

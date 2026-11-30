@@ -23,7 +23,7 @@ const oneLineOf = (max: number) => z.string().trim().min(1).max(max).regex(PRINT
 export const PlanTicketSchema = z.strictObject({
   id: TicketIdSchema.describe('the ticket id, exactly as listed above'),
   title: oneLineOf(PLAN_TITLE_MAX).describe('a label, one line'),
-  spec: oneLineOf(PLAN_SPEC_MAX).describe('where the ticket text is (file, URL, ledger section)'),
+  spec: oneLineOf(PLAN_SPEC_MAX).describe('where the ticket text is (file, URL, section)'),
   specText: z.string().min(1).max(SPEC_TEXT_MAX).regex(PRINTABLE_TEXT, { message: 'must be printable text' }).refine((s) => s.trim().length > 0, { message: 'must not be blank' }).describe("the ticket's FULL description, verbatim"),
   dependsOn: z.array(TicketIdSchema).max(200).describe('the tickets it depends on, as the tickets declare ([] = none)'),
 });

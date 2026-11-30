@@ -12,6 +12,7 @@ import { renderRunChoices } from './fanout-brief-common.ts';
 import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type EventOrDup } from './fanout-loop-events.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
 import { idleDecision, idleEvent, idleNote, idleNow, owedAgent } from './fanout-loop-idle.ts';
+import { renderNominateOrder } from './fanout-nominate.ts';
 import { hostPauseGate } from './fanout-loop-pause.ts';
 import { ownerCriteriaOf } from './fanout-contracts.ts';
 import { openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
@@ -137,7 +138,7 @@ export function renderConnectAsk(i: { ticket: string; upstream: string; branch: 
   return [
     `CONNECT ${i.upstream} ${i.head}`,
     `${i.ticket}: your upstream ${i.upstream}${i.branch ? ` (branch ${i.branch})` : ''} was approved at ${i.head}. Connect once: merge it into your branch with a MERGE COMMIT (git merge --no-ff ${i.head} — never rebase, never squash),`,
-    'rebuild on its real names, push, then send a status. Keep going on your own ticket meanwhile; do not wait for anything else.',
+    `rebuild on its real names, push, then run \`orchestra fanout status ${i.ticket} connected "<new head sha>"\`. Keep going on your own ticket meanwhile; do not wait for anything else.`,
     ...(i.choices ? ['', '## Choices of the run', i.choices] : []),
   ].join('\n');
 }
@@ -353,7 +354,8 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
     if (!t.branch) return;
     let head = t.head;
     let read = false; // a signalled ticket whose head git showed: its signal is spent when this iteration ends
-    if (ctx.signals.has(id) || s.loop.signalled[id]) { const h = await deps.git.head(t.branch); if (h) { head = h; read = true; } }
+    const nom = s.loop.nominated?.[id]; // #724: `fanout nominate` wrote its record: a signal whether or not its ping reached the mail
+    if (ctx.signals.has(id) || s.loop.signalled[id] || (nom && (!t.head || !loopSameSha(nom.head, t.head)))) { const h = await deps.git.head(t.branch); if (h) { head = h; read = true; } }
     const spend = (): void => { if (read) ctx.update((x) => { const { [id]: _g, ...rest } = x.loop.signalled; return { ...x, loop: { ...x.loop, signalled: rest } }; }); };
     if (!head) return;
     const builtOn = { ...t.builtOn };
@@ -414,6 +416,36 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
     if (headChanged) ctx.did(`${id} ${written === 'nominated' ? 'nominated' : 'has a head'} at ${head.slice(0, 12)}`, { kind: written === 'nominated' ? 'nominate' : 'head', ticket: id, reason: written === 'nominated' ? 'nominated' : 'new-head', head: head12(head), status: written });
     if (connected) ctx.did(`${id} is connected to ${Object.keys(s.loop.asked[id] ?? {}).filter((u) => builtOn[u]).join(', ')}`, { kind: 'head', ticket: id, reason: 'connected', head: head12(head), upstream: Object.keys(s.loop.asked[id] ?? {}).filter((u) => builtOn[u]).join(',') });
     if (spent715) { ctx.update((x) => { const { [id]: _o, ...orders } = x.loop.orders; return { ...x, loop: { ...x.loop, orders } }; }); ctx.did(`${id}: the new head holds the merged upstream — built-on recorded, the verdict is read again on it`, { kind: 'head', ticket: id, reason: 'upstream-rebase-seen', head: head12(head) }); }
+  });
+}
+
+/** #724 — an IDLE implementer that pushed a head and never nominated it gets ONE addressed order to nominate now (an agent that waits for a CONNECT believes nomination waits for it). Bounded by the idle rule: woken once, replaced at the next idle reading.
+ *  Not for a ticket the connect / correction / delivery rules already own: a PR is open, a CONNECT was asked, or its head is recorded. */
+export async function stepNominateOrders(ctx: LoopCtx): Promise<void> {
+  const { deps } = ctx;
+  for (const id of activeTickets(ctx.st())) await ctx.guard(`${id} nominate-order`, async () => {
+    const s = ctx.st();
+    const t = s.tickets[id];
+    const ws = t.implementer;
+    if (!ws || !t.branch || t.pr || t.status !== 'started' || !deps.fleet.live(ws)) return;
+    if (Object.keys(s.loop.asked[id] ?? {}).length || ctx.signals.has(id) || s.loop.signalled[id]) return;
+    const head = await deps.git.head(t.branch);
+    const base = await deps.git.head(s.target);
+    if (!head || !base || (await deps.git.isMerged(head, base))) return; // nothing pushed beyond the target
+    if (t.head && loopSameSha(t.head, head)) return; // the loop already holds this head
+    if (s.loop.nominated?.[id] && loopSameSha(s.loop.nominated[id].head, head)) return;
+    const upstreams = t.dependsOn.filter((u) => !ticketMerged(s, u));
+    const key = `nom:${id}:${head}:${ws}`;
+    if (!s.loop.idle[key]) { // the ORDER: first reading of this implementer idle with a head it never nominated — one addressed message that names the action (an agent waiting for a CONNECT believes nomination waits for it)
+      const idle = idleNow(ctx, ws);
+      if (idle === null) return; // running, or something is queued for it: no order yet
+      await deps.fleet.wake(ws, renderNominateOrder({ ticket: id, head, upstreams }));
+      ctx.update((x) => withLoop(x, { ...x.loop, idle: { ...x.loop.idle, [key]: { wokenAt: deps.now() } } }));
+      ctx.did(`${id}: ordered ${ws} to nominate ${head.slice(0, 12)} (idle ${Math.round(idle / 60_000)} min; pushed, nothing nominated)`, { kind: 'order', order: 'nominate', ticket: id, actor: ws, head: head12(head), reason: 'nomination-owed', n: 1, idleMin: Math.round(idle / 60_000) });
+      return;
+    }
+    // ordered once and idle again with nothing nominated: the idle rule's last step — replaced (the order is never sent twice)
+    await owedAgent(ctx, { key, ws, ticket: id, role: 'implementer', head, what: `a nomination of ${head.slice(0, 12)}`, wake: async () => undefined, replace: async () => { await releaseImplementer(ctx, id, 'idle'); } });
   });
 }
 
@@ -553,14 +585,14 @@ export function renderSyncOrder(i: { ticket: string; target: string; pr: number;
       `SYNC ${i.target}`,
       `${i.ticket}: PR #${i.pr} cannot merge — ${i.detail.split(' — ')[0]}; the verdict on your head is void.`,
       `Merge ${i.target} (it holds the upstream's merge) into your branch with a MERGE COMMIT (git fetch origin && git merge --no-ff origin/${i.target} — never rebase, never squash), resolve the conflicts, run the checks, push,`,
-      'then send a status with the new head sha. Do not run `fanout state set` (the loop records what you were built on) and do not wait for anything else.',
+      `then run \`orchestra fanout status ${i.ticket} synced "<new head sha>"\`. Do not run \`fanout state set\` (the loop records what you were built on) and do not wait for anything else.`,
     ].join('\n');
   }
   return [
     conflict ? `SYNC ${i.target}` : `FIX ${i.reason}`,
     `${i.ticket}: the forge refuses to merge PR #${i.pr}: ${i.reason}${i.detail ? ` — ${i.detail}` : ''}.`,
     `${conflict ? 'Merge' : 'Fix what it names; if it is about the base, merge'} ${i.target} into your branch with a MERGE COMMIT (git fetch origin && git merge --no-ff origin/${i.target} — never rebase, never squash), resolve the conflicts, run the checks, push,`,
-    'then send a status with the new head sha. Do not wait for anything else.',
+    `then run \`orchestra fanout status ${i.ticket} synced "<new head sha>"\`. Do not wait for anything else.`,
   ].join('\n');
 }
 /** #628 — a delivery refusal the loop has no rule for goes to the ticket's implementer with the raw reason (`merge-conflict` = the SYNC order). Orders are spaced by `orderWaitMs`; 2 orders with the head unchanged replace the implementer
@@ -703,7 +735,7 @@ export async function stepEnd(ctx: LoopCtx): Promise<void> {
 }
 
 const LOOP_STEP_FNS: Record<LoopStep, (ctx: LoopCtx) => Promise<void>> = {
-  reconcile: stepReconcile, plan: stepPlan, start: stepStart, mail: stepMail, nominations: stepNominations, open: stepOpen, review: stepReview,
+  reconcile: stepReconcile, plan: stepPlan, start: stepStart, mail: stepMail, nominations: async (c) => { await stepNominations(c); await stepNominateOrders(c); }, open: stepOpen, review: stepReview,
   approvals: stepApprovals, connect: stepConnect, ci: stepCi, corrections: stepCorrections, deliver: stepDeliver, end: stepEnd,
 };
 
@@ -804,14 +836,22 @@ function orderOwed(s: LoopState, id: string): { reason: string; n: number; repla
   return o && t.head && loopSameSha(o.head, t.head) ? { reason: o.reason, n: o.n, replacing: !!o.replacing } : null;
 }
 
+/** #724 — has the upstream a recorded approve on its current head? (the CONNECT of its dependents is due only then) */
+const upstreamApproved = (s: LoopState, up: string): boolean => { const u = s.tickets[up]; if (!u?.head) return false; const r = recordedVerdictOf(s, up, u.head, u.tree); return r.ok && r.recorded.verdict === 'approve'; };
 /** #701 — whose move it is for ticket `id`, read from the state and the fleet. */
 export function turnOf(s: LoopState, id: string, live: (ws: string) => boolean): string {
   const t = s.tickets[id];
   if (!t.implementer || !live(t.implementer)) return 'the loop (an implementer is to be started)';
-  if (!t.head) return `the implementer ${t.implementer}`;
+  if (!t.head) {
+    if (s.loop.nominated?.[id]) return 'the loop (reads the nominated head)'; // #724: `fanout nominate` ran, the head is not read yet
+    return Object.entries(s.loop.idle).some(([k, v]) => k.startsWith(`nom:${id}:`) && v.wokenAt) ? `the implementer ${t.implementer} (owes a nomination — order sent)` : `the implementer ${t.implementer}`;
+  }
   if (!t.pr) {
     const up = t.dependsOn.filter((u) => !ticketMerged(s, u));
-    return t.status === 'nominated' || t.status === 'gated' ? 'the loop (opens the PR)' : up.length ? `the upstream ${up.join(', ')} (this ticket connects to it once approved)` : 'the implementer (nomination)';
+    if (t.status === 'nominated' || t.status === 'gated') return 'the loop (opens the PR)';
+    if (!up.length) return 'the implementer (nomination)';
+    const unreviewed = up.filter((u) => !upstreamApproved(s, u));
+    return unreviewed.length ? `waits for CONNECT from ${unreviewed.join(', ')} (not reviewed yet)` : `the implementer ${t.implementer} (CONNECT from ${up.join(', ')} is due — upstream approved)`; // #724: the real turn — nothing is owed to an agent whose upstream has no approved head
   }
   const rv = t.review?.reviewer?.id;
   const last = reviewOn(t, t.head, t.tree);

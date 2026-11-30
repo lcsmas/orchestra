@@ -19,6 +19,7 @@ const productionDeps: AcceptanceHostDeps = {
   get home() { return orchestraHome(); },
   now: () => new Date().toISOString(),
   isWorkspace: (id) => !!store.getWorkspace(id),
+  isLoopRun: (run) => store.getWorkspace(run)?.noAgent === true, // #724
   repoPath: ({ from, repo, implementer, run }) => {
     const byRemote = repo ? store.repos.find((r) => (r.remoteUrl ?? '').replace(/\.git$/, '').toLowerCase().endsWith(`/${repo.toLowerCase()}`) || (r.remoteUrl ?? '').toLowerCase().endsWith(`:${repo.toLowerCase()}`))?.path : undefined;
     return [implementer, from, run].map((id) => (id ? store.getWorkspace(id)?.repoPath : undefined)).find(Boolean) ?? byRemote;

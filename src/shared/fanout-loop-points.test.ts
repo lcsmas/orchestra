@@ -84,7 +84,7 @@ test('#708 rank 4: no order of the loop ever demands "the sentence as written" â
   await stepOpenPoints(w.ctx);
   w.clock.ms = 16 * MIN; await stepOpenPoints(w.ctx);
   assert.equal(w.woken.length, 2);
-  for (const m of w.woken) { assert.doesNotMatch(m.text, /as written|STRICT/i); assert.match(m.text, /Address it in code on your branch, push, then send a status/); }
+  for (const m of w.woken) { assert.doesNotMatch(m.text, /as written|STRICT/i); assert.match(m.text, /Address it in code on your branch, push, then run `orchestra fanout status A1 pushed/); }
 });
 
 test('a new head the reviewer has not read: wait (no order); read and APPROVED without addressing it: a new order; at the cap the fixed rule decides; changes-requested: wait for the corrections', async () => {

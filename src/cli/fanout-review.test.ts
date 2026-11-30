@@ -189,7 +189,7 @@ test('--print: renders without spawning or writing; two renders of the same stat
   assert.ok(out.includes('seatRecords=on') && out.includes('minorPolicy=demonstrated'), 'the switches');
   assert.ok(out.includes(SWITCH_SENTENCES['minorPolicy=demonstrated']), 'the demonstration rule of #572 under minorPolicy=demonstrated');
   assert.ok(out.includes(REVIEWER_RULES), 'the reviewer\'s rules');
-  assert.ok(out.includes('## How to end') && out.includes('worker_done --to r1'), 'how to end');
+  assert.ok(out.includes('## How to end') && out.includes('fanout status T1 done --run r1') && out.includes('your worker_done to r1'), 'how to end');
   assert.match(out, /kind: spawn {2}hash: [0-9a-f]{64}/);
 });
 

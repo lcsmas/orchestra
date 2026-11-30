@@ -148,6 +148,7 @@ export function describe(e: LoopEvent): string {
     case 'mail': return `${str(e.reason)} from ${str(e.from)}`;
     case 'answer': return `answered ${str(e.actor)}'s question (${str(e.rule)})`;
     case 'choice': return `choice ${e.n ? `#${str(e.n)} ` : ''}recorded (${str(e.reason)})${who}`;
+    case 'refusal': return `REFUSED [${str(e.reason)}] ${str(e.type)} from ${str(e.actor)} to ${str(e.to)}`; // #724: a raw send of a fanout member
     case 'ci-rerun': return `${str(e.reason)} ${list(e.checks).join(',')}`.trim();
     case 'flaky': return `flaky ${list(e.checks).join(',') || str(e.check)}`;
     case 'start-check': return `${str(e.reason)}`;
