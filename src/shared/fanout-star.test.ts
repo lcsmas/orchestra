@@ -45,10 +45,11 @@ test('#724 dummy scenario: push, idle, upstream not reviewed → ONE nominate or
   assert.deepEqual([orders[0].ticket, orders[0].reason], ['T2', 'nomination-owed']);
 });
 
-test('#724 the order is bounded like the others: an agent that ignores it is woken ONCE, then replaced; the fresh one nominates', async () => {
+test('#724 the order is bounded like the others: an agent that ignores it is re-ordered ONCE (#731), then replaced; the fresh one nominates', async () => {
   const r = await go('nominate-order-ignored');
   assert.equal(r.result.exit, 0, JSON.stringify(r.result.report.parked));
-  assert.equal(count(r.world.events, 'nominate-order', 'T2'), 1, 'exactly one order to the first agent');
+  assert.equal(count(r.world.events, 'nominate-order', 'T2'), 2, 'the order and the ONE explicit re-order to the first agent (the successor nominates on its own)');
+  assert.equal(count(r.world.events, 'reorder-read', 'T2'), 1, 'one re-order, never a second');
   assert.equal(count(r.world.events, 'impl-replaced', 'T2'), 1);
   assert.equal(count(r.world.events, 'nominate', 'T2'), 1, 'the successor nominated');
 });
