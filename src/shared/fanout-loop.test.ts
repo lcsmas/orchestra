@@ -1313,3 +1313,10 @@ test('#715: a PR closed AGAIN after the loop reopened it is a person\'s decision
   assert.deepEqual(r.result.report.parked.map((p) => p.ticket), ['T2']);
   assert.match(String(r.result.report.parked[0].reason), /a person must reopen it/);
 });
+
+test('#723 --no-tree-check: a plan applied without a base tree SAYS so — in the log line and the `plan` journal event (treeCheck: off); without the option the line is what it was', async () => {
+  const off = await runDummyLoop({ home: tmp(), scenario: load('rts7'), options: { stallMs: 30 * 60_000, noTreeCheck: true } });
+  assert.ok(off.log.some((l) => /plan applied: .*— tree checks NOT run \(--no-tree-check\)/.test(l)), off.log.slice(0, 6).join('\n'));
+  const on = await runDummyLoop({ home: tmp(), scenario: load('rts7'), options: { stallMs: 30 * 60_000 } });
+  assert.ok(on.log.some((l) => /plan applied: /.test(l)) && !on.log.some((l) => /tree checks NOT run/.test(l)));
+});

@@ -9,7 +9,7 @@ import { homeOf, parseArgs, type FanoutDeps, type RunResult } from './fanout-sta
 import type { Host } from '../shared/fanout-loop-live-fleet.ts';
 import { runLive } from './fanout-run-live.ts';
 
-export const RUN_USAGE = `usage: orchestra fanout run [--run <id>] [--tickets a,b,c | --plan <plan.json>] [--scenario <scenario.json>] [--start-check] [--minor-policy <legacy|refuse|spec|demonstrated>]
+export const RUN_USAGE = `usage: orchestra fanout run [--run <id>] [--tickets a,b,c | --plan <plan.json>] [--scenario <scenario.json>] [--no-tree-check] [--start-check] [--minor-policy <legacy|refuse|spec|demonstrated>]
   With --tickets and no --plan, the plan agent is spawned (the shipped \`fanout plan\`, #625) and its accepted plan awaited before anything starts.
   Leads the vague from its plan to its closing report: starts EVERY implementer at once on the frozen interfaces, reads the run's mail (the only reader), connects a dependent to its upstream when the upstream's reviewer
   approved it, opens the pull requests, wakes the reviewers, and merges — recorded approval on the head + green CI on the head + upstreams merged, in READINESS order — until every ticket is merged or parked.
@@ -27,19 +27,20 @@ const runReportText = (r: { merged: string[]; parked: Array<{ ticket: string; ca
 export async function runFanoutRun(args: string[], deps: FanoutDeps, host?: Host): Promise<RunResult> {
   try {
     if (args.includes('--help') || args.includes('-h')) return { code: 0, stdout: `${RUN_USAGE}\n`, stderr: '' };
-    const p = parseArgs(args, ['--run', '--tickets', '--plan', '--scenario', '--minor-policy'], ['--start-check']);
+    const p = parseArgs(args, ['--run', '--tickets', '--plan', '--scenario', '--minor-policy'], ['--start-check', '--no-tree-check']);
     if (p.pos.length) throw new FanoutStateError(`unexpected argument ${p.pos[0]} (fanout run takes only flags; orchestra fanout run --help)`);
     if (p.vals['--tickets'] !== undefined && p.vals['--plan'] !== undefined) throw new SeatRefusal('run-plan-ambiguous', 'pass --tickets OR --plan, not both');
     const minor = p.vals['--minor-policy'] ?? 'demonstrated';
     if (!['legacy', 'refuse', 'spec', 'demonstrated'].includes(minor)) throw new SeatRefusal('run-minor-policy', `--minor-policy must be legacy|refuse|spec|demonstrated (got ${JSON.stringify(minor)})`);
     let plan: Plan | null = null;
     if (p.vals['--plan'] !== undefined) {
+      if (!p.bools.has('--no-tree-check')) throw new SeatRefusal('plan-tree-missing', `${p.vals['--plan']}: a plan file has no base tree to check its paths against — pass --no-tree-check to go without on purpose (said in the log and the journal), or use --tickets (the plan agent reads the target repository and its plan is checked against it)`);
       let parsed: unknown;
       try { parsed = JSON.parse(fs.readFileSync(p.vals['--plan'], 'utf8')); } catch (e) { throw new SeatRefusal('run-plan-bad-json', `${p.vals['--plan']}: ${e instanceof Error ? e.message : String(e)}`); }
       try { plan = parsePlan(parsed); } catch (e) { if (e instanceof PlanError) throw new SeatRefusal('run-plan-invalid', `${p.vals['--plan']} is not a plan (#723: interfaces are objects, the strict schema):\n${e.reasons.map((r) => `[${r.code}] ${r.detail}`).join('\n')}`); throw e; } // the SHAPE pass of the plan check (the meaning that needs no tree runs when the plan is applied); the text form of an interface is no plan any more
     }
     const tickets = p.vals['--tickets'] ? p.vals['--tickets'].split(',').map((x) => x.trim()).filter(Boolean) : null;
-    const options: Partial<LoopOptions> = { minorPolicy: minor as LoopOptions['minorPolicy'], startCheck: p.bools.has('--start-check'), ...(plan ? { plan } : {}), ...(tickets ? { tickets } : {}) };
+    const options: Partial<LoopOptions> = { minorPolicy: minor as LoopOptions['minorPolicy'], startCheck: p.bools.has('--start-check'), ...(plan ? { plan } : {}), ...(tickets ? { tickets } : {}), ...(p.bools.has('--no-tree-check') ? { noTreeCheck: true } : {}) };
 
     if (p.vals['--scenario'] === undefined) { // #614: the loop on the LIVE ports, as the run's coordinator (a no-agent workspace, #612) — every effect through a shipped verb or the host
       if (!host) throw new FanoutStateError('[run-live-ports] the host route is not reachable from here (fanout run needs the running app)');

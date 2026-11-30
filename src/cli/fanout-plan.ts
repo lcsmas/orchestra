@@ -11,7 +11,7 @@ import { PLAN_CORRECTION_ROUNDS, acceptedNormalised, normalisedText, submitPlan,
 import { PLAN_REPO, renderPlanBrief } from '../shared/fanout-plan-brief.ts';
 import { homeOf, parseArgs, runOf, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
-export const PLAN_USAGE = `usage: orchestra fanout plan --tickets <id,id,…> [--run <id>] [--repo <owner/name>] [--also-repos <owner/name,…>] [--print] [--timeout <min>]
+export const PLAN_USAGE = `usage: orchestra fanout plan --tickets <id,id,…> [--run <id>] [--repo <owner/name>] [--also-repos <owner/name,…>] [--no-tree-check] [--print] [--timeout <min>]
        orchestra fanout plan submit <file|-> --run <id>
   A fresh run needs no \`state init\` (#626): the state is created with the switches \`fanout run\` uses (seatRecords=on, minorPolicy=demonstrated, verifier=off; --repo <owner/name> optional, the target = origin/HEAD, else the GitHub default branch).
   seatRecords=on, coordinator only: spawns ONE single-use agent (explo-plan-<run8>, explorer role) whose brief is rendered by code from the ticket ids (no flag takes text), and returns when its plan is accepted:
@@ -20,7 +20,8 @@ export const PLAN_USAGE = `usage: orchestra fanout plan --tickets <id,id,…> [-
   Refused (exit 2, [name] …): [plan-bad-json] · [plan-bad-shape] · [plan-free-text] · [plan-spec-text-missing] · [plan-spec-text-short] · [plan-ticket-missing] · [plan-ticket-unknown] · [plan-duplicate-ticket] · [plan-bad-dependency] · [plan-cycle] · [plan-interface-missing] · [plan-interface-bad-name] · [plan-interface-duplicate-name] · [plan-interface-no-kind] · [plan-interface-no-shape] · [plan-interface-no-where] · [plan-where-missing] · [plan-where-exists] · [plan-where-no-dir] · [plan-where-conflict] · [plan-contract-empty] · [plan-contract-no-trigger] · [plan-contract-no-emitters] · [plan-contract-no-read] · [plan-contract-unknown-ticket] · [plan-contract-self] · [plan-contract-duplicate] · [plan-contract-consumer-upstream] · [plan-contract-emitter-missing] · [plan-contract-emitter-line] · [plan-contract-missing] · [plan-no-shared-bad]
   — a refusal lists only what is still wrong (shape errors first, then meaning; each with its JSON path, the rule and the value received) and gives the agent another submission, up to ${PLAN_CORRECTION_ROUNDS} correction rounds; a refusal after the last is [plan-refused-final] (it was [plan-refused-twice]): loopPlan is NOT set, the verb exits 2, the run does not start.
   The only value still read tolerantly is a ticket id written in another case (\`nmc-6145\` for \`NMC-6145\`): the canonical form is recorded, said in the run's log and journaled as a \`plan\` event. The accepted plan's \`plan-accepted\` event records the base commit(s) the paths were checked against.
-  Other refusals: [plan-bad-repo] · [plan-checkout-failed] · [plan-caller] · [plan-not-requested] · [plan-closed] · [plan-tickets-changed] · [plan-agent-dead] · [plan-after-spawn] · [plan-after-decision] · [plan-bad-ticket-id] · [plan-apply-failed] · [seat-records-off]. After an accepted plan \`state set --run-decision\` is refused [decision-after-plan].`;
+  A plan is checked against a base tree: the host checks out the target repository (the run's repo / --repo / --also-repos) before the agent is spawned; with none, the verb is refused [plan-tree-missing] — unless you go without on purpose, \`--no-tree-check\` (said in the verb's output, the journal \`plan-tree-unchecked\` event and the accepted answer).
+  Other refusals: [plan-tree-missing] · [plan-bad-repo] · [plan-checkout-failed] · [plan-caller] · [plan-not-requested] · [plan-closed] · [plan-tickets-changed] · [plan-agent-dead] · [plan-after-spawn] · [plan-after-decision] · [plan-bad-ticket-id] · [plan-apply-failed] · [seat-records-off]. After an accepted plan \`state set --run-decision\` is refused [decision-after-plan].`;
 
 export interface PlanLoopOpts {
   /** Real-time pacing (tests hand a fake clock). */
@@ -44,7 +45,7 @@ export async function runPlan(args: string[], deps: FanoutDeps, host: (body: Rec
   try {
     if (args.includes('--help') || args.includes('-h')) return { code: 0, stdout: `${PLAN_USAGE}\n`, stderr: '' };
     if (args[0] === 'submit') return submit(args.slice(1), deps);
-    const p = parseArgs(args, ['--run', '--tickets', '--timeout', '--repo', '--also-repos'], ['--print']);
+    const p = parseArgs(args, ['--run', '--tickets', '--timeout', '--repo', '--also-repos'], ['--print', '--no-tree-check']);
     if (p.pos.length) throw new FanoutStateError(`unexpected argument ${p.pos[0]} (fanout plan takes --tickets, --run, --repo, --also-repos, --print, --timeout; the plan agent uses \`plan submit\`)`);
     const tickets = [...new Set((p.vals['--tickets'] ?? '').split(',').map((t) => t.trim()).filter(Boolean))];
     if (!tickets.length) throw new FanoutStateError(`--tickets <id,id,…> is required\n${PLAN_USAGE}`);
@@ -79,11 +80,11 @@ export async function runPlan(args: string[], deps: FanoutDeps, host: (body: Rec
     if (!Number.isFinite(timeoutMin) || timeoutMin <= 0) throw new FanoutStateError('--timeout must be a number of minutes > 0');
     const sleep = opts.sleep ?? realSleep, nowMs = opts.nowMs ?? Date.now, pollMs = opts.pollMs ?? 2_000, recheckMs = opts.recheckMs ?? 45_000;
     const ask = async (): Promise<Record<string, unknown>> => {
-      const res = await host({ op: 'plan', run: r.run, from: caller, key: deps.env.ORCHESTRA_SESSION_KEY?.trim() || undefined, tickets, ...(alsoRepos.length ? { repos: alsoRepos } : {}) });
+      const res = await host({ op: 'plan', run: r.run, from: caller, key: deps.env.ORCHESTRA_SESSION_KEY?.trim() || undefined, tickets, ...(alsoRepos.length ? { repos: alsoRepos } : {}), ...(p.bools.has('--no-tree-check') ? { noTreeCheck: true } : {}) });
       return res.ok ? res : failFrom(res);
     };
     const first = await ask();
-    let note = `${preNote}plan agent ${String(first.name)} ${first.action === 'adopt' ? 'already running' : first.action === 'in-flight' ? 'starting' : first.action === 'accepted' ? '(plan already accepted)' : 'spawned'}${first.id ? ` (${String(first.id)})` : ''}\n`;
+    let note = `${preNote}${p.bools.has('--no-tree-check') ? 'tree checks OFF (--no-tree-check): the plan\'s paths and emitter lines are NOT checked against a base tree\n' : ''}plan agent ${String(first.name)} ${first.action === 'adopt' ? 'already running' : first.action === 'in-flight' ? 'starting' : first.action === 'accepted' ? '(plan already accepted)' : 'spawned'}${first.id ? ` (${String(first.id)})` : ''}\n`;
     const start = nowMs();
     let lastAsk = start;
     for (;;) {

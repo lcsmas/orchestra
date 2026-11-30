@@ -35,6 +35,8 @@ export interface LoopOptions {
   target: string;
   repo: string | null;
   startCheck: boolean;
+  /** #723 — `--no-tree-check`: the plan is checked WITHOUT a base tree, on purpose (said in the log and the journal). A plan file (`--plan`) has no tree: it needs this flag. */
+  noTreeCheck?: boolean;
   minorPolicy: 'legacy' | 'refuse' | 'spec' | 'demonstrated';
   pollMs: number;
   /** No progress for this long ⇒ every unfinished ticket is parked (cause `situation`) and the run ends: the loop never waits for a person (decision 11). */
@@ -247,7 +249,7 @@ export async function stepPlan(ctx: LoopCtx): Promise<void> {
   if (!o.plan) throw new LoopRefusal('run-plan-needed', `run ${deps.run} has no complete plan${s.plan ? `: ${planMissing(s).join('; ')}` : ''} — pass --plan <plan.json> (#604's file) or --tickets a,b,c (the plan agent is spawned)`);
   const plan = o.plan;
   updateLoopState(deps.home, deps.run, (cur) => ({ ...withLoop(applyPlan(cur!, plan, deps.now()), cur!.loop) }));
-  ctx.did(`plan applied: ${plan.tickets.map((t) => t.id).join(', ')}`, { kind: 'plan', reason: 'applied', tickets: plan.tickets.map((t) => t.id) });
+  ctx.did(`plan applied: ${plan.tickets.map((t) => t.id).join(', ')}${o.noTreeCheck ? ' — tree checks NOT run (--no-tree-check): its paths were not checked against a base tree' : ''}`, { kind: 'plan', reason: 'applied', tickets: plan.tickets.map((t) => t.id), ...(o.noTreeCheck ? { treeCheck: 'off' } : {}) });
   const after = ctx.st();
   if (planMissing(after).length) throw new LoopRefusal('run-plan-incomplete', `the plan is incomplete: ${planMissing(after).join('; ')}`);
 }

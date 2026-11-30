@@ -1,7 +1,7 @@
 // #609 (vague #601, ledger #613) — the help of the Boucle (`orchestra fanout loop-help`): the verbs #604/#605 ship and the state flags #603 ships, written against the FROZEN NAMES v1.
 // Its own text, like SEAT_USAGE: the main `fanout` usage stays byte-identical. The skill's loop section (verified-fanout-skill.ts, seatRecords=on) names only what is here (loop-skill test).
 export const LOOP_USAGE = `The Boucle (#601, slice 1) — no model leads a vague: \`fanout run\` takes it from its tickets to its closing report. seatRecords=on, verifier=off (the command inits its own run when none exists).
-  orchestra fanout run [--run <id>] [--tickets a,b,c | --plan <plan.json>] [--start-check] [--minor-policy <v>]
+  orchestra fanout run [--run <id>] [--tickets a,b,c | --plan <plan.json> --no-tree-check] [--start-check] [--minor-policy <v>]
         lead the run: plan → start every implementer at once on the frozen names → mail → nominations → open the PR → review → approvals → connect a dependent to its approved upstream → CI → corrections → deliver in readiness order → end.
         Prints the closing report (JSON on stdout, text on stderr): merged · parked (ticket, cause, reason) · the irreversible choices (FIRST, --taken "irreversible: …") · choices the agents took · findings left · flaky checks · re-connects and extra review rounds (#649) · cost per ticket · the pause.
         Exit 0 every ticket merged · 3 the run ended with ≥1 parked ticket · 4 paused (lift it with \`orchestra fanout state set --run <id> --resume-run\`, then run again) · 2 refused ([run-…]) · 1 could not run.

@@ -29,6 +29,8 @@ export interface PlanSidecar {
   attempts: Array<{ at: string; ok: boolean; reasons: PlanReason[]; normalised?: PlanNormalisation[] }>;
   /** #723 — the repositories the plan agent read, each at the commit its checkout was at when the agent was spawned: the base tree the plan's meaning pass reads (`git ls-tree -r --name-only <sha>`), and the shas the `plan-accepted` event records. Absent = no snapshot (the tree checks are not run, and the verb says so). */
   bases?: PlanBase[];
+  /** #723 — `off` = the coordinator asked, by name (`--no-tree-check`), for a plan checked WITHOUT a base tree: said in the journal, in the verb's output and in the accepted answer. Absent + no `bases` = `plan-tree-missing`. */
+  treeCheck?: 'off';
   /** `failed` = a plan that passed the check could not be recorded (`failure` = why): the step ends, the coordinator is told. #723: `refused-final` was `refused-twice` (read as the new name, rewritten with the next write). */
   outcome: 'open' | 'accepted' | 'refused-final' | 'failed';
   failure?: string;
@@ -91,6 +93,7 @@ export function submitPlan(i: { home: string; run: string; text: string; caller:
     if (cur.planRefusal) throw new SeatRefusal(cur.planRefusal.code, `the plan step of run ${run} ended (${cur.planRefusal.at}): ${cur.planRefusal.detail}`); // the state remembers it: deleting the plan record reopens nothing
     if (!sc) throw new SeatRefusal('plan-not-requested', `run ${run} has no plan request (the coordinator asks for one with \`orchestra fanout plan --tickets <id,…>\`)`);
     if (!i.caller || !sc.agent?.id || i.caller !== sc.agent.id) throw new SeatRefusal('plan-caller', `only the plan agent of run ${run}${sc.agent?.id ? ` (${sc.agent.name})` : ' (not recorded yet — retry in a few seconds)'} submits its plan${i.caller ? `, not ${i.caller}` : ' — the host could not vouch this session'}`);
+    if (!sc.bases?.length && sc.treeCheck !== 'off') throw new SeatRefusal('plan-tree-missing', `run ${run} has no base tree to check the plan's paths against (no checkout of the target repository was made) and the coordinator did not ask to go without one (\`fanout plan --no-tree-check\`) — nothing was counted; tell the coordinator`);
     const ctx: PlanCtx = { tickets: sc.tickets, tree: sc.bases?.length ? snapshotTree(sc.bases) : null }; // #723: the base tree at the recorded shas
     const v = validatePlan(i.text, ctx);
     const n = sc.attempts.length + 1;
@@ -190,6 +193,7 @@ export async function dispatchPlan(input: Record<string, unknown>, deps: PlanHos
     let task = '';
     let repo: string | null = null;
     let target = 'master';
+    const noTreeCheck = input.noTreeCheck === true;
     const alsoRepos = Array.isArray(input.repos) ? [...new Set((input.repos as unknown[]).filter((t): t is string => typeof t === 'string').map((t) => t.trim()).filter(Boolean))] : [];
     const badRepo = alsoRepos.find((t) => !PLAN_REPO.test(t));
     if (badRepo !== undefined) return refusal('plan-bad-repo', `${JSON.stringify(badRepo.slice(0, 60))} is not a repository (owner/name): the brief names repositories from validated slugs, never from text`);
@@ -208,7 +212,7 @@ export async function dispatchPlan(input: Record<string, unknown>, deps: PlanHos
       if (d.action === 'refuse') { early = refusal(d.refusal, d.detail); return cur; }
       if (d.action === 'adopt' || d.action === 'in-flight') { adopted = { action: d.action, id: d.action === 'adopt' ? d.id! : null }; return cur; }
       action = d.action;
-      writePlanSidecar(deps.home, run, { version: 1, tickets, agent: { id: null, name, at: now }, spawns: (sc?.spawns ?? 0) + 1, attempts: sc?.attempts ?? [], outcome: 'open' });
+      writePlanSidecar(deps.home, run, { version: 1, tickets, agent: { id: null, name, at: now }, spawns: (sc?.spawns ?? 0) + 1, attempts: sc?.attempts ?? [], outcome: 'open', ...(noTreeCheck ? { treeCheck: 'off' as const } : {}) });
       return cur;
     });
     if (early) return early;
@@ -235,6 +239,8 @@ export async function dispatchPlan(input: Record<string, unknown>, deps: PlanHos
       try { checkouts = await deps.checkouts({ run, repos, target }); } catch (e) { settle(null); return refusal('plan-checkout-failed', `could not check out ${repos.join(', ')} for the plan agent: ${e instanceof Error ? e.message : String(e)}`); }
       bases = checkouts.flatMap((c) => { const sha = c.sha ?? headShaOf(c.path); return sha ? [{ repo: c.repo, path: c.path, sha }] : []; });
     }
+    if (!bases.length && !noTreeCheck) { settle(null); return refusal('plan-tree-missing', `no base tree for the plan of run ${run}: ${repos.length ? `the checkout of ${repos.join(', ')} gave no commit` : 'the run names no target repository (state repo / --repo)'} — the plan's paths cannot be checked. Name the repository (\`fanout plan --repo <owner/name>\`), or go without a tree check on purpose with \`--no-tree-check\``); }
+    if (!bases.length) journalFromVerb(deps.home, run, 'host:plan', { kind: 'plan', reason: 'plan-tree-unchecked', tickets }, now); // asked for by name: the journal says the paths of this plan are NOT checked
     task = renderPlanBrief(tickets, { run, checkouts });
     try {
       const parent = deps.isWorkspace(run) ? run : caller;

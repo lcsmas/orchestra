@@ -51,7 +51,8 @@ function fakeHost(home: string): FakeHost {
   };
   return f;
 }
-const ask = (f: FakeHost, over: Record<string, unknown> = {}) => dispatchPlan({ op: 'plan', run: RUN, from: RUN, key: 'k', tickets: TICKETS, ...over }, f.deps);
+/** #723: a fake host has no checkout, so its plan is asked `noTreeCheck` unless a test says otherwise (the refusal without it is pinned below). */
+const ask = (f: FakeHost, over: Record<string, unknown> = {}) => dispatchPlan({ op: 'plan', run: RUN, from: RUN, key: 'k', tickets: TICKETS, noTreeCheck: true, ...over }, f.deps);
 
 // ── the host op ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -193,7 +194,7 @@ test('host route: op `plan` is dispatched by the /fanoutAcceptance route', async
   const { home } = run(t);
   const f = fakeHost(home);
   const hostDeps: AcceptanceHostDeps = { ...f.deps, post: () => undefined };
-  const r = await dispatchFanoutAcceptance({ op: 'plan', run: RUN, from: RUN, key: 'k', tickets: TICKETS }, hostDeps);
+  const r = await dispatchFanoutAcceptance({ op: 'plan', run: RUN, from: RUN, key: 'k', tickets: TICKETS, noTreeCheck: true }, hostDeps);
   assert.equal(r.ok && r.op, 'plan');
   assert.equal(f.spawns.length, 1);
 });
@@ -492,7 +493,7 @@ function clock(): { nowMs: () => number; sleep: (ms: number) => Promise<void>; t
   let ms = 0, n = 0; let cb: (n: number) => void = () => undefined;
   return { nowMs: () => ms, sleep: async (d) => { ms += d; n++; cb(n); }, ticks: () => n, onTick: (fn) => { cb = fn; } };
 }
-const hostVia = (f: FakeHost) => (body: Record<string, unknown>) => dispatchFanoutAcceptance(body, { ...f.deps, post: () => undefined }) as unknown as Promise<Record<string, unknown>>;
+const hostVia = (f: FakeHost, treeOff = true) => (body: Record<string, unknown>) => dispatchFanoutAcceptance(treeOff && body.op === 'plan' ? { noTreeCheck: true, ...body } : body, { ...f.deps, post: () => undefined }) as unknown as Promise<Record<string, unknown>>;
 
 test('plan --tickets: spawns the agent, waits, returns {"plan":"accepted"} when the agent\'s plan is accepted (exit 0)', async (t) => {
   const { home, d } = run(t);
@@ -733,4 +734,51 @@ test('#626: an unvouched session on a fresh run creates NO state (and asks nothi
   const before = JSON.stringify(load(r2.home));
   await runPlan(['--tickets', 'A,B'], r2.d, async () => ({ ok: false, error: 'x' }), { exec, ...clock(), pollMs: 1 }).catch(() => undefined);
   assert.equal(load(r2.home).switches?.minorPolicy, 'spec', before);
+});
+
+// ── #723: no snapshot is never a silent green ─────────────────────────────────────────────────────────────────────────────────
+test('#723 plan-tree-missing: no checkout and no `--no-tree-check` → the host op is refused BEFORE any spawn, the claim is freed; asked by name, the agent is spawned and the journal says so', async (t) => {
+  const { home } = run(t);
+  const f = fakeHost(home);
+  const r = (await ask(f, { noTreeCheck: undefined })) as { ok: boolean; error?: string };
+  assert.equal(r.ok, false);
+  assert.match(String(r.error), /^\[plan-tree-missing\] no base tree for the plan of run/);
+  assert.equal(f.spawns.length, 0);
+  assert.equal(readPlanSidecar(home, RUN)?.agent ?? null, null, 'the claim is freed');
+  const ok = (await ask(f)) as { ok: boolean };
+  assert.equal(ok.ok, true);
+  assert.equal(readPlanSidecar(home, RUN)!.treeCheck, 'off');
+  const ev = readEvents(eventsFile(home, RUN)).events.filter((e) => e.kind === 'plan' && e.reason === 'plan-tree-unchecked');
+  assert.equal(ev.length, 1);
+});
+
+test('#723 plan-tree-missing: a plan SUBMITTED with no base tree and no `treeCheck: off` is refused by name and NOT counted (a hand-written / old record can never turn the checks off)', async (t) => {
+  const { home } = run(t);
+  const f = fakeHost(home);
+  await ask(f);
+  const sc = readPlanSidecar(home, RUN)!;
+  const { treeCheck: _t, ...bare } = sc;
+  fs.writeFileSync(planSidecarFile(home, RUN), JSON.stringify(bare));
+  const r = await runPlan(['submit', '-', '--run', RUN], { ...depsOf(home, 'plan-ws-1', 'plan-ws-1'), readStdin: () => JSON.stringify(goodPlan()) }, async () => ({ ok: false }));
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /^\[plan-tree-missing\] run .* has no base tree/);
+  assert.equal(readPlanSidecar(home, RUN)!.attempts.length, 0, 'not counted');
+  assert.equal(load(home).loopPlan, undefined);
+});
+
+test('#723 `plan --tickets --no-tree-check`: the flag reaches the host op, the verb says the paths are NOT checked; without it the verb relays [plan-tree-missing] (exit 2)', async (t) => {
+  const { home, d } = run(t);
+  const f = fakeHost(home);
+  const seen: Array<Record<string, unknown>> = [];
+  const spy = (body: Record<string, unknown>) => { seen.push(body); return hostVia(f, false)(body); };
+  const c = clock();
+  c.onTick((n) => { if (n === 3) submitPlan({ home, run: RUN, text: JSON.stringify(goodPlan()), caller: 'plan-ws-1', now: NOW }); });
+  const ok = await runPlan(['--tickets', 'A,B', '--no-tree-check'], d, spy, c);
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.equal(seen.find((b) => b.op === 'plan')!.noTreeCheck, true);
+  assert.match(ok.stderr, /tree checks OFF \(--no-tree-check\)/);
+  const { d: d2 } = run(t);
+  const refused = await runPlan(['--tickets', 'A,B'], d2, hostVia(fakeHost(d2.env.ORCHESTRA_HOME!), false), clock());
+  assert.equal(refused.code, 2);
+  assert.match(refused.stderr, /^\[plan-tree-missing\]/);
 });

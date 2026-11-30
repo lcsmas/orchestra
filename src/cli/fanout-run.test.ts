@@ -77,10 +77,11 @@ test('#723 --plan: a plan file with the old one-line text interface is refused [
   const old = { version: 1, tickets: [{ id: 'A', title: 'a', spec: 's', specText: 'the text of A', dependsOn: [] }, { id: 'B', title: 'b', spec: 's', specText: 'the text of B', dependsOn: ['A'] }], interfaces: { A: '`a.b` — kind: column; shape: string; where: src/a.ts' }, noSharedBehaviour: ['A-B'] };
   fs.writeFileSync(f, JSON.stringify(old));
   const d = deps(DUMMY);
-  const r = await runFanoutRun(['--plan', f], d);
+  assert.match((await runFanoutRun(['--plan', f], d)).stderr, /^\[plan-tree-missing\] .* no base tree/, 'a plan file needs --no-tree-check, said by name');
+  const r = await runFanoutRun(['--plan', f, '--no-tree-check'], d);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /^\[run-plan-invalid\][^]*\[plan-bad-shape\] interfaces\.A: expected array, received string/);
   assert.equal(fs.existsSync(path.join(d.env.ORCHESTRA_HOME!, 'fanout')), false, 'no state was created');
   fs.writeFileSync(f, JSON.stringify({ ...old, interfaces: { A: [{ name: 'a.b', kind: 'column', shape: 'string', where: { path: 'src/a.ts', new: false } }] } }));
-  assert.doesNotMatch((await runFanoutRun(['--plan', f], deps(DUMMY))).stderr, /\[run-plan-invalid\]/, 'the object form is a plan (it goes on to the live-ports step)');
+  assert.doesNotMatch((await runFanoutRun(['--plan', f, '--no-tree-check'], deps(DUMMY))).stderr, /\[run-plan-invalid\]/, 'the object form is a plan (it goes on to the live-ports step)');
 });

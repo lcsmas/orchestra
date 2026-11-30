@@ -158,6 +158,8 @@ export type PlanScope = Pick<Salvage, 'ticketsOk' | 'contractsOk' | 'badOwners'>
 const WHOLE: PlanScope = { ticketsOk: true, contractsOk: true, badOwners: new Set() };
 const short = (s: string): string => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
 const dirOf = (p: string): string => p.slice(0, Math.max(0, p.lastIndexOf('/')));
+/** `a/b/c` → `a/b/c`, `a/b`, `a` (the directory itself and every one above it, the root excluded: it always exists). */
+const ancestorsOf = (dir: string): string[] => { const out: string[] = []; for (let d = dir; d; d = dirOf(d)) out.push(d); return out; };
 const knownIds = (plan: Plan, ctx: PlanCtx, scope: PlanScope): Set<string> => new Set(scope.ticketsOk ? plan.tickets.map((t) => t.id) : ctx.tickets);
 
 function findCycle(plan: Plan): string[] | null {
@@ -226,7 +228,7 @@ export function checkInterfaces(plan: Plan, ctx: PlanCtx, scope: PlanScope = WHO
   return reasons;
 }
 
-/** where: `new:false` → the path is in the tree; `new:true` → it is NOT, and its directory is in the tree or created by another `new` entry of the plan; two tickets creating the same new path → conflict. Needs the tree for the first three (absent = not run). */
+/** where: `new:false` → the path is in the tree; `new:true` → it is NOT, and some directory above it is in the tree (or created by another `new` entry of the plan); two tickets creating the same new path → conflict. Needs the tree for the first three (absent = not run). */
 export function checkWhere(plan: Plan, ctx: PlanCtx): PlanReason[] {
   const reasons: PlanReason[] = [];
   const tree = ctx.tree ?? null;
@@ -246,7 +248,11 @@ export function checkWhere(plan: Plan, ctx: PlanCtx): PlanReason[] {
       else if (!c) creator.set(e.where.path, { owner, i });
       if (!tree) return;
       if (tree.has(e.where.path)) reasons.push({ code: 'plan-where-exists', path: w, detail: `${w}: new:true but ${JSON.stringify(e.where.path)} already exists in the base tree — set new:false, or give the path of the file this ticket creates` });
-      else { const dir = dirOf(e.where.path); if (dir && !tree.hasDir(dir) && !createdDirs({ owner, i }).has(dir)) reasons.push({ code: 'plan-where-no-dir', path: w, detail: `${w}: new:true but its directory ${JSON.stringify(dir)} is not in the base tree and no other new entry of the plan creates it — create the file in a directory that exists, or declare the other new file that makes ${dir}/` }); }
+      else { // the nearest existing directory above the file is enough (a new folder under a real one is a new module); no ancestor at all = an invented path
+        const dir = dirOf(e.where.path);
+        const made = createdDirs({ owner, i });
+        if (dir && !ancestorsOf(dir).some((a) => tree.hasDir(a) || made.has(a))) reasons.push({ code: 'plan-where-no-dir', path: w, detail: `${w}: new:true but no directory above ${JSON.stringify(e.where.path)} exists in the base tree (nor is created by another new entry): the path looks invented — read the repo for where the code lives` });
+      }
     } else if (tree && !tree.has(e.where.path)) {
       reasons.push({ code: 'plan-where-missing', path: w, detail: `${w}: new:false but ${JSON.stringify(e.where.path)} is not in the base tree — read the repo for the real path, or set new:true if this ticket creates it (received: ${JSON.stringify(e.where.path)})` });
     }
