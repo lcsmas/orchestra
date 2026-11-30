@@ -219,7 +219,11 @@ export interface OpenPoint { id: number; from: string; about: string; text: stri
   /** LEGACY (v0.5.398, removed by #708): a point a `--narrows` choice used to open about its own ticket. Never written now; a state that holds one still reads, and the point is handled like any other. */
   choice?: number;
   /** #733 — a CONTRACT point: the consumer `from` held the same contract finding on the same tree twice, so the plan step is asked about THAT contract (amend its text, or confirm it). It holds `from` only (never the owner); `about` = the contract's owner. */
-  contract?: ContractPointInfo }
+  contract?: ContractPointInfo;
+  /** #744 — the raiser tested an OLDER head of `about` than the one that merged: before a follow-up opens, its implementer is asked to re-run on the current head (`open-point --recheck <n>=still|gone`). `head` = the merged head it was asked to re-check on, `n` = asks sent, `answer` = its word (`unanswered` = the loop went on without it after two asks). */
+  recheck?: { head: string; at: string; n: number; answer?: 'still' | 'gone' | 'unanswered' };
+  /** #744 — the head of `about` the raiser says it tested (`open-point --at <sha>`); absent = what it was built on (`builtOn[about]`) when it depends on `about`, else nothing says */
+  testedHead?: string }
 /** #733 — the state of a contract point. `phase`: `plan` = the plan step is asked (`asks` so far) · `amended` = the text changed (contract at `version`), the consumer's reviewer must answer it on a NEW head · `confirmed` = the text stands, the consumer changes its code. */
 export interface ContractPointInfo { contract: string; /** the contract version the consumer was judged against */ version: number; findings: string[]; head: string; tree: string | null; phase: 'plan' | 'amended' | 'confirmed'; asks: number; at: string;
   /** the plan step's answer (strict object, fanout-contract-point.ts): `amend` carries the contract's new `must` (+ `trigger` / `scope` when they change) */ answer?: { decision: 'amend' | 'confirm'; reason: string; must?: string; trigger?: ContractTrigger; scope?: string; at: string }; /** the plan agent of this point (host-recorded, like plan-agent.json) */ agent?: { id: string | null; name: string; at: string };
@@ -1914,7 +1918,7 @@ function openPointsParse(v: unknown): OpenPoint[] {
   return v.map((e, i) => {
     const where = `openPoints[${i}]`;
     if (!isObj(e)) throw new FanoutStateError(`${where} must be an object`);
-    refuseUnknown(e, new Set(['id', 'from', 'about', 'text', 'at', 'status', 'aboutHead', 'aboutTree', 'followUp', 'settled', 'choice', 'contract']), where);
+    refuseUnknown(e, new Set(['id', 'from', 'about', 'text', 'at', 'status', 'aboutHead', 'aboutTree', 'followUp', 'settled', 'choice', 'contract', 'recheck', 'testedHead']), where);
     const choice = e.choice === undefined ? undefined : (Number.isInteger(e.choice) && (e.choice as number) >= 1 ? (e.choice as number) : (() => { throw new FanoutStateError(`${where}.choice must be a choice number (1, 2, …)`); })());
     if (e.id !== i + 1) throw new FanoutStateError(`${where}.id must be ${i + 1}`);
     for (const k of ['from', 'about'] as const) if (typeof e[k] !== 'string' || !SAFE_TICKET.test(e[k] as string)) throw new FanoutStateError(`${where}.${k} must be a ticket id`);
@@ -1933,7 +1937,16 @@ function openPointsParse(v: unknown): OpenPoint[] {
       settled = { how: x.how, at: isoOf(x.at, `${where}.settled.at`), by: lineOf(x.by, `${where}.settled.by`, 200), ...(x.ticket !== undefined ? { ticket: checked(strOrNull(x.ticket, 'ticket'), SAFE_TICKET, 'ticket') ?? undefined } : {}), ...(x.head !== undefined ? { head: checked(strOrNull(x.head, 'head'), HEX_SHA, 'head (7-40 lowercase hex)') ?? undefined } : {}), ...(x.text !== undefined ? { text: lineOf(x.text, `${where}.settled.text`, OPEN_POINT_TEXT_MAX) } : {}) };
     }
     const followUp = e.followUp === undefined ? undefined : checked(strOrNull(e.followUp, 'followUp'), SAFE_TICKET, 'followUp') ?? undefined;
-    return { id: i + 1, from: e.from as string, about: e.about as string, text: lineOf(e.text, `${where}.text`, OPEN_POINT_TEXT_MAX), at: isoOf(e.at, `${where}.at`), status: e.status, aboutHead: checked(strOrNull(e.aboutHead, 'aboutHead'), HEX_SHA, 'aboutHead (7-40 lowercase hex)'), aboutTree: treeOrNull(e.aboutTree, 'aboutTree'), ...(followUp ? { followUp } : {}), ...(settled ? { settled } : {}), ...(choice !== undefined ? { choice } : {}), ...(contract ? { contract } : {}) };
+    let recheck: OpenPoint['recheck'];
+    if (e.recheck !== undefined) {
+      if (!isObj(e.recheck)) throw new FanoutStateError(`${where}.recheck must be an object`);
+      const x = e.recheck;
+      refuseUnknown(x, new Set(['head', 'at', 'n', 'answer']), `${where}.recheck`);
+      if (!Number.isInteger(x.n) || (x.n as number) < 1) throw new FanoutStateError(`${where}.recheck.n must be a count (>= 1)`);
+      if (x.answer !== undefined && x.answer !== 'still' && x.answer !== 'gone' && x.answer !== 'unanswered') throw new FanoutStateError(`${where}.recheck.answer must be still|gone|unanswered`);
+      recheck = { head: checked(strOrNull(x.head, 'head'), HEX_SHA, 'head (7-40 lowercase hex)') ?? (() => { throw new FanoutStateError(`${where}.recheck.head is required`); })(), at: isoOf(x.at, `${where}.recheck.at`), n: x.n as number, ...(x.answer !== undefined ? { answer: x.answer } : {}) };
+    }
+    return { id: i + 1, from: e.from as string, about: e.about as string, text: lineOf(e.text, `${where}.text`, OPEN_POINT_TEXT_MAX), at: isoOf(e.at, `${where}.at`), status: e.status, aboutHead: checked(strOrNull(e.aboutHead, 'aboutHead'), HEX_SHA, 'aboutHead (7-40 lowercase hex)'), aboutTree: treeOrNull(e.aboutTree, 'aboutTree'), ...(followUp ? { followUp } : {}), ...(recheck ? { recheck } : {}), ...(e.testedHead !== undefined ? { testedHead: checked(strOrNull(e.testedHead, 'testedHead'), HEX_SHA, 'testedHead (7-40 lowercase hex)') ?? undefined } : {}), ...(settled ? { settled } : {}), ...(choice !== undefined ? { choice } : {}), ...(contract ? { contract } : {}) };
   });
 }
 function contractPointOf(v: unknown, where: string): ContractPointInfo {
@@ -2121,11 +2134,11 @@ export interface ReconcilePlan {
 
 /** Reality's word on "merged": a MERGED PR, or a branch tip contained in the target. undefined = unknown.
  *  Ancestry is evidence only once the work was nominated: a `started` branch cut from the target tip is trivially "contained". */
-function realityMerged(r: TicketReality | undefined, status: TicketStatus, target: string): boolean | undefined {
+function realityMerged(r: TicketReality | undefined, status: TicketStatus, target: string, followUp = false): boolean | undefined {
   if (!r) return undefined;
   // A PR merged into another base (a stacked PR's upstream branch) is NOT on the target.
   if (r.pr?.state === 'MERGED' && r.pr.baseRefName === target) return true;
-  if (r.mergedIntoTarget === true && status !== 'started' && status !== 'parked') return true; // #603: a parked branch cut from the target tip is trivially "contained", like a started one — never a merge
+  if (r.mergedIntoTarget === true && status !== 'started' && status !== 'parked' && !followUp) return true; // #603: a parked branch cut from the target tip is trivially "contained", like a started one — never a merge. #744: a follow-up is cut from the target tip too — merged only by its PR
   if (r.error) return undefined;
   return false;
 }
@@ -2148,7 +2161,7 @@ export function reconcile(state: FanoutState, reality: Reality): ReconcilePlan {
   const effMerged = (id: string): boolean => {
     const t = state.tickets[id];
     if (!t) return false;
-    const rm = realityMerged(reality[id], t.status, state.target);
+    const rm = realityMerged(reality[id], t.status, state.target, !!t.followUpOf);
     if (ungatedMergeHead(t, reality[id], rm)) return false; // merged at a head no verdict covered: dependents wait for the re-gate
     if (t.status === 'merged' && t.mergedAccepted) return true; // explicit human override
     return rm === undefined ? t.status === 'merged' : rm;
@@ -2158,7 +2171,7 @@ export function reconcile(state: FanoutState, reality: Reality): ReconcilePlan {
     const r = reality[id];
     const claimsWork = t.status !== 'todo' && t.status !== 'dropped' && t.status !== 'parked'; // #603: a parked ticket's branch / PR may be gone or closed on purpose
     if (r?.error) add({ ticket: id, kind: 'reality-unreadable', detail: `could not read git/gh (${r.error}); nothing concluded about this ticket` });
-    const rm = realityMerged(r, t.status, state.target);
+    const rm = realityMerged(r, t.status, state.target, !!t.followUpOf);
     const accepted = t.status === 'merged' && !!t.mergedAccepted;
     const ungated = ungatedMergeHead(t, r, rm);
     if (t.status === 'merged' && rm === false && !accepted) {

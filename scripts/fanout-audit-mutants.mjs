@@ -26,7 +26,7 @@ export const MUTANTS = [
   ['X07-replacement-role-reason-lost', A, [["inc(s.replacements.byRoleReason, `${str(e.role) || '?'}:${str(e.reason) || '?'}`);", ""]]],
   ['X08-respawn-counted-as-first-start', A, [["if (e.reason === 'first-start') s.starts.first++; else s.starts.respawn++;", "s.starts.first++;"]]],
   ['X09-hold-release-not-counted', A, [["case 'release-hold': s.holds.released++; break;", "case 'release-hold': break;"]]],
-  ['X10-deadlock-not-counted', A, [["case 'deadlock-break': s.deadlockBreaks++; break;", "case 'deadlock-break': break;"]]],
+  ['X10-deadlock-not-counted', A, [["s.deadlockBreaks = breaks.length;", "s.deadlockBreaks = 0;"]]],
   ['X11-refusal-counted-by-ticket', A, [["inc(s.refusals.byReason, str(e.reason) || '?')", "inc(s.refusals.byReason, str(e.ticket) || '?')"]]],
   ['X12-approve-counted-as-changes', A, [["if (e.verdict === 'approve') s.records.approve++; else s.records.changesRequested++;", "s.records.changesRequested++;"]]],
   ['X13-finding-severity-and-action-swapped', A, [["const [, sev, act] = f.split(':'); inc(s.records.findings, sev ?? '?'); inc(s.records.actions, act ?? '?');", "const [, sev, act] = f.split(':'); inc(s.records.findings, act ?? '?'); inc(s.records.actions, sev ?? '?');"]]],

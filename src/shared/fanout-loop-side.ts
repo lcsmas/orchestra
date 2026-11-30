@@ -35,6 +35,8 @@ export interface LoopSide {
   pointOrders: Record<string, { head: string; n: number; at: string; total: number }>;
   /** #724 — ticket → its implementer's `fanout nominate` (the head it nominated, the interface versions that head builds on, when, by whom). A signal the loop reads at `nominations`, whether or not the ping reached it; absent = never nominated. */
   nominated?: Record<string, { head: string; follows: Record<string, number>; at: string; by: string }>;
+  /** #744 — ticket → the head its implementer signalled that is ALREADY in the target (no commit of its own): never nominated, never a PR (the forge refuses `No commits between`). `n` orders sent to push work, `at` the last. Absent = none. */
+  emptyHeads?: Record<string, { head: string; n: number; at: string; /** a follow-up carrying an open point: its head is RECORDED (no PR) and its reviewer verifies « nothing to change » */ claim?: true }>;
 }
 /** `FanoutState` + the sidecar.  */
 export type LoopState = FanoutState & { loop: LoopSide };

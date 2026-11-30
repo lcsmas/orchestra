@@ -66,7 +66,7 @@ test('A4 record event: findings with severity/action, the rule-3 downgrade, the 
 });
 
 // ── B. the enumeration ───────────────────────────────────────────────────────────────────────────────────────────
-const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
+const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
 const sourceOf = (f: string): ts.SourceFile => ts.createSourceFile(f, fs.readFileSync(path.join(here, f), 'utf8'), ts.ScriptTarget.Latest, true);
 const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', settledPointEvents: 'point-settle', outcomeEvent: 'wake-outcome', owedAgent: 'wake|replace' };
 const kindsOfExpr = (e: ts.Expression): string[] | null => {
@@ -160,7 +160,7 @@ test('B3 every kind of the vocabulary is emitted somewhere, and the kinds the br
 
 /** effect callee (suffix) → the kinds one of which the SAME top-level function must journal. */
 const EFFECTS: Record<string, string[]> = {
-  'fleet.wake': ['order', 'wake'], 'fleet.send': ['order', 'answer'], 'fleet.replace': ['replace'], 'fleet.replaceReviewer': ['replace'], 'fleet.spawnReviewer': ['review-brief', 'replace'], 'fleet.start': ['start', 'replace'],
+  'fleet.wake': ['order', 'wake', 'recheck'], 'fleet.send': ['order', 'answer'], 'fleet.replace': ['replace'], 'fleet.replaceReviewer': ['replace'], 'fleet.spawnReviewer': ['review-brief', 'replace'], 'fleet.start': ['start', 'replace'],
   'forge.merge': ['merge'], 'forge.openPr': ['pr-open', 'start-check'], 'forge.reopen': ['reopen'], 'forge.rerun': ['ci-rerun', 'start-check', 'error'], 'forge.close': ['start-check', 'error'],
   'parkTicket': ['park'], 'ctx.park': ['park'],
 };
@@ -225,6 +225,8 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop-corrections.ts#sendBatch:fleet.wake': 1,
   'fanout-loop-idle.ts#owedAgent:(none)': 0,
   'fanout-loop-points.ts#stepOpenPoints:fleet.wake': 1,
+  'fanout-loop-points.ts#recheckGate:fleet.wake': 1, // #744: the RECHECK ask to the raiser
+  'fanout-loop-empty.ts#stepEmptyHeads:fleet.wake': 1, // #744: the order to push work
   'fanout-loop-contract-point.ts#stepContractPoint:fleet.wake': 2, // #733: the confirmed order, the amended order
   'fanout-loop-contract-point.ts#stepContractPoint:fleet.spawnReviewer': 1, // #733: the reviewer reads the new head of an amended contract
   'fanout-loop-contract-point.ts#stepContractPoint:parkTicket': 2, // #733: the escalation of the holder, and of a party that cannot answer the new version
