@@ -227,7 +227,7 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop-points.ts#stepOpenPoints:fleet.wake': 1,
   'fanout-loop-contract-point.ts#stepContractPoint:fleet.wake': 2, // #733: the confirmed order, the amended order
   'fanout-loop-contract-point.ts#stepContractPoint:fleet.spawnReviewer': 1, // #733: the reviewer reads the new head of an amended contract
-  'fanout-loop-contract-point.ts#stepContractPoint:parkTicket': 1, // #733: the escalation
+  'fanout-loop-contract-point.ts#stepContractPoint:parkTicket': 2, // #733: the escalation of the holder, and of a party that cannot answer the new version
   'fanout-relaunch.ts#stepReconcile:ctx.park': 1,
   'fanout-relaunch.ts#parkBehindDropped:ctx.park': 1,
 };

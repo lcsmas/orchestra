@@ -95,6 +95,7 @@ export async function stepContractPoint(ctx: LoopCtx, p0: OpenPoint): Promise<vo
     const nc = (ctx.st().contracts ?? []).find((x) => x.id === c.id)!;
     const after2 = openPointsOpen(ctx.st()).find((x) => x.id === p.id)?.contract;
     const reanswer = after2?.reanswer ?? [], mergedParties = after2?.merged ?? [];
+    for (const m of mergedParties) { const mp = openPointsOf(ctx.st()).find((x) => !x.contract && x.about === m && x.from === p.from && x.at === now); ctx.did(`contract point ${p.id}: ${m} is merged — open point ${mp?.id ?? '?'} asks that its merged code be checked against ${c.id} version ${contractVersion(nc)}`, { kind: 'contract-point', ticket: m, from: p.from, actor: 'loop', reason: 'merged-party-point', point: mp?.id ?? 0, contract: c.id }); }
     ctx.did(ans.decision === 'amend' ? `contract point ${p.id}: the plan step AMENDED ${c.id} to version ${contractVersion(nc)} — touched: ${p.from} (holder)${reanswer.length ? `, re-answering: ${reanswer.join(', ')}` : ''}${mergedParties.length ? `, merged (a point each): ${mergedParties.join(', ')}` : ''}` : `contract point ${p.id}: the plan step CONFIRMED ${c.id} — ${p.from} must change its code`,
       { kind: 'contract-point', ticket: p.from, reason: ans.decision === 'amend' ? 'amended' : 'confirmed', contract: c.id, version: contractVersion(nc), point: p.id, detail: ans.reason.slice(0, 200), ...(ans.decision === 'amend' ? { touched: [p.from, ...reanswer, ...mergedParties], reanswer, merged: mergedParties } : {}) });
     return;

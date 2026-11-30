@@ -26,7 +26,7 @@ export interface AuditSummary {
   downgrades: { total: number; items: string[] };
   asToday: { answers: number; met: number; unmet: number };
   /** #733 — the answers to the plan's contracts (`met-equivalent` = the intent met another way) and the contract points: how many were asked / amended / confirmed / escalated (the ticket parked) */
-  contracts: { answers: number; met: number; metEquivalent: number; unmet: number; points: { opened: number; asked: number; amended: number; confirmed: number; escalated: number } };
+  contracts: { answers: number; met: number; metEquivalent: number; unmet: number; points: { opened: number; asked: number; amended: number; confirmed: number; escalated: number; mergedParties: number } };
   choices: { total: number; answeredByLoop: number };
   points: { opened: number; settled: number; decided: number; followUps: number };
   pauses: { total: number; byWho: Record<string, number>; spans: PauseSpan[]; ms: Record<string, number> };
@@ -51,7 +51,7 @@ export function summarize(i: AuditInput): AuditSummary {
     orders: { total: 0, byType: {} }, wakes: { total: 0, byRole: {} }, idle: { total: 0, byAction: {} }, wakeOutcomes: { total: 0, byOutcome: {} }, reorders: { total: 0, byRole: {}, byOrder: {} }, escalations: { total: 0, byRole: {} },
     replacements: { total: 0, byRole: {}, byReason: {}, byRoleReason: {} }, starts: { first: 0, respawn: 0 }, holds: { admission: 0, released: 0 }, deadlockBreaks: 0,
     refusals: { total: 0, byReason: {} }, subagentModels: { refused: 0, byModel: {} },
-    records: { total: 0, approve: 0, changesRequested: 0, findings: {}, actions: {} }, downgrades: { total: 0, items: [] }, asToday: { answers: 0, met: 0, unmet: 0 }, contracts: { answers: 0, met: 0, metEquivalent: 0, unmet: 0, points: { opened: 0, asked: 0, amended: 0, confirmed: 0, escalated: 0 } },
+    records: { total: 0, approve: 0, changesRequested: 0, findings: {}, actions: {} }, downgrades: { total: 0, items: [] }, asToday: { answers: 0, met: 0, unmet: 0 }, contracts: { answers: 0, met: 0, metEquivalent: 0, unmet: 0, points: { opened: 0, asked: 0, amended: 0, confirmed: 0, escalated: 0, mergedParties: 0 } },
     choices: { total: 0, answeredByLoop: 0 }, points: { opened: 0, settled: 0, decided: 0, followUps: 0 },
     pauses: { total: 0, byWho: {}, spans: [], ms: {} }, parks: [], merges: 0, reopens: 0, adopts: 0, ciReruns: 0, flaky: 0, humanCommands: [], waits: { started: 0, ended: 0, expired: 0 },
     journalWriteFailed: { count: i.journalFailed?.count ?? 0, saidInJournal: 0, last: i.journalFailed?.last ?? null, at: i.journalFailed?.at ?? null },
@@ -83,7 +83,7 @@ export function summarize(i: AuditInput): AuditSummary {
         for (const a of list(e.ownerCriteria)) { s.asToday.answers++; if (a.endsWith('=met')) s.asToday.met++; else if (a.endsWith('=unmet')) s.asToday.unmet++; }
         break;
       }
-      case 'contract-point': { const r = str(e.reason); if (r === 'opened') s.contracts.points.opened++; else if (r === 'asked') s.contracts.points.asked++; else if (r === 'amended') s.contracts.points.amended++; else if (r === 'confirmed') s.contracts.points.confirmed++; break; }
+      case 'contract-point': { const r = str(e.reason); if (r === 'opened') s.contracts.points.opened++; else if (r === 'asked') s.contracts.points.asked++; else if (r === 'amended') s.contracts.points.amended++; else if (r === 'confirmed') s.contracts.points.confirmed++; else if (r === 'merged-party-point') s.contracts.points.mergedParties++; break; }
       case 'choice': s.choices.total++; if (e.reason === 'listed-from-ask') s.choices.answeredByLoop++; break;
       case 'point-open': s.points.opened++; break;
       case 'point-settle': s.points.settled++; break;
@@ -214,7 +214,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  reviews       ${s.records.total} recorded (approve ${s.records.approve}, changes ${s.records.changesRequested}); findings ${fmtCounts(s.records.findings)}; actions ${fmtCounts(s.records.actions)}`);
   L.push(`  downgrades    ${s.downgrades.total}${s.downgrades.items.length ? `: ${s.downgrades.items.join(' ')}` : ''}   (rule 3: an argued fix with no file:line recorded as a MINOR later)`);
   L.push(`  as-today      ${s.asToday.answers} answers: met ${s.asToday.met}, unmet ${s.asToday.unmet}`);
-  if (s.contracts.answers || s.contracts.points.opened) L.push(`  contracts     ${s.contracts.answers} answers: met ${s.contracts.met}, met-equivalent ${s.contracts.metEquivalent}, unmet ${s.contracts.unmet}; contract points opened ${s.contracts.points.opened}, plan step asked ${s.contracts.points.asked}, amended ${s.contracts.points.amended}, confirmed ${s.contracts.points.confirmed}, escalated (ticket parked) ${s.contracts.points.escalated}`);
+  if (s.contracts.answers || s.contracts.points.opened) L.push(`  contracts     ${s.contracts.answers} answers: met ${s.contracts.met}, met-equivalent ${s.contracts.metEquivalent}, unmet ${s.contracts.unmet}; contract points opened ${s.contracts.points.opened}, plan step asked ${s.contracts.points.asked}, amended ${s.contracts.points.amended}, confirmed ${s.contracts.points.confirmed}, escalated (ticket parked) ${s.contracts.points.escalated}, points for merged parties ${s.contracts.points.mergedParties}`);
   L.push(`  choices       ${s.choices.total} (listed from an agent's question by the loop: ${s.choices.answeredByLoop})`);
   L.push(`  open points   opened ${s.points.opened}, settled ${s.points.settled}, decided ${s.points.decided}, follow-up tickets ${s.points.followUps}`);
   L.push(`  ci            re-runs ${s.ciReruns}, flaky ${s.flaky}`);
