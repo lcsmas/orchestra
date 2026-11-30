@@ -222,7 +222,9 @@ export interface OpenPoint { id: number; from: string; about: string; text: stri
   contract?: ContractPointInfo }
 /** #733 — the state of a contract point. `phase`: `plan` = the plan step is asked (`asks` so far) · `amended` = the text changed (contract at `version`), the consumer's reviewer must answer it on a NEW head · `confirmed` = the text stands, the consumer changes its code. */
 export interface ContractPointInfo { contract: string; /** the contract version the consumer was judged against */ version: number; findings: string[]; head: string; tree: string | null; phase: 'plan' | 'amended' | 'confirmed'; asks: number; at: string;
-  /** the plan step's answer (strict object, fanout-contract-point.ts): `amend` carries the contract's new `must` (+ `trigger` / `scope` when they change) */ answer?: { decision: 'amend' | 'confirm'; reason: string; must?: string; trigger?: ContractTrigger; scope?: string; at: string }; /** the plan agent of this point (host-recorded, like plan-agent.json) */ agent?: { id: string | null; name: string; at: string } }
+  /** the plan step's answer (strict object, fanout-contract-point.ts): `amend` carries the contract's new `must` (+ `trigger` / `scope` when they change) */ answer?: { decision: 'amend' | 'confirm'; reason: string; must?: string; trigger?: ContractTrigger; scope?: string; at: string }; /** the plan agent of this point (host-recorded, like plan-agent.json) */ agent?: { id: string | null; name: string; at: string };
+  /** `amended`: the OTHER parties (owner / consumers) that must answer the new version again — unmerged tickets whose last answer was at an older one: each is held, ordered to push a new head and re-reviewed; the point settles when every one has answered */ reanswer?: string[];
+  /** `amended`: the parties already MERGED — each got an open point (a follow-up ticket checks the merged code against the new sentence): never silence */ merged?: string[] }
 /** The ONLY pause of slice 1: `prs` = the pull requests red on the same `check` (null = no single check named). */
 export interface PauseRecord { at: string; reason: string; check: string | null; prs: number[];
   /** #655 — set ONLY by the loop's environment pause: the loop stays alive, reruns the red checks (`tries` so far, next at `nextAt`) and lifts it by itself on the first green. A human `--pause` has none: exit 4. */
@@ -1936,7 +1938,7 @@ function openPointsParse(v: unknown): OpenPoint[] {
 }
 function contractPointOf(v: unknown, where: string): ContractPointInfo {
   if (!isObj(v)) throw new FanoutStateError(`${where} must be an object`);
-  refuseUnknown(v, new Set(['contract', 'version', 'findings', 'head', 'tree', 'phase', 'asks', 'at', 'answer', 'agent']), where);
+  refuseUnknown(v, new Set(['contract', 'version', 'findings', 'head', 'tree', 'phase', 'asks', 'at', 'answer', 'agent', 'reanswer', 'merged']), where);
   if (typeof v.contract !== 'string' || !CONTRACT_ID.test(v.contract)) throw new FanoutStateError(`${where}.contract must be a contract id`);
   if (!Number.isInteger(v.version) || (v.version as number) < 1 || !Number.isInteger(v.asks) || (v.asks as number) < 0) throw new FanoutStateError(`${where}: version (>= 1) and asks (>= 0) must be numbers`);
   if (!Array.isArray(v.findings) || !v.findings.length || v.findings.some((f) => typeof f !== 'string' || !FINDING_ID.test(f))) throw new FanoutStateError(`${where}.findings must be a non-empty list of finding ids`);
@@ -1955,13 +1957,15 @@ function contractPointOf(v: unknown, where: string): ContractPointInfo {
     }
     answer = { decision: a.decision, reason: lineOf(a.reason, `${where}.answer.reason`, 1000), at: isoOf(a.at, `${where}.answer.at`), ...(a.must !== undefined ? { must: lineOf(a.must, `${where}.answer.must`, CONTRACT_MUST_MAX) } : {}), ...(trigger ? { trigger } : {}), ...(a.scope !== undefined ? { scope: lineOf(a.scope, `${where}.answer.scope`, CONTRACT_SCOPE_MAX) } : {}) };
   }
+  const tickets = (x: unknown, k: string): string[] | undefined => { if (x === undefined) return undefined; if (!Array.isArray(x) || !x.length || x.some((t) => typeof t !== 'string' || !SAFE_TICKET.test(t))) throw new FanoutStateError(`${where}.${k} must be a non-empty list of ticket ids`); return x as string[]; };
+  const reanswer = tickets(v.reanswer, 'reanswer'), mergedParties = tickets(v.merged, 'merged');
   let agent: ContractPointInfo['agent'];
   if (v.agent !== undefined) {
     if (!isObj(v.agent)) throw new FanoutStateError(`${where}.agent must be an object`);
     refuseUnknown(v.agent, new Set(['id', 'name', 'at']), `${where}.agent`);
     agent = { id: v.agent.id === null ? null : lineOf(v.agent.id, `${where}.agent.id`, 200), name: lineOf(v.agent.name, `${where}.agent.name`, 200), at: isoOf(v.agent.at, `${where}.agent.at`) };
   }
-  return { contract: v.contract, version: v.version as number, findings: v.findings as string[], head: checked(strOrNull(v.head, 'head'), HEX_SHA, 'head (7-40 lowercase hex)') as string, tree: treeOrNull(v.tree, `${where}.tree`), phase: v.phase, asks: v.asks as number, at: isoOf(v.at, `${where}.at`), ...(answer ? { answer } : {}), ...(agent ? { agent } : {}) };
+  return { contract: v.contract, version: v.version as number, findings: v.findings as string[], head: checked(strOrNull(v.head, 'head'), HEX_SHA, 'head (7-40 lowercase hex)') as string, tree: treeOrNull(v.tree, `${where}.tree`), phase: v.phase, asks: v.asks as number, at: isoOf(v.at, `${where}.at`), ...(answer ? { answer } : {}), ...(agent ? { agent } : {}), ...(reanswer ? { reanswer } : {}), ...(mergedParties ? { merged: mergedParties } : {}) };
 }
 
 /** Record what an agent chose when it asked (`[choice-bad]` on a blank / unknown-rule / oversized entry). Numbered from 1, never edited. */

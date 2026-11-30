@@ -47,6 +47,25 @@ export const countAsk = (state: FanoutState, n: number, now: string): FanoutStat
 export const settleContractPoint = (state: FanoutState, n: number, how: { how: 'addressed'; ticket: string; head: string; now: string } | { how: 'decided'; text: string; now: string }): FanoutState =>
   patchPoint(state, n, (p) => ({ ...p, status: 'settled', settled: how.how === 'addressed' ? { how: 'addressed', at: how.now, by: 'loop', ticket: how.ticket, head: how.head } : { how: 'decided', at: how.now, by: 'loop', text: how.text } }), how.now);
 
+/** The parties (owner + consumers, but the holder) an amendment to `c` touches: `reanswer` = unmerged tickets whose last answer to the contract was at an older version (they are held until a review answers the new one); `merged` = parties already merged. A party that has not answered yet, or is parked / dropped, is not listed: it answers the new text in its first review, or is out. */
+export function amendmentParties(state: FanoutState, c: ContractRecord, holder: string): { reanswer: string[]; merged: string[] } {
+  const reanswer: string[] = [], merged: string[] = [];
+  for (const id of [c.owner, ...c.consumers]) {
+    const t = state.tickets[id];
+    if (id === holder || !t || t.status === 'dropped' || t.status === 'parked') continue;
+    if (t.status === 'merged') { merged.push(id); continue; }
+    if (lastAnswerVersion(t, c.id) !== null && lastAnswerVersion(t, c.id)! < contractVersion(c)) reanswer.push(id);
+  }
+  return { reanswer, merged };
+}
+/** The version of contract `id` the ticket's last review that answered it judged (1 when the entry predates versions); null = no review answered it. */
+export function lastAnswerVersion(t: FanoutState['tickets'][string], id: string): number | null {
+  const r = [...(t.reviews ?? [])].reverse().find((x) => x.contracts?.[id]);
+  return r ? r.contractVersions?.[id] ?? 1 : null;
+}
+/** Has `ticket` answered contract `c` at its current version (an approve of a review recorded since the amendment)? */
+export const answeredCurrent = (t: FanoutState['tickets'][string], c: ContractRecord): boolean => (lastAnswerVersion(t, c.id) ?? 0) >= contractVersion(c);
+
 // ── the plan step's answer: a strict object, the contract's own fields (the plan schema's, #723/#726) ─────────────────
 const AnswerShape = {
   reason: z.string().trim().min(10).max(1000).regex(/^[^\x00-\x1f\x7f]+$/, { message: 'must be one printable line' }).describe('why: what the reviewer\'s evidence and the consumer\'s code show'),
@@ -99,7 +118,14 @@ export function applyContractAnswer(state: FanoutState, n: number, now: string):
   const t = s.tickets[p.from];
   const decide = Object.fromEntries(p.contract.findings.filter((id) => t?.findings[id] && !findingClosed(t.findings[id])).map((id) => [id, { by: 'loop', text: `contract ${c.id} amended to version ${version} by the plan step (open point ${n}): ${ans.reason}`.slice(0, 1000) }]));
   if (Object.keys(decide).length) s = applyTicketPatchCore(s, p.from, { decide }, now);
-  return patchPoint(s, n, (x) => ({ ...x, contract: { ...x.contract!, phase: 'amended' } }), now);
+  // the text moved for EVERY party: the owner and the other consumers answer it again; a party already merged gets a point of its own (a follow-up ticket checks its merged code) — never silence
+  const { reanswer, merged } = amendmentParties(s, next, p.from);
+  for (const m of merged) {
+    const list = openPointsOf(s);
+    const about = s.tickets[m];
+    s = { ...s, openPoints: [...list, { id: list.length + 1, from: p.from, about: m, text: `contract ${c.id} is now version ${version}: ${next.must} — ${m} is merged and answered the earlier text: check that the merged code meets the new sentence, and fix it if it does not`.slice(0, OPEN_POINT_TEXT_MAX), at: now, status: 'open', aboutHead: about.head ?? null, aboutTree: about.tree ?? null }], updatedAt: now };
+  }
+  return patchPoint(s, n, (x) => ({ ...x, contract: { ...x.contract!, phase: 'amended', ...(reanswer.length ? { reanswer } : {}), ...(merged.length ? { merged } : {}) } }), now);
 }
 
 // ── what the plan step and the author read ─────────────────────────────────────────────────────────────────────────

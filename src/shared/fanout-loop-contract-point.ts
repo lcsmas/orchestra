@@ -6,8 +6,8 @@ import { LoopKilled } from './fanout-loop-kill.ts';
 import { withLoop } from './fanout-loop-side.ts';
 import { head12 } from './fanout-loop-events.ts';
 import { mustFixOf, renderBatch } from './fanout-loop-corrections.ts';
-import { OPEN_POINT_FIXED_RULE, openPointsOf } from './fanout-open-point.ts';
-import { CONTRACT_POINT_MAX_ASKS, applyContractAnswer, contractPlanRequest, countAsk, parseContractAnswer, recordContractAnswer, settleContractPoint } from './fanout-contract-point.ts';
+import { OPEN_POINT_FIXED_RULE, openPointsOf, openPointsOpen } from './fanout-open-point.ts';
+import { CONTRACT_POINT_MAX_ASKS, answeredCurrent, applyContractAnswer, contractPlanRequest, countAsk, parseContractAnswer, recordContractAnswer, settleContractPoint } from './fanout-contract-point.ts';
 import { contractVersion } from './fanout-contracts.ts';
 import { parkTicket, type FanoutState, type OpenPoint } from './fanout-state.ts';
 
@@ -17,16 +17,16 @@ const sameSha = (a: string, b: string): boolean => !!a && !!b && (a.startsWith(b
 const ms = (iso: string): number => Date.parse(iso);
 
 /** The order to the consumer's author after an amendment: its reviewer must read a NEW head (an empty commit is enough) to answer the new version; the batch still open is repeated. */
-export function renderContractAmendedOrder(state: FanoutState, p: OpenPoint, n = 1): string {
+export function renderContractAmendedOrder(state: FanoutState, p: OpenPoint, ticket: string = p.from, n = 1): string {
   const c = (state.contracts ?? []).find((x) => x.id === p.contract!.contract)!;
-  const t = state.tickets[p.from];
+  const t = state.tickets[ticket];
   const last = [...(t.reviews ?? [])].reverse().find((r) => r.verdict === 'changes-requested');
-  const rest = last ? mustFixOf(state, p.from, last).fix : [];
+  const rest = last ? mustFixOf(state, ticket, last).fix : [];
   return [
-    `CONTRACT ${c.id} AMENDED — the plan step changed the sentence your reviewer held (open point ${p.id}, version ${contractVersion(c)})${n > 1 ? ` (order ${n}: your head has not moved since)` : ''}: ${c.must}`,
+    `CONTRACT ${c.id} AMENDED — the plan step changed the sentence ${ticket === p.from ? 'your reviewer held' : `of a contract ${ticket} is part of; you answered the earlier text`} (open point ${p.id}, version ${contractVersion(c)})${n > 1 ? ` (order ${n}: your head has not moved since)` : ''}: ${c.must}`,
     `Why: ${p.contract!.answer!.reason}`,
-    `If your code already meets the new sentence, push a NEW head — an empty commit is enough (\`git commit --allow-empty -m "contract ${c.id} v${contractVersion(c)}"\`) — then run \`orchestra fanout status ${p.from} pushed "<new head sha>"\`: your reviewer reads that head and answers the contract again. Otherwise change the code, push, same command. Do not message anyone and do not record a verdict.`,
-    ...(last && rest.length ? ['', renderBatch(state, p.from, { r: last, fix: rest }, t.rounds?.length ?? 1, false)] : []),
+    `If your code already meets the new sentence, push a NEW head — an empty commit is enough (\`git commit --allow-empty -m "contract ${c.id} v${contractVersion(c)}"\`) — then run \`orchestra fanout status ${ticket} pushed "<new head sha>"\`: your reviewer reads that head and answers the contract again. Otherwise change the code, push, same command. Do not message anyone and do not record a verdict.`,
+    ...(last && rest.length ? ['', renderBatch(state, ticket, { r: last, fix: rest }, t.rounds?.length ?? 1, false)] : []),
   ].join('\n');
 }
 /** The order after a confirmation: the plan step kept the sentence; the findings stand. */
@@ -93,15 +93,17 @@ export async function stepContractPoint(ctx: LoopCtx, p0: OpenPoint): Promise<vo
     const ans = rec.contract!.answer!;
     ctx.update((x) => withLoop(applyContractAnswer(x, p.id, now), x.loop));
     const nc = (ctx.st().contracts ?? []).find((x) => x.id === c.id)!;
-    ctx.did(ans.decision === 'amend' ? `contract point ${p.id}: the plan step AMENDED ${c.id} to version ${contractVersion(nc)} — ${p.from} is ordered to push a new head, its reviewer answers it again` : `contract point ${p.id}: the plan step CONFIRMED ${c.id} — ${p.from} must change its code`,
-      { kind: 'contract-point', ticket: p.from, reason: ans.decision === 'amend' ? 'amended' : 'confirmed', contract: c.id, version: contractVersion(nc), point: p.id, detail: ans.reason.slice(0, 200) });
+    const after2 = openPointsOpen(ctx.st()).find((x) => x.id === p.id)?.contract;
+    const reanswer = after2?.reanswer ?? [], mergedParties = after2?.merged ?? [];
+    ctx.did(ans.decision === 'amend' ? `contract point ${p.id}: the plan step AMENDED ${c.id} to version ${contractVersion(nc)} — touched: ${p.from} (holder)${reanswer.length ? `, re-answering: ${reanswer.join(', ')}` : ''}${mergedParties.length ? `, merged (a point each): ${mergedParties.join(', ')}` : ''}` : `contract point ${p.id}: the plan step CONFIRMED ${c.id} — ${p.from} must change its code`,
+      { kind: 'contract-point', ticket: p.from, reason: ans.decision === 'amend' ? 'amended' : 'confirmed', contract: c.id, version: contractVersion(nc), point: p.id, detail: ans.reason.slice(0, 200), ...(ans.decision === 'amend' ? { touched: [p.from, ...reanswer, ...mergedParties], reanswer, merged: mergedParties } : {}) });
     return;
   }
 
-  const impl = t.implementer;
-  if (!impl || !deps.fleet.live(impl)) { ctx.waitOn(`point:${p.id}:start`, deps.options.stallMs); return; } // `start` puts a fresh implementer on the ticket; the order follows next pass
   // ── confirmed: the order (the batch + the plan step's reason), then the point is over — the ticket flows through the ordinary steps, and the same situation again parks
   if (ci.phase === 'confirmed') {
+    const impl = t.implementer;
+    if (!impl || !deps.fleet.live(impl)) { ctx.waitOn(`point:${p.id}:start`, deps.options.stallMs); return; } // `start` puts a fresh implementer on the ticket; the order follows next pass
     await deps.fleet.wake(impl, renderContractConfirmedOrder(s, p));
     ctx.did(`contract point ${p.id}: order to ${impl} — ${c.id} confirmed, change the code`, { kind: 'order', order: 'contract', ticket: p.from, actor: impl, reason: 'contract-confirmed', point: p.id, contract: c.id, ...(t.head ? { head: head12(t.head) } : {}) });
     ctx.update((x) => withLoop(settleContractPoint(x, p.id, { how: 'decided', text: `contract ${c.id} confirmed by the plan step (${ci.answer?.reason.slice(0, 300) ?? ''}): ${p.from} is ordered to change its code`, now }), x.loop));
@@ -109,31 +111,48 @@ export async function stepContractPoint(ctx: LoopCtx, p0: OpenPoint): Promise<vo
     return;
   }
 
-  // ── amended: the consumer pushes a new head, its reviewer reads it (a NEW sha even with the same tree) and answers the new version
-  const head = t.head ?? '';
-  const o = s.loop.pointOrders[String(p.id)];
-  const send = async (k: number, total: number): Promise<void> => {
-    await deps.fleet.wake(impl, renderContractAmendedOrder(s, p, k));
-    ctx.update((x) => ({ ...x, loop: { ...x.loop, pointOrders: { ...x.loop.pointOrders, [String(p.id)]: { head, n: k, at: now, total } } } }));
-    ctx.did(`contract point ${p.id}: order ${k} to ${impl} — ${c.id} amended, push a new head`, { kind: 'order', order: 'contract', ticket: p.from, actor: impl, reason: 'contract-amended', point: p.id, contract: c.id, n: k, total, ...(head ? { head: head12(head) } : {}) });
+  // ── amended: EVERY party that must answer the new version — the holder, and the unmerged owner / consumers whose last answer was at an older one — pushes a new head (an empty commit is enough), its reviewer reads it
+  // (a NEW sha even with the same tree) and answers the new version; the point settles when all have. A party that cannot (no new head after 2 orders) is parked, the holder's failure also decides the point.
+  const drive = async (id: string, holder: boolean): Promise<'done' | 'wait' | 'escalated'> => {
+    const cur = ctx.st();
+    const tt = cur.tickets[id];
+    if (!tt || tt.status === 'merged' || tt.status === 'dropped' || tt.status === 'parked' || tt.parked) return 'done';
+    if (!holder && answeredCurrent(tt, c)) return 'done';
+    const impl = tt.implementer;
+    if (!impl || !deps.fleet.live(impl)) { ctx.waitOn(`point:${p.id}:${id}:start`, deps.options.stallMs); return 'wait'; } // `start` puts a fresh implementer on the ticket; the order follows next pass
+    const head = tt.head ?? '';
+    const key = holder ? String(p.id) : `${p.id}:${id}`;
+    const o = cur.loop.pointOrders[key];
+    const send = async (k: number, total: number): Promise<'wait'> => {
+      await deps.fleet.wake(impl, renderContractAmendedOrder(cur, p, id, k));
+      ctx.update((x) => ({ ...x, loop: { ...x.loop, pointOrders: { ...x.loop.pointOrders, [key]: { head, n: k, at: now, total } } } }));
+      ctx.did(`contract point ${p.id}: order ${k} to ${impl} — ${c.id} amended, ${id} pushes a new head and answers version ${contractVersion(c)}`, { kind: 'order', order: 'contract', ticket: id, actor: impl, reason: 'contract-amended', point: p.id, contract: c.id, n: k, total, ...(head ? { head: head12(head) } : {}) });
+      return 'wait';
+    };
+    if (!o) return send(1, 1);
+    if (head && !sameSha(o.head, head)) { // pushed since the order
+      if (holder ? (tt.reviews ?? []).some((r) => sameSha(r.head, head)) : answeredCurrent(tt, c)) return 'done'; // its reviewer has read the new head and answered
+      const rv = tt.review?.reviewer?.id;
+      const briefed = (tt.review?.briefs ?? []).some((b) => sameSha(b.head, head));
+      if (!briefed || (rv && !deps.fleet.live(rv))) {
+        const r = await deps.fleet.spawnReviewer(id, head); // the ordinary review step skips a new sha whose TREE already has a verdict: this one must be read (a finding / answer is only closed on a later head)
+        ctx.did(`reviewer ${r.id} reads ${id} at ${head.slice(0, 12)} — it answers ${c.id} version ${contractVersion(c)}`, { kind: 'review-brief', ticket: id, actor: r.id, reason: 'contract-amended', head: head12(head), point: p.id });
+      }
+      ctx.waitOn(`point:${p.id}:${id}:${head}`, deps.options.stallMs);
+      return 'wait';
+    }
+    if (ms(now) - ms(o.at) < (deps.options.orderWaitMs ?? 15 * 60_000)) { ctx.busy = true; return 'wait'; } // the implementer is on it
+    if (o.n < MAX_CONTRACT_ORDERS) return send(o.n + 1, o.total + 1);
+    if (holder) { escalate(`${o.n} orders to ${impl} and ${id} has no new head`); return 'escalated'; }
+    ctx.update((x) => withLoop(parkTicket(x, id, { cause: 'situation', reason: `contract ${c.id} amended to version ${contractVersion(c)} (open point ${p.id}): ${o.n} orders to ${impl}, no new head to answer it`.slice(0, 1900) }, now), x.loop));
+    ctx.did(`parked ${id}: contract point ${p.id} — ${o.n} orders, no new head`, { kind: 'park', ticket: id, reason: 'contract-point-escalated', cause: 'situation', actor: 'a person', point: p.id, contract: c.id });
+    return 'escalated';
   };
-  if (!o) return send(1, 1);
-  if (head && !sameSha(o.head, head)) { // pushed since the order
-    if ((t.reviews ?? []).some((r) => sameSha(r.head, head))) { // its reviewer has read the new head and answered (an approve answers every contract; a changes-requested raises its own findings)
-      ctx.update((x) => withLoop(settleContractPoint(x, p.id, { how: 'addressed', ticket: p.from, head, now }), x.loop));
-      ctx.did(`contract point ${p.id} settled: ${p.from}'s reviewer read ${head.slice(0, 12)} against ${c.id} version ${contractVersion(c)}`, { kind: 'point-settle', point: p.id, ticket: p.from, actor: 'loop', reason: 'contract-amended-reviewed', from: p.from, contract: c.id, head: head12(head) });
-      return;
-    }
-    const rv = t.review?.reviewer?.id;
-    const briefed = (t.review?.briefs ?? []).some((b) => sameSha(b.head, head));
-    if (!briefed || (rv && !deps.fleet.live(rv))) {
-      const r = await deps.fleet.spawnReviewer(p.from, head); // the ordinary review step skips a new sha whose TREE already has a verdict: this one must be read (a finding / answer is only closed on a later head)
-      ctx.did(`reviewer ${r.id} reads ${p.from} at ${head.slice(0, 12)} — it answers ${c.id} version ${contractVersion(c)}`, { kind: 'review-brief', ticket: p.from, actor: r.id, reason: 'contract-amended', head: head12(head), point: p.id });
-    }
-    ctx.waitOn(`point:${p.id}:${head}`, deps.options.stallMs);
-    return;
-  }
-  if (ms(now) - ms(o.at) < (deps.options.orderWaitMs ?? 15 * 60_000)) { ctx.busy = true; return; } // the implementer is on it
-  if (o.n < MAX_CONTRACT_ORDERS) return send(o.n + 1, o.total + 1);
-  escalate(`${o.n} orders to ${impl} and ${p.from} has no new head`);
+  const results = [await drive(p.from, true)];
+  if (results[0] === 'escalated') return;
+  for (const id of ci.reanswer ?? []) results.push(await drive(id, false));
+  if (results.some((r) => r === 'wait')) return;
+  const head = ctx.st().tickets[p.from]?.head ?? '';
+  ctx.update((x) => withLoop(settleContractPoint(x, p.id, { how: 'addressed', ticket: p.from, head: head || ci.head, now }), x.loop));
+  ctx.did(`contract point ${p.id} settled: ${[p.from, ...(ci.reanswer ?? [])].join(', ')} answered ${c.id} version ${contractVersion(c)}`, { kind: 'point-settle', point: p.id, ticket: p.from, actor: 'loop', reason: 'contract-amended-reviewed', from: p.from, contract: c.id, ...(head ? { head: head12(head) } : {}), answered: [p.from, ...(ci.reanswer ?? [])] });
 }

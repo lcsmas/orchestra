@@ -11,8 +11,8 @@ export const OPEN_POINT_FIXED_RULE = 'fixed rule of the loop (reversible option)
 
 export const openPointsOf = (state: FanoutState): OpenPoint[] => state.openPoints ?? [];
 export const openPointsOpen = (state: FanoutState): OpenPoint[] => openPointsOf(state).filter((p) => p.status === 'open');
-/** Does open point `p` hold ticket `id`? A #733 contract point holds the consumer (`from`) only — never the owner it is about; every other point holds `from`, the ticket it is about and the follow-up carrying it. */
-export const holdsTicket = (p: OpenPoint, id: string): boolean => (p.contract ? p.from === id : p.from === id || p.about === id || p.followUp === id);
+/** Does open point `p` hold ticket `id`? A #733 contract point holds the consumer (`from`) — never the owner it is about — and, once amended, the parties that must answer the new version again (`reanswer`); every other point holds `from`, the ticket it is about and the follow-up carrying it. */
+export const holdsTicket = (p: OpenPoint, id: string): boolean => (p.contract ? p.from === id || (p.contract.phase === 'amended' && !!p.contract.reanswer?.includes(id)) : p.from === id || p.about === id || p.followUp === id);
 /** The ids a follow-up chain covers: the ticket itself, the ticket it follows up, and so on (a follow-up of a follow-up). */
 export function followChain(state: FanoutState, id: string): string[] {
   const out = [id];
@@ -133,7 +133,7 @@ export function unconnectedTowards(state: FanoutState, about: string, from: stri
 /** The hold lines of ticket `id` for the loop's log: each open point holding it (`point` = its id, for the journal), who can lift it. */
 export function openPointHolds(state: FanoutState, id: string): Array<{ point: number; line: string }> {
   const rel = pointReleases(state);
-  return openPointsOpen(state).filter((p) => (p.from === id && !rel.has(p.id)) || (!p.contract && (p.about === id || p.followUp === id))).map((p) => {
+  return openPointsOpen(state).filter((p) => (p.from === id && !rel.has(p.id)) || (p.contract ? holdsTicket(p, id) : (p.about === id || p.followUp === id))).map((p) => {
     if (p.contract) return { point: p.id, line: `${id}: approval held by contract point ${p.id} (${p.contract.contract}, ${p.contract.phase}): the plan step is asked about the sentence — lifted when it is answered and ${id}'s reviewer has read the new head (amended), or by the order to change the code (confirmed), or the loop's escalation` };
     const carrier = liftTicketOf(p);
     return { point: p.id, line: `${id}: approval held by open point ${p.id} (${p.from} → ${p.about}${p.followUp ? `, carried by ${p.followUp}` : ''}): “${p.text.replace(/\s+/g, ' ').slice(0, 100)}” — lifted by the reviewer of ${carrier} approving a NEW head with it addressed, a coordinator decision (fanout open-point --decide ${p.id}=<reason>), or the loop's fixed rule after its orders` };
@@ -146,7 +146,7 @@ export function openPointRefusal(state: FanoutState, id: string): FollowUpRefusa
   const t = state.tickets[id];
   if (!t || t.status === 'merged' || t.status === 'dropped') return null;
   const rel = openPointsOpen(state).some((p) => p.from === id) ? pointReleases(state) : new Map<number, PointRelease>();
-  const mine = openPointsOpen(state).filter((p) => (p.from === id && !rel.has(p.id)) || (!p.contract && (p.about === id || p.followUp === id)));
+  const mine = openPointsOpen(state).filter((p) => (p.from === id && !rel.has(p.id)) || (p.contract ? holdsTicket(p, id) : (p.about === id || p.followUp === id)));
   if (!mine.length) return null;
   const line = (p: OpenPoint): string => p.contract ? `#${p.id} contract ${p.contract.contract} (${p.contract.phase}) of ${p.from}: the plan step is asked about its sentence` : `#${p.id} ${p.from} → ${p.about}${p.followUp ? ` (carried by ${p.followUp})` : ''}: “${p.text.replace(/\s+/g, ' ').slice(0, 120)}”`;
   return { reason: 'open-point-unsettled', detail: `${id}: ${mine.length} open point(s) block it — ${mine.map(line).join('; ')} — settled when the reviewer of ${[...new Set(mine.map((p) => p.followUp ?? p.about))].join(' / ')} approves a NEW head with the point listed in "addressed" (\`fanout record\`), or by a recorded decision (\`orchestra fanout open-point --decide <n>=<reason>\`, listed in the report)` };

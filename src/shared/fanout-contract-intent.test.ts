@@ -16,7 +16,7 @@ import { eventsFile, readEvents } from './fanout-loop-events.ts';
 import { recordEvent } from './fanout-journal.ts';
 import { summarize, renderSummary } from './fanout-audit.ts';
 import { contractFindingId, contractVersion, equivalentEvidenceGap, notMetFragmentGap } from './fanout-contracts.ts';
-import { applyContractAnswer, contractPlanRequest, contractPointRefusal, heldContracts, openContractPoint, parseContractAnswer, recordContractAnswer, renderContractPlanBrief } from './fanout-contract-point.ts';
+import { amendmentParties, answeredCurrent, applyContractAnswer, contractPlanRequest, contractPointRefusal, heldContracts, openContractPoint, parseContractAnswer, recordContractAnswer, renderContractPlanBrief } from './fanout-contract-point.ts';
 import { dispatchContractPlan, submitContractAnswer } from './fanout-contract-plan-host.ts';
 import { openPointBlocked, openPointRefusal, openPointsOf, pointReleases } from './fanout-open-point.ts';
 import { MET_EQUIVALENT_GUIDE } from './fanout-review-brief.ts';
@@ -111,12 +111,16 @@ async function go(name: string, edit: (sc: ReturnType<typeof load>) => void = ()
 test('R2 the same contract finding held on the same tree twice does NOT park: a contract point opens, the plan step amends the text, the consumer pushes a new head, its reviewer answers version 2, the point settles — 7/7 merged', async () => {
   const { r, st, journal } = await go('contract-amended');
   assert.equal(r.result.exit, 0, r.world.events.filter((e) => e.ev === 'review-error').map((e) => String(e.error)).join('; '));
-  assert.deepEqual(r.result.report.merged, ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']);
+  assert.deepEqual([...r.result.report.merged].sort(), ['T1', 'T1-op2', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'], 'T1, the OWNER, was already merged: its point became a follow-up ticket (T1-op2) — 7 tickets + the one the amendment asked for');
   assert.deepEqual(r.result.report.parked ?? [], []);
   const c = st.contracts![0];
   assert.deepEqual([contractVersion(c), c.must.startsWith('once the parcel is returned_to_sender'), c.amendments!.length, c.amendments![0].was, c.amendments![0].version, c.amendments![0].point], [2, true, 1, MUST, 2, 1], 'version 2, the text it replaced is kept');
   const p = openPointsOf(st)[0];
   assert.deepEqual([p.status, p.settled?.how, p.contract!.phase, p.contract!.contract, p.contract!.version, p.from, p.about, p.contract!.answer!.decision], ['settled', 'addressed', 'amended', 'c-rma', 1, 'T2', 'T1', 'amend']);
+  assert.deepEqual(p.contract!.merged, ['T1'], 'the merged party is listed on the point');
+  const mp = openPointsOf(st)[1];
+  assert.deepEqual([mp.from, mp.about, mp.followUp, mp.status, mp.settled?.how, mp.contract], ['T2', 'T1', 'T1-op2', 'settled', 'addressed', undefined], 'a merged party is never left silent: a point of its own, carried by a follow-up ticket its reviewer addressed');
+  assert.match(mp.text, /contract c-rma is now version 2: .* T1 is merged and answered the earlier text/);
   assert.equal(st.tickets.T2.findings['contract-c-rma'].decision?.by, 'loop', 'the finding of the old sentence is decided, with the point as its reason');
   assert.match(st.tickets.T2.findings['contract-c-rma'].decision!.text, /amended to version 2 by the plan step \(open point 1\)/);
   const last = st.tickets.T2.reviews!.at(-1)!;
@@ -124,6 +128,8 @@ test('R2 the same contract finding held on the same tree twice does NOT park: a 
   assert.notEqual(last.head, st.tickets.T2.reviews![1].head, 'a new sha');
   assert.equal(last.tree, st.tickets.T2.reviews![1].tree, 'an empty commit: the same tree — it still had to be read');
   assert.deepEqual(journal.filter((e) => e.kind === 'contract-point').map((e) => e.reason), ['opened', 'asked', 'amended']);
+  const am = journal.find((e) => e.kind === 'contract-point' && e.reason === 'amended')!;
+  assert.deepEqual([am.touched, am.reanswer, am.merged], [['T2', 'T1'], [], ['T1']], 'the journal lists the tickets the amendment touched');
   assert.ok(journal.some((e) => e.kind === 'order' && e.order === 'contract' && e.reason === 'contract-amended'));
   assert.ok(journal.some((e) => e.kind === 'review-brief' && e.reason === 'contract-amended' && e.ticket === 'T2'));
   assert.ok(journal.some((e) => e.kind === 'point-settle' && e.reason === 'contract-amended-reviewed'));
@@ -291,4 +297,40 @@ test('R2 the points are bounded per (consumer, contract): a second one only afte
   const y = openContractPoint(x, { ticket: 'T2', contract: c2, findings: ['contract-c-rma.v2'], head: HEAD, tree: null, now: NOW }).state;
   const z = { ...y, openPoints: y.openPoints!.map((p) => ({ ...p, status: 'settled' as const, settled: { how: 'addressed' as const, at: NOW, by: 'loop' } })) };
   assert.match(contractPointRefusal(z, 'T2', c2) ?? '', /2 contract points already asked about c-rma/);
+});
+test('R2 an amendment reaches EVERY party: the unmerged owner and consumer that answered the old text are held, ordered to push a new head and re-reviewed, and the point settles only when each answered version 2 (merged parties: the test above)', async () => {
+  const { r, st, journal } = await go('contract-amended-parties');
+  assert.equal(r.result.exit, 0, r.violations.map((v) => v.detail).join('; '));
+  assert.deepEqual(r.violations, []);
+  assert.deepEqual([...r.result.report.merged].sort(), ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']);
+  const p = openPointsOf(st)[0];
+  assert.deepEqual([p.contract!.reanswer, p.contract!.merged, p.status], [['T1', 'T3'], undefined, 'settled'], 'T1 (unmerged owner) and T3 (consumer approved at version 1) re-answer');
+  for (const id of ['T1', 'T3']) {
+    const rs = st.tickets[id].reviews!.filter((x) => x.contracts?.['c-rma']);
+    assert.deepEqual(rs.map((x) => x.contractVersions!['c-rma']).slice(0, 2), [1, 2], `${id} answered version 1, then version 2 on a new head`);
+    assert.notEqual(rs[0].head, rs[1].head);
+  }
+  const am = journal.find((e) => e.kind === 'contract-point' && e.reason === 'amended')!;
+  assert.deepEqual([am.touched, am.reanswer, am.merged], [['T2', 'T1', 'T3'], ['T1', 'T3'], []]);
+  assert.deepEqual(journal.filter((e) => e.kind === 'order' && e.order === 'contract' && e.reason === 'contract-amended').map((e) => e.ticket).sort(), ['T1', 'T2', 'T3'], 'one order per party');
+  assert.ok(journal.some((e) => e.kind === 'point-settle' && e.reason === 'contract-amended-reviewed' && String(e.answered) === 'T2,T1,T3'));
+});
+test('R2 must-hold: while a party has not answered version 2 it is held (approval, gate, deliver) — and only until then', () => {
+  const s = seed();
+  const c = s.contracts![0];
+  let x = openContractPoint(s, { ticket: 'T2', contract: c, findings: ['contract-c-rma'], head: HEAD, tree: null, now: NOW }).state;
+  x = recordContractAnswer(x, 1, { decision: 'amend', reason: 'the consumer hides the line on the state', contract: { must: 'whatever the handler order, a returned parcel ends in rma with no order line holding it', trigger: { kind: 'state', name: 'parcels.state', read: ['returned_to_sender'] } } }, NOW);
+  // T1 (the owner, in flight) answered version 1 on its last review; T3 does not exist in this seed: only T1 is a party
+  x = { ...x, tickets: { ...x.tickets, T1: { ...x.tickets.T1, status: 'nominated', mergedAccepted: null, reviews: [{ n: 1, reviewer: 'r', head: 'b'.repeat(40), tree: null, verdict: 'approve', findings: [], closed: [], at: NOW, contracts: { 'c-rma': 'met' } }] } as never } };
+  const amended = applyContractAnswer(x, 1, NOW);
+  assert.deepEqual(amendmentParties(amended, amended.contracts![0], 'T2'), { reanswer: ['T1'], merged: [] });
+  assert.deepEqual(openPointsOf(amended)[0].contract!.reanswer, ['T1']);
+  assert.equal(openPointBlocked(amended, 'T1'), true, 'the owner that answered the old text is held');
+  const answered = { ...amended, tickets: { ...amended.tickets, T1: { ...amended.tickets.T1, reviews: [...amended.tickets.T1.reviews!, { n: 2, reviewer: 'r', head: 'c'.repeat(40), tree: null, verdict: 'approve' as const, findings: [], closed: [], at: NOW, contracts: { 'c-rma': 'met' as const }, contractVersions: { 'c-rma': 2 } }] } } };
+  assert.equal(answeredCurrent(answered.tickets.T1, answered.contracts![0]), true);
+  assert.equal(answeredCurrent(amended.tickets.T1, amended.contracts![0]), false);
+  const merged = { ...x, tickets: { ...x.tickets, T1: { ...x.tickets.T1, status: 'merged' as const, mergedAccepted: 'b'.repeat(40) } } };
+  const am2 = applyContractAnswer(merged, 1, NOW);
+  assert.deepEqual(amendmentParties(am2, am2.contracts![0], 'T2'), { reanswer: [], merged: ['T1'] });
+  assert.deepEqual([openPointsOf(am2).length, openPointsOf(am2)[1].from, openPointsOf(am2)[1].about], [2, 'T2', 'T1'], 'a merged party: a point, not silence');
 });

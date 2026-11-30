@@ -16,7 +16,7 @@ import { contractsOf, ownerCriteriaOf } from './fanout-contracts.ts';
 import { LOOP_BRIEF } from './fanout-implementer-brief.ts';
 import { implementerName, startRun, type StartResult } from './fanout-start.ts';
 import { applyPlan, type PlanContract } from './fanout-plan.ts';
-import { recordOpenPoint } from './fanout-open-point.ts';
+import { addressablePoints, recordOpenPoint } from './fanout-open-point.ts';
 import { applyTicketPatch, effectiveSpec, FanoutStateError, newState, SeatRefusal, stateFile } from './fanout-state.ts';
 import { judgeRun, type Ev, type Violation } from './fanout-loop-judge.ts';
 import { recordNomination } from './fanout-nominate.ts';
@@ -470,8 +470,9 @@ export class DummyWorld {
     const choices = narrowing.length && step.do === 'approve' ? Object.fromEntries(narrowing.map((c) => [String(c.n), step.choices?.[String(c.n)] ?? 'met'])) : undefined;
     const onChoice = step.do === 'changes' && step.onChoice !== undefined ? Object.fromEntries((step.findings ?? ['F1']).map((id) => [id, step.onChoice!])) : undefined;
     const tree = this.commits.get(head)?.tree ?? null;
+    const autoAddressed = t.followUpOf ? addressablePoints(s, r.ticket).map((x) => x.id) : []; // a follow-up's reviewer lists the points its brief gave it (the brief says to) — #733: the point of a merged party
     try {
-      const recInput = { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && step.addressed?.length ? { addressed: step.addressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(contractNotMet && Object.keys(contractNotMet).length ? { contractNotMet } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) } as never as RecordInput;
+      const recInput = { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && (step.addressed?.length || autoAddressed.length) ? { addressed: step.addressed?.length ? step.addressed : autoAddressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(contractNotMet && Object.keys(contractNotMet).length ? { contractNotMet } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) } as never as RecordInput;
       let prevS: LoopState | null = null;
       const nextS = updateLoopState(this.home, this.run, (cur) => { prevS = cur; return withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: recInput, callerId: r.ws, callerVouched: true, tree, now: this.iso(), textOnHead: () => [...mine.flatMap((x) => x.c.trigger?.read ?? []), '// the consumer\'s code'].join('\n'), ...(onChoice ? { onChoice } : {}) }), cur!.loop); });
       journalRecord(this.home, this.run, prevS!, nextS, r.ticket, recInput, this.iso(), 'dummy:record'); // what `fanout record` journals on the live path
@@ -566,7 +567,7 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
         implementerLive: (id) => w.impls.has(id),
         repoPath: () => undefined,
         spawn: async ({ name, task, reuseBranch }) => {
-          const ticket = i.scenario.repo.tickets.find((t) => implementerName(t.id) === name)?.id ?? ticketOfBranch(name) ?? null;
+          const ticket = i.scenario.repo.tickets.find((t) => implementerName(t.id) === name)?.id ?? Object.keys(readLoopState(i.home, i.run)?.tickets ?? {}).find((id) => implementerName(id) === name) /* #733: a follow-up ticket the loop opened */ ?? ticketOfBranch(name) ?? null;
           if (!ticket) return { ok: false, error: `the dummy fleet knows no ticket for ${name}` };
           const r = w.spawnImpl(ticket, reuseBranch ? name : name, task.includes(LOOP_BRIEF));
           return { ok: true, id: r.ws, branch: name, ...(r.held ? { held: { since: w.t } } : {}) };
