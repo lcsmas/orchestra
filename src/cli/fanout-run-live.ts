@@ -88,10 +88,10 @@ export function liveCostOf(i: { run: string; caller: string; key?: string; host:
 }
 
 /** #625 — the planner port, live: the shipped `fanout plan --tickets … --run <id>` (it spawns the plan agent and waits for an accepted plan); its exit 1 `no accepted plan after N min` is asked again (a live agent is adopted, never duplicated), a refusal ([plan-…], exit 2) ends the run. */
-export function livePlanner(i: { cli: Cli; run: string; log: (l: string) => void; attempts?: number }): (tickets: string[]) => Promise<void> {
+export function livePlanner(i: { cli: Cli; run: string; log: (l: string) => void; attempts?: number; noTreeCheck?: boolean }): (tickets: string[]) => Promise<void> {
   return async (tickets) => {
     for (let k = 0; k < (i.attempts ?? 6); k++) {
-      const r = await i.cli(['fanout', 'plan', '--tickets', tickets.join(','), '--run', i.run]);
+      const r = await i.cli(['fanout', 'plan', '--tickets', tickets.join(','), '--run', i.run, ...(i.noTreeCheck ? ['--no-tree-check'] : [])]);
       if (r.stderr.trim()) i.log(r.stderr.trim());
       if (r.code === 0) return;
       const text = (r.stderr || r.stdout).trim();
@@ -123,7 +123,7 @@ export async function runLive(i: LiveRunInput): Promise<LoopResult> {
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     log: i.log,
     options: { ...DEFAULT_OPTIONS, ...i.options, target },
-    planner: livePlanner({ cli, run: i.run, log: i.log }),
+    planner: livePlanner({ cli, run: i.run, log: i.log, noTreeCheck: i.options.noTreeCheck }),
   });
   return result;
 }

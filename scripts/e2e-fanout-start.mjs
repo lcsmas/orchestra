@@ -88,7 +88,7 @@ const mutants = [
   ['the implementer name is not impl-', SS, "return `impl-${slug || 'ticket'}`;", "return `ops-${slug || 'ticket'}`;"],
   // the brief
   ['brief: the interfaces it builds on are missing', IB, "    renderInterfaces(state, t.dependsOn),", "    '',"],
-  ['brief: its own interface is missing', IB, "own ? `Interface you PROVIDE (frozen, v${own.version}):\\n${own.text}`", "own ? ''"],
+  ['brief: its own interface is missing', IB, "own ? `Interface you PROVIDE (frozen, v${own.version}):\\n${renderInterfaceEntries(own.entries)}`", "own ? ''"],
   ['brief: the run\'s decisions are missing', IB, "    renderDecisions(state),\n", ""],
   ['brief: the switches are missing', IB, "    renderSwitchesLine(state),\n", ""],
   ['brief: the rules are missing', IB, "    IMPLEMENTER_RULES,\n", ""],

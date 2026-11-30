@@ -13,6 +13,7 @@ import { IMPLEMENTER_RULES, renderImplementerBrief } from '../shared/fanout-impl
 import { FANOUT_IMPLEMENTER_SKILL_PATH, renderFanoutImplementerSkill } from '../shared/fanout-implementer-skill.ts';
 import { handSpawnRefusal, handSpawnRefusalFor, implementerName, repoSlugOf, startBase, startRun, type StartDeps } from '../shared/fanout-start.ts';
 import { dispatchFanoutAcceptance, type AcceptanceHostDeps } from '../shared/fanout-acceptance-host.ts';
+import { iface, ifaceText } from '../shared/fanout-iface-fixture.ts';
 
 const NOW = '2026-11-25T10:00:00.000Z';
 const offline = () => ({ code: 1, stdout: '', stderr: 'offline' });
@@ -33,7 +34,7 @@ function planned(t: { after: (fn: () => void) => void }, sw = 'seatRecords=on', 
   if (sw.includes('seatRecords=on')) {
     set(d, '--plan', 'A,B,C');
     set(d, 'A', '--depends-on', 'none'); set(d, 'B', '--depends-on', 'A'); set(d, 'C', '--depends-on', 'none');
-    set(d, 'A', '--interface', 'table t(id, name)');
+    set(d, 'A', '--interface', iface('t.name'));
     set(d, '--run-decision', 'Money is integer cents.');
     for (const id of ['A', 'B', 'C']) set(d, id, '--spec', `ledger #1 §${id}`);
   }
@@ -55,12 +56,12 @@ function fake(d: FanoutDeps): Fake {
 
 test('brief: ticket, spec, own interface, the interfaces it builds on WITH versions, base, decisions, switches, rules — deterministic', (t) => {
   const d = planned(t);
-  set(d, 'A', '--interface', 'table t(id, name, age)', '--interface-reason', 'age needed');
+  set(d, 'A', '--interface', iface('t.name', 't.age'), '--interface-reason', 'age needed');
   const b = renderImplementerBrief({ state: load(d), ticket: 'B' });
   assert.match(b, /implementer of ticket B in run r1/);
   assert.match(b, /Depends on: A\./);
   assert.match(b, /Branch base: origin\/master\./);
-  assert.match(b, /### A — interface v2 \(changes: v1→v2: age needed\)\ntable t\(id, name, age\)/);
+  assert.ok(b.includes(`### A — interface v2 (changes: v1→v2: age needed)\n${ifaceText('t.name', 't.age')}`), b);
   assert.match(b, /Interface you provide: none/);
   assert.match(b, /Decisions of the run \(binding, verbatim — recorded by the coordinator\):\n1\. Money is integer cents\./);
   assert.match(b, /Switches of this run: .*seatRecords=on/);
@@ -69,7 +70,7 @@ test('brief: ticket, spec, own interface, the interfaces it builds on WITH versi
   assert.match(renderFanoutImplementerSkill(), /VERSION of each interface you built on \(e\.g\. `follows A=2`\)/);
   assert.ok(IMPLEMENTER_RULES.includes(FANOUT_IMPLEMENTER_SKILL_PATH));
   const a = renderImplementerBrief({ state: load(d), ticket: 'A' });
-  assert.match(a, /Interface you PROVIDE \(frozen, v2\):\ntable t\(id, name, age\)/);
+  assert.ok(a.includes(`Interface you PROVIDE (frozen, v2):\n${ifaceText('t.name', 't.age')}`), a);
   assert.match(a, /Spec: ledger #1 §A/);
   assert.equal(renderImplementerBrief({ state: load(d), ticket: 'B' }), b, 'deterministic');
   assert.match(renderImplementerBrief({ state: load(d), ticket: 'B', continueFrom: { branch: 'impl-b', head: 'a'.repeat(40) } }), /Continue the work of the agent that died: you are ON its branch impl-b \(last recorded head aaaaaaaaaaaa\), same name, same PR/);
@@ -128,7 +129,7 @@ test('start: one implementer per plan ticket (a dependent WITH the others), the 
     assert.equal(tk.branch, r.started[i].branch);
     assert.deepEqual(tk.start, { at: NOW, kind: 'spawn', briefHash: briefHash(f.calls[i].task), briefs: 1 });
   }
-  assert.match(f.calls[1].task, /### A — interface v1\ntable t\(id, name\)/, 'B is told the interface it builds on');
+  assert.ok(f.calls[1].task.includes(`### A — interface v1\n${ifaceText('t.name')}`), 'B is told the interface it builds on');
   assert.match(f.calls[1].task, /Money is integer cents\./);
   assert.ok(s.switchesFrozen || Object.keys(s.switches ?? {}).length, 'the first spawn froze the switches');
   assert.equal(parseState(JSON.parse(JSON.stringify(s))).tickets.A.start?.briefs, 1, 'the stored start round-trips');

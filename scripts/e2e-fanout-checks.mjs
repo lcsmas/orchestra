@@ -17,6 +17,7 @@ const scratch = fs.mkdtempSync(path.join(tmpBase, 'fanout-chk-rig-'));
 if (!path.resolve(scratch).startsWith(path.resolve(tmpBase) + path.sep)) throw new Error(`refusing scratch outside ${tmpBase}`);
 fs.cpSync(path.join(ROOT, 'src'), path.join(scratch, 'src'), { recursive: true });
 fs.writeFileSync(path.join(scratch, 'package.json'), JSON.stringify({ type: 'module' })); // quiet the module-type reparse warning
+fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), 'dir'); // #723: the fanout state imports zod
 const TEST = path.join(scratch, 'src/cli/fanout-check.test.ts');
 
 function run() {

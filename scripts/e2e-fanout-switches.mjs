@@ -16,6 +16,7 @@ const scratch = fs.mkdtempSync(path.join(tmpBase, 'fanout-sw-rig-'));
 if (!path.resolve(scratch).startsWith(path.resolve(tmpBase) + path.sep)) throw new Error(`refusing scratch outside ${tmpBase}`);
 fs.cpSync(path.join(ROOT, 'src'), path.join(scratch, 'src'), { recursive: true });
 fs.writeFileSync(path.join(scratch, 'package.json'), JSON.stringify({ type: 'module' })); // quiet the module-type reparse warning
+fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), 'dir'); // #723: the fanout state imports zod
 const TESTS = ['src/cli/fanout-switches.test.ts', 'src/cli/fanout-verifier-switch.test.ts', 'src/cli/fanout-demonstrated.test.ts', 'src/shared/fanout-demonstration.test.ts', 'src/shared/fanout-role-texts.test.ts'].map((f) => path.join(scratch, f)); // #563: the verifier arms live in their own file; #572: so do the demonstrated ones
 
 function run() {

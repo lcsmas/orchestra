@@ -213,9 +213,9 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   for (const x of mine) if (x.role === 'consumer' && cAnswers[x.c.id] === 'met' && !(a.input.contractEvidence?.[x.c.id])) recordRefuse('contracts-evidence-missing', `contract ${x.c.id}: ${ticketId} is a CONSUMER — a "met" names where its code reaches ${x.c.owner}'s behaviour: add "contractEvidence":{"${x.c.id}":"<file:line>"}`);
   for (const x of mine) { // #708 (R-B): a contract that names what the consumer must READ (`trigger.read`) is only `met` on a line that reads it
     const read = x.c.trigger?.read, ev = a.input.contractEvidence?.[x.c.id];
-    if (x.role !== 'consumer' || cAnswers[x.c.id] !== 'met' || !read || !ev) continue;
+    if (x.role !== 'consumer' || cAnswers[x.c.id] !== 'met' || !read?.length || !ev) continue;
     const gap = evidenceReadGap(read, ev, a.textOnHead);
-    if (gap) recordRefuse('contracts-evidence-read', `contract ${x.c.id}: your evidence for ${ticketId} does not show it reading what the contract names (trigger.read /${read}/): ${gap}`);
+    if (gap) recordRefuse('contracts-evidence-read', `contract ${x.c.id}: your evidence for ${ticketId} does not show it reading what the contract names (trigger.read ${read.join(' | ')}): ${gap}`);
   }
   for (const k of Object.keys(a.input.contractEvidence ?? {})) if (!mine.some((x) => x.c.id === k)) recordRefuse('contracts-unknown', `"contractEvidence" names ${k}, which is not a contract ${ticketId} is part of`);
   // #708 (R-A) — the preserved-behaviour criteria of the OWNER tickets this ticket consumes: an approve answers each, on the head the reviewer read (the integrated one); `unmet` is a BLOCKING finding

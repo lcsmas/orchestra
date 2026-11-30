@@ -15,6 +15,7 @@ const scratch = fs.mkdtempSync(path.join(tmpBase, 'fanout-loop-skill-rig-'));
 if (!path.resolve(scratch).startsWith(path.resolve(tmpBase) + path.sep)) throw new Error(`refusing scratch outside ${tmpBase}`);
 fs.cpSync(path.join(ROOT, 'src'), path.join(scratch, 'src'), { recursive: true });
 fs.writeFileSync(path.join(scratch, 'package.json'), JSON.stringify({ type: 'module' }));
+fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), 'dir'); // #723: the fanout state imports zod
 const TESTS = ['src/shared/fanout-loop-skill.test.ts', 'src/shared/fanout-role-texts.test.ts'].map((f) => path.join(scratch, f));
 
 function run() {
@@ -36,7 +37,7 @@ const mutants = [
   ['609 text: exit 3 is said to be exit 4', K, '**3** ≥1 parked', '**4** ≥1 parked'],
   ['609 text: the paused exit is dropped', K, ' · **4** paused by hand (an environment pause is waited out, never exit 4) — ¤orchestra fanout state set --run <id> --resume-run¤, run the same command again (it adopts every live agent, opens no second PR)', ''],
   ['609 text: a park cause is dropped', K, ' / ¤upstream¤', ''],
-  ['609 text: plan-refused-twice is dropped', K, '(¤plan-refused-twice¤: exit 2, nothing starts)', ''],
+  ['609 text: plan-refused-final is dropped', K, '(¤plan-refused-final¤: exit 2, nothing starts)', ''],
   ['609 text: the run-decision refusal is dropped', K, '; a ¤--run-decision¤ after the plan is refused (¤decision-after-plan¤)', ''],
   ['609 text: the brief is said to wait (an order to wait comes back)', K, 'Write NO order about sequencing: the brief is rendered by code and says every implementer starts at once on frozen names', 'Wait for each upstream merge before you launch the dependent: write code only after every upstream is merged'],
   ['609 text: a flag the help does not have', K, '¤--start-check¤', '¤--start-chek¤'],

@@ -404,6 +404,7 @@ if (CHILD === undefined) { // #623: the mutants run in parallel, each in its own
 }
 let survived = 0;
 const scratch = fs.mkdtempSync(path.join(tmpBase, 'fanout-forced-mut-'));
+fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), 'dir'); // #723: the copied shared modules import zod (through the fanout state)
 for (const [i, m] of BUNDLE_MUTANTS.entries()) {
   if (CHILD !== `b${i}`) continue;
   let src = orig;

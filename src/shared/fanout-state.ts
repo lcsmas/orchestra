@@ -5,9 +5,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nominationRefusal, withRecord, type CheckRecord } from './fanout-checks.ts';
+import { InterfaceEntriesSchema, TRIGGER_NAME_MAX, triggerSchema, shapeIssues, type ContractTrigger, type InterfaceEntry } from './fanout-plan-schema.ts';
+import { migrateStateV1 } from './fanout-state-migrate.ts';
 import { DEMONSTRATION_FIELDS, DEMONSTRATION_LIMIT, DEMONSTRATION_TEXT_MAX, classifyDemonstration, demonstrationAccepted, type Demonstration, type FileOnHead } from './fanout-demonstration.ts';
 
-export const STATE_VERSION = 1;
+/** #723 — 2: a ticket's interface is a list of ENTRIES (objects), a contract trigger's `read` is a list of symbols and its `emitters` are `{path, line}`, the plan step's final refusal is `plan-refused-final`. A version-1 file is converted at load (fanout-state-migrate.ts) and rewritten. */
+export const STATE_VERSION = 2;
 
 export const TICKET_STATUSES = ['todo', 'started', 'nominated', 'gated', 'merged', 'dropped', 'parked'] as const; // #603: parked = set aside by the loop (never merged, never dropped)
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
@@ -177,13 +180,10 @@ export interface TicketState {
 }
 
 /** #680 — `must` = the behaviour the owner provides, one printable line; `consumers` = the tickets that rely on it (never the owner). */
-/** Rule 2 — what sets a contract off: a STATE (a column / field value the owner writes) or an EVENT other code may already emit, with the places that emit it today (`<path>:<line>` or `new <path>`). */
-export interface ContractTrigger { kind: 'state' | 'event'; name: string; emitters?: string[]; /** #708 (R-B) — a regexp (source, no flags) the CONSUMER's code must contain near the line its `contractEvidence` cites; absent = no check */ read?: string }
+/** Rule 2 — what sets a contract off: a STATE (a column / field value the owner writes) or an EVENT other code may already emit, with the places that emit it today (`{path, line}`). #723: `read` = the literal SYMBOLS a consumer's code must contain (any one) near the line its `contractEvidence` cites — never a regexp; absent = no check. The type is the schema's (fanout-plan-schema.ts). */
+export type { ContractTrigger };
+export { TRIGGER_NAME_MAX };
 export const CONTRACT_SCOPE_MAX = 600;
-export const TRIGGER_READ_MAX = 200;
-export const TRIGGER_NAME_MAX = 200;
-/** One emitter: `path/to/file.ts:123` (an emit site that exists today) or `new path/to/file.ts` (the owner ticket creates the event). */
-export const EMITTER_RE = /^(?:new [^\s:]+|[^\s:]+:[1-9][0-9]*(?:-[1-9][0-9]*)?)$/;
 export interface ContractRecord { id: string; owner: string; must: string; consumers: string[]; /** absent on a plan written before Rule 2 */ trigger?: ContractTrigger; /** #708 (R-B) — which entities the contract covers, copied from the owner's criteria (shown in every brief of the contract) */ scope?: string }
 export const CONTRACT_ID = /^[A-Za-z0-9][A-Za-z0-9._#:-]{0,39}$/;
 /** #708 (R-A) — `<owner ticket>#<n of its criterion>` */
@@ -239,10 +239,10 @@ export interface ReviewRecord {
   base: string | null;
   briefs: ReviewBrief[];
 }
-/** #587 — one superseded version of an interface: `reason` = WHY it was replaced (the reason given with the next version), `at` = when. */
-export interface IfaceVersion { version: number; text: string; reason: string | null; at: string }
-/** #587 — `version` ≥ 1 and `text` are the CURRENT version; `history` = the superseded ones, newest last. */
-export interface Iface { version: number; text: string; history: IfaceVersion[] }
+/** #587 — one superseded version of an interface: `reason` = WHY it was replaced (the reason given with the next version), `at` = when. #723: the version's ENTRIES, not a text. */
+export interface IfaceVersion { version: number; entries: InterfaceEntry[]; reason: string | null; at: string }
+/** #587 — `version` ≥ 1 and `entries` are the CURRENT version; `history` = the superseded ones, newest last. */
+export interface Iface { version: number; entries: InterfaceEntry[]; history: IfaceVersion[] }
 
 export interface FanoutState {
   version: typeof STATE_VERSION;
@@ -279,8 +279,8 @@ export interface FanoutState {
   startFlaky?: string[];
   /** #604 (ledger #613 FROZEN v1) — set ONLY by `applyPlan` (src/shared/fanout-plan.ts): the run's plan came from the plan step of the Boucle (hash = sha256 of the normalised plan JSON, attempts = submissions it took). From then on `--run-decision` is refused `decision-after-plan`. Not settable by `state set`. */
   loopPlan?: { at: string; hash: string; attempts: number };
-  /** #604 (review r1 m3) — set ONLY by the plan step when it ENDS without a plan (`plan-refused-twice` | `plan-apply-failed`): `fanout start` / `applyPlan` refuse while it stands, so deleting the plan record does not reopen the run. Not settable by `state set`. */
-  planRefusal?: { at: string; code: 'plan-refused-twice' | 'plan-apply-failed'; detail: string };
+  /** #604 (review r1 m3) — set ONLY by the plan step when it ENDS without a plan (`plan-refused-final` | `plan-apply-failed`; #723: it was `plan-refused-twice`, rewritten at load): `fanout start` / `applyPlan` refuse while it stands, so deleting the plan record does not reopen the run. Not settable by `state set`. */
+  planRefusal?: { at: string; code: 'plan-refused-final' | 'plan-apply-failed'; detail: string };
   tickets: Record<string, TicketState>;
   updatedAt: string;
   reconciledAt: string | null;
@@ -411,7 +411,6 @@ export function setHarness(state: FanoutState, v: string, now: string): FanoutSt
 }
 
 // ── #587 (I2): the plan + the interfaces, declared before the first spawn (switch seatRecords) ─────────────────────
-const IFACE_TEXT_MAX = 20_000;
 export const DECISION_TEXT_MAX = 4_000;
 /** Every brief of the run carries ALL the decisions: their number and total size are bounded (a refusal `[decisions-full]` names the bound). */
 export const DECISIONS_MAX = 20;
@@ -438,26 +437,31 @@ function loopPlanOf(v: unknown): NonNullable<FanoutState['loopPlan']> {
 function planRefusalOf(v: unknown): NonNullable<FanoutState['planRefusal']> {
   if (!isObj(v)) throw new FanoutStateError('planRefusal must be {at, code, detail}');
   refuseUnknown(v, new Set(['at', 'code', 'detail']), 'planRefusal');
-  if (v.code !== 'plan-refused-twice' && v.code !== 'plan-apply-failed') throw new FanoutStateError('planRefusal.code must be plan-refused-twice|plan-apply-failed');
+  if (v.code !== 'plan-refused-final' && v.code !== 'plan-apply-failed') throw new FanoutStateError('planRefusal.code must be plan-refused-final|plan-apply-failed');
   if (typeof v.detail !== 'string' || !v.detail.trim()) throw new FanoutStateError('planRefusal.detail must be non-blank');
   return { at: isoOf(v.at, 'planRefusal.at'), code: v.code, detail: v.detail };
 }
+/** #723 — the entries of one interface version, as stored: the SAME schema the plan check uses (strict objects; an unknown key is refused). */
+function entriesOfStored(v: unknown, where: string): InterfaceEntry[] {
+  const r = InterfaceEntriesSchema.safeParse(v);
+  if (!r.success) throw new FanoutStateError(`${where}: ${shapeIssues(r.error, v).slice(0, 3).map((i) => `${i.path} ${i.rule} (received ${i.received})`).join('; ')}`);
+  return r.data;
+}
 function ifaceOfStored(v: unknown, where: string): Iface | null {
   if (v === null) return null;
-  if (!isObj(v)) throw new FanoutStateError(`${where}: iface must be {version, text, history}`);
-  refuseUnknown(v, new Set(['version', 'text', 'history']), `${where} iface`);
+  if (!isObj(v)) throw new FanoutStateError(`${where}: iface must be {version, entries, history}`);
+  refuseUnknown(v, new Set(['version', 'entries', 'history']), `${where} iface`);
   if (!Number.isInteger(v.version) || (v.version as number) < 1) throw new FanoutStateError(`${where}: iface.version must be an integer ≥ 1`);
-  if (typeof v.text !== 'string' || !v.text.trim()) throw new FanoutStateError(`${where}: iface.text must be non-blank`);
+  const entries = entriesOfStored(v.entries, `${where}: iface.entries`);
   if (!Array.isArray(v.history) || v.history.length !== (v.version as number) - 1) throw new FanoutStateError(`${where}: iface.history must hold the ${(v.version as number) - 1} superseded version(s)`);
   const history = v.history.map((h, i): IfaceVersion => {
     if (!isObj(h)) throw new FanoutStateError(`${where}: iface.history[${i}] must be an object`);
-    refuseUnknown(h, new Set(['version', 'text', 'reason', 'at']), `${where} iface.history[${i}]`);
+    refuseUnknown(h, new Set(['version', 'entries', 'reason', 'at']), `${where} iface.history[${i}]`);
     if (h.version !== i + 1) throw new FanoutStateError(`${where}: iface.history[${i}].version must be ${i + 1}`);
-    if (typeof h.text !== 'string' || !h.text.trim()) throw new FanoutStateError(`${where}: iface.history[${i}].text must be non-blank`);
     if (h.reason !== null && (typeof h.reason !== 'string' || !h.reason.trim())) throw new FanoutStateError(`${where}: iface.history[${i}].reason must be a non-blank text or null`);
-    return { version: h.version as number, text: h.text, reason: h.reason as string | null, at: isoOf(h.at, `${where} iface.history[${i}].at`) };
+    return { version: h.version as number, entries: entriesOfStored(h.entries, `${where}: iface.history[${i}].entries`), reason: h.reason as string | null, at: isoOf(h.at, `${where} iface.history[${i}].at`) };
   });
-  return { version: v.version as number, text: v.text, history };
+  return { version: v.version as number, entries, history };
 }
 function startOf(v: unknown, where: string): NonNullable<TicketState['start']> {
   if (!isObj(v)) throw new FanoutStateError(`${where}: start must be {at, kind, briefHash, briefs}`);
@@ -524,7 +528,7 @@ export function planMissing(state: FanoutState): string[] {
   for (const [id, t] of live) if (t.depsDeclared !== true) out.push(`${id}: dependencies not declared — state set ${id} --depends-on <a,b|none>`);
   const needed = new Map<string, string[]>();
   for (const [id, t] of live) for (const d of t.dependsOn) if (!state.tickets[d]?.iface) needed.set(d, [...(needed.get(d) ?? []), id]);
-  for (const [d, by] of needed) out.push(`${d}: ${by.join(', ')} depend${by.length === 1 ? 's' : ''} on it but it has no interface — state set ${d} --interface <text|file|->`);
+  for (const [d, by] of needed) out.push(`${d}: ${by.join(', ')} depend${by.length === 1 ? 's' : ''} on it but it has no interface — state set ${d} --interface <entries json|file|->`);
   return out;
 }
 /** #587 (I2) — the current interface of ticket `id` (null = none, or no such ticket). */
@@ -827,14 +831,10 @@ function contractsParse(v: unknown): ContractRecord[] {
     if (!Array.isArray(e.consumers) || e.consumers.length === 0 || e.consumers.some((c) => typeof c !== 'string' || !SAFE_TICKET.test(c))) throw new FanoutStateError(`${where}.consumers must be a non-empty list of ticket ids`);
     if ((e.consumers as string[]).includes(e.owner)) throw new FanoutStateError(`${where}: the owner ${e.owner} cannot consume its own contract`);
     let trigger: ContractTrigger | undefined;
-    if (e.trigger !== undefined) {
-      if (!isObj(e.trigger)) throw new FanoutStateError(`${where}.trigger must be {kind, name, emitters?}`);
-      refuseUnknown(e.trigger, new Set(['kind', 'name', 'emitters', 'read']), `${where}.trigger`);
-      const kind = enumOf(e.trigger.kind, ['state', 'event'] as const, `${where}.trigger.kind`);
-      const emitters = e.trigger.emitters === undefined ? undefined : (Array.isArray(e.trigger.emitters) && e.trigger.emitters.every((x) => typeof x === 'string' && EMITTER_RE.test(x)) ? (e.trigger.emitters as string[]) : (() => { throw new FanoutStateError(`${where}.trigger.emitters must be a list of "<path>:<line>" or "new <path>"`); })());
-      const read = e.trigger.read === undefined ? undefined : lineOf(e.trigger.read, `${where}.trigger.read`, TRIGGER_READ_MAX);
-      if (read !== undefined) { try { new RegExp(read); } catch { throw new FanoutStateError(`${where}.trigger.read is not a valid regular expression`); } }
-      trigger = { kind, name: lineOf(e.trigger.name, `${where}.trigger.name`, TRIGGER_NAME_MAX), ...(emitters ? { emitters } : {}), ...(read !== undefined ? { read } : {}) };
+    if (e.trigger !== undefined) { // #723: the schema of the plan, with a migrated event allowed to hold no emitter
+      const r = triggerSchema(0).safeParse(e.trigger);
+      if (!r.success) throw new FanoutStateError(`${where}.trigger: ${shapeIssues(r.error, e.trigger).slice(0, 3).map((i) => `${i.path} ${i.rule} (received ${i.received})`).join('; ')}`);
+      trigger = r.data;
     }
     return { id, owner: e.owner, must: lineOf(e.must, `${where}.must`, CONTRACT_MUST_MAX), consumers: [...new Set(e.consumers as string[])], ...(trigger ? { trigger } : {}), ...(e.scope !== undefined ? { scope: lineOf(e.scope, `${where}.scope`, CONTRACT_SCOPE_MAX) } : {}) };
   });
@@ -1186,8 +1186,9 @@ function freezeCheckOf(v: unknown, where: string): FreezeCheck {
 }
 
 /** Parse + validate a whole state document. Unknown field (top level or per ticket) is REFUSED; so is a dependency cycle. */
-export function parseState(raw: unknown): FanoutState {
-  if (!isObj(raw)) throw new FanoutStateError('state is not an object');
+export function parseState(input: unknown): FanoutState {
+  if (!isObj(input)) throw new FanoutStateError('state is not an object');
+  const raw: Record<string, unknown> = input.version === 1 ? migrateStateV1(input).raw : input; // #723: the one place a version-1 file is read as it was
   refuseUnknown(raw, TOP_KEYS, 'state');
   if (raw.version !== STATE_VERSION) throw new FanoutStateError(`unsupported state version ${JSON.stringify(raw.version)}`);
   if (typeof raw.run !== 'string') throw new FanoutStateError('run missing');
@@ -1498,17 +1499,20 @@ export function applyTicketPatchCore(state0: FanoutState, id: string, patch: Rec
       if (next.follows) { const kept = Object.entries(next.follows).filter(([k]) => next.dependsOn.includes(k)); if (kept.length) next.follows = Object.fromEntries(kept); else delete next.follows; }
     }
   }
-  if ('interfaceReason' in patch && !('interface' in patch)) throw new FanoutStateError(`${id}: --interface-reason needs --interface <text|file|->`);
-  if ('interface' in patch) { // #587 (I2): v1 needs no reason; a CHANGE is a new version and needs one; blank refused
-    const text = typeof patch.interface === 'string' ? patch.interface.replace(/\r\n/g, '\n') : '';
-    if (!text.trim()) throw new SeatRefusal('interface-blank', `${id}: the interface is blank — write the names the other tickets use (columns, queries, mutations, events)`);
-    if (text.length > IFACE_TEXT_MAX || CTRL.test(text)) throw new FanoutStateError(`${id}: the interface must be printable text of at most ${IFACE_TEXT_MAX} characters`);
+  if ('interfaceReason' in patch && !('interface' in patch)) throw new FanoutStateError(`${id}: --interface-reason needs --interface <entries json|file|->`);
+  if ('interface' in patch) { // #587 (I2): v1 needs no reason; a CHANGE is a new version and needs one; blank refused. #723: the interface is a list of ENTRIES (the plan's schema), never a text
+    let given = patch.interface;
+    if (typeof given === 'string' && given.trim()) { try { given = JSON.parse(given); } catch { throw new FanoutStateError(`${id}: --interface must be a JSON list of entries [{"name","kind","shape","where":{"path","new"}}] (inline, a file, or -): free text is no interface`); } }
+    if (given === undefined || given === null || (Array.isArray(given) && !given.length) || (typeof given === 'string' && !given.trim())) throw new SeatRefusal('interface-blank', `${id}: the interface is blank — list the entries the other tickets use: [{"name","kind","shape","where":{"path","new"}}]`);
+    const r = InterfaceEntriesSchema.safeParse(given);
+    if (!r.success) throw new FanoutStateError(`${id}: the interface must be a list of entries [{name, kind, shape, where:{path, new}}] — ${shapeIssues(r.error, given).slice(0, 4).map((i) => `${i.path}: ${i.rule} (received ${i.received})`).join('; ')}`);
+    const entries = r.data;
     const cur = prev.iface ?? null;
-    if (!cur) next.iface = { version: 1, text, history: [] };
-    else if (cur.text !== text) {
+    if (!cur) next.iface = { version: 1, entries, history: [] };
+    else if (JSON.stringify(cur.entries) !== JSON.stringify(entries)) {
       const reason = patch.interfaceReason;
       if (typeof reason !== 'string' || !reason.trim()) throw new SeatRefusal('interface-reason-missing', `${id}: interface v${cur.version + 1} replaces v${cur.version} — say why (--interface-reason <text>): a dependent that followed v${cur.version} is told the reason`);
-      next.iface = { version: cur.version + 1, text, history: [...cur.history, { version: cur.version, text: cur.text, reason: lineOf(reason, `${id}: --interface-reason`, 1000).trim(), at: now }] };
+      next.iface = { version: cur.version + 1, entries, history: [...cur.history, { version: cur.version, entries: cur.entries, reason: lineOf(reason, `${id}: --interface-reason`, 1000).trim(), at: now }] };
     }
   }
   if ('follows' in patch) next.follows = { ...(prev.follows ?? {}), ...followsOf(patch.follows, id) };
@@ -1630,7 +1634,7 @@ export function applyTicketPatchCore(state0: FanoutState, id: string, patch: Rec
     for (const [up, v] of Object.entries(next.follows ?? {})) {
       const f = out.tickets[up]?.iface;
       if (!next.dependsOn.includes(up)) throw new SeatRefusal('follows-invalid', `${id}: --follows ${up}=${v}: ${up} is not in dependsOn (${next.dependsOn.join(', ') || 'none'})`);
-      if (!f) throw new SeatRefusal('follows-invalid', `${id}: --follows ${up}=${v}: ${up} has no interface to follow (state set ${up} --interface <text|file|->)`);
+      if (!f) throw new SeatRefusal('follows-invalid', `${id}: --follows ${up}=${v}: ${up} has no interface to follow (state set ${up} --interface <entries json|file|->)`);
       if (v > f.version) throw new SeatRefusal('follows-invalid', `${id}: --follows ${up}=${v}: ${up}'s interface is at v${f.version}, there is no v${v}`);
     }
     const merging = next.status === 'merged' && prev.status !== 'merged' && 'status' in patch; // a recorded follow that went stale does not merge either (an unfollowed one is the nomination's rule)
@@ -1914,12 +1918,20 @@ export const pausedOf = (state: FanoutState): PauseRecord | null => state.pause 
 
 // ── persistence: one writer, atomic rewrite ───────────────────────────────────────────────────────────────
 
-export function readState(file: string): FanoutState | null {
+const migrationLogged = new Set<string>();
+/** #723 — a file read as version 1 is rewritten as version 2 (under the lock, by `updateState`) and the conversion is said ONCE per file and process, on stderr. */
+function logMigration(file: string, notes: string[]): void {
+  if (migrationLogged.has(file)) return;
+  migrationLogged.add(file);
+  process.stderr.write(`[state-migrated] ${file}: version 1 → ${STATE_VERSION}${notes.length ? ` (${notes.join('; ')})` : ''}\n`);
+}
+/** The file parsed, and what the conversion of a version-1 file did (empty = it was already current). */
+function readStateFile(file: string): { state: FanoutState | null; migrated: string[] | null } {
   let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { state: null, migrated: null };
     throw e;
   }
   let raw: unknown;
@@ -1928,7 +1940,13 @@ export function readState(file: string): FanoutState | null {
   } catch {
     throw new FanoutStateError(`${file} is not valid JSON`);
   }
-  return parseState(raw);
+  const old = isObj(raw) && raw.version === 1 ? migrateStateV1(raw).notes : null;
+  return { state: parseState(raw), migrated: old };
+}
+export function readState(file: string): FanoutState | null {
+  const r = readStateFile(file);
+  if (r.migrated) { try { updateState(file, (cur) => cur as FanoutState); } catch { /* locked or read-only: the next writer rewrites it; this read is already the converted state */ } }
+  return r.state;
 }
 
 /** Validate, then tmp+rename in the same directory: a reader sees the old file or the new one, never a torn one. */
@@ -1968,7 +1986,9 @@ export function updateState(file: string, mutate: (cur: FanoutState | null) => F
     }
   }
   try {
-    const cur = readState(file);
+    const read = readStateFile(file);
+    if (read.migrated && read.state) { writeStateAtomic(file, read.state); logMigration(file, read.migrated); } // #723: rewritten BEFORE the mutation, so a reader inside it sees version 2
+    const cur = read.state;
     const next = mutate(cur && stampDefaults(cur)); // #559: stamped BEFORE any writer's patch
     writeStateAtomic(file, next);
     return next;

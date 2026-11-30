@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runFanout, SEAT_USAGE, FANOUT_USAGE, type FanoutDeps } from './fanout-state.ts';
 import { DECISIONS_MAX, DECISIONS_TOTAL_MAX, DECISION_TEXT_MAX, DEFAULT_SWITCHES, V378_DEFAULT_SWITCHES, SeatRefusal, applyTicketPatch, interfaceOf, newState, parseState, planMissing, readState, readyTickets, seatRecordsOn, stateFile, switchesOf, type FanoutState } from '../shared/fanout-state.ts';
+import { iface, ifaceEntries, ifaceText } from '../shared/fanout-iface-fixture.ts';
 import { briefHash, renderDecisions, renderInterfaces, renderSwitchesLine } from '../shared/fanout-brief-common.ts';
 import { claimAcceptor } from '../shared/fanout-acceptance.ts';
 import { renderVerifiedFanoutSkill } from '../shared/verified-fanout-skill.ts';
@@ -36,7 +37,7 @@ function onRun(t: { after: (fn: () => void) => void }, o: { declared?: boolean }
     assert.equal(set(d, '--plan', 'A,B').code, 0);
     assert.equal(set(d, 'A', '--depends-on', 'none').code, 0);
     assert.equal(set(d, 'B', '--depends-on', 'A').code, 0);
-    assert.equal(set(d, 'A', '--interface', 'table t(id, name)').code, 0);
+    assert.equal(set(d, 'A', '--interface', iface('t.name')).code, 0);
   }
   return d;
 }
@@ -158,9 +159,9 @@ test('on: a blank interface is refused; v1 needs no reason; the plan listing the
   refused(set(d, 'A', '--interface', '   \n  '), 'interface-blank');
   refused(sh(d, 'set', '--run', 'r1', 'A', '--interface', '-'), 'interface-blank'); // stdin is empty
   assert.equal(load(d).tickets.A.iface ?? null, null);
-  const r = set(d, 'A', '--interface', 'table t(id, name)');
+  const r = set(d, 'A', '--interface', iface('t.name'));
   assert.equal(r.code, 0, r.stderr);
-  assert.deepEqual(interfaceOf(load(d), 'A'), { version: 1, text: 'table t(id, name)', history: [] });
+  assert.deepEqual(interfaceOf(load(d), 'A'), { version: 1, entries: ifaceEntries('t.name'), history: [] });
   assert.equal(interfaceOf(load(d), 'B'), null);
   assert.equal(set(d, 'A', '--status', 'started').code, 0);
 });
@@ -168,14 +169,19 @@ test('on: a blank interface is refused; v1 needs no reason; the plan listing the
 test('on: --interface reads stdin (-) and a file; --interface-reason without --interface is a usage error', (t) => {
   const d = onRun(t, { declared: false });
   const home = d.env.ORCHESTRA_HOME!;
-  fs.writeFileSync(path.join(home, 'iface.md'), 'query q { x }\n');
-  assert.equal(set(d, 'A', '--interface', 'iface.md').code, 0);
-  assert.equal(load(d).tickets.A.iface!.text, 'query q { x }\n');
-  const d2 = { ...d, readStdin: () => 'from stdin' };
+  fs.writeFileSync(path.join(home, 'iface.json'), `${iface('q.x')}\n`);
+  assert.equal(set(d, 'A', '--interface', 'iface.json').code, 0);
+  assert.deepEqual(load(d).tickets.A.iface!.entries, ifaceEntries('q.x'));
+  const d2 = { ...d, readStdin: () => iface('from.stdin') };
   assert.equal(set(d2, 'B', '--interface', '-').code, 0);
-  assert.equal(load(d).tickets.B.iface!.text, 'from stdin');
-  assert.equal(set(d, 'C', '--interface', 'a\r\nb').code, 0);
-  assert.equal(load(d).tickets.C.iface!.text, 'a\nb', 'stored with LF endings (a CRLF text is the same text)');
+  assert.deepEqual(load(d).tickets.B.iface!.entries, ifaceEntries('from.stdin'));
+  const crlf = set(d, 'C', '--interface', iface('a.b').replace('[{', '[\r\n{'));
+  assert.equal(crlf.code, 0, crlf.stderr);
+  assert.deepEqual(load(d).tickets.C.iface!.entries, ifaceEntries('a.b'), 'a CRLF-formatted JSON is the same entries');
+  const text = set(d, 'D', '--interface', 'query q { x }');
+  assert.equal(text.code, 1, 'free text is no interface (#723)');
+  assert.match(text.stderr, /must be a JSON list of entries/);
+  assert.equal(set(d, 'D', '--interface', '[{"name":"x","kind":"widget","shape":"s","where":{"path":"a","new":false}}]').code, 1, 'a bad entry names its JSON path');
   const r = set(d, 'A', '--interface-reason', 'why');
   assert.equal(r.code, 1);
   assert.match(r.stderr, /--interface-reason needs --interface/);
@@ -185,16 +191,16 @@ test('on: --interface reads stdin (-) and a file; --interface-reason without --i
 
 test('on must-FAIL: an interface change with no reason (or a blank one) is refused; with a reason it is v2 and the old text is kept; the same text is no change', (t) => {
   const d = onRun(t);
-  refused(set(d, 'A', '--interface', 'table t(id, name, age)'), 'interface-reason-missing');
-  refused(set(d, 'A', '--interface', 'table t(id, name, age)', '--interface-reason', '  '), 'interface-reason-missing');
+  refused(set(d, 'A', '--interface', iface('t.name', 't.age')), 'interface-reason-missing');
+  refused(set(d, 'A', '--interface', iface('t.name', 't.age'), '--interface-reason', '  '), 'interface-reason-missing');
   assert.equal(load(d).tickets.A.iface!.version, 1);
-  const r = set(d, 'A', '--interface', 'table t(id, name, age)', '--interface-reason', 'age needed by B');
+  const r = set(d, 'A', '--interface', iface('t.name', 't.age'), '--interface-reason', 'age needed by B');
   assert.equal(r.code, 0, r.stderr);
   const f = interfaceOf(load(d), 'A')!;
   assert.equal(f.version, 2);
-  assert.equal(f.text, 'table t(id, name, age)');
-  assert.deepEqual(f.history, [{ version: 1, text: 'table t(id, name)', reason: 'age needed by B', at: NOW }]);
-  assert.equal(set(d, 'A', '--interface', 'table t(id, name, age)').code, 0, 'the same text again is not a change (no reason asked)');
+  assert.deepEqual(f.entries, ifaceEntries('t.name', 't.age'));
+  assert.deepEqual(f.history, [{ version: 1, entries: ifaceEntries('t.name'), reason: 'age needed by B', at: NOW }]);
+  assert.equal(set(d, 'A', '--interface', iface('t.name', 't.age')).code, 0, 'the same text again is not a change (no reason asked)');
   assert.equal(load(d).tickets.A.iface!.version, 2);
 });
 
@@ -204,8 +210,8 @@ test('on must-FAIL: a dependent nominated with no follows → [interface-unfollo
   const nominate = (...extra: string[]) => set(d, 'B', '--branch', 'b', '--head', H1, '--built-on', `A=${H2}`, '--status', 'nominated', ...extra);
   refused(nominate(), 'interface-unfollowed');
   assert.match(nominate().stderr, /--follows A=1/);
-  set(d, 'A', '--interface', 'table t(id, name, age)', '--interface-reason', 'age needed by B');
-  set(d, 'A', '--interface', 'table t(id, name, age, city)', '--interface-reason', 'city needed by C');
+  set(d, 'A', '--interface', iface('t.name', 't.age'), '--interface-reason', 'age needed by B');
+  set(d, 'A', '--interface', iface('t.name', 't.age', 't.city'), '--interface-reason', 'city needed by C');
   const old = nominate('--follows', 'A=1');
   refused(old, 'interface-stale');
   assert.match(old.stderr, /follows A v1 but A's interface is now v3 \(v1→v2: age needed by B; v2→v3: city needed by C\)/);
@@ -226,7 +232,7 @@ test('on: gated on an old version is refused too; a change AFTER the nomination 
   const r0 = set(d, 'B', '--branch', 'b', '--head', H1, '--built-on', `A=${H2}`, '--status', 'nominated', '--follows', 'A=1');
   assert.equal(r0.code, 0, r0.stderr);
   assert.equal(load(d).tickets.B.status, 'nominated');
-  set(d, 'A', '--interface', 'table t(id, name, age)', '--interface-reason', 'age');
+  set(d, 'A', '--interface', iface('t.name', 't.age'), '--interface-reason', 'age');
   refused(set(d, 'B', '--head', 'd'.repeat(40)), 'interface-stale'); // a new head on a nominated candidate that follows an old version is not a way round
   refused(set(d, 'B', '--status', 'gated'), 'interface-stale');
   assert.equal(set(d, 'B', '--follows', 'A=2', '--status', 'gated').code, 0);
@@ -235,7 +241,7 @@ test('on: gated on an old version is refused too; a change AFTER the nomination 
 test('on: --follows is checked — an upstream not in dependsOn, with no interface, or a version that does not exist is refused; dropping a dependency drops its follow', (t) => {
   const d = onRun(t);
   refused(set(d, 'B', '--follows', 'Z=1'), 'follows-invalid');
-  set(d, 'Q', '--depends-on', 'none', '--interface', 'q');
+  set(d, 'Q', '--depends-on', 'none', '--interface', iface('q.x'));
   refused(set(d, 'B', '--follows', 'Q=1'), 'follows-invalid'); // Q holds an interface but B does not depend on it
   assert.match(sh(d, 'set', '--run', 'r1', 'B', '--follows', 'Q=1').stderr, /not in dependsOn/);
   refused(set(d, 'B', '--follows', 'A=9'), 'follows-invalid');
@@ -330,12 +336,15 @@ test('a state file of master (no plan / depsDeclared / iface / follows) loads an
   assert.equal(parseState(raw).tickets.A.status, 'started');
   const on = onRun(t);
   const round = parseState(JSON.parse(JSON.stringify(load(on))));
-  assert.deepEqual(round.tickets.A.iface, { version: 1, text: 'table t(id, name)', history: [] });
+  assert.deepEqual(round.tickets.A.iface, { version: 1, entries: ifaceEntries('t.name'), history: [] });
   assert.deepEqual(round.plan, { tickets: ['A', 'B'], declaredAt: NOW });
   assert.equal(round.tickets.B.depsDeclared, true);
   const bad = (mut: (s: any) => void): void => { const j = JSON.parse(JSON.stringify(load(on))); mut(j); assert.throws(() => parseState(j)); };
   bad((j) => { j.tickets.A.iface.version = 0; });
-  bad((j) => { j.tickets.A.iface.text = '  '; });
+  bad((j) => { j.tickets.A.iface.entries = []; });
+  bad((j) => { j.tickets.A.iface.entries[0].where.extra = 1; });
+  bad((j) => { j.tickets.A.iface.entries[0].extra = 1; });
+  bad((j) => { j.tickets.A.iface.text = 'x'; });
   bad((j) => { j.tickets.A.iface.version = 3; });
   bad((j) => { j.tickets.A.iface.extra = 1; });
   bad((j) => { j.tickets.B.follows = { A: 0 }; });
@@ -356,7 +365,7 @@ test('on: a recorded follow that went stale does not MERGE; a stale head update 
   const d = onRun(t);
   assert.equal(set(d, 'A', '--branch', 'a', '--head', H2, '--status', 'nominated').code, 0);
   assert.equal(set(d, 'B', '--branch', 'b', '--head', H1, '--built-on', `A=${H2}`, '--status', 'nominated', '--follows', 'A=1').code, 0);
-  set(d, 'A', '--interface', 'table t(id, name, age)', '--interface-reason', 'age');
+  set(d, 'A', '--interface', iface('t.name', 't.age'), '--interface-reason', 'age');
   const m = set(d, 'B', '--status', 'merged');
   refused(m, 'interface-stale');
   assert.match(m.stderr, /cannot be merged/);
@@ -452,9 +461,9 @@ test('brief-common: briefHash is sha256 hex; decisions / switches / interfaces r
   set(d, '--run-decision', 'No new dependency.'); set(d, '--run-decision', 'Cents only.');
   assert.equal(renderDecisions(load(d)), 'Decisions of the run (binding, verbatim — recorded by the coordinator):\n1. No new dependency.\n2. Cents only.');
   assert.equal(renderSwitchesLine(load(d)), 'Switches of this run: earlyGate=on · acceptance=off · minorPolicy=legacy · verifier=on · preNominationChecks=off · seatRecords=on.');
-  set(d, 'A', '--interface', 'table t(id, name, age)', '--interface-reason', 'age needed');
+  set(d, 'A', '--interface', iface('t.name', 't.age'), '--interface-reason', 'age needed');
   const out = renderInterfaces(load(d), ['A', 'B']);
-  assert.match(out, /### A — interface v2 \(changes: v1→v2: age needed\)\ntable t\(id, name, age\)/);
+  assert.ok(out.includes(`### A — interface v2 (changes: v1→v2: age needed)\n${ifaceText('t.name', 't.age')}`), out);
   assert.match(out, /### B: no interface declared/);
   assert.match(out, /--follows <ticket>=<version>/);
   assert.equal(renderInterfaces(load(d), []), 'Interfaces you build against: none.');

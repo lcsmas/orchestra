@@ -1,6 +1,7 @@
 // #587 PR B (ledger #591 I6) — the implementer's brief, RENDERED BY CODE from the state: `orchestra fanout start` is its only author, the coordinator adds no free text
 // (what it must say goes in the run's decisions, which every brief carries). Pure. Its rules live in the implementer role file (#590).
 import { OPEN_POINT_LINE, renderDecisions, renderInterfaces, renderRunChoices, renderSwitchesLine } from './fanout-brief-common.ts';
+import { renderInterfaceEntries } from './fanout-plan-schema.ts';
 import { ownerCriteriaOf, renderContracts } from './fanout-contracts.ts';
 import { renderTicketBranchSection } from './fanout-ticket-branch.ts';
 import type { FanoutState } from './fanout-state.ts';
@@ -57,7 +58,7 @@ export function renderImplementerBrief(input: ImplementerBriefInput): string {
     ...(input.crossRepo && input.ticketBranch ? renderTicketBranchSection({ branch: input.ticketBranch, targetRepo: input.crossRepo.targetRepo, target: state.target }) : []),
     '',
     '## Interfaces',
-    own ? `Interface you PROVIDE (frozen, v${own.version}):\n${own.text}` : 'Interface you provide: none (no other ticket depends on yours).',
+    own ? `Interface you PROVIDE (frozen, v${own.version}):\n${renderInterfaceEntries(own.entries)}` : 'Interface you provide: none (no other ticket depends on yours).',
     '',
     renderInterfaces(state, t.dependsOn),
     ...(renderContracts(state, ticket) ? ['', '## Contracts of the run', renderContracts(state, ticket)] : []),

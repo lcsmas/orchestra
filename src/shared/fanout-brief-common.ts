@@ -1,6 +1,7 @@
 // #587 PR A (ledger #591 I6) — the pieces EVERY seat brief is made of, rendered by code from the state (never typed by the coordinator): the hash of a brief, the run's decisions,
 // the switches line, the interfaces. Pure; `renderReviewerBrief` (#588) and `renderImplementerBrief` (#587 PR B) import them.
 import { createHash } from 'node:crypto';
+import { renderInterfaceEntries } from './fanout-plan-schema.ts';
 import { SWITCH_NAMES, switchesOf, type FanoutState } from './fanout-state.ts';
 
 /** sha256 hex of a brief text: what a state record keeps to show WHICH brief a seat was given. */
@@ -40,7 +41,7 @@ export function renderInterfaces(state: FanoutState, ids: string[]): string {
     const f = state.tickets[id]?.iface ?? null;
     if (!f) return `### ${id}: no interface declared`;
     const changes = f.history.map((h) => `v${h.version}→v${h.version + 1}: ${h.reason ?? '(no reason recorded)'}`);
-    return `### ${id} — interface v${f.version}${changes.length ? ` (changes: ${changes.join('; ')})` : ''}\n${f.text}`;
+    return `### ${id} — interface v${f.version}${changes.length ? ` (changes: ${changes.join('; ')})` : ''}\n${renderInterfaceEntries(f.entries)}`;
   });
   return `Interfaces you build against (the version you follow is recorded with \`state set <ticket> --follows <ticket>=<version>\`):\n${parts.join('\n\n')}`;
 }

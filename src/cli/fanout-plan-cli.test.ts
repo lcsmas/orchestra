@@ -23,7 +23,7 @@ const AGENT = 'b6040000-0000-4000-8000-0000000000b2'; // the plan agent (the hos
 const KEY_RUN = 'a1'.repeat(32);
 const KEY_AGENT = 'b2'.repeat(32);
 const NOW = '2026-11-25T10:00:00.000Z';
-const PLAN = { version: 1, tickets: [{ id: 'A', title: 'table', spec: 'ledger §A', specText: 'The orders table.', dependsOn: [] }, { id: 'B', title: 'api', spec: 'ledger §B', specText: 'The orders api.', dependsOn: ['A'] }], interfaces: { A: '`orders.status` — kind: column; shape: string; where: src/orders.ts' }, noSharedBehaviour: ['A-B'] };
+const PLAN = { version: 1, tickets: [{ id: 'A', title: 'table', spec: 'ledger §A', specText: 'The orders table.', dependsOn: [] }, { id: 'B', title: 'api', spec: 'ledger §B', specText: 'The orders api.', dependsOn: ['A'] }], interfaces: { A: [{ name: 'orders.status', kind: 'column', shape: 'string', where: { path: 'src/orders.ts', new: false } }] }, noSharedBehaviour: ['A-B'] };
 
 interface Cli { code: number; stdout: string; stderr: string }
 type Stop = { after: (fn: () => void) => void };
@@ -90,7 +90,7 @@ const waitFor = async (what: string, ok: () => boolean): Promise<void> => { for 
 test('CLI: the coordinator asks, the host spawns explo-plan-<run8> with the brief rendered by code, the vouched agent submits, the verb returns {"plan":"accepted"} (exit 0)', needsBuild, async (t) => {
   const home = freshHome(t);
   const host = await startHost(t, home);
-  const coord = cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--timeout', '2'], { sock: host.sock, ws: RUN, key: KEY_RUN });
+  const coord = cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--timeout', '2', '--no-tree-check'], { sock: host.sock, ws: RUN, key: KEY_RUN });
   await waitFor('the plan agent to be spawned', () => host.spawns.length === 1 && existsSync(planSidecarFile(home, RUN)) && JSON.parse(readFileSync(planSidecarFile(home, RUN), 'utf8')).agent?.id === AGENT);
   assert.equal(host.spawns[0].name, 'explo-plan-b6040000');
   assert.match(host.spawns[0].task, /orchestra fanout plan submit <file> --run b6040000-0000-4000-8000-0000000000a1/);
@@ -107,10 +107,10 @@ test('CLI: the coordinator asks, the host spawns explo-plan-<run8> with the brie
   assert.match(dec.stderr, /\[decision-after-plan\]/);
 });
 
-test('CLI: refused twice → both the agent and the coordinator exit 2 with [plan-refused-twice]; loopPlan not set', needsBuild, async (t) => {
+test('CLI: refused twice → both the agent and the coordinator exit 2 with [plan-refused-final]; loopPlan not set', needsBuild, async (t) => {
   const home = freshHome(t);
   const host = await startHost(t, home);
-  const coord = cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--timeout', '2'], { sock: host.sock, ws: RUN, key: KEY_RUN });
+  const coord = cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--timeout', '2', '--no-tree-check'], { sock: host.sock, ws: RUN, key: KEY_RUN });
   await waitFor('the plan agent', () => host.spawns.length === 1 && existsSync(planSidecarFile(home, RUN)) && JSON.parse(readFileSync(planSidecarFile(home, RUN), 'utf8')).agent?.id === AGENT);
   const bad = JSON.stringify({ ...PLAN, decisions: 'wait for A' });
   const s1 = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: bad });
@@ -119,25 +119,25 @@ test('CLI: refused twice → both the agent and the coordinator exit 2 with [pla
   for (let k = 2; k <= 3; k++) assert.equal((await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: bad })).code, 2);
   const s2 = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: bad });
   assert.equal(s2.code, 2);
-  assert.match(s2.stderr, /^\[plan-refused-twice\]/);
+  assert.match(s2.stderr, /^\[plan-refused-final\]/);
   const r = await coord;
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /\[plan-refused-twice\]/);
+  assert.match(r.stderr, /\[plan-refused-final\]/);
   assert.equal(readState(stateFile(home, RUN))?.loopPlan, undefined);
 });
 
 test('Rule 2 (CLI): `plan submit` refuses a contract with no trigger, and an event trigger with no emitters, naming the contract and the fix (exit 2) — then accepts the state trigger', needsBuild, async (t) => {
   const home = freshHome(t);
   const host = await startHost(t, home);
-  const coord = cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--timeout', '2'], { sock: host.sock, ws: RUN, key: KEY_RUN });
+  const coord = cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--timeout', '2', '--no-tree-check'], { sock: host.sock, ws: RUN, key: KEY_RUN });
   await waitFor('the plan agent', () => host.spawns.length === 1 && existsSync(planSidecarFile(home, RUN)) && JSON.parse(readFileSync(planSidecarFile(home, RUN), 'utf8')).agent?.id === AGENT);
   const { noSharedBehaviour: _n, ...base } = PLAN as Record<string, unknown>;
   const contract = { id: 'c1', owner: 'A', must: 'every path that sets orders.status dispatches OrderPaid', consumers: ['B'] };
   const bad = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: JSON.stringify({ ...base, contracts: [contract, { ...contract, id: 'c2', trigger: { kind: 'event', name: 'OrderPaid' } }] }) });
   assert.equal(bad.code, 2);
-  assert.match(bad.stderr, /\[plan-contract-no-trigger\] contract c1: no trigger — what sets it off\? add "trigger":\{"kind":"state"/);
-  assert.match(bad.stderr, /\[plan-contract-no-emitters\] contract c2: the event trigger OrderPaid lists no emitters/);
-  const ok = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: JSON.stringify({ ...base, contracts: [{ ...contract, trigger: { kind: 'state', name: 'orders.status = paid' } }] }) });
+  assert.match(bad.stderr, /\[plan-contract-no-trigger\] contracts\[0\]\.trigger: .*\(received: \(absent\)\) — add "trigger":\{"kind":"state"/);
+  assert.match(bad.stderr, /\[plan-contract-no-emitters\] contracts\[1\]\.trigger\.emitters: /);
+  const ok = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { sock: host.sock, ws: AGENT, key: KEY_AGENT, stdin: JSON.stringify({ ...base, contracts: [{ ...contract, trigger: { kind: 'state', name: 'orders.status = paid', read: ['OrderPaid'] } }] }) });
   assert.equal(ok.code, 0, ok.stderr);
   assert.equal((await coord).code, 0);
   assert.equal(readState(stateFile(home, RUN))?.contracts?.[0].trigger?.name, 'orders.status = paid', 'the accepted plan records the trigger');
@@ -156,7 +156,7 @@ test('CLI fails closed: no host / a key the host does not vouch → the agent su
   assert.match(c2.stderr, /\[plan-caller\]/);
   assert.equal(host.spawns.length, 0);
   // an agent that the host does not vouch, with a sidecar that names it
-  await cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--timeout', '0.01'], { sock: host.sock, ws: RUN, key: KEY_RUN }); // spawns the agent, times out
+  await cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--timeout', '0.01', '--no-tree-check'], { sock: host.sock, ws: RUN, key: KEY_RUN }); // spawns the agent, times out
   const forged = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { ws: AGENT, key: KEY_AGENT, stdin: JSON.stringify(PLAN) }); // env says AGENT, the host is unreachable
   assert.equal(forged.code, 2);
   assert.match(forged.stderr, /^\[plan-caller\]/);
@@ -168,7 +168,7 @@ test('CLI: --help and --print never ask the host (no /identity, no op)', needsBu
   const host = await startHost(t, home);
   const h = await cli(home, ['fanout', 'plan', '--help'], { sock: host.sock, ws: RUN, key: KEY_RUN });
   assert.equal(h.code, 0);
-  assert.match(h.stdout, /plan-refused-twice/);
+  assert.match(h.stdout, /plan-refused-final/);
   const p = await cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--print'], { sock: host.sock, ws: RUN, key: KEY_RUN });
   assert.equal(p.code, 0, p.stderr);
   assert.match(p.stdout, /^- B$/m);

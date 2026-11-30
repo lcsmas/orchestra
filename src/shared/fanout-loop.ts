@@ -17,7 +17,7 @@ import { ownerCriteriaOf } from './fanout-contracts.ts';
 import { openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile } from './fanout-relaunch.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
-import { blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
+import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
 import { countsThrough, recordedVerdictOf, reviewOn } from './fanout-record.ts';
 
 export const LOOP_STEPS = ['reconcile', 'plan', 'start', 'mail', 'nominations', 'open', 'review', 'approvals', 'connect', 'ci', 'corrections', 'deliver', 'end'] as const;
@@ -35,6 +35,8 @@ export interface LoopOptions {
   target: string;
   repo: string | null;
   startCheck: boolean;
+  /** #723 — `--no-tree-check`: the plan is checked WITHOUT a base tree, on purpose (said in the log and the journal). A plan file (`--plan`) has no tree: it needs this flag. */
+  noTreeCheck?: boolean;
   minorPolicy: 'legacy' | 'refuse' | 'spec' | 'demonstrated';
   pollMs: number;
   /** No progress for this long ⇒ every unfinished ticket is parked (cause `situation`) and the run ends: the loop never waits for a person (decision 11). */
@@ -247,7 +249,7 @@ export async function stepPlan(ctx: LoopCtx): Promise<void> {
   if (!o.plan) throw new LoopRefusal('run-plan-needed', `run ${deps.run} has no complete plan${s.plan ? `: ${planMissing(s).join('; ')}` : ''} — pass --plan <plan.json> (#604's file) or --tickets a,b,c (the plan agent is spawned)`);
   const plan = o.plan;
   updateLoopState(deps.home, deps.run, (cur) => ({ ...withLoop(applyPlan(cur!, plan, deps.now()), cur!.loop) }));
-  ctx.did(`plan applied: ${plan.tickets.map((t) => t.id).join(', ')}`, { kind: 'plan', reason: 'applied', tickets: plan.tickets.map((t) => t.id) });
+  ctx.did(`plan applied: ${plan.tickets.map((t) => t.id).join(', ')}${o.noTreeCheck ? ' — tree checks NOT run (--no-tree-check): its paths were not checked against a base tree' : ''}`, { kind: 'plan', reason: 'applied', tickets: plan.tickets.map((t) => t.id), ...(o.noTreeCheck ? { treeCheck: 'off' } : {}) });
   const after = ctx.st();
   if (planMissing(after).length) throw new LoopRefusal('run-plan-incomplete', `the plan is incomplete: ${planMissing(after).join('; ')}`);
 }
@@ -835,7 +837,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   let passes = 0;
   const seen = new Map<string, number>();
   const finish = async (exit: LoopResult['exit'], reason?: string): Promise<LoopResult> => {
-    const s = readLoopState(deps.home, deps.run) ?? withLoop({ version: 1, run: deps.run, target: deps.options.target, repo: null, tickets: {}, updatedAt: deps.now(), reconciledAt: null });
+    const s = readLoopState(deps.home, deps.run) ?? withLoop({ version: STATE_VERSION, run: deps.run, target: deps.options.target, repo: null, tickets: {}, updatedAt: deps.now(), reconciledAt: null });
     try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'exit', reason: reason ? reason.slice(0, 200) : exit === 0 ? 'all-settled' : 'exit', exit, passes, ts: deps.now(), pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
     const report = buildReport(s, await collectCosts(s, (t) => deps.fleet.costOf(t)), s.loop.reconnects); // story 21: the cost per ticket is READ from the transcripts, not left null
     // a finished run with nothing parked exits through the report's own rule (0, or 1 when nothing merged at all)

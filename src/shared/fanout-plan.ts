@@ -1,60 +1,75 @@
 // #604 (spec #601 decision 2; ledger #613 FROZEN NAMES v1) — the plan of a run of the Boucle: a JSON file written by a single-use agent, CHECKED BY CODE, then recorded as the run's plan (#587).
-// Pure (no fs, no Electron). The form is the whole contract: every ticket present, no cycle, each depended-on ticket carries an interface with at least one exact name in backticks,
-// and NO free text (any key beyond the schema is refused `plan-free-text`): a run decision ("wait for X") cannot ride in a plan. The submit flow (attempts, the agent) is fanout-plan-host.ts.
+// #723 — a plan is a STRICT OBJECT checked in two passes. SHAPE: one Zod schema (the single source of the check, of the stored state and of the JSON Schema the plan brief embeds); an unknown key is refused,
+// every refusal carries the JSON path, the rule and the value received. MEANING: pure functions over (plan, ctx) — ctx = the run's tickets + a SNAPSHOT of the base tree; no `src/` or extension guess anywhere.
+// Pure (no fs, no Electron). The submit flow (attempts, the agent, the git snapshot) is fanout-plan-host.ts.
 import { createHash } from 'node:crypto';
-import { CONTRACT_ID, CONTRACT_MUST_MAX, CONTRACT_SCOPE_MAX, EMITTER_RE, SPEC_TEXT_MAX, SeatRefusal, TRIGGER_NAME_MAX, TRIGGER_READ_MAX, applyTicketPatchCore, planMissing, setPlan, stampDefaults, switchesLockedWhy, type ContractTrigger, type FanoutState } from './fanout-state.ts';
+import { z } from 'zod';
+import { CONTRACT_ID, CONTRACT_MUST_MAX, CONTRACT_SCOPE_MAX, SPEC_TEXT_MAX, SeatRefusal, applyTicketPatchCore, planMissing, setPlan, stampDefaults, switchesLockedWhy, type FanoutState } from './fanout-state.ts';
+import { ENTRIES_MAX, InterfaceEntrySchema, INTERFACE_KINDS, NAME_MAX, TriggerSchema, isExactName, shapeIssues, type ContractTrigger, type InterfaceEntry, type ShapeIssue } from './fanout-plan-schema.ts';
 
+export { INTERFACE_KINDS, NAME_MAX, isExactName };
 export const PLAN_VERSION = 1;
 export const PLAN_TITLE_MAX = 120;
 export const PLAN_SPEC_MAX = 500;
-export const PLAN_IFACE_MAX = 20_000;
+export const NO_SHARED_MAX = 130;
 /** Same shape as the state's ticket id (fanout-state.ts SAFE_TICKET): what a plan may name a ticket. */
 export const TICKET_ID = /^[A-Za-z0-9][A-Za-z0-9._#:-]{0,63}$/;
-const CTRL_LINE = /[\x00-\x1f\x7f]/;
-const CTRL_TEXT = /[\x00-\x08\x0b-\x1f\x7f]/;
+const PRINTABLE_LINE = /^[^\x00-\x1f\x7f]+$/;
+const PRINTABLE_TEXT = /^[^\x00-\x08\x0b-\x1f\x7f]+$/;
 
-export const PLAN_REASON_CODES = ['plan-bad-json', 'plan-free-text', 'plan-ticket-missing', 'plan-ticket-unknown', 'plan-duplicate-ticket', 'plan-cycle', 'plan-interface-missing', 'plan-interface-no-name', 'plan-bad-dependency', 'plan-spec-text-missing', 'plan-spec-text-short', 'plan-contract-empty', 'plan-contract-unknown-ticket', 'plan-contract-self', 'plan-contract-duplicate', 'plan-interface-no-kind', 'plan-interface-no-shape', 'plan-interface-multi-name', 'plan-contract-missing', 'plan-no-shared-bad', 'plan-interface-no-where', 'plan-contract-no-trigger', 'plan-contract-no-emitters'] as const;
-export type PlanReasonCode = (typeof PLAN_REASON_CODES)[number];
-export interface PlanReason { code: PlanReasonCode; detail: string }
-
-/** `specText` (#675) = the ticket's FULL description, verbatim (its sentences and numbered criteria are what the review is held to): recorded as `tickets.<id>.specText`. */
-export interface PlanTicket { id: string; title: string; spec: string; specText: string; dependsOn: string[] }
-/** #680 — a behaviour ONE ticket owns and others rely on (`must`, one line); the code renders it in the briefs of the owner, the consumers and their reviewers, and every approve answers it. */
-/** Rule 2 — what sets the contract off: a `state` (preferred) or an `event`; an event lists the places that emit it TODAY (`<path>:<line>`, or `new <path>` for an event the owner creates). */
+// ── the shape: ONE schema ─────────────────────────────────────────────────────────────────────────────────────────────
+const TicketIdSchema = z.string().trim().regex(TICKET_ID, { message: 'must be a ticket id (letters, digits, . _ # : -, at most 64)' });
+const oneLineOf = (max: number) => z.string().trim().min(1).max(max).regex(PRINTABLE_LINE, { message: 'must be one printable line' });
+export const PlanTicketSchema = z.strictObject({
+  id: TicketIdSchema.describe('the ticket id, exactly as listed above'),
+  title: oneLineOf(PLAN_TITLE_MAX).describe('a label, one line'),
+  spec: oneLineOf(PLAN_SPEC_MAX).describe('where the ticket text is (file, URL, ledger section)'),
+  specText: z.string().min(1).max(SPEC_TEXT_MAX).regex(PRINTABLE_TEXT, { message: 'must be printable text' }).refine((s) => s.trim().length > 0, { message: 'must not be blank' }).describe("the ticket's FULL description, verbatim"),
+  dependsOn: z.array(TicketIdSchema).max(200).describe('the tickets it depends on, as the tickets declare ([] = none)'),
+});
+export const PlanContractSchema = z.strictObject({
+  id: z.string().trim().regex(CONTRACT_ID, { message: 'must be a short contract id (letters, digits, . _ # : -, at most 40)' }),
+  owner: TicketIdSchema.describe('the ticket that provides the behaviour'),
+  must: oneLineOf(CONTRACT_MUST_MAX).describe('the behaviour, one sentence'),
+  consumers: z.array(TicketIdSchema).min(1).max(200).describe('the tickets that rely on it (each depends, directly or not, on the owner)'),
+  trigger: TriggerSchema.describe('what sets it off: a state (preferred) or an event with the places that emit it today'),
+  scope: oneLineOf(CONTRACT_SCOPE_MAX).optional().describe('which entities the contract covers'),
+});
+export const PlanSchema = z.strictObject({
+  version: z.literal(PLAN_VERSION),
+  tickets: z.array(PlanTicketSchema).max(500),
+  interfaces: z.record(z.string().regex(TICKET_ID, { message: 'the key must be a ticket id' }), z.array(InterfaceEntrySchema).min(1).max(ENTRIES_MAX)).describe('per depended-on ticket: the entries its dependents build against'),
+  contracts: z.array(PlanContractSchema).max(200).optional(),
+  noSharedBehaviour: z.array(z.string().trim().min(1).max(NO_SHARED_MAX)).max(200).optional().describe('"A-B": dependency pairs that share no behaviour'),
+});
+export type PlanTicket = z.output<typeof PlanTicketSchema>;
 export type PlanTrigger = ContractTrigger;
-/** #708 (R-B): `scope` = which entities the contract covers (text copied from the criteria); `trigger.read` = a regexp the consumer's code must contain at the line its `contractEvidence` cites. Both optional (absent = what it was). */
-export interface PlanContract { id: string; owner: string; must: string; consumers: string[]; trigger: PlanTrigger; scope?: string }
-const TRIGGER_FIX = 'add "trigger":{"kind":"state","name":"<the column / field value the owner writes>"} (preferred) or {"kind":"event","name":"<event>","emitters":["<path>:<line>",…]}';
-/** Rule 2 — a contract names its trigger. null = refused (the reason is pushed); the caller keeps a placeholder so the rest of the plan is still checked. */
-function triggerOf(raw: unknown, id: string, reasons: PlanReason[], normalised: PlanNormalisation[], pathExists?: (p: string) => boolean): PlanTrigger | null {
-  const where = `contract ${id}`;
-  if (raw === undefined || raw === null) { reasons.push({ code: 'plan-contract-no-trigger', detail: `${where}: no trigger — what sets it off? ${TRIGGER_FIX}` }); return null; }
-  if (!isObj(raw) || Object.keys(raw).some((k) => !['kind', 'name', 'emitters', 'read'].includes(k)) || (raw.kind !== 'state' && raw.kind !== 'event') || typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > TRIGGER_NAME_MAX || CTRL_LINE.test(raw.name)) {
-    reasons.push({ code: 'plan-contract-no-trigger', detail: `${where}: the trigger must be {kind: "state"|"event", name: <one printable line>, emitters?, read?} — ${TRIGGER_FIX}` });
-    return null;
+export type PlanContract = z.output<typeof PlanContractSchema>;
+export type Plan = z.output<typeof PlanSchema>;
+
+let jsonSchemaText: string | null = null;
+/** The JSON Schema of {@link PlanSchema}, generated from it (never written by hand): what the plan brief embeds, so the brief and the check cannot drift. Compact, no `$schema`. */
+export function planJsonSchemaText(): string {
+  if (jsonSchemaText === null) {
+    const { $schema: _s, ...rest } = z.toJSONSchema(PlanSchema) as Record<string, unknown>;
+    jsonSchemaText = JSON.stringify(rest);
   }
-  const name = raw.name.trim();
-  let read: string | undefined; // #708 (R-B): the regexp the consumer's code must contain; a bad one is refused here, not at the first record
-  if (raw.read !== undefined) {
-    let ok = typeof raw.read === 'string' && !!raw.read.trim() && raw.read.length <= TRIGGER_READ_MAX && !CTRL_LINE.test(raw.read);
-    if (ok) { try { new RegExp(raw.read as string); } catch { ok = false; } }
-    if (!ok) { reasons.push({ code: 'plan-contract-no-trigger', detail: `${where}: trigger.read must be a valid regular expression on one printable line (at most ${TRIGGER_READ_MAX} characters), e.g. "ParcelState\\.ReturnedToSender|\\.state\\b" — the identifier the consumer's code reads` }); return null; }
-    read = (raw.read as string).trim();
-  }
-  if (raw.kind === 'state') {
-    if (raw.emitters !== undefined) { reasons.push({ code: 'plan-contract-no-trigger', detail: `${where}: a state trigger has no "emitters" (they belong to an event) — drop them, or make the trigger an event` }); return null; }
-    return { kind: 'state', name, ...(read !== undefined ? { read } : {}) };
-  }
-  const em = raw.emitters;
-  if (!Array.isArray(em) || em.length === 0) { reasons.push({ code: 'plan-contract-no-emitters', detail: `${where}: the event trigger ${name} lists no emitters — list every place that emits it today ("<path>:<line>", or "new <path>" when the owner creates it), or use a state trigger (preferred: the state the owner writes, not an event other code may already send)` }); return null; }
-  const fixed = em.map((x) => (typeof x === 'string' ? normaliseEmitter(x, pathExists) : x));
-  fixed.forEach((to, k) => { const from = em[k]; if (typeof from === 'string' && to !== from && typeof to === 'string' && EMITTER_RE.test(to)) normalised.push({ field: `${where} emitter of ${name}`, from: from.trim(), to }); });
-  const bad = fixed.filter((x) => typeof x !== 'string' || !EMITTER_RE.test(x));
-  if (bad.length) { reasons.push({ code: 'plan-contract-no-emitters', detail: `${where}: emitters of ${name} must each be "<path>:<line>" (where it is emitted today) or "new <path>", got ${bad.map((x) => JSON.stringify(x)).join(', ')}` }); return null; }
-  return { kind: 'event', name, emitters: [...new Set(fixed as string[])], ...(read !== undefined ? { read } : {}) };
+  return jsonSchemaText;
 }
-export interface Plan { version: 1; tickets: PlanTicket[]; interfaces: Record<string, string>; /** absent = none (a plan with no contract is what it was) */ contracts?: PlanContract[];
-  /** #682 — `["A-B"]`: the dependency pairs the plan states share NO behaviour (no contract needed). Absent = none declared. */ noSharedBehaviour?: string[] }
+
+export const PLAN_REASON_CODES = [
+  // the shape
+  'plan-bad-json', 'plan-bad-shape', 'plan-free-text', 'plan-spec-text-missing', 'plan-contract-empty', 'plan-contract-no-trigger', 'plan-contract-no-emitters', 'plan-interface-no-kind', 'plan-interface-no-shape', 'plan-interface-no-where', 'plan-interface-bad-name',
+  // the meaning
+  'plan-ticket-missing', 'plan-ticket-unknown', 'plan-duplicate-ticket', 'plan-bad-dependency', 'plan-cycle', 'plan-spec-text-short',
+  'plan-interface-missing', 'plan-interface-duplicate-name',
+  'plan-where-missing', 'plan-where-exists', 'plan-where-no-dir', 'plan-where-conflict',
+  'plan-contract-unknown-ticket', 'plan-contract-self', 'plan-contract-duplicate', 'plan-contract-consumer-upstream', 'plan-contract-no-read', 'plan-contract-emitter-missing', 'plan-contract-emitter-line',
+  'plan-contract-missing', 'plan-no-shared-bad',
+] as const;
+export type PlanReasonCode = (typeof PLAN_REASON_CODES)[number];
+/** `path` = the JSON path of the field the reason is about (`interfaces.NMC-6146[0].where.path`), when it is about one. */
+export interface PlanReason { code: PlanReasonCode; detail: string; path?: string }
 
 /** parsePlan's refusal: every structural reason found, not only the first (the agent fixes them in ONE retry). */
 export class PlanError extends Error {
@@ -63,290 +78,89 @@ export class PlanError extends Error {
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const short = (s: string): string => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
-/** #720 — a field value as a refusal quotes it back: the exact text received (cut at 200), or `(absent)`. */
-const received = (v: string | null): string => (v === null ? '(absent)' : JSON.stringify(v.length > 200 ? `${v.slice(0, 199)}…` : v));
 
-/** #720 — a value the check read tolerantly and rewrote to its canonical form (logged by the submit: prose line + typed `plan` event). `field` = where in the plan, `from` = what the agent wrote. */
+/** #720 — a value the check read tolerantly and rewrote to its canonical form (logged by the submit: prose line + typed `plan` event). #723: only a ticket id written in another case is still read so. */
 export interface PlanNormalisation { field: string; from: string; to: string }
-/** `pathExists` (#720) = does this repo-relative path exist in the target tree (the checkouts the plan agent was given)? Absent = only `src/…`, `packages/…` and `<dir>/<file>.<ext>` count as repo paths. */
-export interface PlanCheckOpts { pathExists?: (p: string) => boolean }
-const WHERE_PATH = /^[\w@.\/-]+(?::\d+(?:-\d+)?)?$/;
-const LINE_SUFFIX = /:\d+(?:-\d+)?$/;
-/** #720 — the distinct repo paths a free text holds (a token with a `/` that starts at `src/` or `packages/`, ends in `.<ext>`, or exists in the tree; the first spelling of each, `:line` kept). `and/or`, `i.e.` and urls are not paths. */
-export function repoPathsIn(text: string, pathExists?: (p: string) => boolean): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of text.split(/[\s,;()\[\]{}<>"'`]+/)) {
-    const tok = raw.replace(/[.:]+$/, '');
-    if (!tok.includes('/') || tok.length > 200 || !WHERE_PATH.test(tok)) continue;
-    const base = tok.replace(LINE_SUFFIX, '');
-    if (!(/^(?:src|packages)\//.test(base) || /[^/]\.[A-Za-z0-9]{2,8}$/.test(base) || pathExists?.(base))) continue;
-    if (!seen.has(base)) { seen.add(base); out.push(tok); }
-  }
-  return out;
-}
-/** #720 — the canonical `where` of a value: one that is already a path / `new <path>` is returned as written; prose holding EXACTLY ONE repo path becomes `new <path>` (it starts with the word `new`) or `<path>`. null = none (zero paths, or two or more). */
-export function normaliseWhere(w: string, pathExists?: (p: string) => boolean): string | null {
-  const v = w.trim();
-  if (isWhere(v)) return v;
-  const paths = repoPathsIn(v, pathExists);
-  if (paths.length !== 1) return null;
-  return /^new\b/i.test(v) ? `new ${paths[0]}` : paths[0];
-}
-const WHERE_CLAUSE = /((?:;\s*|\s)where:\s*)(\S.*?)\s*$/;
-/** #720 — every entry line of an interface text with its `where` rewritten by {@link normaliseWhere} (a line with no usable where is left as written: the check refuses it, naming the value). */
-function normaliseInterfaceText(text: string, key: string, norm: PlanNormalisation[], pathExists?: (p: string) => boolean): string {
-  return text.split('\n').map((line) => {
-    const names = interfaceNames(line);
-    if (!names.length) return line;
-    let raw = line;
-    const km = /(\bkind:\s*)([A-Za-z]+)(?=\s*(?:;|$))/.exec(raw); // #720: `columns` / `method` → the kind the plural / alias names
-    const kto = km ? canonicalKind(km[2]) : null;
-    if (km && kto) { norm.push({ field: `interfaces.${key} \`${names[0]}\` kind`, from: km[2], to: kto }); raw = raw.slice(0, km.index) + km[1] + kto + raw.slice(km.index + km[0].length); }
-    const wm = WHERE_CLAUSE.exec(raw);
-    if (!wm) return raw;
-    const to = normaliseWhere(wm[2], pathExists);
-    if (to === null || to === wm[2].trim()) return raw;
-    norm.push({ field: `interfaces.${key} \`${names[0]}\` where`, from: wm[2].trim(), to });
-    return raw.slice(0, wm.index) + wm[1] + to;
-  }).join('\n');
-}
-/** #720 — a `kind:` word that is no kind but plainly names one: the plural (`columns`) or a known alias (`method` = function, `endpoint` = route, `attribute` / `property` = field). null = it is a kind already, or none. */
-const KIND_ALIASES: Readonly<Record<string, string>> = { method: 'function', endpoint: 'route', attribute: 'field', property: 'field' };
-export function canonicalKind(word: string): string | null {
-  const w = word.toLowerCase();
-  if ((INTERFACE_KINDS as readonly string[]).includes(w)) return null;
-  if (w.endsWith('s') && (INTERFACE_KINDS as readonly string[]).includes(w.slice(0, -1))) return w.slice(0, -1);
-  const a = KIND_ALIASES[w] ?? (w.endsWith('s') ? KIND_ALIASES[w.slice(0, -1)] : undefined);
-  return a ?? null;
-}
-const ANCHOR_EMITTER = /^([^\s:#]+)#L(\d+)(?:-L?(\d+))?$/;
-/** #720 — an event emitter written `new <words> <path>` is `new <path>` (ONE repo path, its `:line` dropped), `path#L42` is `path:42`; anything else is returned as written. */
-export function normaliseEmitter(x: string, pathExists?: (p: string) => boolean): string {
-  const v = x.trim();
-  const an = ANCHOR_EMITTER.exec(v); // #720: `path#L42` / `path#L42-L50` → `path:42` / `path:42-50`
-  if (an && !EMITTER_RE.test(v)) { const r = `${an[1]}:${an[2]}${an[3] ? `-${an[3]}` : ''}`; if (EMITTER_RE.test(r)) return r; }
-  if (EMITTER_RE.test(v) || !/^new\b/i.test(v)) return x;
-  const paths = repoPathsIn(v, pathExists);
-  return paths.length === 1 ? `new ${paths[0].replace(LINE_SUFFIX, '')}` : x;
-}
 
-/** The shape pass: collects every structural reason and builds the plan from what is usable (an unknown key is reported and dropped). `plan` null = nothing usable (not an object, no tickets list). */
-function readPlan(raw: unknown, opts: PlanCheckOpts = {}): { plan: Plan | null; reasons: PlanReason[]; normalised: PlanNormalisation[] } {
-  const reasons: PlanReason[] = [];
-  const normalised: PlanNormalisation[] = [];
-  const bad = (detail: string): void => { reasons.push({ code: 'plan-bad-json', detail }); };
-  const free = (detail: string): void => { reasons.push({ code: 'plan-free-text', detail }); };
-  let v = raw;
-  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return { plan: null, reasons: [{ code: 'plan-bad-json', detail: `not JSON: ${e instanceof Error ? e.message : String(e)}` }], normalised }; } }
-  if (!isObj(v)) return { plan: null, reasons: [{ code: 'plan-bad-json', detail: 'the plan must be a JSON object {version, tickets, interfaces}' }], normalised };
-  for (const k of Object.keys(v)) if (!['version', 'tickets', 'interfaces', 'contracts', 'noSharedBehaviour'].includes(k)) free(`unknown key "${k}" at the top of the plan — the plan holds only version, tickets, interfaces, contracts, noSharedBehaviour (no decisions, notes or order)`);
-  let version: unknown = v.version;
-  if (typeof version === 'string' && /^\s*1(?:\.0+)?\s*$/.test(version)) { normalised.push({ field: 'version', from: JSON.stringify(version), to: String(PLAN_VERSION) }); version = PLAN_VERSION; } // #720: "1" is 1
-  if (version !== PLAN_VERSION) bad(`version must be ${PLAN_VERSION}`);
-  if (!Array.isArray(v.tickets)) { bad('tickets must be a list of {id, title, spec, specText, dependsOn}'); return { plan: null, reasons, normalised }; }
+const TRIGGER_FIX = 'add "trigger":{"kind":"state","name":"<the column / field value the owner writes>","read":["<symbol the consumer reads>"]} (preferred) or {"kind":"event","name":"<event>","emitters":[{"path":"<file>","line":<n>}],"read":[…]}';
+/** The reason code of a shape issue: the field it is about says which. */
+function shapeCode(i: ShapeIssue): PlanReasonCode {
+  if (i.rule.startsWith('unknown key')) return 'plan-free-text';
+  const p = i.path;
+  if (/^interfaces\..*\]\.where(?:\.|$)/.test(p)) return 'plan-interface-no-where';
+  if (/^interfaces\..*\]\.kind$/.test(p)) return 'plan-interface-no-kind';
+  if (/^interfaces\..*\]\.shape$/.test(p)) return 'plan-interface-no-shape';
+  if (/^interfaces\..*\]\.name$/.test(p)) return 'plan-interface-bad-name';
+  if (/^contracts\[\d+\]\.trigger\.emitters/.test(p)) return 'plan-contract-no-emitters';
+  if (/^contracts\[\d+\]\.trigger/.test(p)) return 'plan-contract-no-trigger';
+  if (/^contracts\[\d+\]\.(?:must|consumers)(?:\[|$)/.test(p)) return 'plan-contract-empty';
+  if (/^tickets\[\d+\]\.specText$/.test(p)) return 'plan-spec-text-missing';
+  return 'plan-bad-shape';
+}
+function shapeHint(i: ShapeIssue): string {
+  if (/^interfaces\.[^.\[]+$/.test(i.path) && !i.rule.startsWith('unknown key')) return ' — the interface of a ticket is a LIST of entries: [{"name","kind","shape","where":{"path","new"}}]';
+  if (/^interfaces\..*\.where\.path$/.test(i.path)) return ' — the file the name lives in (new:false = it exists in the repo, new:true = this ticket creates it): read the repo, do not guess';
+  if (/\.trigger$/.test(i.path)) return ` — ${TRIGGER_FIX}`;
+  return '';
+}
+const shapeReason = (i: ShapeIssue): PlanReason => ({ code: shapeCode(i), path: i.path, detail: `${i.path}: ${i.rule} (received: ${i.received})${shapeHint(i)}` });
+
+/** What the shape pass could keep of a plan that failed it: the parts that parse on their own, and what is damaged (the meaning checks that depend on a damaged part are not run — they would only repeat it). */
+export interface Salvage { plan: Plan; ticketsOk: boolean; contractsOk: boolean; badOwners: Set<string> }
+function salvage(v: Record<string, unknown>): Salvage {
   const tickets: PlanTicket[] = [];
-  v.tickets.forEach((t, i) => {
-    const at = `tickets[${i}]`;
-    if (!isObj(t)) { bad(`${at} must be an object {id, title, spec, specText, dependsOn}`); return; }
-    for (const k of Object.keys(t)) if (!['id', 'title', 'spec', 'specText', 'dependsOn'].includes(k)) free(`${at}: unknown key "${k}" — a ticket holds only id, title, spec, specText, dependsOn`);
-    const id = typeof t.id === 'string' ? t.id : '';
-    if (!TICKET_ID.test(id)) { bad(`${at}.id must be a ticket id (letters, digits, . _ # : -), got ${JSON.stringify(t.id)}`); return; }
-    const where = `ticket ${id}`;
-    let title = '';
-    if (typeof t.title !== 'string' || !t.title.trim()) bad(`${where}: title must be a non-blank string`);
-    else if (t.title.length > PLAN_TITLE_MAX || CTRL_LINE.test(t.title)) free(`${where}: title must be one printable line of at most ${PLAN_TITLE_MAX} characters (${t.title.length} given) — a title is a label, not a place for text`);
-    else title = t.title.trim();
-    let spec = '';
-    if (typeof t.spec !== 'string' || !t.spec.trim()) bad(`${where}: spec must name where the ticket's text is (a file, a URL, a ledger section)`);
-    else if (t.spec.length > PLAN_SPEC_MAX || CTRL_LINE.test(t.spec)) free(`${where}: spec must be one printable line of at most ${PLAN_SPEC_MAX} characters (a file, a URL, a ledger section)`);
-    else spec = t.spec.trim();
-    let specText = '';
-    if (typeof t.specText !== 'string' || !t.specText.trim()) reasons.push({ code: 'plan-spec-text-missing', detail: `${where}: specText must be the ticket's full description, verbatim (the reviewer is held to its sentences and numbered criteria) — it is empty or absent` });
-    else if (t.specText.length > SPEC_TEXT_MAX || CTRL_TEXT.test(t.specText)) free(`${where}: specText must be printable text of at most ${SPEC_TEXT_MAX} characters`);
-    else if (title && t.specText.trim().length < title.length) reasons.push({ code: 'plan-spec-text-short', detail: `${where}: specText (${t.specText.trim().length} characters) is shorter than the title you give (${title.length}): copy the ticket's whole description, not a summary` });
-    else specText = t.specText.replace(/\r\n/g, '\n');
-    let dependsOn: string[] = [];
-    if (!Array.isArray(t.dependsOn) || t.dependsOn.some((d) => typeof d !== 'string')) bad(`${where}: dependsOn must be a list of ticket ids ([] = none)`);
-    else dependsOn = [...new Set((t.dependsOn as string[]).map((d) => d.trim()))];
-    tickets.push({ id, title, spec, specText, dependsOn });
-  });
-  const ifaceEntries: Array<[string, string]> = [];
-  if (v.interfaces === undefined) bad('interfaces must be an object {<ticket id>: <text>} ({} when no ticket is depended on)');
-  else if (!isObj(v.interfaces)) bad('interfaces must be an object {<ticket id>: <text>}');
-  else {
-    for (const [k, t] of Object.entries(v.interfaces)) {
-      if (typeof t !== 'string') { bad(`interfaces.${k} must be a string`); continue; }
-      if (t.length > PLAN_IFACE_MAX || CTRL_TEXT.test(t)) { free(`interfaces.${k}: must be printable text of at most ${PLAN_IFACE_MAX} characters`); continue; }
-      ifaceEntries.push([k, normaliseInterfaceText(t.replace(/\r\n/g, '\n'), k, normalised, opts.pathExists)]);
-    }
+  let ticketsOk = Array.isArray(v.tickets);
+  if (Array.isArray(v.tickets)) for (const t of v.tickets) { const r = PlanTicketSchema.safeParse(t); if (r.success) tickets.push(r.data); else ticketsOk = false; }
+  const interfaces: Record<string, InterfaceEntry[]> = {};
+  const badOwners = new Set<string>();
+  if (isObj(v.interfaces)) for (const [k, x] of Object.entries(v.interfaces)) {
+    const r = z.array(InterfaceEntrySchema).min(1).max(ENTRIES_MAX).safeParse(x);
+    if (r.success && TICKET_ID.test(k)) interfaces[k] = r.data; else badOwners.add(k);
   }
   const contracts: PlanContract[] = [];
-  if (v.contracts !== undefined) {
-    if (!Array.isArray(v.contracts)) bad('contracts must be a list of {id, owner, must, consumers, trigger} ([] = none)');
-    else v.contracts.forEach((c, i) => {
-      const at = `contracts[${i}]`;
-      if (!isObj(c)) { bad(`${at} must be an object {id, owner, must, consumers, trigger}`); return; }
-      for (const k of Object.keys(c)) if (!['id', 'owner', 'must', 'consumers', 'trigger', 'scope'].includes(k)) free(`${at}: unknown key "${k}" — a contract holds only id, owner, must, consumers, trigger, scope`);
-      const id = typeof c.id === 'string' ? c.id : '';
-      if (!CONTRACT_ID.test(id)) { bad(`${at}.id must be a short contract id (letters, digits, . _ # : -, at most 40), got ${JSON.stringify(c.id)}`); return; }
-      const where = `contract ${id}`;
-      let must = '';
-      if (typeof c.must !== 'string' || !c.must.trim()) reasons.push({ code: 'plan-contract-empty', detail: `${where}: must is empty — name the behaviour the owner provides (one sentence)` });
-      else if (c.must.length > CONTRACT_MUST_MAX || CTRL_LINE.test(c.must)) free(`${where}: must must be one printable line of at most ${CONTRACT_MUST_MAX} characters`);
-      else must = c.must.trim();
-      const owner = typeof c.owner === 'string' ? c.owner.trim() : '';
-      if (!TICKET_ID.test(owner)) bad(`${where}: owner must be a ticket id, got ${JSON.stringify(c.owner)}`);
-      let consumers: string[] = [];
-      if (!Array.isArray(c.consumers) || c.consumers.some((d) => typeof d !== 'string')) bad(`${where}: consumers must be a list of ticket ids`);
-      else if (!c.consumers.length) reasons.push({ code: 'plan-contract-empty', detail: `${where}: consumers is empty — a contract is a behaviour OTHER tickets rely on` });
-      else consumers = [...new Set((c.consumers as string[]).map((d) => d.trim()))];
-      let scope: string | undefined;
-      if (c.scope !== undefined) {
-        if (typeof c.scope !== 'string' || !c.scope.trim() || c.scope.length > CONTRACT_SCOPE_MAX || CTRL_LINE.test(c.scope)) free(`${where}: scope must be one printable line of at most ${CONTRACT_SCOPE_MAX} characters (which entities the contract covers, copied from the criteria)`);
-        else scope = c.scope.trim();
-      }
-      const trig = triggerOf(c.trigger, id, reasons, normalised, opts.pathExists);
-      if (trig) contracts.push({ id, owner, must, consumers, trigger: trig, ...(scope !== undefined ? { scope } : {}) });
-      else contracts.push({ id, owner, must, consumers, trigger: { kind: 'state', name: '' } }); // refused above (a reason is recorded): placeholder so the other checks still run
-    });
-  }
-  let noShared: string[] = [];
-  if (v.noSharedBehaviour !== undefined) {
-    if (!Array.isArray(v.noSharedBehaviour) || v.noSharedBehaviour.some((d) => typeof d !== 'string' || !d.trim() || d.length > NO_SHARED_MAX)) bad(`noSharedBehaviour must be a list of "<ticket>-<ticket>" pairs (each at most ${NO_SHARED_MAX} characters; [] = none)`);
-    else noShared = [...new Set((v.noSharedBehaviour as string[]).map((d) => d.trim()))];
-  }
-  return { plan: { version: PLAN_VERSION, tickets, interfaces: Object.fromEntries(ifaceEntries), ...(contracts.length ? { contracts } : {}), ...(noShared.length ? { noSharedBehaviour: noShared } : {}) }, reasons, normalised };
+  let contractsOk = v.contracts === undefined || Array.isArray(v.contracts);
+  if (Array.isArray(v.contracts)) for (const c of v.contracts) { const r = PlanContractSchema.safeParse(c); if (r.success) contracts.push(r.data); else contractsOk = false; }
+  const ns = z.array(z.string().trim().min(1).max(NO_SHARED_MAX)).safeParse(v.noSharedBehaviour);
+  if (v.noSharedBehaviour !== undefined && !ns.success) contractsOk = false;
+  return { plan: { version: PLAN_VERSION, tickets, interfaces, ...(contracts.length ? { contracts } : {}), ...(ns.success && ns.data.length ? { noSharedBehaviour: ns.data } : {}) }, ticketsOk, contractsOk, badOwners };
 }
 
-export const NO_SHARED_MAX = 130;
-export const NAME_MAX = 80;
-const HTTP_METHOD = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
-/** Placeholders and filler that are one token but no name. */
-const NOT_A_NAME = new Set(['it', 'this', 'that', 'the', 'thing', 'things', 'stuff', 'todo', 'tbd', 'tba', 'fixme', 'wip', 'none', 'na', 'n/a', 'name', 'names', 'foo', 'bar', 'baz', 'xxx', 'etc']);
-/** A name is ONE token — an identifier / column / route / event (`orders.status`, `OrderCreated`, `/orders/:id`) — or `METHOD /path` (`POST /orders`): ≤ 80 chars, a letter in it, not a placeholder. A span of words is a sentence, not a name. */
-export function isExactName(span: string): boolean {
-  const n = span.trim();
-  if (n.length < 2 || n.length > NAME_MAX || !/[A-Za-z]/.test(n) || CTRL_LINE.test(n)) return false;
-  if (NOT_A_NAME.has(n.toLowerCase())) return false;
-  const parts = n.split(/\s+/);
-  if (parts.length === 1) return true;
-  return parts.length === 2 && HTTP_METHOD.test(parts[0]) && parts[1].startsWith('/');
+/** The shape pass. `plan` null = it failed (`salvage` = what still parses); `reasons` = EVERY shape reason, each with its JSON path, the rule and the value received. */
+export function parseShape(raw: unknown): { plan: Plan | null; reasons: PlanReason[]; salvage: Salvage | null } {
+  let v = raw;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return { plan: null, reasons: [{ code: 'plan-bad-json', detail: `not JSON: ${e instanceof Error ? e.message : String(e)}` }], salvage: null }; } }
+  if (!isObj(v)) return { plan: null, reasons: [{ code: 'plan-bad-json', detail: 'the plan must be a JSON object {version, tickets, interfaces}' }], salvage: null };
+  const r = PlanSchema.safeParse(v);
+  if (r.success) return { plan: { ...r.data, tickets: r.data.tickets.map((t) => ({ ...t, dependsOn: [...new Set(t.dependsOn)] })), ...(r.data.contracts ? { contracts: r.data.contracts.map((c) => ({ ...c, consumers: [...new Set(c.consumers)] })) } : {}), ...(r.data.noSharedBehaviour ? { noSharedBehaviour: [...new Set(r.data.noSharedBehaviour)] } : {}) }, reasons: [], salvage: null };
+  return { plan: null, reasons: shapeIssues(r.error, v).map(shapeReason), salvage: salvage(v) };
 }
 
-/** The exact names an interface text holds: its backticked spans that pass {@link isExactName}. Prose around the names is allowed; a backticked sentence is not a name. */
-export function interfaceNames(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.matchAll(/`([^`\n]{2,200})`/g)) if (isExactName(m[1])) out.push(m[1].trim());
-  return out;
-}
-
-/** #682 — what an interface entry says it IS: the kinds a dependent can build against (a table column, a field, an event, a function, a route; a query / mutation of an API). */
-export const INTERFACE_KINDS = ['field', 'column', 'event', 'function', 'route', 'query', 'mutation'] as const;
-/** One interface entry = one line holding ONE name in backticks, then `kind: <kind>; shape: <type, or the payload's fields>; where: <path of the existing code it extends | new <module path>>` (no backticks after the name). */
-/** `kindRaw` / `shapeRaw` / `whereRaw` (#720) = the value as written (null = the field is absent): what a refusal quotes back. */
-export interface InterfaceEntry { line: string; names: string[]; kind: string | null; shape: string | null; where: string | null; kindRaw: string | null; shapeRaw: string | null; whereRaw: string | null }
-/** #682: `where` = a path (`src/orders/order.ts`, `…:42`) of the code the name extends, or `new <module path>`; `new` alone or a sentence is none. */
-export function isWhere(w: string): boolean {
-  const rest = w.trim().replace(/^new\b\s*:?\s*/i, '');
-  return rest.length > 0 && rest.length <= 200 && WHERE_PATH.test(rest) && /[/.]/.test(rest);
-}
-/** The entries of an interface text: every line that holds an exact name (a line with none is prose, ignored). `kind` null = absent or not one of {@link INTERFACE_KINDS}; `shape` null = absent or filler. */
-export function interfaceEntries(text: string): InterfaceEntry[] {
-  const out: InterfaceEntry[] = [];
-  for (const raw of text.split('\n')) {
-    const names = interfaceNames(raw);
-    if (!names.length) continue;
-    const kr = /\bkind:\s*([^;\s][^;]*)?/.exec(raw)?.[1]?.trim() ?? null;
-    const k = /\bkind:\s*([A-Za-z]+)/.exec(raw)?.[1]?.toLowerCase() ?? null;
-    const wm = /(?:;\s*|\s)where:\s*(\S.*?)\s*$/.exec(raw);
-    const sh = /\bshape:\s*(\S.*?)\s*$/.exec(wm ? raw.slice(0, wm.index) : raw)?.[1] ?? null;
-    const shapeOk = sh !== null && sh.length >= 2 && /[A-Za-z]/.test(sh) && !NOT_A_NAME.has(sh.toLowerCase());
-    out.push({ line: raw.trim(), names, kind: k && (INTERFACE_KINDS as readonly string[]).includes(k) ? k : null, shape: shapeOk ? sh : null, where: wm && isWhere(wm[1]) ? wm[1].trim() : null, kindRaw: kr, shapeRaw: sh, whereRaw: wm ? wm[1].trim() : null });
-  }
-  return out;
-}
-
-/** #682 — `"A-B"` as a direct dependency pair of the plan, in either order (a ticket id may hold `-`: every split is tried). null = not a pair of tickets joined by a dependency. */
-export function resolveDependencyPair(entry: string, plan: Plan): [string, string] | null {
-  const known = new Set(plan.tickets.map((t) => t.id));
-  const joined = (a: string, b: string): boolean => plan.tickets.some((t) => (t.id === b && t.dependsOn.includes(a)) || (t.id === a && t.dependsOn.includes(b)));
-  for (let i = entry.indexOf('-'); i !== -1; i = entry.indexOf('-', i + 1)) {
-    const a = entry.slice(0, i), b = entry.slice(i + 1);
-    if (known.has(a) && known.has(b) && a !== b && joined(a, b)) return [a, b];
-  }
-  return null;
-}
-const sharesContract = (plan: Plan, a: string, b: string): boolean => (plan.contracts ?? []).some((c) => { const m = [c.owner, ...c.consumers]; return m.includes(a) && m.includes(b); });
-
-/** `raw` = the parsed JSON, or its text. Throws PlanError (every structural reason: bad JSON, a wrong type, a free-text key or an over-long label). The graph is checkPlan's. */
-export function parsePlan(raw: unknown, opts: PlanCheckOpts = {}): Plan {
-  const { plan, reasons } = readPlan(raw, opts);
-  if (reasons.length || !plan) throw new PlanError(reasons.length ? reasons : [{ code: 'plan-bad-json', detail: 'unreadable plan' }]);
+/** `raw` = the parsed JSON, or its text. Throws PlanError (every shape reason). The meaning is checkPlan's. */
+export function parsePlan(raw: unknown): Plan {
+  const { plan, reasons } = parseShape(raw);
+  if (!plan) throw new PlanError(reasons.length ? reasons : [{ code: 'plan-bad-json', detail: 'unreadable plan' }]);
   return plan;
 }
 
-/** The graph against the run's ticket list: every ticket present once, none unknown, dependencies inside the list, no cycle, an interface (with ≥ 1 exact name) for EVERY depended-on ticket. `ok` = no reason. */
-export function checkPlan(plan: Plan, ticketIds: string[]): { ok: boolean; reasons: PlanReason[] } {
-  const reasons: PlanReason[] = [];
-  const want = [...new Set(ticketIds)];
-  if (!plan.tickets.length) reasons.push({ code: 'plan-ticket-missing', detail: 'the plan holds no ticket' });
-  const seen = new Map<string, number>();
-  for (const t of plan.tickets) seen.set(t.id, (seen.get(t.id) ?? 0) + 1);
-  for (const [id, n] of seen) if (n > 1) reasons.push({ code: 'plan-duplicate-ticket', detail: `ticket ${id} appears ${n} times` });
-  for (const id of want) if (!seen.has(id)) reasons.push({ code: 'plan-ticket-missing', detail: `ticket ${id} is in the run and not in the plan` });
-  for (const id of seen.keys()) if (!want.includes(id)) reasons.push({ code: 'plan-ticket-unknown', detail: `ticket ${id} is in the plan and not in the run (${want.join(', ')})` });
-  const known = new Set(plan.tickets.map((t) => t.id));
-  for (const t of plan.tickets) for (const d of t.dependsOn) {
-    if (d === t.id) reasons.push({ code: 'plan-bad-dependency', detail: `${t.id} depends on itself` });
-    else if (!known.has(d)) reasons.push({ code: 'plan-bad-dependency', detail: `${t.id} depends on ${d}, which is not a ticket of the plan` });
-  }
-  const cycle = findCycle(plan);
-  if (cycle) reasons.push({ code: 'plan-cycle', detail: `dependency cycle: ${cycle.join(' -> ')}` });
-  for (const k of Object.keys(plan.interfaces)) if (!known.has(k)) reasons.push({ code: 'plan-ticket-unknown', detail: `interfaces.${k}: ${k} is not a ticket of the plan` });
-  const cids = new Map<string, number>();
-  for (const c of plan.contracts ?? []) {
-    cids.set(c.id, (cids.get(c.id) ?? 0) + 1);
-    if (!known.has(c.owner)) reasons.push({ code: 'plan-contract-unknown-ticket', detail: `contract ${c.id}: owner ${c.owner} is not a ticket of the plan (${[...known].join(', ')})` });
-    for (const d of c.consumers) {
-      if (d === c.owner) reasons.push({ code: 'plan-contract-self', detail: `contract ${c.id}: ${d} is both the owner and a consumer` });
-      else if (known.has(d) === false) reasons.push({ code: 'plan-contract-unknown-ticket', detail: `contract ${c.id}: consumer ${d} is not a ticket of the plan (${[...known].join(', ')})` });
-    }
-  }
-  for (const [id, n] of cids) if (n >= 2) reasons.push({ code: 'plan-contract-duplicate', detail: `contract ${id} appears ${n} times` });
-  const depended = [...new Set(plan.tickets.flatMap((t) => t.dependsOn).filter((d) => known.has(d)))];
-  for (const d of depended) {
-    const text = Object.hasOwn(plan.interfaces, d) ? plan.interfaces[d] : undefined; // a ticket named `constructor` is not an inherited member
-    if (text === undefined || !text.trim()) reasons.push({ code: 'plan-interface-missing', detail: `${d} is depended on by ${plan.tickets.filter((t) => t.dependsOn.includes(d)).map((t) => t.id).join(', ')} and has no interface — add interfaces.${d}` });
-    else if (!interfaceNames(text).length) reasons.push({ code: 'plan-interface-no-name', detail: `interfaces.${d} holds no exact name in backticks — ONE token or \`METHOD /path\` (\`orders.status\`, \`POST /orders\`, \`OrderCreated\`), at most ${NAME_MAX} chars: "${short(text.trim())}"` });
-    else {
-      const by = plan.tickets.filter((t) => t.dependsOn.includes(d)).map((t) => t.id).join(', ');
-      for (const e of interfaceEntries(text)) { // #682: a name alone is not frozen — its kind and its shape are
-        const at = `interfaces.${d} (${by} build on it): "${short(e.line)}"`;
-        if (e.names.length > 1) reasons.push({ code: 'plan-interface-multi-name', detail: `${at} holds ${e.names.length} names on one line — ONE entry per line: \`name\` — kind: <${INTERFACE_KINDS.join('|')}>; shape: <type or payload fields>` });
-        if (!e.kind) reasons.push({ code: 'plan-interface-no-kind', detail: `${at} has no kind (kind received: ${received(e.kindRaw)}) — add \`kind: <${INTERFACE_KINDS.join('|')}>\`` });
-        if (!e.shape) reasons.push({ code: 'plan-interface-no-shape', detail: `${at} has no shape (shape received: ${received(e.shapeRaw)}) — add \`shape: <the type, or the payload's fields>\` (e.g. \`shape: string\`, \`shape: { parcelId: string, at: ISO date }\`)` });
-        if (!e.where) {
-          const found = repoPathsIn(e.whereRaw ?? '');
-          const why = e.whereRaw === null ? 'no where on the line' : found.length ? `${found.length} repo paths in it (${found.join(', ')}): keep the ONE the name lives in` : 'no repo path in it';
-          reasons.push({ code: 'plan-interface-no-where', detail: `${at} has no where (where received: ${received(e.whereRaw)}; ${why}) — add \`where: <path of the existing code it extends>\` or \`where: new <module path>\` (e.g. \`where: src/orders/order.ts\`, \`where: new src/orders/events.ts\`; a line holding ONE repo path is read as that path): read the target repo, do not guess` });
-        }
-      }
-    }
-  }
-  const pairs = new Map<string, [string, string]>(); // #682: every direct dependency, dependency first
-  for (const t of plan.tickets) for (const d of t.dependsOn) if (known.has(d) && d !== t.id) pairs.set(`${d}-${t.id}`, [d, t.id]);
-  const declared = new Set<string>();
-  for (const entry of plan.noSharedBehaviour ?? []) {
-    const pr = resolveDependencyPair(entry, plan);
-    if (!pr) reasons.push({ code: 'plan-no-shared-bad', detail: `noSharedBehaviour "${entry}" is not a pair of tickets joined by a dependency (pairs: ${[...pairs.keys()].join(', ') || 'none'})` });
-    else if (sharesContract(plan, pr[0], pr[1])) reasons.push({ code: 'plan-no-shared-bad', detail: `noSharedBehaviour "${entry}" contradicts a contract naming both ${pr[0]} and ${pr[1]} — keep the contract or drop the declaration` });
-    else declared.add(`${pr[0]}-${pr[1]}`), declared.add(`${pr[1]}-${pr[0]}`);
-  }
-  for (const [label, [a, b]] of pairs) if (!sharesContract(plan, a, b) && !declared.has(label)) reasons.push({ code: 'plan-contract-missing', detail: `${label}: ${b} depends on ${a} and no contract names both — add a contract {owner, must, consumers} for the behaviour ${b} relies on, or state "noSharedBehaviour": ["${label}"] if they share none` });
-  return { ok: reasons.length === 0, reasons };
+// ── the meaning: pure functions over (plan, ctx) ───────────────────────────────────────────────────────────────────────
+/** A SNAPSHOT of the base tree: the files of `git ls-tree -r --name-only <base sha>` and, for the files an emitter cites, their line count (`git show <base>:<path>`; null = unreadable). */
+export interface PlanTree { has(path: string): boolean; hasDir(dir: string): boolean; lineCount(path: string): number | null }
+/** `tickets` = the run's tickets. `tree` absent = no snapshot (a plan a human hands over): the checks that read the tree are not run, the others are. */
+export interface PlanCtx { tickets: string[]; tree?: PlanTree | null }
+/** A tree from its file list (a directory is every ancestor of a file) and a line counter. */
+export function planTreeOf(files: Iterable<string>, lineCount: (path: string) => number | null = () => null): PlanTree {
+  const set = new Set<string>(), dirs = new Set<string>();
+  for (const f of files) { set.add(f); for (let i = f.indexOf('/'); i !== -1; i = f.indexOf('/', i + 1)) dirs.add(f.slice(0, i)); }
+  return { has: (p) => set.has(p), hasDir: (d) => d === '' || dirs.has(d), lineCount };
 }
+/** Which parts of the plan the meaning checks may read (all of them for a plan that passed the shape pass). */
+export type PlanScope = Pick<Salvage, 'ticketsOk' | 'contractsOk' | 'badOwners'>;
+const WHOLE: PlanScope = { ticketsOk: true, contractsOk: true, badOwners: new Set() };
+const short = (s: string): string => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
+const dirOf = (p: string): string => p.slice(0, Math.max(0, p.lastIndexOf('/')));
+/** `a/b/c` → `a/b/c`, `a/b`, `a` (the directory itself and every one above it, the root excluded: it always exists). */
+const ancestorsOf = (dir: string): string[] => { const out: string[] = []; for (let d = dir; d; d = dirOf(d)) out.push(d); return out; };
+const knownIds = (plan: Plan, ctx: PlanCtx, scope: PlanScope): Set<string> => new Set(scope.ticketsOk ? plan.tickets.map((t) => t.id) : ctx.tickets);
 
 function findCycle(plan: Plan): string[] | null {
   const deps = new Map(plan.tickets.map((t) => [t.id, t.dependsOn]));
@@ -361,6 +175,159 @@ function findCycle(plan: Plan): string[] | null {
   };
   for (const id of deps.keys()) { const c = visit(id, []); if (c) return c; }
   return null;
+}
+/** Does `from` depend on `on`, directly or through other tickets? */
+export function dependsTransitively(plan: Plan, from: string, on: string): boolean {
+  const deps = new Map(plan.tickets.map((t) => [t.id, t.dependsOn]));
+  const seen = new Set<string>();
+  const stack = [from];
+  while (stack.length) { const x = stack.pop()!; for (const d of deps.get(x) ?? []) { if (d === on) return true; if (!seen.has(d)) { seen.add(d); stack.push(d); } } }
+  return false;
+}
+
+/** tickets: every run ticket exactly once, none unknown, dependencies inside the plan, no cycle, a specText at least as long as its title. */
+export function checkTickets(plan: Plan, ctx: PlanCtx): PlanReason[] {
+  const reasons: PlanReason[] = [];
+  const want = [...new Set(ctx.tickets)];
+  if (!plan.tickets.length) reasons.push({ code: 'plan-ticket-missing', detail: 'tickets: the plan holds no ticket' });
+  const seen = new Map<string, number>();
+  plan.tickets.forEach((t) => seen.set(t.id, (seen.get(t.id) ?? 0) + 1));
+  for (const [id, n] of seen) if (n > 1) reasons.push({ code: 'plan-duplicate-ticket', detail: `tickets: ticket ${id} appears ${n} times` });
+  for (const id of want) if (!seen.has(id)) reasons.push({ code: 'plan-ticket-missing', detail: `tickets: ticket ${id} is in the run and not in the plan` });
+  plan.tickets.forEach((t, i) => { if (!want.includes(t.id)) reasons.push({ code: 'plan-ticket-unknown', path: `tickets[${i}].id`, detail: `tickets[${i}].id: ticket ${t.id} is in the plan and not in the run (${want.join(', ')})` }); });
+  const known = new Set(plan.tickets.map((t) => t.id));
+  plan.tickets.forEach((t, i) => t.dependsOn.forEach((d, j) => {
+    if (d === t.id) reasons.push({ code: 'plan-bad-dependency', path: `tickets[${i}].dependsOn[${j}]`, detail: `tickets[${i}].dependsOn[${j}]: ${t.id} depends on itself` });
+    else if (!known.has(d)) reasons.push({ code: 'plan-bad-dependency', path: `tickets[${i}].dependsOn[${j}]`, detail: `tickets[${i}].dependsOn[${j}]: ${t.id} depends on ${d}, which is not a ticket of the plan` });
+  }));
+  const cycle = findCycle(plan);
+  if (cycle) reasons.push({ code: 'plan-cycle', detail: `tickets: dependency cycle: ${cycle.join(' -> ')}` });
+  plan.tickets.forEach((t, i) => { if (t.specText.trim().length < t.title.length) reasons.push({ code: 'plan-spec-text-short', path: `tickets[${i}].specText`, detail: `tickets[${i}].specText: ${t.id}: specText (${t.specText.trim().length} characters) is shorter than the title you give (${t.title.length}): copy the ticket's whole description, not a summary` }); });
+  return reasons;
+}
+
+/** interfaces: the owner is a ticket, names are unique per owner, every depended-on ticket has an interface. */
+export function checkInterfaces(plan: Plan, ctx: PlanCtx, scope: PlanScope = WHOLE): PlanReason[] {
+  const reasons: PlanReason[] = [];
+  const known = knownIds(plan, ctx, scope);
+  for (const [owner, entries] of Object.entries(plan.interfaces)) {
+    if (!known.has(owner)) reasons.push({ code: 'plan-ticket-unknown', path: `interfaces.${owner}`, detail: `interfaces.${owner}: the owner ${owner} is not a ticket of the plan (${[...known].join(', ')})` });
+    const at = new Map<string, number>();
+    entries.forEach((e, i) => {
+      const first = at.get(e.name);
+      if (first !== undefined) reasons.push({ code: 'plan-interface-duplicate-name', path: `interfaces.${owner}[${i}].name`, detail: `interfaces.${owner}[${i}].name: ${JSON.stringify(e.name)} is already the name of interfaces.${owner}[${first}] — a name is declared once per owner` });
+      else at.set(e.name, i);
+    });
+  }
+  if (scope.ticketsOk) {
+    for (const d of new Set(plan.tickets.flatMap((t) => t.dependsOn).filter((x) => known.has(x)))) {
+      if (scope.badOwners.has(d) || Object.hasOwn(plan.interfaces, d)) continue; // a ticket named `constructor` is not an inherited member
+      reasons.push({ code: 'plan-interface-missing', path: `interfaces.${d}`, detail: `interfaces.${d}: ${d} is depended on by ${plan.tickets.filter((t) => t.dependsOn.includes(d)).map((t) => t.id).join(', ')} and has no interface — add interfaces.${d} (a list of entries)` });
+    }
+  }
+  return reasons;
+}
+
+/** where: `new:false` → the path is in the tree; `new:true` → it is NOT, and some directory above it is in the tree (or created by another `new` entry of the plan); two tickets creating the same new path → conflict. Needs the tree for the first three (absent = not run). */
+export function checkWhere(plan: Plan, ctx: PlanCtx): PlanReason[] {
+  const reasons: PlanReason[] = [];
+  const tree = ctx.tree ?? null;
+  const news: Array<{ owner: string; i: number; path: string }> = [];
+  for (const [owner, entries] of Object.entries(plan.interfaces)) entries.forEach((e, i) => { if (e.where.new) news.push({ owner, i, path: e.where.path }); });
+  const createdDirs = (except: { owner: string; i: number }): Set<string> => {
+    const dirs = new Set<string>();
+    for (const n of news) { if (n.owner === except.owner && n.i === except.i) continue; for (let k = n.path.indexOf('/'); k !== -1; k = n.path.indexOf('/', k + 1)) dirs.add(n.path.slice(0, k)); }
+    return dirs;
+  };
+  const creator = new Map<string, { owner: string; i: number }>();
+  for (const [owner, entries] of Object.entries(plan.interfaces)) entries.forEach((e, i) => {
+    const w = `interfaces.${owner}[${i}].where.path`;
+    if (e.where.new) {
+      const c = creator.get(e.where.path);
+      if (c && c.owner !== owner) reasons.push({ code: 'plan-where-conflict', path: w, detail: `${w}: ${JSON.stringify(e.where.path)} is also created by interfaces.${c.owner}[${c.i}] (ticket ${c.owner}) — one new file is created by ONE ticket: put both names in the first ticket's file, or give this one its own path` });
+      else if (!c) creator.set(e.where.path, { owner, i });
+      if (!tree) return;
+      if (tree.has(e.where.path)) reasons.push({ code: 'plan-where-exists', path: w, detail: `${w}: new:true but ${JSON.stringify(e.where.path)} already exists in the base tree — set new:false, or give the path of the file this ticket creates` });
+      else { // the nearest existing directory above the file is enough (a new folder under a real one is a new module); no ancestor at all = an invented path
+        const dir = dirOf(e.where.path);
+        const made = createdDirs({ owner, i });
+        if (dir && !ancestorsOf(dir).some((a) => tree.hasDir(a) || made.has(a))) reasons.push({ code: 'plan-where-no-dir', path: w, detail: `${w}: new:true but no directory above ${JSON.stringify(e.where.path)} exists in the base tree (nor is created by another new entry): the path looks invented — read the repo for where the code lives` });
+      }
+    } else if (tree && !tree.has(e.where.path)) {
+      reasons.push({ code: 'plan-where-missing', path: w, detail: `${w}: new:false but ${JSON.stringify(e.where.path)} is not in the base tree — read the repo for the real path, or set new:true if this ticket creates it (received: ${JSON.stringify(e.where.path)})` });
+    }
+  });
+  return reasons;
+}
+
+const sharesContract = (plan: Plan, a: string, b: string): boolean => (plan.contracts ?? []).some((c) => { const m = [c.owner, ...c.consumers]; return m.includes(a) && m.includes(b); });
+/** #682 — `"A-B"` as a direct dependency pair of the plan, in either order (a ticket id may hold `-`: every split is tried). null = not a pair of tickets joined by a dependency. */
+export function resolveDependencyPair(entry: string, plan: Plan): [string, string] | null {
+  const known = new Set(plan.tickets.map((t) => t.id));
+  const joined = (a: string, b: string): boolean => plan.tickets.some((t) => (t.id === b && t.dependsOn.includes(a)) || (t.id === a && t.dependsOn.includes(b)));
+  for (let i = entry.indexOf('-'); i !== -1; i = entry.indexOf('-', i + 1)) {
+    const a = entry.slice(0, i), b = entry.slice(i + 1);
+    if (known.has(a) && known.has(b) && a !== b && joined(a, b)) return [a, b];
+  }
+  return null;
+}
+
+/** contracts: owner and consumers are tickets, a consumer is downstream of the owner, a state trigger names what it reads, an event's emitters are in the tree and their line is inside the file. */
+export function checkContracts(plan: Plan, ctx: PlanCtx, scope: PlanScope = WHOLE): PlanReason[] {
+  const reasons: PlanReason[] = [];
+  const known = knownIds(plan, ctx, scope);
+  const tree = ctx.tree ?? null;
+  const cids = new Map<string, number>();
+  (plan.contracts ?? []).forEach((c, i) => {
+    const at = `contracts[${i}]`;
+    cids.set(c.id, (cids.get(c.id) ?? 0) + 1);
+    if (!known.has(c.owner)) reasons.push({ code: 'plan-contract-unknown-ticket', path: `${at}.owner`, detail: `${at}.owner: contract ${c.id}: owner ${c.owner} is not a ticket of the plan (${[...known].join(', ')})` });
+    c.consumers.forEach((d, j) => {
+      const cp = `${at}.consumers[${j}]`;
+      if (d === c.owner) reasons.push({ code: 'plan-contract-self', path: cp, detail: `${cp}: contract ${c.id}: ${d} is both the owner and a consumer` });
+      else if (!known.has(d)) reasons.push({ code: 'plan-contract-unknown-ticket', path: cp, detail: `${cp}: contract ${c.id}: consumer ${d} is not a ticket of the plan (${[...known].join(', ')})` });
+      else if (scope.ticketsOk && known.has(c.owner) && !dependsTransitively(plan, d, c.owner)) reasons.push({ code: 'plan-contract-consumer-upstream', path: cp, detail: `${cp}: contract ${c.id}: consumer ${d} does not depend, directly or through other tickets, on the owner ${c.owner} — a consumer builds on the owner (add the dependency, or drop the consumer)` });
+    });
+    if (c.trigger.kind === 'state' && !c.trigger.read?.length) reasons.push({ code: 'plan-contract-no-read', path: `${at}.trigger.read`, detail: `${at}.trigger.read: contract ${c.id}: the state trigger ${JSON.stringify(c.trigger.name)} names nothing a consumer reads (received: (absent)) — add "read":["<symbol the consumer's code contains>"] (literal symbols, any one matches)` });
+    if (c.trigger.kind === 'event' && tree) c.trigger.emitters.forEach((em, j) => {
+      const ep = `${at}.trigger.emitters[${j}]`;
+      if (!tree.has(em.path)) { reasons.push({ code: 'plan-contract-emitter-missing', path: `${ep}.path`, detail: `${ep}.path: contract ${c.id}: emitter ${JSON.stringify(em.path)} is not in the base tree — read the repo for the file that emits ${c.trigger.name} today` }); return; }
+      const n = tree.lineCount(em.path);
+      if (n === null) reasons.push({ code: 'plan-contract-emitter-line', path: `${ep}.line`, detail: `${ep}.line: contract ${c.id}: ${em.path} could not be read at the base — its line ${em.line} is unchecked` });
+      else if (em.line > n) reasons.push({ code: 'plan-contract-emitter-line', path: `${ep}.line`, detail: `${ep}.line: contract ${c.id}: line ${em.line} is past the end of ${em.path} (${n} lines) — cite the line where ${c.trigger.name} is emitted (received: ${em.line})` });
+    });
+  });
+  for (const [id, n] of cids) if (n >= 2) reasons.push({ code: 'plan-contract-duplicate', detail: `contracts: contract ${id} appears ${n} times` });
+  return reasons;
+}
+
+/** #682 — every direct dependency is covered by a contract naming both tickets, or declared in `noSharedBehaviour`. */
+export function checkPairs(plan: Plan): PlanReason[] {
+  const reasons: PlanReason[] = [];
+  const known = new Set(plan.tickets.map((t) => t.id));
+  const pairs = new Map<string, [string, string]>(); // every direct dependency, dependency first
+  for (const t of plan.tickets) for (const d of t.dependsOn) if (known.has(d) && d !== t.id) pairs.set(`${d}-${t.id}`, [d, t.id]);
+  const declared = new Set<string>();
+  (plan.noSharedBehaviour ?? []).forEach((entry, i) => {
+    const pr = resolveDependencyPair(entry, plan);
+    if (!pr) reasons.push({ code: 'plan-no-shared-bad', path: `noSharedBehaviour[${i}]`, detail: `noSharedBehaviour[${i}]: "${entry}" is not a pair of tickets joined by a dependency (pairs: ${[...pairs.keys()].join(', ') || 'none'})` });
+    else if (sharesContract(plan, pr[0], pr[1])) reasons.push({ code: 'plan-no-shared-bad', path: `noSharedBehaviour[${i}]`, detail: `noSharedBehaviour[${i}]: "${entry}" contradicts a contract naming both ${pr[0]} and ${pr[1]} — keep the contract or drop the declaration` });
+    else declared.add(`${pr[0]}-${pr[1]}`), declared.add(`${pr[1]}-${pr[0]}`);
+  });
+  for (const [label, [a, b]] of pairs) if (!sharesContract(plan, a, b) && !declared.has(label)) reasons.push({ code: 'plan-contract-missing', detail: `contracts: ${label}: ${b} depends on ${a} and no contract names both — add a contract {owner, must, consumers} for the behaviour ${b} relies on, or state "noSharedBehaviour": ["${label}"] if they share none` });
+  return reasons;
+}
+
+/** The meaning pass: tickets, interfaces, where, contracts, pairs — each reason with its code. `ok` = no reason. `scope` = what a plan that failed the shape pass still lets us read. */
+export function checkPlan(plan: Plan, ctx: PlanCtx, scope: PlanScope = WHOLE): { ok: boolean; reasons: PlanReason[] } {
+  const reasons: PlanReason[] = [
+    ...(scope.ticketsOk ? checkTickets(plan, ctx) : []),
+    ...checkInterfaces(plan, ctx, scope),
+    ...checkWhere(plan, ctx),
+    ...checkContracts(plan, ctx, scope),
+    ...(scope.ticketsOk && scope.contractsOk ? checkPairs(plan) : []),
+  ];
+  return { ok: reasons.length === 0, reasons };
 }
 
 /** #720 — a ticket id written in another case (`nmc-6145` for `NMC-6145`) is the run's ticket when exactly one of the run's ids matches case-insensitively and none matches exactly: in `tickets[].id`, `dependsOn`, the `interfaces` keys and the contracts' owner / consumers. */
@@ -380,26 +347,28 @@ export function normaliseTicketCase(v: unknown, ticketIds: string[], norm: PlanN
   return out;
 }
 
-/** Shape + graph in one pass (what the submit verb answers with): ALL the reasons, so one retry can fix them all. */
-export function validatePlan(raw: unknown, ticketIds: string[], opts: PlanCheckOpts = {}): { ok: boolean; plan: Plan | null; reasons: PlanReason[]; normalised: PlanNormalisation[] } {
+/** Shape, then meaning, in one call (what the submit verb answers with): ALL the reasons still wrong — the shape ones first, then the meaning ones of every part that parsed — so one retry can fix them all. */
+export function validatePlan(raw: unknown, ctx: PlanCtx): { ok: boolean; plan: Plan | null; reasons: PlanReason[]; normalised: PlanNormalisation[] } {
   const pre: PlanNormalisation[] = [];
   let input = raw;
-  if (typeof raw === 'string') { try { input = JSON.parse(raw); } catch { input = raw; } } // an unreadable text is readPlan's to refuse
-  input = normaliseTicketCase(input, ticketIds, pre);
-  const { plan, reasons, normalised } = readPlan(input, opts);
-  const graph = plan ? checkPlan(plan, ticketIds).reasons : [];
-  const all = [...reasons, ...graph];
-  return { ok: all.length === 0, plan: all.length === 0 ? plan : null, reasons: all, normalised: [...pre, ...normalised] };
+  if (typeof raw === 'string') { try { input = JSON.parse(raw); } catch { input = raw; } } // an unreadable text is parseShape's to refuse
+  input = normaliseTicketCase(input, ctx.tickets, pre);
+  const shape = parseShape(input);
+  const meaning = shape.plan ? checkPlan(shape.plan, ctx).reasons : shape.salvage ? checkPlan(shape.salvage.plan, ctx, shape.salvage).reasons : [];
+  const all = [...shape.reasons, ...meaning];
+  return { ok: all.length === 0, plan: all.length === 0 ? shape.plan : null, reasons: all, normalised: pre };
 }
 
 /** sha256 of the normalised plan (tickets in the plan's order, fixed key order): the `loopPlan.hash`. */
 export function planHash(plan: Plan): string {
-  const norm = { version: plan.version, tickets: plan.tickets.map((t) => ({ id: t.id, title: t.title, spec: t.spec, specText: t.specText, dependsOn: t.dependsOn })), interfaces: Object.fromEntries(Object.keys(plan.interfaces).sort().map((k) => [k, plan.interfaces[k]])), ...(plan.contracts?.length ? { contracts: plan.contracts.map((c) => ({ id: c.id, owner: c.owner, must: c.must, consumers: c.consumers, trigger: c.trigger, ...(c.scope !== undefined ? { scope: c.scope } : {}) })) } : {}), ...(plan.noSharedBehaviour?.length ? { noSharedBehaviour: plan.noSharedBehaviour } : {}) };
+  const entry = (e: InterfaceEntry) => ({ name: e.name, kind: e.kind, shape: e.shape, where: { path: e.where.path, new: e.where.new } });
+  const trig = (t: ContractTrigger) => (t.kind === 'state' ? { kind: t.kind, name: t.name, ...(t.read ? { read: t.read } : {}) } : { kind: t.kind, name: t.name, emitters: t.emitters.map((x) => ({ path: x.path, line: x.line })), ...(t.read ? { read: t.read } : {}) });
+  const norm = { version: plan.version, tickets: plan.tickets.map((t) => ({ id: t.id, title: t.title, spec: t.spec, specText: t.specText, dependsOn: t.dependsOn })), interfaces: Object.fromEntries(Object.keys(plan.interfaces).sort().map((k) => [k, plan.interfaces[k].map(entry)])), ...(plan.contracts?.length ? { contracts: plan.contracts.map((c) => ({ id: c.id, owner: c.owner, must: c.must, consumers: c.consumers, trigger: trig(c.trigger), ...(c.scope !== undefined ? { scope: c.scope } : {}) })) } : {}), ...(plan.noSharedBehaviour?.length ? { noSharedBehaviour: plan.noSharedBehaviour } : {}) };
   return createHash('sha256').update(JSON.stringify(norm)).digest('hex');
 }
 
 /** Record `plan` as the run's plan (#587): `setPlan`, per ticket `dependsOn` (+ `depsDeclared`), `spec`, the interface v1 of each depended-on ticket, and the `loopPlan` marker. Pure. Needs seatRecords=on
- *  (`[seat-records-off]`); a run that already holds a DIFFERENT loop plan is refused `[plan-already-applied]` (the same plan again is a no-op). `attempts` = submissions it took (default 1). The plan is re-checked here: a plan that does not pass is never recorded. */
+ *  (`[seat-records-off]`); a run that already holds a DIFFERENT loop plan is refused `[plan-already-applied]` (the same plan again is a no-op). `attempts` = submissions it took (default 1). The plan is re-checked here (the meaning that needs no tree): a plan that does not pass is never recorded. */
 export function applyPlan(state: FanoutState, plan: Plan, now: string, attempts = 1): FanoutState {
   const hash = planHash(plan);
   if (state.loopPlan) {
@@ -411,13 +380,13 @@ export function applyPlan(state: FanoutState, plan: Plan, now: string, attempts 
   const locked = switchesLockedWhy(stampDefaults(state)); // the plan is declared BEFORE the first spawn: after it, the tickets' seats, dependencies and interfaces are in use
   if (locked) throw new SeatRefusal('plan-after-spawn', `run ${state.run} already spawned (${locked}) — the plan of the loop is written before the first spawn`);
   const ids = plan.tickets.map((t) => t.id);
-  const checked = checkPlan(plan, ids);
+  const checked = checkPlan(plan, { tickets: ids });
   if (!checked.ok) throw new SeatRefusal('plan-invalid', checked.reasons.map((r) => `[${r.code}] ${r.detail}`).join('; '));
   let st = setPlan(state, ids, 'declare', now); // seat-records-off / plan-frozen
   for (const t of plan.tickets) st = applyTicketPatchCore(st, t.id, { dependsOn: [], spec: t.spec }, now, { specText: t.specText }); // #675: the full text rides with the reference, as `state set --spec-text` does by hand. pass 1: every ticket exists (a dependency may name a later one)
   for (const t of plan.tickets) st = applyTicketPatchCore(st, t.id, { dependsOn: t.dependsOn }, now);
-  for (const [id, text] of Object.entries(plan.interfaces)) st = applyTicketPatchCore(st, id, { interface: text }, now);
-  if (plan.contracts?.length) st = { ...st, contracts: plan.contracts.map((c) => ({ id: c.id, owner: c.owner, must: c.must, consumers: [...c.consumers], trigger: { ...c.trigger, ...(c.trigger.emitters ? { emitters: [...c.trigger.emitters] } : {}) }, ...(c.scope !== undefined ? { scope: c.scope } : {}) })), updatedAt: now }; // #680: rendered in the briefs, answered in every approve
+  for (const [id, entries] of Object.entries(plan.interfaces)) st = applyTicketPatchCore(st, id, { interface: entries }, now);
+  if (plan.contracts?.length) st = { ...st, contracts: plan.contracts.map((c) => ({ id: c.id, owner: c.owner, must: c.must, consumers: [...c.consumers], trigger: structuredClone(c.trigger), ...(c.scope !== undefined ? { scope: c.scope } : {}) })), updatedAt: now }; // #680: rendered in the briefs, answered in every approve
   if (plan.noSharedBehaviour?.length) st = { ...st, noSharedBehaviour: [...plan.noSharedBehaviour], updatedAt: now }; // #682: listed in the closing report
   const missing = planMissing(st);
   if (missing.length) throw new SeatRefusal('plan-incomplete', `the plan leaves ${missing.length} thing(s) missing: ${missing.join('; ')}`);

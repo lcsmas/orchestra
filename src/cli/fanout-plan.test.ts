@@ -2,14 +2,16 @@
 // start), the verb returns when a plan is accepted. Production paths: `runPlan` (CLI), `dispatchFanoutAcceptance` op `plan`, `dispatchPlan`, `submitPlan`. Mutants: scripts/e2e-fanout-plan.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { iface } from '../shared/fanout-iface-fixture.ts';
 import { runFanout, type FanoutDeps } from './fanout-state.ts';
 import { runPlan } from './fanout-plan.ts';
 import { startRefusal } from '../shared/fanout-start.ts';
 import { blankTicket, readState, stateFile, updateState, type FanoutState } from '../shared/fanout-state.ts';
-import { PLAN_CORRECTION_ROUNDS, PLAN_MAX_SUBMISSIONS, acceptedNormalised, applyPlanText, dispatchPlan, existsUnder, normalisedText, planSidecarFile, readPlanSidecar, submitPlan, type PlanHostDeps } from '../shared/fanout-plan-host.ts';
+import { PLAN_CORRECTION_ROUNDS, PLAN_MAX_SUBMISSIONS, acceptedNormalised, applyPlanText, dispatchPlan, normalisedText, planSidecarFile, readPlanSidecar, submitPlan, type PlanHostDeps } from '../shared/fanout-plan-host.ts';
 import { eventsFile, readEvents } from '../shared/fanout-loop-events.ts';
 import { renderPlanBrief } from '../shared/fanout-plan-brief.ts';
 import { dispatchFanoutAcceptance, type AcceptanceHostDeps } from '../shared/fanout-acceptance-host.ts';
@@ -18,7 +20,7 @@ import type { Plan } from '../shared/fanout-plan.ts';
 const NOW = '2026-11-25T10:00:00.000Z';
 const RUN = 'c77b2530-198b-4dc9-bc1b-ef387ad5efdf';
 const offline = () => ({ code: 1, stdout: '', stderr: 'offline' });
-const goodPlan = (): Plan => ({ version: 1, tickets: [{ id: 'A', title: 'table', spec: 'ledger §A', specText: 'The orders table.', dependsOn: [] }, { id: 'B', title: 'api', spec: 'ledger §B', specText: 'The orders api.', dependsOn: ['A'] }], interfaces: { A: '`orders.status` — kind: column; shape: string; where: src/orders.ts' }, noSharedBehaviour: ['A-B'] });
+const goodPlan = (): Plan => ({ version: 1, tickets: [{ id: 'A', title: 'table', spec: 'ledger §A', specText: 'The orders table.', dependsOn: [] }, { id: 'B', title: 'api', spec: 'ledger §B', specText: 'The orders api.', dependsOn: ['A'] }], interfaces: { A: [{ name: 'orders.status', kind: 'column', shape: 'string', where: { path: 'src/orders.ts', new: false } }] }, noSharedBehaviour: ['A-B'] });
 const TICKETS = ['A', 'B'];
 
 function mkHome(t: { after: (fn: () => void) => void }): string {
@@ -49,7 +51,8 @@ function fakeHost(home: string): FakeHost {
   };
   return f;
 }
-const ask = (f: FakeHost, over: Record<string, unknown> = {}) => dispatchPlan({ op: 'plan', run: RUN, from: RUN, key: 'k', tickets: TICKETS, ...over }, f.deps);
+/** #723: a fake host has no checkout, so its plan is asked `noTreeCheck` unless a test says otherwise (the refusal without it is pinned below). */
+const ask = (f: FakeHost, over: Record<string, unknown> = {}) => dispatchPlan({ op: 'plan', run: RUN, from: RUN, key: 'k', tickets: TICKETS, noTreeCheck: true, ...over }, f.deps);
 
 // ── the host op ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -191,7 +194,7 @@ test('host route: op `plan` is dispatched by the /fanoutAcceptance route', async
   const { home } = run(t);
   const f = fakeHost(home);
   const hostDeps: AcceptanceHostDeps = { ...f.deps, post: () => undefined };
-  const r = await dispatchFanoutAcceptance({ op: 'plan', run: RUN, from: RUN, key: 'k', tickets: TICKETS }, hostDeps);
+  const r = await dispatchFanoutAcceptance({ op: 'plan', run: RUN, from: RUN, key: 'k', tickets: TICKETS, noTreeCheck: true }, hostDeps);
   assert.equal(r.ok && r.op, 'plan');
   assert.equal(f.spawns.length, 1);
 });
@@ -221,10 +224,10 @@ test('submit: an accepted plan records loopPlan + the plan + the interfaces, tel
 
 test('submit: refused once → the reasons + one more try → accepted with attempts 2', async (t) => {
   const { home, submit } = await requested(t);
-  const bad = goodPlan(); bad.interfaces.A = 'the status column';
+  const bad = goodPlan(); (bad as { interfaces: unknown }).interfaces = { A: 'the status column' };
   const r1 = await submit(bad);
   assert.equal(r1.code, 2);
-  assert.match(r1.stderr, /\[plan-interface-no-name\]/);
+  assert.match(r1.stderr, /\[plan-bad-shape\] interfaces\.A: /);
   assert.match(r1.stderr, /correction round 1 of 3 \(3 left\)/);
   assert.match(r1.stderr, /a refusal after the last round ends the run/);
   assert.equal(load(home).loopPlan, undefined);
@@ -233,76 +236,140 @@ test('submit: refused once → the reasons + one more try → accepted with atte
   assert.equal(load(home).loopPlan?.attempts, 2);
 });
 
-test('submit: refused after the last correction round → [plan-refused-twice], loopPlan NOT set, a later submission is refused too (the run does not start)', async (t) => {
+test('submit: refused after the last correction round → [plan-refused-final], loopPlan NOT set, a later submission is refused too (the run does not start)', async (t) => {
   const { home, submit } = await requested(t);
   const bad = { ...goodPlan(), decisions: 'wait for A' };
-  for (let k = 1; k <= PLAN_CORRECTION_ROUNDS; k++) { const r = await submit(bad); assert.equal(r.code, 2); assert.doesNotMatch(r.stderr, /^\[plan-refused-twice\]/, `submission ${k} is a correction round, not the end`); }
+  for (let k = 1; k <= PLAN_CORRECTION_ROUNDS; k++) { const r = await submit(bad); assert.equal(r.code, 2); assert.doesNotMatch(r.stderr, /^\[plan-refused-final\]/, `submission ${k} is a correction round, not the end`); }
   const rLast = await submit(bad);
   assert.equal(rLast.code, 2);
-  assert.match(rLast.stderr, /^\[plan-refused-twice\] the plan was refused after 4 submissions/);
+  assert.match(rLast.stderr, /^\[plan-refused-final\] the plan was refused after 4 submissions/);
   assert.match(rLast.stderr, /\[plan-free-text\]/);
   assert.equal(load(home).loopPlan, undefined);
-  assert.equal(readPlanSidecar(home, RUN)!.outcome, 'refused-twice');
+  assert.equal(readPlanSidecar(home, RUN)!.outcome, 'refused-final');
   const r5 = await submit(goodPlan());
   assert.equal(r5.code, 2);
-  assert.match(r5.stderr, /^\[plan-refused-twice\]/);
+  assert.match(r5.stderr, /^\[plan-refused-final\]/);
   assert.equal(load(home).loopPlan, undefined);
 });
 
-/** #720 — the run-2 line (NMC-3507, v0.5.402): a word between `new` and the path. */
-const RUN2_WHERE = 'new resolver src/modules/parcel/returned-to-sender-digest.resolver.ts';
-const withWhere = (...wheres: string[]): Plan => { const p = goodPlan(); p.interfaces.A = wheres.map((w, i) => `\`orders.s${i}\` — kind: column; shape: string; where: ${w}`).join('\n'); return p; };
+/** #723 — a plan with ONE interface owner `A` whose entries carry the given where paths (`new` = the path is created by the ticket). */
+const withWhere = (...wheres: Array<string | { path: string; new: boolean }>): Plan => {
+  const p = goodPlan();
+  p.interfaces.A = wheres.map((w, i) => ({ name: `orders.s${i}`, kind: 'column' as const, shape: 'string', where: typeof w === 'string' ? { path: w, new: false } : w }));
+  return p;
+};
+/** A real git repository the plan agent "read": the Kotlin layout of the unit tests, committed — the base tree of the plan check. */
+function gitRepo(t: { after: (fn: () => void) => void }, files: Record<string, string>): { dir: string; sha: string } {
+  const dir = mkHome(t);
+  const git = (...a: string[]): string => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'master');
+  for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); }
+  git('add', '-A'); git('commit', '-q', '-m', 'base');
+  return { dir, sha: git('rev-parse', 'HEAD') };
+}
+const KOTLIN = { 'app/src/main/kotlin/orders/Order.kt': 'class Order\n', 'app/src/main/kotlin/orders/OrderService.kt': 'a\nb\nc', 'build.gradle.kts': '' };
 
-test('#720 submit: the run-2 line is ACCEPTED on the first submission, recorded as `new <path>`, logged (prose + typed journal event) — and the sidecar keeps it', async (t) => {
-  const { home, submit } = await requested(t);
-  const r = await submit(withWhere(RUN2_WHERE, 'src/orders/order.ts'));
-  assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /1 value read tolerantly[\s\S]*"new resolver src\/modules[^"]*" -> "new src\/modules\/parcel\/returned-to-sender-digest\.resolver\.ts"/);
-  const st = load(home);
-  assert.equal(st.loopPlan?.attempts, 1);
-  const iface = st.tickets.A.iface!;
-  assert.match(JSON.stringify(iface), /where: new src\/modules\/parcel\/returned-to-sender-digest\.resolver\.ts/);
-  assert.doesNotMatch(JSON.stringify(iface), /new resolver/);
-  assert.deepEqual(acceptedNormalised(home, RUN).map((x) => x.to), ['new src/modules/parcel/returned-to-sender-digest.resolver.ts']);
-  const ev = readEvents(eventsFile(home, RUN)).events.filter((e) => e.kind === 'plan');
+/** The request of a run whose plan agent was given the checkout `repoDir` (the host records the commit it is at). */
+async function requestedWithCheckout(t: { after: (fn: () => void) => void }, repoDir: string): Promise<{ home: string; submit: (text: unknown) => ReturnType<typeof runPlan> }> {
+  const { home } = run(t);
+  const f = fakeHost(home);
+  f.deps.checkouts = async (i) => i.repos.map((repo) => ({ repo, path: repoDir }));
+  updateState(stateFile(home, RUN), (cur) => ({ ...cur!, repo: 'o/r' }));
+  assert.equal(((await ask(f)) as { ok: boolean }).ok, true);
+  const submit = (text: unknown) => runPlan(['submit', '-', '--run', RUN], { ...depsOf(home, 'plan-ws-1', 'plan-ws-1'), readStdin: () => (typeof text === 'string' ? text : JSON.stringify(text)) }, async () => ({ ok: false }));
+  return { home, submit };
+}
+const kotlinPlan = (): Plan => { const p = goodPlan(); p.interfaces.A = [{ name: 'orders.status', kind: 'column', shape: 'string', where: { path: 'app/src/main/kotlin/orders/Order.kt', new: false } }, { name: 'OrderShipped', kind: 'event', shape: '{ id }', where: { path: 'app/src/main/kotlin/orders/OrderEvents.kt', new: true } }]; return p; };
+
+test('#723 host: the checkout the agent was given is recorded WITH ITS COMMIT (`bases`); the plan\'s paths are checked against that commit\'s tree — any layout', async (t) => {
+  const repo = gitRepo(t, KOTLIN);
+  const { home, submit } = await requestedWithCheckout(t, repo.dir);
+  assert.deepEqual(readPlanSidecar(home, RUN)!.bases, [{ repo: 'o/r', path: repo.dir, sha: repo.sha }]);
+  const wrong = kotlinPlan(); wrong.interfaces.A[0].where.path = 'app/src/main/kotlin/orders/Orderr.kt';
+  const r1 = await submit(wrong);
+  assert.equal(r1.code, 2);
+  assert.match(r1.stderr, /\[plan-where-missing\] interfaces\.A\[0\]\.where\.path: new:false but "app\/src\/main\/kotlin\/orders\/Orderr\.kt" is not in the base tree/);
+  const r2 = await submit(kotlinPlan());
+  assert.equal(r2.code, 0, r2.stderr);
+  assert.match(r2.stdout, new RegExp(`paths checked against o/r@${repo.sha.slice(0, 12)}`));
+  assert.equal(load(home).loopPlan?.attempts, 2);
+  const ev = readEvents(eventsFile(home, RUN)).events.filter((e) => e.kind === 'plan' && e.reason === 'plan-accepted');
   assert.equal(ev.length, 1);
-  assert.deepEqual([ev[0].reason, ev[0].count, ev[0].submission, ev[0].recorded], ['plan-normalised', 1, 1, true]);
-  assert.match(String((ev[0].fields as string[])[0]), /^interfaces\.A `orders\.s0` where$/);
-  assert.match(String((ev[0].to as string[])[0]), /^new src\/modules\/parcel\/returned/);
-  assert.match(normalisedText(acceptedNormalised(home, RUN)), /read tolerantly/); // the line the coordinator's verb prints
+  assert.deepEqual(ev[0].base, [`o/r@${repo.sha}`], 'the plan-accepted event names the base: the check is reproducible');
+  assert.deepEqual([ev[0].submission, ev[0].tickets], [2, TICKETS]);
 });
 
-test('#720 plan --tickets: the coordinator\'s verb prints the normalisation line (the run\'s prose log) when the accepted plan was read tolerantly', async (t) => {
+test('#723 the check reads the RECORDED commit, not whatever the checkout holds later (a file added after the spawn does not exist for the plan; a deleted one still does)', async (t) => {
+  const repo = gitRepo(t, KOTLIN);
+  const { submit } = await requestedWithCheckout(t, repo.dir);
+  fs.writeFileSync(path.join(repo.dir, 'app/src/main/kotlin/orders/Later.kt'), 'x');
+  execFileSync('git', ['-C', repo.dir, 'add', '-A']); execFileSync('git', ['-C', repo.dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'later']);
+  fs.rmSync(path.join(repo.dir, 'app/src/main/kotlin/orders/Order.kt'));
+  const p = kotlinPlan(); p.interfaces.A.push({ name: 'later.x', kind: 'field', shape: 'string', where: { path: 'app/src/main/kotlin/orders/Later.kt', new: false } });
+  const r = await submit(p);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /\[plan-where-missing\] interfaces\.A\[2\]\.where\.path/);
+  assert.doesNotMatch(r.stderr, /interfaces\.A\[0\]/, 'Order.kt is still in the commit the plan is checked against');
+});
+
+test('#723 emitters: the path is in the base tree and the line is inside the file (git show <sha>:<path>); an accepted event contract is stored as objects', async (t) => {
+  const repo = gitRepo(t, KOTLIN);
+  const { home, submit } = await requestedWithCheckout(t, repo.dir);
+  const mk = (line: number, file = 'app/src/main/kotlin/orders/OrderService.kt'): Plan => ({ ...kotlinPlan(), noSharedBehaviour: undefined, contracts: [{ id: 'c1', owner: 'A', must: 'every path sets orders.status through the service', consumers: ['B'], trigger: { kind: 'event', name: 'OrderShipped', emitters: [{ path: file, line }], read: ['OrderShipped'] } }] });
+  const past = await submit(mk(4));
+  assert.match(past.stderr, /\[plan-contract-emitter-line\] contracts\[0\]\.trigger\.emitters\[0\]\.line: contract c1: line 4 is past the end of app\/src\/main\/kotlin\/orders\/OrderService\.kt \(3 lines\)/);
+  const gone = await submit(mk(1, 'app/src/main/kotlin/orders/Gone.kt'));
+  assert.match(gone.stderr, /\[plan-contract-emitter-missing\] contracts\[0\]\.trigger\.emitters\[0\]\.path/);
+  const ok = await submit(mk(3));
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.deepEqual(load(home).contracts![0].trigger, { kind: 'event', name: 'OrderShipped', emitters: [{ path: 'app/src/main/kotlin/orders/OrderService.kt', line: 3 }], read: ['OrderShipped'] });
+});
+
+test('#723 no checkout (no repo named): the plan is accepted on its shape and graph, and the verb SAYS the tree checks were not run; the event records base `none`', async (t) => {
+  const { home, submit } = await requested(t);
+  const r = await submit(kotlinPlan());
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /NO base tree: the where \/ emitter checks were not run/);
+  assert.equal(readPlanSidecar(home, RUN)!.bases, undefined);
+  const ev = readEvents(eventsFile(home, RUN)).events.find((e) => e.kind === 'plan' && e.reason === 'plan-accepted')!;
+  assert.deepEqual(ev.base, ['none']);
+});
+
+test('#723 submit: the old one-line text form of an interface is refused at its JSON path — nothing reads prose any more', async (t) => {
+  const { home, submit } = await requested(t);
+  const old = { ...goodPlan(), interfaces: { A: '`orders.status` — kind: column; shape: string; where: new resolver src/a.ts' } };
+  const r = await submit(old);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /\[plan-bad-shape\] interfaces\.A: expected array, received string \(received: "`orders\.status` — kind: column[^]*LIST of entries/);
+  assert.deepEqual(acceptedNormalised(home, RUN), []);
+  assert.equal(load(home).loopPlan, undefined);
+});
+
+test('#723 submit: the id-case read is logged — prose line (the coordinator\'s verb) + typed journal event; nothing else is read tolerantly', async (t) => {
   const { home, d } = run(t);
   const f = fakeHost(home);
   const c = clock();
-  c.onTick((n) => { if (n === 3) submitPlan({ home, run: RUN, text: JSON.stringify(withWhere(RUN2_WHERE)), caller: 'plan-ws-1', now: NOW }); });
+  const lower = JSON.parse(JSON.stringify(goodPlan()).replace(/"A"/g, '"a"')) as Plan;
+  c.onTick((n) => { if (n === 3) submitPlan({ home, run: RUN, text: JSON.stringify(lower), caller: 'plan-ws-1', now: NOW }); });
   const r = await runPlan(['--tickets', 'A,B'], d, hostVia(f), c);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stderr, /read tolerantly[\s\S]*-> "new src\/modules\/parcel\/returned-to-sender-digest\.resolver\.ts"/);
+  assert.match(r.stderr, /read tolerantly[\s\S]*"a" -> "A"/);
+  const ev = readEvents(eventsFile(home, RUN)).events.filter((e) => e.kind === 'plan' && e.reason === 'plan-normalised');
+  assert.equal(ev.length, 1);
+  assert.match(normalisedText(acceptedNormalised(home, RUN)), /read tolerantly/);
 });
 
-test('#720 submit: a where with NO path or TWO paths is still refused — the refusal names the field and the value received', async (t) => {
+test('#723 submit: 3 correction rounds — each refusal lists ONLY the entries still wrong (with their JSON path), round 3 passes (4th submission, attempts 4)', async (t) => {
   const { home, submit } = await requested(t);
-  const r = await submit(withWhere('new resolver in the parcel module', 'new Hasura migration in src/db/a.sql, mapped in src/db/b.ts'));
-  assert.equal(r.code, 2);
-  assert.equal((r.stderr.match(/\[plan-interface-no-where\]/g) ?? []).length, 2);
-  assert.match(r.stderr, /where received: "new resolver in the parcel module"; no repo path in it/);
-  assert.match(r.stderr, /where received: "new Hasura migration in src\/db\/a\.sql, mapped in src\/db\/b\.ts"; 2 repo paths in it \(src\/db\/a\.sql, src\/db\/b\.ts\)/);
-  assert.equal(load(home).loopPlan, undefined);
-});
-
-test('#720 submit: 3 correction rounds — each refusal lists ONLY the lines still wrong, round 3 passes (4th submission, attempts 4)', async (t) => {
-  const { home, submit } = await requested(t);
-  const wrong = (n: number): string[] => Array.from({ length: 3 }, (_, i) => (i < n ? `a place in the parcel module ${i}` : `src/modules/m${i}.ts`));
+  const wrong = (n: number): string[] => Array.from({ length: 3 }, (_, i) => (i < n ? `/abs/path/${i}` : `modules/m${i}.kt`));
   const counts: number[] = [];
   for (const n of [3, 2, 1]) {
     const r = await submit(withWhere(...wrong(n)));
     assert.equal(r.code, 2);
-    assert.doesNotMatch(r.stderr, /^\[plan-refused-twice\]/);
+    assert.doesNotMatch(r.stderr, /^\[plan-refused-final\]/);
     counts.push((r.stderr.match(/\[plan-interface-no-where\]/g) ?? []).length);
     assert.match(r.stderr, new RegExp(`correction round ${counts.length} of 3 \\(${4 - counts.length} left\\)`));
-    for (let i = n; i < 3; i++) assert.doesNotMatch(r.stderr, new RegExp(`orders\\.s${i}`), 'a line that is now right is not listed again');
+    for (let i = n; i < 3; i++) assert.doesNotMatch(r.stderr, new RegExp(`interfaces\\.A\\[${i}\\]`), 'an entry that is now right is not listed again');
   }
   assert.deepEqual(counts, [3, 2, 1]);
   assert.equal(load(home).loopPlan, undefined);
@@ -314,58 +381,24 @@ test('#720 submit: 3 correction rounds — each refusal lists ONLY the lines sti
   assert.equal(PLAN_MAX_SUBMISSIONS, 1 + PLAN_CORRECTION_ROUNDS);
 });
 
-test('#720 submit: a run still wrong after correction round 3 ENDS (the 4th refusal is final, the state remembers it, `fanout start` refuses)', async (t) => {
+test('#723 submit: a run still wrong after correction round 3 ENDS ([plan-refused-final]: the state remembers it, `fanout start` refuses); a shape error leads the list, then the meaning', async (t) => {
   const { home, submit } = await requested(t);
-  const still = withWhere('a place in the parcel module');
+  const still = withWhere('/abs/path'); still.tickets[1].dependsOn = ['Q'];
   for (let k = 0; k < 3; k++) assert.equal((await submit(still)).code, 2);
   assert.equal(load(home).planRefusal, undefined, 'three refusals do not end the run');
   const last = await submit(still);
-  assert.match(last.stderr, /^\[plan-refused-twice\][\s\S]*where received: "a place in the parcel module"/);
-  assert.equal(load(home).planRefusal?.code, 'plan-refused-twice');
+  assert.match(last.stderr, /^\[plan-refused-final\][\s\S]*\[plan-interface-no-where\] interfaces\.A\[0\]\.where\.path[\s\S]*\[plan-bad-dependency\] tickets\[1\]\.dependsOn\[0\]/);
+  assert.equal(load(home).planRefusal?.code, 'plan-refused-final');
   assert.match(load(home).planRefusal!.detail, /refused after 4 submissions/);
   assert.ok(startRefusal(load(home), RUN, RUN));
+  assert.equal(readPlanSidecar(home, RUN)!.outcome, 'refused-final');
 });
 
-test('#720 submit: an event emitter written `new <word> <path>` is read as `new <path>`; two paths or none stay refused', async (t) => {
-  const { home, submit } = await requested(t);
-  const mk = (...emitters: string[]): Plan => ({ ...goodPlan(), noSharedBehaviour: undefined, contracts: [{ id: 'c1', owner: 'A', must: 'every path sets orders.status through the service', consumers: ['B'], trigger: { kind: 'event', name: 'OrderShipped', emitters } }] });
-  const bad = await submit(mk('new event bus src/a.ts and src/b.ts', 'new emitter'));
-  assert.equal(bad.code, 2);
-  assert.equal((bad.stderr.match(/\[plan-contract-no-emitters\]/g) ?? []).length, 1);
-  const ok = await submit(mk('new emitter src/orders/shipped.emitter.ts:12', 'src/orders/order.ts:40'));
-  assert.equal(ok.code, 0, ok.stderr);
-  assert.deepEqual(load(home).contracts![0].trigger.emitters, ['new src/orders/shipped.emitter.ts', 'src/orders/order.ts:40']);
-  assert.match(ok.stdout, /emitter of OrderShipped/);
-});
-
-test('#720 host + submit: the checkouts the plan agent was given are kept, and a `where` naming a directory that exists under one is a repo path', async (t) => {
+test('#723 migration of the plan record: a sidecar written before the rename (`refused-twice`) reads as `refused-final`', (t) => {
   const { home } = run(t);
-  const root = mkHome(t);
-  fs.mkdirSync(path.join(root, 'lib', 'core'), { recursive: true });
-  const f = fakeHost(home);
-  f.deps.checkouts = async (i) => i.repos.map((repo) => ({ repo, path: root }));
-  updateState(stateFile(home, RUN), (cur) => ({ ...cur!, repo: 'o/r' }));
-  assert.equal(((await ask(f)) as { ok: boolean }).ok, true);
-  assert.deepEqual(readPlanSidecar(home, RUN)!.roots, [root]);
-  const submit = (w: string) => submitPlan({ home, run: RUN, text: JSON.stringify(withWhere(w)), caller: 'plan-ws-1', now: NOW });
-  const no = submit('new module lib/nope');
-  assert.equal(no.kind, 'refused');
-  const ok = submit('new module lib/core');
-  assert.equal(ok.kind, 'accepted');
-  assert.deepEqual((ok as { normalised: Array<{ to: string }> }).normalised.map((x) => x.to), ['new lib/core']);
-}
-);
-
-test('#720 existsUnder: a path that exists under a checkout counts as a repo path, never one that escapes it', (t) => {
-  const root = mkHome(t);
-  fs.mkdirSync(path.join(root, 'lib', 'core'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'outer.txt'), 'x');
-  assert.equal(existsUnder([path.join(root, 'lib')], '../outer.txt'), false, 'outer.txt exists, but outside the checkout');
-  assert.equal(existsUnder([root], 'lib/core'), true);
-  assert.equal(existsUnder([root], 'lib/nope'), false);
-  assert.equal(existsUnder([root], '../x'), false);
-  assert.equal(existsUnder([root], path.join(root, 'lib')), false);
-  assert.equal(existsUnder(undefined, 'lib/core'), false);
+  fs.mkdirSync(path.dirname(planSidecarFile(home, RUN)), { recursive: true });
+  fs.writeFileSync(planSidecarFile(home, RUN), JSON.stringify({ version: 1, tickets: TICKETS, agent: null, spawns: 1, attempts: [], outcome: 'refused-twice' }));
+  assert.equal(readPlanSidecar(home, RUN)!.outcome, 'refused-final');
 });
 
 test('submit: a plan that is not JSON is refused (counted); the reasons list ALL problems at once', async (t) => {
@@ -409,7 +442,7 @@ test('submit: after an accepted plan a second submission is [plan-closed]; and -
 
 test('submit: a plan that passes the check but cannot be recorded ENDS the step — the agent sees why, the coordinator\'s verb exits 2 [plan-apply-failed], nothing is counted as a refusal', async (t) => {
   const { home, d } = run(t);
-  assert.equal(runFanout(['state', 'set', '--run', RUN, 'A', '--depends-on', 'none', '--interface', 'a different `orders.kind` column'], d).code, 0); // declared by hand BEFORE the plan, another text
+  assert.equal(runFanout(['state', 'set', '--run', RUN, 'A', '--depends-on', 'none', '--interface', iface('orders.kind')], d).code, 0); // declared by hand BEFORE the plan, another text
   const f = fakeHost(home);
   const c = clock();
   c.onTick((n) => { if (n === 2) { try { submitPlan({ home, run: RUN, text: JSON.stringify(goodPlan()), caller: 'plan-ws-1', now: NOW }); } catch { /* the agent sees the refusal */ } } });
@@ -460,7 +493,7 @@ function clock(): { nowMs: () => number; sleep: (ms: number) => Promise<void>; t
   let ms = 0, n = 0; let cb: (n: number) => void = () => undefined;
   return { nowMs: () => ms, sleep: async (d) => { ms += d; n++; cb(n); }, ticks: () => n, onTick: (fn) => { cb = fn; } };
 }
-const hostVia = (f: FakeHost) => (body: Record<string, unknown>) => dispatchFanoutAcceptance(body, { ...f.deps, post: () => undefined }) as unknown as Promise<Record<string, unknown>>;
+const hostVia = (f: FakeHost, treeOff = true) => (body: Record<string, unknown>) => dispatchFanoutAcceptance(treeOff && body.op === 'plan' ? { noTreeCheck: true, ...body } : body, { ...f.deps, post: () => undefined }) as unknown as Promise<Record<string, unknown>>;
 
 test('plan --tickets: spawns the agent, waits, returns {"plan":"accepted"} when the agent\'s plan is accepted (exit 0)', async (t) => {
   const { home, d } = run(t);
@@ -475,7 +508,7 @@ test('plan --tickets: spawns the agent, waits, returns {"plan":"accepted"} when 
   assert.match(r.stderr, /spawned \(plan-ws-1\)/);
 });
 
-test('plan --tickets: refused after the last correction round → exit 2 [plan-refused-twice], the reasons, loopPlan not set', async (t) => {
+test('plan --tickets: refused after the last correction round → exit 2 [plan-refused-final], the reasons, loopPlan not set', async (t) => {
   const { home, d } = run(t);
   const f = fakeHost(home);
   const c = clock();
@@ -483,7 +516,7 @@ test('plan --tickets: refused after the last correction round → exit 2 [plan-r
   c.onTick((n) => { if (n >= 2 && n <= 5) submitPlan({ home, run: RUN, text: JSON.stringify(bad), caller: 'plan-ws-1', now: NOW }); });
   const r = await runPlan(['--tickets', 'A,B'], d, hostVia(f), c);
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /\[plan-refused-twice\][\s\S]*\[plan-free-text\]/);
+  assert.match(r.stderr, /\[plan-refused-final\][\s\S]*\[plan-free-text\]/);
   assert.equal(r.stdout, '');
   assert.equal(load(home).loopPlan, undefined);
 });
@@ -547,7 +580,7 @@ test('plan --tickets --print renders the brief and spawns nothing; --help; no --
   const p = await runPlan(['--tickets', 'A,B', '--print'], { ...d, vouchedCaller: null }, never);
   assert.equal(p.code, 0);
   assert.equal(p.stdout, `${renderPlanBrief(TICKETS, { run: RUN })}\n`);
-  assert.match((await runPlan(['--help'], d, never)).stdout, /plan-refused-twice/);
+  assert.match((await runPlan(['--help'], d, never)).stdout, /plan-refused-final/);
   assert.equal((await runPlan([], d, never)).code, 1);
   assert.equal(fs.existsSync(planSidecarFile(d.env.ORCHESTRA_HOME!, RUN)), false);
 });
@@ -577,26 +610,26 @@ test('m3: refused twice (or an unrecordable plan) is REMEMBERED by the state —
   const bad = { ...goodPlan(), notes: 'x' };
   for (let k = 0; k < PLAN_MAX_SUBMISSIONS; k++) await submit(bad);
   const st = load(home);
-  assert.equal(st.planRefusal?.code, 'plan-refused-twice');
+  assert.equal(st.planRefusal?.code, 'plan-refused-final');
   assert.equal(st.loopPlan, undefined);
   const decl = (s: FanoutState): FanoutState => ({ ...s, plan: { tickets: ['A'], declaredAt: NOW } });
   void decl;
   const refused = startRefusal(st, RUN, RUN);
-  assert.ok(refused && refused.refusal === 'plan-refused-twice', 'fanout start refuses while the state says the plan step ended');
+  assert.ok(refused && refused.refusal === 'plan-refused-final', 'fanout start refuses while the state says the plan step ended');
   assert.match(refused!.message, /the run does not start/);
   fs.rmSync(planSidecarFile(home, RUN)); // the "reset"
-  assert.match(String(((await ask(f)) as { error?: string }).error), /^\[plan-refused-twice\]/);
+  assert.match(String(((await ask(f)) as { error?: string }).error), /^\[plan-refused-final\]/);
   assert.equal(f.spawns.length, 1, 'no new agent');
-  assert.throws(() => submitPlan({ home, run: RUN, text: JSON.stringify(goodPlan()), caller: 'plan-ws-1', now: NOW }), /plan-refused-twice/);
+  assert.throws(() => submitPlan({ home, run: RUN, text: JSON.stringify(goodPlan()), caller: 'plan-ws-1', now: NOW }), /plan-refused-final/);
   assert.equal(load(home).loopPlan, undefined);
   const viaVerb = await runPlan(['--tickets', 'A,B'], depsOf(home), hostVia(f));
   assert.equal(viaVerb.code, 2);
-  assert.match(viaVerb.stderr, /plan-refused-twice/);
+  assert.match(viaVerb.stderr, /plan-refused-final/);
 });
 
 test('m3: an unrecordable plan is remembered too ([plan-apply-failed] in the state); the verb ends at once', async (t) => {
   const { home, d } = run(t);
-  assert.equal(runFanout(['state', 'set', '--run', RUN, 'A', '--depends-on', 'none', '--interface', 'a different `orders.kind` column'], d).code, 0);
+  assert.equal(runFanout(['state', 'set', '--run', RUN, 'A', '--depends-on', 'none', '--interface', iface('orders.kind')], d).code, 0);
   const f = fakeHost(home);
   await ask(f);
   assert.throws(() => submitPlan({ home, run: RUN, text: JSON.stringify(goodPlan()), caller: 'plan-ws-1', now: NOW }));
@@ -618,8 +651,8 @@ test('m2/m4 through the plan file path: a decision before the plan → plan-afte
 
 test('m3: a remembered refusal also stops a plan handed over by file (applyPlanText)', (t) => {
   const { home } = run(t);
-  updateState(stateFile(home, RUN), (cur) => ({ ...cur!, planRefusal: { at: NOW, code: 'plan-refused-twice', detail: 'refused twice' } }));
-  assert.throws(() => applyPlanText({ home, run: RUN, text: JSON.stringify(goodPlan()), now: NOW }), /plan-refused-twice/);
+  updateState(stateFile(home, RUN), (cur) => ({ ...cur!, planRefusal: { at: NOW, code: 'plan-refused-final', detail: 'refused twice' } }));
+  assert.throws(() => applyPlanText({ home, run: RUN, text: JSON.stringify(goodPlan()), now: NOW }), /plan-refused-final/);
   assert.equal(load(home).loopPlan, undefined);
 });
 
@@ -701,4 +734,51 @@ test('#626: an unvouched session on a fresh run creates NO state (and asks nothi
   const before = JSON.stringify(load(r2.home));
   await runPlan(['--tickets', 'A,B'], r2.d, async () => ({ ok: false, error: 'x' }), { exec, ...clock(), pollMs: 1 }).catch(() => undefined);
   assert.equal(load(r2.home).switches?.minorPolicy, 'spec', before);
+});
+
+// ── #723: no snapshot is never a silent green ─────────────────────────────────────────────────────────────────────────────────
+test('#723 plan-tree-missing: no checkout and no `--no-tree-check` → the host op is refused BEFORE any spawn, the claim is freed; asked by name, the agent is spawned and the journal says so', async (t) => {
+  const { home } = run(t);
+  const f = fakeHost(home);
+  const r = (await ask(f, { noTreeCheck: undefined })) as { ok: boolean; error?: string };
+  assert.equal(r.ok, false);
+  assert.match(String(r.error), /^\[plan-tree-missing\] no base tree for the plan of run/);
+  assert.equal(f.spawns.length, 0);
+  assert.equal(readPlanSidecar(home, RUN)?.agent ?? null, null, 'the claim is freed');
+  const ok = (await ask(f)) as { ok: boolean };
+  assert.equal(ok.ok, true);
+  assert.equal(readPlanSidecar(home, RUN)!.treeCheck, 'off');
+  const ev = readEvents(eventsFile(home, RUN)).events.filter((e) => e.kind === 'plan' && e.reason === 'plan-tree-unchecked');
+  assert.equal(ev.length, 1);
+});
+
+test('#723 plan-tree-missing: a plan SUBMITTED with no base tree and no `treeCheck: off` is refused by name and NOT counted (a hand-written / old record can never turn the checks off)', async (t) => {
+  const { home } = run(t);
+  const f = fakeHost(home);
+  await ask(f);
+  const sc = readPlanSidecar(home, RUN)!;
+  const { treeCheck: _t, ...bare } = sc;
+  fs.writeFileSync(planSidecarFile(home, RUN), JSON.stringify(bare));
+  const r = await runPlan(['submit', '-', '--run', RUN], { ...depsOf(home, 'plan-ws-1', 'plan-ws-1'), readStdin: () => JSON.stringify(goodPlan()) }, async () => ({ ok: false }));
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /^\[plan-tree-missing\] run .* has no base tree/);
+  assert.equal(readPlanSidecar(home, RUN)!.attempts.length, 0, 'not counted');
+  assert.equal(load(home).loopPlan, undefined);
+});
+
+test('#723 `plan --tickets --no-tree-check`: the flag reaches the host op, the verb says the paths are NOT checked; without it the verb relays [plan-tree-missing] (exit 2)', async (t) => {
+  const { home, d } = run(t);
+  const f = fakeHost(home);
+  const seen: Array<Record<string, unknown>> = [];
+  const spy = (body: Record<string, unknown>) => { seen.push(body); return hostVia(f, false)(body); };
+  const c = clock();
+  c.onTick((n) => { if (n === 3) submitPlan({ home, run: RUN, text: JSON.stringify(goodPlan()), caller: 'plan-ws-1', now: NOW }); });
+  const ok = await runPlan(['--tickets', 'A,B', '--no-tree-check'], d, spy, c);
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.equal(seen.find((b) => b.op === 'plan')!.noTreeCheck, true);
+  assert.match(ok.stderr, /tree checks OFF \(--no-tree-check\)/);
+  const { d: d2 } = run(t);
+  const refused = await runPlan(['--tickets', 'A,B'], d2, hostVia(fakeHost(d2.env.ORCHESTRA_HOME!), false), clock());
+  assert.equal(refused.code, 2);
+  assert.match(refused.stderr, /^\[plan-tree-missing\]/);
 });

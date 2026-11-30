@@ -16,6 +16,7 @@ const scratch = fs.mkdtempSync(path.join(tmpBase, 'fanout-seat-rig-'));
 if (!path.resolve(scratch).startsWith(path.resolve(tmpBase) + path.sep)) throw new Error(`refusing scratch outside ${tmpBase}`);
 fs.cpSync(path.join(ROOT, 'src'), path.join(scratch, 'src'), { recursive: true });
 fs.writeFileSync(path.join(scratch, 'package.json'), JSON.stringify({ type: 'module' })); // quiet the module-type reparse warning
+fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), 'dir'); // #723: the fanout state imports zod
 const TESTS = ['src/cli/fanout-seat-records.test.ts'].map((f) => path.join(scratch, f));
 
 function run() {
@@ -65,16 +66,17 @@ const mutants = [
   ['plan: an empty --plan is accepted', S, "  if (list.length === 0) throw new FanoutStateError(`${mode === 'add'", "  if (false) throw new FanoutStateError(`${mode === 'add'"],
   ['plan: a held interface no longer lets a dependent start', S, "&& !(seat && open.every((u) => out.tickets[u]?.iface))) {", "&& true) {"],
   // I2 — the interface
-  ['interface: a blank text is accepted', S, "    if (!text.trim()) throw new SeatRefusal('interface-blank',", "    if (false) throw new SeatRefusal('interface-blank',"],
+  ['interface: a blank text is accepted', S, "(typeof given === 'string' && !given.trim())) throw new SeatRefusal('interface-blank',", "(typeof given === 'string' && !given.trim()) && false) throw new SeatRefusal('interface-blank',"],
   ['interface: a change with no reason is accepted', S, "if (typeof reason !== 'string' || !reason.trim()) throw new SeatRefusal('interface-reason-missing',", "if (false) throw new SeatRefusal('interface-reason-missing',"],
   ['interface: a blank reason is accepted', S, "if (typeof reason !== 'string' || !reason.trim()) throw new SeatRefusal('interface-reason-missing',", "if (typeof reason !== 'string') throw new SeatRefusal('interface-reason-missing',"],
-  ['interface: v1 needs a reason', S, "    if (!cur) next.iface = { version: 1, text, history: [] };", "    if (!cur && !(typeof patch.interfaceReason === 'string' && patch.interfaceReason.trim())) throw new SeatRefusal('interface-reason-missing', 'v1');\n    if (!cur) next.iface = { version: 1, text, history: [] };"],
-  ['interface: the version does not increase', S, "next.iface = { version: cur.version + 1, text,", "next.iface = { version: cur.version, text,"],
-  ['interface: the superseded version is not kept', S, "history: [...cur.history, { version: cur.version, text: cur.text, reason:", "history: [...cur.history.slice(0, 0), { version: cur.version, text: cur.text, reason:"],
+  ['interface: v1 needs a reason', S, "    if (!cur) next.iface = { version: 1, entries, history: [] };", "    if (!cur && !(typeof patch.interfaceReason === 'string' && patch.interfaceReason.trim())) throw new SeatRefusal('interface-reason-missing', 'v1');\n    if (!cur) next.iface = { version: 1, entries, history: [] };"],
+  ['interface: the version does not increase', S, "next.iface = { version: cur.version + 1, entries,", "next.iface = { version: cur.version, entries,"],
+  ['interface: the superseded version is not kept', S, "history: [...cur.history, { version: cur.version, entries: cur.entries, reason:", "history: [...cur.history.slice(0, 0), { version: cur.version, entries: cur.entries, reason:"],
   ['interface: the reason of the change is not kept', S, "reason: lineOf(reason, `${id}: --interface-reason`, 1000).trim(), at: now }] };", "reason: null, at: now }] };"],
-  ['interface: the same text is a new version', S, "    else if (cur.text !== text) {", "    else {"],
+  ['interface: the same entries are a new version', S, "    else if (JSON.stringify(cur.entries) !== JSON.stringify(entries)) {", "    else {"],
   ['interface: --interface-reason alone is accepted', S, "if ('interfaceReason' in patch && !('interface' in patch)) throw", "if (false) throw"],
-  ['interface: the interface text of CRLF is not normalised', S, "patch.interface.replace(/\\r\\n/g, '\\n') : '';", "patch.interface : '';"],
+  ['interface: free text is parsed as no JSON (the text is no interface)', S, "if (typeof given === 'string' && given.trim()) { try { given = JSON.parse(given); }", "if (false as boolean) { try { given = JSON.parse(given); }"],
+  ['interface: an entry with an unknown key is accepted', 'src/shared/fanout-plan-schema.ts', "export const InterfaceEntrySchema = z.strictObject({", "export const InterfaceEntrySchema = z.object({"],
   ['interface: --interface - does not read stdin', C, "if (v === '-') return deps.readStdin();", ""],
   ['interface: --interface <file> does not read the file', C, "if (st.isFile() && st.size <= 100_000) return fs.readFileSync(abs, 'utf8');", ""],
   // I2 — follows
@@ -91,9 +93,9 @@ const mutants = [
   ['follows: --follows replaces the record instead of merging', S, "next.follows = { ...(prev.follows ?? {}), ...followsOf(patch.follows, id) };", "next.follows = followsOf(patch.follows, id);"],
   ['follows: the value parser accepts a bare id', C, "const m = /^([^=]+)=(\\d+)$/.exec(part);", "const m = /^([^=]+)=?(\\d*)$/.exec(part);"],
   // the stored shape
-  ['parse: a blank iface text loads', S, "if (typeof v.text !== 'string' || !v.text.trim()) throw new FanoutStateError(`${where}: iface.text must", "if (false) throw new FanoutStateError(`${where}: iface.text must"],
+  ['parse: an empty iface entries list loads', S, "const entries = entriesOfStored(v.entries, `${where}: iface.entries`);", "const entries = Array.isArray(v.entries) && !v.entries.length ? [] : entriesOfStored(v.entries, `${where}: iface.entries`);"],
   ['parse: a history that does not match the version loads', S, "v.history.length !== (v.version as number) - 1) throw", "false) throw"],
-  ['parse: an unknown iface field loads', S, "refuseUnknown(v, new Set(['version', 'text', 'history']), `${where} iface`);", ""],
+  ['parse: an unknown iface field loads', S, "refuseUnknown(v, new Set(['version', 'entries', 'history']), `${where} iface`);", ""],
   ['parse: a follows of 0 loads', S, "if (!Number.isInteger(n) || (n as number) < 1) throw new FanoutStateError(`${where}: follows[", "if (false) throw new FanoutStateError(`${where}: follows["],
   ['parse: a non-boolean depsDeclared loads', S, "t.depsDeclared === undefined || t.depsDeclared === false ? {} : (() => { throw new FanoutStateError(`ticket ${id}: depsDeclared must be a boolean`); })()", "{}"],
   ['parse: depsDeclared:false is refused (I2 types it boolean)', S, "t.depsDeclared === undefined || t.depsDeclared === false ? {} :", "t.depsDeclared === undefined ? {} :"],
