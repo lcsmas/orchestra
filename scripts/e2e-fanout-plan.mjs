@@ -262,7 +262,7 @@ const mutants = [
   // #741: the accepted plan is archived; `plan check` replays the two passes
   ['archive: an accepted plan (agent submission) is not archived', PH, 'if (accepted.plan) archivePlan(i.home, run, accepted.plan);', 'if (false as boolean) archivePlan(i.home, run, accepted.plan!);'],
   ['archive: a plan handed over by file is not archived', PH, '  archivePlan(i.home, run, plan);\n  return { ok: true,', '  return { ok: true,'],
-  ['plan check: a refused plan exits 0', C, "return { code: 2, stdout: '', stderr: `plan refused (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}; ${r.source};", "return { code: 0, stdout: '', stderr: `plan refused (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}; ${r.source};", true],
+  ['plan check: a refused plan exits 0', C, "return { code: 2, stdout: '', stderr: `plan refused (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}; ${r.source};", "return { code: 0, stdout: '', stderr: `plan refused (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}; ${r.source};"],
   ['plan check: the meaning pass is run against no tree (tree checks skipped)', PH, 'tree: i.base ? snapshotTree([i.base]) : null });', 'tree: null });'],
 ];
 
