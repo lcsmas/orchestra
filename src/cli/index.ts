@@ -117,7 +117,7 @@ import { runCloseout } from './fanout-closeout.ts';
 import { runCheck } from './fanout-check.ts';
 import { fanoutCompletionRefusal, runRecord, stateSetNeedsHost } from './fanout-record.ts';
 import { runChoice } from './fanout-choice.ts';
-import { runMemberVerb, type MemberPing } from './fanout-member.ts';
+import { runMemberVerb, runSubagentModelRefusedVerb, type MemberPing } from './fanout-member.ts';
 import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memberSendRefusal, type FanoutNode } from '../shared/fanout-member.ts';
 import { runOpenPoint } from './fanout-open-point.ts';
 
@@ -2680,6 +2680,12 @@ async function main(argv: string[]): Promise<void> {
         await settleHostIdentity();
         fanoutDeps.identity = hostIdentity;
         if (process.env.ORCHESTRA_SESSION_KEY?.trim() && hostIdentity?.source !== 'host') fail(`refusing to ${args[0]}: the host could not vouch this session (is Orchestra running, and is this the live session of the ticket's agent?). Nothing was recorded.`);
+      }
+      if (args[0] === 'subagent-model-refused') { // #728 — the member's Agent hook journals the subagent model it denied
+        const sr = runSubagentModelRefusedVerb(args.slice(1), fanoutDeps);
+        if (sr.stdout) process.stdout.write(sr.stdout);
+        if (sr.code === 1) fail(sr.stderr.trimEnd());
+        return;
       }
       if (args[0] === 'nominate' || args[0] === 'status') {
         const mr = await runMemberVerb(args[0], args.slice(1), fanoutDeps, fanoutMemberPing);

@@ -51,6 +51,7 @@ RUN SUMMARY — pause-order
   holds         0 admission, 0 released
   deadlocks     0 broken
   refusals      1: merge-conflict 1
+  subagent model  0 refused: none   (an Agent call of a member on a model other than its run's; the bench wants 0 — scripts/fanout-model-trace.mjs counts the rows that ran)
   reviews       3 recorded (approve 3, changes 0); findings none; actions none
   downgrades    0   (rule 3: an argued fix with no file:line recorded as a MINOR later)
   as-today      0 answers: met 0, unmet 0

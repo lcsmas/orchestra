@@ -38,6 +38,11 @@ export function journalMemberRefusal(home: string, run: string, i: { sender: str
   journalFromVerb(home, run, 'cli:send-refused', { kind: 'refusal', reason: MEMBER_SEND_REFUSAL, actor: i.sender, type: i.kind, to: i.recipient ?? 'run' }, now);
 }
 
+/** #728 — a member's Agent/Task call carried a `model` other than its run's: the hook denied it and says so here (best effort). `asked` / `allowed` are model ids (the hook strips everything else). */
+export function journalSubagentModelRefused(home: string, run: string, i: { actor: string; asked: string; allowed: string }, now: string): void {
+  journalFromVerb(home, run, 'cli:subagent-model-refused', { kind: 'subagent-model-refused', reason: 'model-not-the-runs', actor: i.actor, asked: i.asked, allowed: i.allowed || 'session' }, now);
+}
+
 // ── the member verbs (`fanout nominate`, `fanout status`) ───────────────────────────────────────────────────────
 /** `fanout status <ticket> <code>`: the progress codes a member may send; `ask` is a question, `done` the reviewer's final report. */
 export const STATUS_CODES = ['progress', 'pushed', 'fixed', 'connected', 'synced', 'blocked', 'ask', 'done'] as const;

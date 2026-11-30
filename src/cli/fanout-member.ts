@@ -5,7 +5,7 @@ import { isVouched, resolveCaller } from '../shared/fanout-caller.ts';
 import { reviewersOf } from '../shared/fanout-record.ts';
 import { recordNomination } from '../shared/fanout-nominate.ts';
 import { readLoopState, updateLoopState } from '../shared/fanout-loop-side.ts';
-import { STATUS_CODES, kindOfCode, type StatusCode } from '../shared/fanout-member.ts';
+import { STATUS_CODES, journalSubagentModelRefused, kindOfCode, type StatusCode } from '../shared/fanout-member.ts';
 import { journalFromVerb } from '../shared/fanout-loop-events.ts';
 import { homeOf, parseArgs, runOf, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
@@ -80,4 +80,26 @@ async function runStatusVerb(args: string[], deps: FanoutDeps, ping: MemberPing)
   const sent = await ping({ run: r.run, to: r.run, kind: kindOfCode(code as StatusCode), body: code === 'ask' ? text : `${ticket}: ${code}${text ? ` — ${text}` : ''}` });
   if (!sent.ok) return { code: 1, stdout: '', stderr: `${ticket}: the loop was NOT told: ${sent.why ?? 'unknown'}\n${r.note}` };
   return { code: 0, stdout: `${ticket}: ${code} sent to the loop\n`, stderr: r.note };
+}
+
+export const SUBAGENT_MODEL_REFUSED_USAGE = `usage: orchestra fanout subagent-model-refused --asked <model> [--allowed <model>] [--run <id>]
+         (#728) called by the member's Agent/Task hook when it denied a subagent started on another model than the run's: writes the typed event \`subagent-model-refused\` in the run's journal (\`fanout audit\` counts it).
+         Writes nothing outside a run led by the loop. Exit 0 · 1 usage.`;
+
+/** The hook's journal call (#728). Never fails the hook: outside a loop run it is a silent no-op. */
+export function runSubagentModelRefusedVerb(args: string[], deps: FanoutDeps): RunResult {
+  if (args[0] === '--help' || args[0] === '-h') return { code: 0, stdout: `${SUBAGENT_MODEL_REFUSED_USAGE}\n`, stderr: '' };
+  try {
+    const p = parseArgs(args, ['--run', '--asked', '--allowed'], []);
+    const asked = (p.vals['--asked'] ?? '').trim();
+    if (!asked || p.pos.length) throw new FanoutStateError(SUBAGENT_MODEL_REFUSED_USAGE);
+    const r = runOf(p, deps, 'use');
+    if (!deps.isLoopRun?.(r.run)) return { code: 0, stdout: '', stderr: '' };
+    const actor = (deps.env.ORCHESTRA_WS_ID || deps.env.ORCHESTRA_WS_ID_IDENTITY || '').trim() || 'unidentified';
+    journalSubagentModelRefused(homeOf(deps.env), r.run, { actor, asked, allowed: (p.vals['--allowed'] ?? '').trim() }, deps.now());
+    return { code: 0, stdout: '', stderr: '' };
+  } catch (e) {
+    if (e instanceof FanoutStateError) return { code: 1, stdout: '', stderr: `${e.message}\n` };
+    throw e;
+  }
 }

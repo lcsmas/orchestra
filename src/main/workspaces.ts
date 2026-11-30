@@ -54,6 +54,8 @@ import { owesOpeningTask } from '../shared/opening-task.ts';
 import { HOME_ROOT_GUARD_MATCHER, HOME_ROOT_GUARD_SCRIPT } from '../shared/home-root-guard.ts';
 import { HOOK_ROLE_GUARD_CMD, ROLE_GUARD_MATCHER, ROLE_GUARD_SCRIPT } from '../shared/role-guard.ts';
 import { writeRoleSentinel } from './role-sentinel';
+import { HOOK_SUBAGENT_MODEL_CMD, SUBAGENT_MODEL_GUARD_SCRIPT, SUBAGENT_MODEL_MATCHER, subagentModelWiring } from '../shared/subagent-model-guard.ts';
+import { writeSubagentModelSentinel } from './subagent-model-sentinel';
 import { TMP_GUARD_MATCHER, TMP_GUARD_SCRIPT } from '../shared/tmp-guard.ts';
 import { BROWSER_SKILL, BROWSER_SKILL_NAME } from '../shared/browser-skill.ts';
 import { VERIFIED_FANOUT_SKILL, VERIFIED_FANOUT_SKILL_TEMPLATE } from '../shared/verified-fanout-skill.ts';
@@ -4582,6 +4584,9 @@ const HOOKS_VERSION = createHash('sha256')
       ROLE_GUARD_MATCHER,
       HOOK_TMP_GUARD_CMD,
       TMP_GUARD_MATCHER,
+      SUBAGENT_MODEL_GUARD_SCRIPT, // #728: the loop members' Agent-model guard — an edit forces the reinstall too
+      HOOK_SUBAGENT_MODEL_CMD,
+      SUBAGENT_MODEL_MATCHER,
     ].join('\0'),
   )
   .digest('hex');
@@ -4875,7 +4880,10 @@ export async function installOrchestraHooks(
     // #554 (ledger D2): the verified-fanout skill is rendered from the switches frozen on the run's fanout state; the stamp carries a non-default set so a flip re-renders once.
     const fanoutSwitches = roleWs ? switchesForRun(orchestraHome(), resolveWaveRunId(roleWs)) : { ...DEFAULT_SWITCHES };
     const loopRun = roleWs ? isLoopRun(resolveWaveRunId(roleWs), (id) => store.getWorkspace(id)) : false; // #724: a run the loop leads gets the loop's role texts
-    const stampValue = switchesStamp(HOOKS_VERSION, fanoutSwitches) + (loopRun ? '+loop' : '');
+    // #728: a loop member's subagents run on its own model — the sentinel (outside the hash gate, like the role's) and the `availableModels` layer follow it; the stamp carries it so a model change reinstalls once.
+    const subModel = subagentModelWiring(loopRun, roleWs?.model);
+    await writeSubagentModelSentinel(worktreePath, subModel.sentinel);
+    const stampValue = switchesStamp(HOOKS_VERSION, fanoutSwitches) + (loopRun ? '+loop' : '') + (loopRun && roleWs?.model ? `+m:${roleWs.model}` : '');
     if (existsSync(stamp)) {
       try {
         if ((await readFile(stamp, 'utf8')).trim() === stampValue) return;
@@ -4911,6 +4919,7 @@ export async function installOrchestraHooks(
       w('home-root-guard.sh', HOME_ROOT_GUARD_SCRIPT),
       w('role-guard.sh', ROLE_GUARD_SCRIPT),
       w('tmp-guard.sh', TMP_GUARD_SCRIPT),
+      ...(subModel.hook ? [w('subagent-model-guard.sh', SUBAGENT_MODEL_GUARD_SCRIPT)] : [rm(path.join(dir, 'subagent-model-guard.sh'), { force: true })]), // #728: only a loop member carries it
       w('self-modify-instruction.sh', SELF_MODIFY_INSTRUCTION_SCRIPT),
       w('bus-switches-instruction.sh', BUS_SWITCHES_INSTRUCTION_SCRIPT),
       w('bloc-html-instruction.sh', BLOC_HTML_INSTRUCTION_SCRIPT),
@@ -5066,6 +5075,9 @@ export async function installOrchestraHooks(
     upsertMatcherHookCommand(preToolList, ROLE_GUARD_MATCHER, HOOK_ROLE_GUARD_CMD);
     // Every workspace: deny creating new entries in /tmp when the session has a disk TMPDIR.
     upsertMatcherHookCommand(preToolList, TMP_GUARD_MATCHER, HOOK_TMP_GUARD_CMD);
+    // #728: a member of a run the loop leads: deny an Agent/Task call whose `model` is not its own (inert without `.orchestra/subagent-model`). Any other workspace: evicted.
+    preToolList = removeHookCommand(preToolList, (cmd) => cmd === HOOK_SUBAGENT_MODEL_CMD);
+    if (subModel.hook) upsertMatcherHookCommand(preToolList, SUBAGENT_MODEL_MATCHER, HOOK_SUBAGENT_MODEL_CMD);
     hooks.PreToolUse = preToolList;
 
     // Every per-call END signal → `posttool` (see POSTTOOL_HOOK_EVENTS), plus the
@@ -5101,6 +5113,8 @@ export async function installOrchestraHooks(
     hooks.SessionStart = sessionStartList;
 
     settings.hooks = hooks;
+    // #728 second layer, MEASURED (docs/evidence/728-subagent-model.md): `availableModels: [<model>]` makes a subagent asked for another model run on the session's; CLAUDE_CODE_SUBAGENT_MODEL does not (not used).
+    if (subModel.availableModels) settings.availableModels = subModel.availableModels;
     await writeFile(settingsFile, JSON.stringify(settings, null, 2));
 
     // Record the installed bundle version last, so a crash mid-install leaves
