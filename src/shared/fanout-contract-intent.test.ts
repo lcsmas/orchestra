@@ -147,7 +147,9 @@ test('R2 while the point waits the consumer is HELD (approval, gate, deliver) an
   const c = s.contracts![0];
   s = openContractPoint(s, { ticket: 'T2', contract: c, findings: ['contract-c-rma'], head: HEAD, tree: null, now: NOW }).state;
   assert.equal(openPointBlocked(s, 'T2'), true);
-  assert.equal(openPointBlocked(s, 'T1'), false, 'the owner is not held by a question about its sentence');
+  const live = { ...s, tickets: { ...s.tickets, T1: { ...s.tickets.T1, status: 'started' } } } as FanoutState; // a merged ticket is judged by nothing: the owner must be in flight for the arm to mean anything
+  assert.equal(openPointRefusal(live, 'T1'), null, 'the owner is not held by a question about its sentence');
+  assert.equal(openPointBlocked(live, 'T1'), false);
   assert.match(openPointRefusal(s, 'T2')!.detail, /contract c-rma \(plan\) of T2/);
   assert.equal(pointReleases(s).size, 0);
   refused(() => rec(s, { ...OK, addressed: [1] } as never), 'addressed-unknown');
@@ -275,4 +277,18 @@ test('R2 the brief and the order are rendered by code: the amended order tells t
   const brief = renderContractPlanBrief(contractPlanRequest(openContractPoint(s, { ticket: 'T2', contract: s.contracts![0], findings: ['contract-c-rma'], head: HEAD, tree: null, now: NOW }).state, 1));
   assert.match(brief, /^You answer ONE question of run r: contract c-rma \(version 1\)/);
   assert.match(brief, /Decide ONE of two:/);
+});
+test('R2 the points are bounded per (consumer, contract): a second one only after an amendment, never a third', () => {
+  const s = seed();
+  const c = s.contracts![0];
+  let x = openContractPoint(s, { ticket: 'T2', contract: c, findings: ['contract-c-rma'], head: HEAD, tree: null, now: NOW }).state;
+  assert.match(contractPointRefusal(x, 'T2', c) ?? '', /already open/);
+  x = recordContractAnswer(x, 1, { decision: 'amend', reason: 'the consumer hides the line on the state', contract: { must: 'whatever the handler order, a returned parcel ends in rma with no order line holding it', trigger: { kind: 'state', name: 'parcels.state', read: ['returned_to_sender'] } } }, NOW);
+  x = applyContractAnswer(x, 1, NOW);
+  x = { ...x, openPoints: x.openPoints!.map((p) => ({ ...p, status: 'settled' as const, settled: { how: 'addressed' as const, at: NOW, by: 'loop' } })) };
+  const c2 = x.contracts![0];
+  assert.equal(contractPointRefusal(x, 'T2', c2), null, 'one point after an amendment: allowed');
+  const y = openContractPoint(x, { ticket: 'T2', contract: c2, findings: ['contract-c-rma.v2'], head: HEAD, tree: null, now: NOW }).state;
+  const z = { ...y, openPoints: y.openPoints!.map((p) => ({ ...p, status: 'settled' as const, settled: { how: 'addressed' as const, at: NOW, by: 'loop' } })) };
+  assert.match(contractPointRefusal(z, 'T2', c2) ?? '', /2 contract points already asked about c-rma/);
 });
