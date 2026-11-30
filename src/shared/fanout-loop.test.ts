@@ -195,16 +195,16 @@ test('#708 R-A (dummy fleet): a consumer\'s reviewer answers the OWNER\'s "as to
   const r = await runDummyLoop({ home, scenario: load('owner-criteria-unmet'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
   assert.equal(r.result.exit, 0, r.world.events.filter((e) => e.ev === 'review-error').map((e) => String(e.error)).join('; '));
   assert.deepEqual(r.result.report.merged, ['T1', 'T2']);
-  assert.deepEqual(r.world.events.filter((e) => e.ev === 'review-record' && e.ticket === 'T2').map((e) => e.verdict), ['changes-requested', 'approve']);
+  assert.deepEqual(r.world.events.filter((e) => e.ev === 'review-record' && e.ticket === 'T2').map((e) => e.verdict), ['changes-requested', 'approve', 'approve']); // #723: T2 consumes T1's contract so it DEPENDS on T1: once T1 merges, T2 is synced and reviewed again (the third review)
   const s = readLoopState(home, 'owner-criteria-unmet')!;
-  assert.deepEqual(s.tickets.T2.reviews!.map((x) => x.ownerCriteria), [{ 'T1#2': 'unmet' }, { 'T1#2': 'met' }]);
+  assert.deepEqual(s.tickets.T2.reviews!.map((x) => x.ownerCriteria), [{ 'T1#2': 'unmet' }, { 'T1#2': 'met' }, { 'T1#2': 'met' }]);
   assert.equal(s.tickets.T2.findings['kept-T1#2'].severity, 'BLOCKING');
   assert.equal(s.tickets.T1.reviews![0].ownerCriteria, undefined, 'the owner answers its own criteria as criteria, not as owner criteria');
   const batch = String(r.world.events.find((e) => e.ev === 'corrections-batch' && e.ticket === 'T2')?.text ?? '');
   assert.match(batch, /kept-T1#2 BLOCKING — T1's criterion 2 \(behaviour it keeps\) is unmet on this head, the integrated one: A parcel with no state is not touched, as today\./);
   // #712: the answers leave a trace — ONE log line per consumer review, in the state's review entry too
   const lines = r.log.filter((l) => /owner criteria kept:/.test(l));
-  assert.equal(lines.length, 2, lines.join('\n'));
+  assert.equal(lines.length, 3, lines.join('\n'));
   assert.match(lines[0], /\[pass \d+\] T2: review 1 \(changes-requested\) on [0-9a-f]{12} — owner criteria kept: T1#2 unmet$/);
   assert.match(lines[1], /\[pass \d+\] T2: review 2 \(approve\) on [0-9a-f]{12} — owner criteria kept: T1#2 met$/);
   assert.ok(!r.log.some((l) => /T1: review .*owner criteria kept/.test(l)), 'the owner (T1) has none to answer');
@@ -213,7 +213,7 @@ test('#712: ownerCriteriaLine names every owner criterion with its verdict — `
   const home = tmp();
   await runDummyLoop({ home, scenario: load('owner-criteria-unmet'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
   const s = readLoopState(home, 'owner-criteria-unmet')!;
-  assert.match(ownerCriteriaLine(s, 'T2')!, /^T2: review 2 \(approve\) on [0-9a-f]{12} — owner criteria kept: T1#2 met$/);
+  assert.match(ownerCriteriaLine(s, 'T2')!, /^T2: review 3 \(approve\) on [0-9a-f]{12} — owner criteria kept: T1#2 met$/);
   const t2 = s.tickets.T2;
   const bare = { ...s, tickets: { ...s.tickets, T2: { ...t2, reviews: t2.reviews!.map(({ ownerCriteria: _o, ...e }) => e) } } };
   assert.match(ownerCriteriaLine(bare, 'T2')!, /owner criteria kept: T1#2 unanswered$/);
@@ -1070,7 +1070,7 @@ test('#629: a nomination the state REFUSES is logged "has a head", never "nomina
   updateLoopState(home, run, () => {
     let s = applyPlan(newState(run, { target: 'main', switches: { seatRecords: 'on', minorPolicy: 'demonstrated', verifier: 'off' }, now }), d.plan, now);
     s = applyTicketPatch(s, 'T2', { follows: { T1: 1 } }, now);
-    s = applyTicketPatch(s, 'T1', { interface: '`T1.api2` — changed', interfaceReason: 'rename' }, now); // T1's interface is now v2: T2 follows the stale v1
+    s = applyTicketPatch(s, 'T1', { interface: ifaceEntries('T1.api2'), interfaceReason: 'rename' }, now); // T1's interface is now v2: T2 follows the stale v1
     s = applyTicketPatch(s, 'T1', { status: 'merged' }, now); // no unmerged upstream: the loop tries to nominate T2
     s = applyTicketPatch(s, 'T2', { branch: 'impl-T2', implementer: 'ws-impl-T2', status: 'started' }, now);
     return withLoop(s);
@@ -1193,6 +1193,7 @@ test('#701: every 10 passes one state line per active ticket — status, head, w
 
 // ── #715: an approved ticket whose upstream merged at ANOTHER head than the one it was built on gets ONE rebase order (it stalled with `turn: CI / the forge`) ──
 import { stateLineOf } from './fanout-loop.ts';
+import { ifaceEntries } from './fanout-iface-fixture.ts';
 test('#715: upstream merged at another head → ONE SYNC order to the implementer, its merge commit, built-on recorded by the loop, the reviewer reads the new head, merged — the state line names the implementer, never CI', async () => {
   const r = await go('upstream-merged-moved', { stallMs: 4 * 3_600_000, maxPasses: 3000, stateEvery: 1 });
   assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);

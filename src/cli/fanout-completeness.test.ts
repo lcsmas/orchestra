@@ -314,7 +314,7 @@ test('rank 5: an argued `fix` with no file:line is recorded as a MINOR `later` a
 // ── #708 R-A — the owner's "as today" criteria reach the consumer's review ───────────────────────────────────────
 const OWNER_TEXT = 'Move the device to the supplier RMA.\n\n## Acceptance criteria\n- [ ] A parcel in the state has its device in rma.\n- [ ] A MON, BEA or ENV parcel is not touched, as today.\n- [ ] A non-B2B order stays unchanged.\n- [ ] The admin page shows the RMA.\n';
 /** T2 owns contract c1 and T1 (the ticket with a reviewer) consumes it. `trigger`/`scope` land in the contract as the plan would write them. */
-function seedContract(home: string, o: { read?: string; scope?: string; ownerText?: string } = {}): void {
+function seedContract(home: string, o: { read?: string[]; scope?: string; ownerText?: string } = {}): void {
   let s = load(home);
   s = applyTicketPatch(s, 'T2', { spec: 'spec/T2.md' }, NOW, { specText: o.ownerText ?? OWNER_TEXT });
   writeStateAtomic(stateFile(home, 'r1'), { ...s, contracts: [{ id: 'c1', owner: 'T2', must: 'a parcel in the state has its device in rma', consumers: ['T1'], trigger: { kind: 'state', name: 'parcels.state = returned_to_sender', ...(o.read ? { read: o.read } : {}) }, ...(o.scope ? { scope: o.scope } : {}) }] });
@@ -367,11 +367,11 @@ const HANDLER = ['import { OnIntegrationEvent } from "x";', '', '@Injectable()',
 const runnerFor = (files: Record<string, string>): Runner => (_c, args) => (args[0] === 'show' ? (files[args[1].split(':')[1]] !== undefined ? { code: 0, stdout: files[args[1].split(':')[1]], stderr: '' } : { code: 128, stdout: '', stderr: 'fatal: path does not exist' }) : { code: 1, stdout: '', stderr: 'offline' });
 const recRead = (home: string, evidence: string, files: Record<string, string> = { 'src/h.ts': HANDLER }) => runRecord(['T1', '--run', 'r1', '--head', A, '--verdict', 'approve', '--json', '-'], { ...depsOf(home, 'rev1', JSON.stringify({ ...CRIT, contracts: { c1: 'met' }, contractEvidence: { c1: evidence }, ownerCriteria: { 'T2#2': 'met', 'T2#3': 'met' } })), runner: runnerFor(files) });
 test('R-B: a consumer\'s `met` whose cited line (±3, `git show <head>:<file>`) does not match `trigger.read` is refused [contracts-evidence-read]; a line that reads it is accepted; no `read` = accepted as before', (t) => {
-  const READ = 'ParcelState\\.ReturnedToSender';
+  const READ = ['ParcelState.ReturnedToSender'];
   const home = mkHome(t); seed(home); seedContract(home, { read: READ });
   const before = fs.readFileSync(stateFile(home, 'r1'), 'utf8');
   const ev = recRead(home, 'src/h.ts:5 the handler subscribes');
-  assert.equal(ev.code, 2); assert.match(ev.stderr, /^\[contracts-evidence-read\] contract c1:.*\(trigger\.read \/ParcelState\\\.ReturnedToSender\/\): src\/h\.ts:5 \(±3 lines\) does not match/);
+  assert.equal(ev.code, 2); assert.match(ev.stderr, /^\[contracts-evidence-read\] contract c1:.*\(trigger\.read "?ParcelState\.ReturnedToSender"?\): src\/h\.ts:5 \(±3 lines\) holds none of "ParcelState\.ReturnedToSender"/);
   assert.equal(fs.readFileSync(stateFile(home, 'r1'), 'utf8'), before, 'nothing written');
   assert.equal(recRead(home, 'src/h.ts:12 the guard').code, 0, 'line 12 reads the state');
   const home2 = mkHome(t); seed(home2); seedContract(home2, { read: READ });
@@ -383,14 +383,15 @@ test('R-B: a consumer\'s `met` whose cited line (±3, `git show <head>:<file>`) 
   const home4 = mkHome(t); seed(home4); seedContract(home4);
   assert.equal(recRead(home4, 'src/h.ts:5 the handler subscribes').code, 0, 'no trigger.read: the evidence is accepted as it was');
 });
-test('R-B: `scope` and `trigger.read` are stored, shown in every brief of the contract (owner, consumer, reviewer) and valid regexps only', (t) => {
-  const home = mkHome(t); seed(home); seedContract(home, { read: 'ParcelState\\.ReturnedToSender', scope: 'stock/supplier parcels of a B2B order, not MON/BEA/ENV' });
+test('R-B: `scope` and `trigger.read` (literal symbols) are stored, shown in every brief of the contract (owner, consumer, reviewer); a regexp STRING is refused', (t) => {
+  const home = mkHome(t); seed(home); seedContract(home, { read: ['ParcelState.ReturnedToSender', 'returned_to_sender'], scope: 'stock/supplier parcels of a B2B order, not MON/BEA/ENV' });
   const b = reviewBrief(home);
-  assert.match(b, /- c1: T2 MUST — .*\(consumers: T1\) — scope: stock\/supplier parcels of a B2B order, not MON\/BEA\/ENV — trigger: state parcels\.state = returned_to_sender \(a consumer's code must read it: \/ParcelState\\\.ReturnedToSender\/\)/);
-  assert.match(b, /the cited line ±3 must match it or the record is refused/);
+  assert.match(b, /- c1: T2 MUST — .*\(consumers: T1\) — scope: stock\/supplier parcels of a B2B order, not MON\/BEA\/ENV — trigger: state parcels\.state = returned_to_sender \(a consumer's code must read it: ParcelState\.ReturnedToSender \| returned_to_sender\)/);
+  assert.match(b, /the cited line ±3 must hold one of those symbols or the record is refused/);
   assert.match(renderImplementerBrief({ state: load(home), ticket: 'T1' }), /scope: stock\/supplier parcels/);
   assert.match(renderImplementerBrief({ state: load(home), ticket: 'T2' }), /scope: stock\/supplier parcels/);
   const s = load(home);
-  assert.throws(() => writeAndRead(home, { ...s, contracts: [{ ...s.contracts![0], trigger: { kind: 'state', name: 'x', read: '(' } }] }), /trigger\.read is not a valid regular expression/);
+  assert.throws(() => writeAndRead(home, { ...s, contracts: [{ ...s.contracts![0], trigger: { kind: 'state', name: 'x', read: '(' as unknown as string[] } }] }), /trigger/);
+  assert.throws(() => writeAndRead(home, { ...s, contracts: [{ ...s.contracts![0], trigger: { kind: 'state', name: 'x', read: ['a b'] } }] }), /read\[0\] must be ONE literal symbol/);
 });
 function writeAndRead(home: string, s: FanoutState): FanoutState { writeStateAtomic(stateFile(home, 'r1'), s); return load(home); }

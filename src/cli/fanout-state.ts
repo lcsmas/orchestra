@@ -165,7 +165,7 @@ The vague's execution state: <ORCHESTRA_HOME>/fanout/<run>/state.json (one write
 export const SEAT_USAGE = `seatRecords (#585/#587) — switch \`state set --switch seatRecords=on\` (off by default, frozen at the first spawn). On: the plan and the interfaces are declared BEFORE the first spawn.
   orchestra fanout state set --plan <id,id,…> [--run <id>]        declare the run's ticket list (before the first spawn; --plan-add <id,…> appends, also after it)
   orchestra fanout state set <ticket> --depends-on a,b|none       declare the dependencies (none = declared empty)
-  orchestra fanout state set <ticket> --interface <text|file|-> [--interface-reason <text>]   the names the dependents use (columns, queries, mutations, events): v1 needs no reason, a change is a new version and needs one; blank refused
+  orchestra fanout state set <ticket> --interface <json|file|-> [--interface-reason <text>]   the entries the dependents build on, a JSON list [{"name","kind":"field|column|event|function|route|query|mutation","shape":"<type or payload>","where":{"path":"<repo file>","new":false}}] (#723: the plan's own schema; free text is refused): v1 needs no reason, a change is a new version and needs one; blank refused
   orchestra fanout state set --run-decision <text|file|->      append a decision of the run (coordinator only): every brief carries the decisions verbatim
   orchestra fanout state set <ticket> --follows <up>=<version>[,…]   the interface version a dependent built on (a nomination on an older one is refused with the reason of the change)
   Refused with exit 2, the message starting with its name: [plan-incomplete] (first spawn and --status started|nominated|gated: lists the plan tickets absent from the state, the tickets with no declared dependencies,
@@ -506,7 +506,7 @@ function runState(args: string[], deps: FanoutDeps): RunResult {
       patch.park = { cause: p.vals['--park'], ...(p.vals['--park-reason'] !== undefined ? { reason: p.vals['--park-reason'] } : {}) };
     }
     if (p.bools.has('--unpark')) patch.unpark = true;
-    if (p.vals['--interface'] !== undefined) patch.interface = readTextArg(p.vals['--interface'], deps);
+    if (p.vals['--interface'] !== undefined) patch.interface = readTextArg(p.vals['--interface'], deps); // #723: JSON text of the entries — the state core parses it (after the seatRecords check) with the plan's own schema
     if (p.vals['--interface-reason'] !== undefined) patch.interfaceReason = p.vals['--interface-reason'];
     if (p.vals['--follows'] !== undefined) patch.follows = followsArg(p.vals['--follows']);
     if (p.vals['--finding-json'] !== undefined) {

@@ -15,6 +15,7 @@ import { briefHash as commonHash, renderDecisions, renderInterfaces, renderSwitc
 import { assertReviewable, decideReview, renderBriefOf, reviewerName } from '../shared/fanout-review.ts';
 import { MERGE_RULES, REVIEWER_RULES, SWITCH_SENTENCES, briefHash } from '../shared/fanout-review-brief.ts';
 import type { IdentityResolution } from '../shared/session-identity.ts';
+import { iface, ifaceText } from '../shared/fanout-iface-fixture.ts';
 
 const NOW = '2026-11-25T10:00:00.000Z';
 const H1 = 'a'.repeat(40);
@@ -215,16 +216,16 @@ test('a switch that is OFF leaves no sentence of its own (must-fail arms: one pe
 test('a dependent\'s brief carries the frozen interface of its upstream with the version it follows (STALE when it follows an older one), and its own interface', (t) => {
   const { home, d } = mkRun(t);
   assert.equal(set(d, '--plan-add', 'T2').code, 0);
-  assert.equal(set(d, 'T1', '--interface', 'frob(widget): void').code, 0);
-  assert.equal(set(d, 'T1', '--interface', 'frob(widget): Promise<void>', '--interface-reason', 'async now').code, 0);
+  assert.equal(set(d, 'T1', '--interface', iface('frob.widget')).code, 0);
+  assert.equal(set(d, 'T1', '--interface', iface('frob.widget', 'frob.async'), '--interface-reason', 'async now').code, 0);
   const r2 = set(d, 'T2', '--depends-on', 'T1', '--follows', 'T1=1', '--status', 'started', '--head', H2, '--branch', 'impl-t2');
   assert.equal(r2.code, 0, r2.stderr);
   const stale = review(d, 'T2', '--print').stdout;
-  assert.ok(stale.includes('### T1 — interface v2 (changes: v1→v2: async now)\nfrob(widget): Promise<void>') && stale.includes('- T1: this ticket follows v1 but the current is v2: STALE'), stale);
+  assert.ok(stale.includes('### T1 — interface v2 (changes: v1→v2: async now)\n' + ifaceText('frob.widget', 'frob.async')) && stale.includes('- T1: this ticket follows v1 but the current is v2: STALE'), stale);
   assert.equal(set(d, 'T2', '--follows', 'T1=2').code, 0);
   assert.ok(review(d, 'T2', '--print').stdout.includes('- T1: followed v2 = current'));
   const own = review(d, 'T1', '--print').stdout;
-  assert.ok(own.includes('### T1 — interface v2 (changes: v1→v2: async now)\nfrob(widget): Promise<void>'), own);
+  assert.ok(own.includes('### T1 — interface v2 (changes: v1→v2: async now)\n' + ifaceText('frob.widget', 'frob.async')), own);
   void home;
 });
 
@@ -530,7 +531,7 @@ test('verifier=off leaves NO sentence in the brief (AC1, OPS decision D6): the b
 test('a STACKED ticket\'s base is the upstream head it was built on (not merge-base with the target), listed as "built on"; a merged upstream is not an exclusion (review r1 MINOR-1)', (t) => {
   const { home, d } = mkRun(t);
   assert.equal(set(d, '--plan-add', 'T2').code, 0);
-  assert.equal(set(d, 'T1', '--interface', 'frob()').code, 0);
+  assert.equal(set(d, 'T1', '--interface', iface('frob.x')).code, 0);
   const UP = 'd'.repeat(40);
   const r = set(d, 'T2', '--depends-on', 'T1', '--follows', 'T1=1', '--built-on', `T1=${UP}`, '--status', 'started', '--head', H2, '--branch', 'impl-t2');
   assert.equal(r.code, 0, r.stderr);

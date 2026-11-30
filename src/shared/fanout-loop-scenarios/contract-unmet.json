@@ -10,7 +10,9 @@
       },
       {
         "id": "T2",
-        "dependsOn": [],
+        "dependsOn": [
+          "T1"
+        ],
         "spec": "spec/T2.md"
       },
       {

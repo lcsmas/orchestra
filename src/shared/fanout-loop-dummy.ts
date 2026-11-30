@@ -92,7 +92,7 @@ export function planOf(sc: Scenario): Plan {
   const contracts = sc.repo.contracts ?? [];
   const shared = (a: string, b: string): boolean => contracts.some((c) => [c.owner, ...c.consumers].includes(a) && [c.owner, ...c.consumers].includes(b));
   const none = sc.repo.tickets.flatMap((t) => t.dependsOn.filter((d) => !shared(d, t.id)).map((d) => `${d}-${t.id}`)); // #682: a dummy edge with no contract is stated to share none
-  return { version: 1, tickets: sc.repo.tickets.map((t) => ({ id: t.id, title: t.id, spec: t.spec, specText: t.specText ?? `Dummy ticket ${t.id} (${t.spec}).`, dependsOn: t.dependsOn })), interfaces: Object.fromEntries([...depended].map((d) => [d, `\`${d}.api\` — kind: function; shape: () => void; where: src/${d}.ts`])), ...(contracts.length ? { contracts: contracts.map((c) => ({ ...c, trigger: c.trigger ?? { kind: 'state' as const, name: `${c.owner}.${c.id}` } })) } : {}), ...(none.length ? { noSharedBehaviour: [...new Set(none)] } : {}) };
+  return { version: 1, tickets: sc.repo.tickets.map((t) => ({ id: t.id, title: t.id, spec: t.spec, specText: t.specText ?? `Dummy ticket ${t.id} (${t.spec}).`, dependsOn: t.dependsOn })), interfaces: Object.fromEntries([...depended].map((d) => [d, [{ name: `${d}.api`, kind: 'function' as const, shape: '() => void', where: { path: `src/${d}.ts`, new: false } }]])), ...(contracts.length ? { contracts: contracts.map((c) => ({ ...c, trigger: c.trigger ?? { kind: 'state' as const, name: `${c.owner}.${c.id}`, read: [`${c.owner}.${c.id}`] } })) } : {}), ...(none.length ? { noSharedBehaviour: [...new Set(none)] } : {}) };
 }
 
 const DUMMY_TIMING = { codeMs: 180_000, nominateMs: 30_000, connectMs: 120_000, reviewMs: 300_000, ciMs: 240_000 };
@@ -418,7 +418,7 @@ export class DummyWorld {
     try {
       const recInput = { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && step.addressed?.length ? { addressed: step.addressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) } as never as RecordInput;
       let prevS: LoopState | null = null;
-      const nextS = updateLoopState(this.home, this.run, (cur) => { prevS = cur; return withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: recInput, callerId: r.ws, callerVouched: true, tree, now: this.iso(), ...(onChoice ? { onChoice } : {}) }), cur!.loop); });
+      const nextS = updateLoopState(this.home, this.run, (cur) => { prevS = cur; return withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: recInput, callerId: r.ws, callerVouched: true, tree, now: this.iso(), textOnHead: () => mine.flatMap((x) => x.c.trigger?.read ?? []).join('\n'), ...(onChoice ? { onChoice } : {}) }), cur!.loop); });
       journalRecord(this.home, this.run, prevS!, nextS, r.ticket, recInput, this.iso(), 'dummy:record'); // what `fanout record` journals on the live path
       this.ev('review-record', r.ticket, { ws: r.ws, head, tree, verdict: step.do === 'changes' ? 'changes-requested' : 'approve' });
       this.post('worker_done', r.ws, r.ticket, `recorded ${step.do} on ${head}`);

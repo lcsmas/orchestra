@@ -17,7 +17,7 @@ import { ownerCriteriaOf } from './fanout-contracts.ts';
 import { openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile } from './fanout-relaunch.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
-import { blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
+import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
 import { countsThrough, recordedVerdictOf, reviewOn } from './fanout-record.ts';
 
 export const LOOP_STEPS = ['reconcile', 'plan', 'start', 'mail', 'nominations', 'open', 'review', 'approvals', 'connect', 'ci', 'corrections', 'deliver', 'end'] as const;
@@ -835,7 +835,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   let passes = 0;
   const seen = new Map<string, number>();
   const finish = async (exit: LoopResult['exit'], reason?: string): Promise<LoopResult> => {
-    const s = readLoopState(deps.home, deps.run) ?? withLoop({ version: 1, run: deps.run, target: deps.options.target, repo: null, tickets: {}, updatedAt: deps.now(), reconciledAt: null });
+    const s = readLoopState(deps.home, deps.run) ?? withLoop({ version: STATE_VERSION, run: deps.run, target: deps.options.target, repo: null, tickets: {}, updatedAt: deps.now(), reconciledAt: null });
     try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'exit', reason: reason ? reason.slice(0, 200) : exit === 0 ? 'all-settled' : 'exit', exit, passes, ts: deps.now(), pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
     const report = buildReport(s, await collectCosts(s, (t) => deps.fleet.costOf(t)), s.loop.reconnects); // story 21: the cost per ticket is READ from the transcripts, not left null
     // a finished run with nothing parked exits through the report's own rule (0, or 1 when nothing merged at all)

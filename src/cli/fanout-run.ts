@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { FanoutStateError, SeatRefusal, assertRunId, stateFile, readState } from '../shared/fanout-state.ts';
 import type { LoopOptions } from '../shared/fanout-loop.ts';
 import { parseScenario, runDummyLoop } from '../shared/fanout-loop-dummy.ts';
-import type { Plan } from '../shared/fanout-plan.ts';
+import { PlanError, parsePlan, type Plan } from '../shared/fanout-plan.ts';
 import { homeOf, parseArgs, type FanoutDeps, type RunResult } from './fanout-state.ts';
 import type { Host } from '../shared/fanout-loop-live-fleet.ts';
 import { runLive } from './fanout-run-live.ts';
@@ -34,7 +34,9 @@ export async function runFanoutRun(args: string[], deps: FanoutDeps, host?: Host
     if (!['legacy', 'refuse', 'spec', 'demonstrated'].includes(minor)) throw new SeatRefusal('run-minor-policy', `--minor-policy must be legacy|refuse|spec|demonstrated (got ${JSON.stringify(minor)})`);
     let plan: Plan | null = null;
     if (p.vals['--plan'] !== undefined) {
-      try { plan = JSON.parse(fs.readFileSync(p.vals['--plan'], 'utf8')) as Plan; } catch (e) { throw new SeatRefusal('run-plan-bad-json', `${p.vals['--plan']}: ${e instanceof Error ? e.message : String(e)}`); }
+      let parsed: unknown;
+      try { parsed = JSON.parse(fs.readFileSync(p.vals['--plan'], 'utf8')); } catch (e) { throw new SeatRefusal('run-plan-bad-json', `${p.vals['--plan']}: ${e instanceof Error ? e.message : String(e)}`); }
+      try { plan = parsePlan(parsed); } catch (e) { if (e instanceof PlanError) throw new SeatRefusal('run-plan-invalid', `${p.vals['--plan']} is not a plan (#723: interfaces are objects, the strict schema):\n${e.reasons.map((r) => `[${r.code}] ${r.detail}`).join('\n')}`); throw e; } // the SHAPE pass of the plan check (the meaning that needs no tree runs when the plan is applied); the text form of an interface is no plan any more
     }
     const tickets = p.vals['--tickets'] ? p.vals['--tickets'].split(',').map((x) => x.trim()).filter(Boolean) : null;
     const options: Partial<LoopOptions> = { minorPolicy: minor as LoopOptions['minorPolicy'], startCheck: p.bools.has('--start-check'), ...(plan ? { plan } : {}), ...(tickets ? { tickets } : {}) };

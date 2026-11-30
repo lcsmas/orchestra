@@ -11,7 +11,7 @@ export function contractsOf(state: FanoutState, ticket: string): Array<{ c: Cont
 export function renderContracts(state: FanoutState, ticket: string): string {
   const mine = contractsOf(state, ticket);
   if (!mine.length) return '';
-  const lines = mine.map(({ c, role }) => `- ${c.id}: ${c.owner} MUST — ${c.must} (consumers: ${c.consumers.join(', ')})${c.scope ? ` — scope: ${c.scope}` : ''}${c.trigger ? ` — trigger: ${c.trigger.kind} ${c.trigger.name}${c.trigger.read ? ` (a consumer's code must read it: /${c.trigger.read}/)` : ''}${c.trigger.emitters?.length ? ` (emitted today at ${c.trigger.emitters.join(', ')}: a consumer reads those sites, not only the owner's)` : ''}` : ''} — ${ticket} is ${role === 'owner' ? 'the OWNER: it provides this on every path' : 'a CONSUMER: it relies on it and must reach it through the owner, never copy it'}`);
+  const lines = mine.map(({ c, role }) => `- ${c.id}: ${c.owner} MUST — ${c.must} (consumers: ${c.consumers.join(', ')})${c.scope ? ` — scope: ${c.scope}` : ''}${c.trigger ? ` — trigger: ${c.trigger.kind} ${c.trigger.name}${c.trigger.read?.length ? ` (a consumer's code must read it: ${c.trigger.read.join(' | ')})` : ''}${c.trigger.kind === 'event' && c.trigger.emitters.length ? ` (emitted today at ${c.trigger.emitters.map((e) => `${e.path}:${e.line}`).join(', ')}: a consumer reads those sites, not only the owner's)` : ''}` : ''} — ${ticket} is ${role === 'owner' ? 'the OWNER: it provides this on every path' : 'a CONSUMER: it relies on it and must reach it through the owner, never copy it'}`);
   return `Contracts of the run (written in the plan; every approve answers each one the ticket is part of):\n${lines.join('\n')}`;
 }
 
@@ -46,13 +46,13 @@ export function evidenceCitation(line: string): { path: string; from: number; to
   const from = Number(m[2]);
   return { path: m[1], from, to: m[3] ? Math.max(from, Number(m[3])) : from };
 }
-/** R-B: why `evidence` does not show the consumer reading the contract's `trigger.read` on the head (null = it does). `textOnHead` = the file's text on the head the reviewer read (null = unreadable). The cited lines ±3 are tested. */
-export function evidenceReadGap(read: string, evidence: string, textOnHead: ((path: string) => string | null) | undefined): string | null {
+/** R-B: why `evidence` does not show the consumer reading the contract's `trigger.read` on the head (null = it does). #723: `read` = literal symbols, ANY one of them in the cited lines ±3. `textOnHead` = the file's text on the head the reviewer read (null = unreadable). The cited lines ±3 are tested. */
+export function evidenceReadGap(read: readonly string[], evidence: string, textOnHead: ((path: string) => string | null) | undefined): string | null {
   const cite = evidenceCitation(evidence);
   if (!cite) return `cite the line as <file:line> (got “${evidence.slice(0, 80)}”)`;
   const text = textOnHead?.(cite.path) ?? null;
   if (text === null) return `${cite.path} could not be read on the head (not fetched, or not a file there)`;
   const lines = text.split('\n');
   const near = lines.slice(Math.max(0, cite.from - 1 - 3), Math.min(lines.length, cite.to + 3)).join('\n');
-  return new RegExp(read).test(near) ? null : `${cite.path}:${cite.from} (±3 lines) does not match /${read}/ — cite the line where the consumer code READS it`;
+  return read.some((sym) => near.includes(sym)) ? null : `${cite.path}:${cite.from} (±3 lines) holds none of ${read.map((x) => JSON.stringify(x)).join(', ')} — cite the line where the consumer code READS it`;
 }
