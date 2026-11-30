@@ -118,7 +118,6 @@ export async function stepContractPoint(ctx: LoopCtx, p0: OpenPoint): Promise<vo
     const cur = ctx.st();
     const tt = cur.tickets[id];
     if (!tt || tt.status === 'merged' || tt.status === 'dropped' || tt.status === 'parked' || tt.parked) return 'done';
-    if (!holder && answeredCurrent(tt, c)) return 'done';
     const impl = tt.implementer;
     if (!impl || !deps.fleet.live(impl)) { ctx.waitOn(`point:${p.id}:${id}:start`, deps.options.stallMs); return 'wait'; } // `start` puts a fresh implementer on the ticket; the order follows next pass
     const head = tt.head ?? '';

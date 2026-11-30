@@ -314,6 +314,9 @@ test('R2 an amendment reaches EVERY party: the unmerged owner and consumer that 
   assert.deepEqual([am.touched, am.reanswer, am.merged], [['T2', 'T1', 'T3'], ['T1', 'T3'], []]);
   assert.deepEqual(journal.filter((e) => e.kind === 'order' && e.order === 'contract' && e.reason === 'contract-amended').map((e) => e.ticket).sort(), ['T1', 'T2', 'T3'], 'one order per party');
   assert.ok(journal.some((e) => e.kind === 'point-settle' && e.reason === 'contract-amended-reviewed' && String(e.answered) === 'T2,T1,T3'));
+  const v2At = ['T1', 'T3'].map((id) => st.tickets[id].reviews!.find((x) => x.contractVersions?.['c-rma'] === 2)!.at);
+  assert.ok(v2At.every((at) => Date.parse(at) <= Date.parse(p.settled!.at)), 'the point settled AFTER each party answered version 2, not when its head moved');
+  assert.ok(Date.parse(st.tickets.T1.reviews!.find((x) => x.contractVersions?.['c-rma'] === 2)!.at) > Date.parse(p.at), 'and those answers came after the point opened');
 });
 test('R2 must-hold: while a party has not answered version 2 it is held (approval, gate, deliver) — and only until then', () => {
   const s = seed();
@@ -332,5 +335,6 @@ test('R2 must-hold: while a party has not answered version 2 it is held (approva
   const merged = { ...x, tickets: { ...x.tickets, T1: { ...x.tickets.T1, status: 'merged' as const, mergedAccepted: 'b'.repeat(40) } } };
   const am2 = applyContractAnswer(merged, 1, NOW);
   assert.deepEqual(amendmentParties(am2, am2.contracts![0], 'T2'), { reanswer: [], merged: ['T1'] });
+  assert.deepEqual(amendmentParties(answered, answered.contracts![0], 'T2'), { reanswer: [], merged: [] }, 'a party whose last answer is already at the new version is not asked again');
   assert.deepEqual([openPointsOf(am2).length, openPointsOf(am2)[1].from, openPointsOf(am2)[1].about], [2, 'T2', 'T1'], 'a merged party: a point, not silence');
 });
