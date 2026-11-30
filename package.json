@@ -125,6 +125,7 @@
     "test:mail-strangers-mutants": "node scripts/mail-strangers-mutants.mjs",
     "test:fanout-star-mutants": "node scripts/fanout-star-mutants.mjs",
     "test:subagent-model-mutants": "node scripts/subagent-model-mutants.mjs",
+    "test:fanout-contract-intent-mutants": "node scripts/fanout-contract-intent-mutants.mjs",
     "test:old-channel-closed": "pnpm run build:cli && node --experimental-strip-types --import ./scripts/.r2-register.mjs scripts/e2e-old-channel-closed.mjs",
     "test:old-channel-closed-mutants": "node scripts/old-channel-closed-mutants.mjs",
     "test:run-close-mutants": "node scripts/run-close-mutants.mjs",

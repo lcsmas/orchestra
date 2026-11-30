@@ -107,7 +107,8 @@ for (const name of names) {
     assert.equal((s.wakes.byRole.reviewer ?? 0) + (s.reorders.byRole.reviewer ?? 0), w['review-reminder'] ?? 0);
     assert.equal(s.pauses.byWho.host ?? 0, w['host-pause'] ?? 0);
     assert.equal(s.points.opened, w.point ?? 0);
-    assert.equal(s.points.opened, (st.openPoints ?? []).length, 'the points of the state are the points of the journal');
+    assert.equal(s.points.opened, (st.openPoints ?? []).filter((p) => !p.contract).length - s.contracts.points.mergedParties, 'the points of the state are the points of the journal (but the ones the loop opened for a merged party of an amended contract: counted apart)');
+    assert.equal(s.contracts.points.opened, (st.openPoints ?? []).filter((p) => p.contract).length, 'the contract points of the state are the contract points of the journal (#733)');
     assert.equal(s.reopens, w['pr-reopen'] ?? 0);
     assert.equal(s.starts.first + s.starts.respawn + (s.replacements.byRoleReason['implementer:died'] ?? 0) + s.holds.released, w.spawn ?? 0, 'implementers started (first, respawned after a release, replaced after a death, let go by Admission)');
     assert.equal((s.replacements.byRole.implementer ?? 0) - (s.replacements.byRoleReason['implementer:died'] ?? 0), w['impl-replaced'] ?? 0, 'implementers released on purpose');

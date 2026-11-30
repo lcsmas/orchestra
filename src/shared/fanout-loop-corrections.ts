@@ -4,6 +4,8 @@
 import { countsThrough } from './fanout-record.ts';
 import { LoopKilled } from './fanout-loop-kill.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
+import { contractPointRefusal, heldContracts, openContractPoint } from './fanout-contract-point.ts';
+import { contractFindingId, contractVersion } from './fanout-contracts.ts';
 import type { EventInput } from './fanout-loop-events.ts';
 import {
   applyTicketPatch, blockingMinors, parkTicket, readState, recordRound, sameContent, situationFingerprint, stateFile, switchesOf, updateState,
@@ -36,6 +38,7 @@ export interface CorrectionsCtx { deps: CorrectionsDeps; store?: CorrectionsStor
 export type CorrectionsOutcome =
   | { ticket: string; action: 'sent'; to: string; round: number; findings: string[]; noted: string[]; replaced: boolean }
   | { ticket: string; action: 'parked'; why: 'same-situation' | 'same-tree'; findings: string[] }
+  | { ticket: string; action: 'contract-point'; contract: string; point: number; findings: string[] }
   | { ticket: string; action: 'reviewer-woken'; head: string; reviewer: string }
   | { ticket: string; action: 'reviewer-changed'; expected: string; got: string }
   | { ticket: string; action: 'blocked'; why: string };
@@ -105,6 +108,16 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
       const seenTree = !!x.r.tree && changing.some((o, i) => o.r.n < x.r.n && o.r.tree === x.r.tree && changing.slice(i + 1).some((m) => m.r.n < x.r.n && m.r.tree !== x.r.tree));
       const keep = (s: FanoutState): FanoutState => recordRound(s, id, fp, deps.now(), x.r.n).state; // n = the review's number (#603's recordRound takes it)
       if (seenFp || seenTree) {
+        // #733: the SAME contract finding held on the same tree twice is a question about the contract's sentence, not a stuck author: a contract point asks the plan step (amend / confirm); the consumer waits on it. A contract that already had its point answered parks as before
+        const held = heldContracts(cur, id, x.fix).find((c) => contractPointRefusal(cur, id, c) === null);
+        if (held) {
+          let n = 0;
+          cur = store.update((s) => { const o = openContractPoint(keep(s), { ticket: id, contract: held, findings: [contractFindingId(held)], head: x.r.head, tree: x.r.tree ?? null, now: deps.now() }); n = o.point.id; return o.state; });
+          deps.log(`corrections: ${id} — contract ${held.id} (version ${contractVersion(held)}) held on the same tree twice (${x.fix.join(', ')}): contract point ${n} opened, the plan step is asked — the ticket waits on it, it is not parked`, { kind: 'contract-point', ticket: id, reason: 'opened', contract: held.id, version: contractVersion(held), point: n, findings: x.fix, round: x.r.n, head: x.r.head.slice(0, 12) });
+          out.push({ ticket: id, action: 'contract-point', contract: held.id, point: n, findings: x.fix });
+          stop = true;
+          break;
+        }
         const why = seenFp ? 'same-situation' : 'same-tree';
         cur = store.update((s) => parkTicket(keep(s), id, { cause: 'situation', reason: `${why === 'same-situation' ? 'the same open findings on the same tree' : 'the same tree again'} (${x.fix.join(', ')} on ${short(x.r.tree ?? x.r.head)}) — seen twice` }, deps.now()));
         deps.log(`corrections: ${id} parked — ${why} (${x.fix.join(', ')})`, { kind: 'park', ticket: id, reason: why, cause: 'situation', actor: 'a person', findings: x.fix, round: x.r.n, head: x.r.head.slice(0, 12) });
@@ -147,7 +160,9 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
     const want = t2.review?.reviewer?.id ?? null;
     if (last && want && done(store.read()!, last) && !reviewed(head)) {
       const live = deps.fleet.live(want);
+      const briefsBefore = t2.review?.briefs?.length ?? 0;
       const got = await deps.fleet.spawnReviewer(id, head); // a NEW sha (even with the same tree) is read: a finding raised on a head is only closed on a later one
+      if ((store.read()?.tickets[id]?.review?.briefs?.length ?? 0) > briefsBefore && live) deps.log(`corrections: ${id} — reviewer ${got.id} briefed on ${short(head)} (a new head with a tree the reviewer already judged: stepReview skips it)`, { kind: 'review-brief', ticket: id, actor: got.id, reason: 'new-head-same-tree', head: head.slice(0, 12) }); // #733: the one brief of a same-tree head — journaled where it is made
       if (live && got.id !== want) { deps.log(`corrections: ${id} — a second reviewer ${got.id} for the live ${want}: its verdict is not the one that read the findings`, { kind: 'error', ticket: id, reason: 'second-reviewer-for-live-one', actor: got.id, expected: want, head: head.slice(0, 12) }); out.push({ ticket: id, action: 'reviewer-changed', expected: want, got: got.id }); return; }
       out.push({ ticket: id, action: 'reviewer-woken', head, reviewer: got.id });
     }

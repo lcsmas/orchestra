@@ -91,6 +91,14 @@ export const switchSentencesOf = (sw: Switches, loop = false): string[] =>
 const briefShort = (s: string | null): string => (s ? s.slice(0, 12) : 'unknown');
 const briefIndent = (s: string): string => s.trimEnd().split('\n').map((l) => `  ${l}`).join('\n'); // the ticket text only; interfaces / decisions use the shared renderers
 
+/** #733 — when a reviewer answers a contract `met-equivalent` (the text a contract's brief section ends with). */
+export const MET_EQUIVALENT_GUIDE = [
+  'Answer `"met-equivalent"` when the INTENT of the contract is met on this head by another route than its literal sentence (the sentence fixes an order, a place or a name; the code reaches the same end state another way, and it holds for every input the contract covers). Give BOTH:',
+  '- `"contractEvidence":{"<id>":"<file:line — what that code does>"}`: the line on THIS head that meets the intent (the record is refused if it is not in the file there);',
+  '- `"contractNotMet":{"<id>":"<the part of the sentence the code does not meet, quoted verbatim>"}`: ONE piece of the sentence — not the whole of it.',
+  'Answer `unmet` when behaviour is actually missing: some input the contract covers ends in a state the contract forbids. "The sentence says before, the code does it differently" is not enough for `unmet` if the end state is the same; "the code does it differently and one input ends wrong" is not enough for `met-equivalent`. The loop counts every `met-equivalent` and shows it in `fanout audit`; a contract you keep `unmet` on the same tree twice is sent to the plan step, which amends the sentence or confirms it.',
+].join('\n');
+
 /** The brief. Sections in a fixed order; an absent optional part prints nothing (never "none" for a switch). */
 export function renderReviewerBrief(i: BriefInput): string {
   const out: string[] = [];
@@ -116,7 +124,8 @@ export function renderReviewerBrief(i: BriefInput): string {
   if (narrowing.length) out.push('## Choices of this ticket that narrow its text', ...narrowing.map((c) => `- choice ${c.n} took « ${c.taken.replace(/\s+/g, ' ').slice(0, 300)} » and narrows « ${c.narrows.replace(/\s+/g, ' ')} »`), '', `Your approve MUST answer each one: \`"choices":{${narrowing.map((c) => `"${c.n}":"met|<finding id>"`).join(',')}}\`, judged on this head against the TICKET's sentence (never against the choice). \`met\` = the head does the sentence as written for every input it covers. Otherwise name the finding of your record that says it does not (it is not exempted by \`--on-choice\`).`, '');
   out.push('## Frozen interfaces', i.interfacesText);
   const contractIds = i.contractIds ?? [];
-  if (i.contractsText) out.push('', '## Contracts of the run', i.contractsText, '', `Your verdict MUST answer each one: \`"contracts":{${contractIds.map((c) => `"${c}":"met|unmet"`).join(',')}}\`, judged on this head, for the input you traced. \`unmet\` = the head does not provide / reach it: it becomes a BLOCKING finding. A CONSUMER\'s \`met\` also names where its code reaches the owner\'s behaviour: \`"contractEvidence":{"<id>":"<file:line>"}\` — where a contract names what the consumer must read (\`a consumer's code must read it: …\` above), the cited line ±3 must hold one of those symbols or the record is refused.`);
+  if (i.contractsText) out.push('', '## Contracts of the run', i.contractsText, '', `Your verdict MUST answer each one: \`"contracts":{${contractIds.map((c) => `"${c}":"met|unmet|met-equivalent"`).join(',')}}\`, judged on this head, for the input you traced. \`unmet\` = the head does not provide / reach it: it becomes a BLOCKING finding. A CONSUMER\'s \`met\` also names where its code reaches the owner\'s behaviour: \`"contractEvidence":{"<id>":"<file:line>"}\` — where a contract names what the consumer must read (\`a consumer's code must read it: …\` above), the cited line ±3 must hold one of those symbols or the record is refused.`,
+    '', MET_EQUIVALENT_GUIDE);
   for (const f of i.follows) out.push(f.followed === null ? `- ${f.id}: this ticket records no followed version (current v${f.current})` : f.followed === f.current ? `- ${f.id}: followed v${f.followed} = current` : `- ${f.id}: this ticket follows v${f.followed} but the current is v${f.current}: STALE`);
   out.push('', '## Run decisions', i.decisionsText, ...(i.choicesText ? ['', '## Choices of the run', i.choicesText] : []), '');
   out.push('## Switches in force', i.switchesLine);

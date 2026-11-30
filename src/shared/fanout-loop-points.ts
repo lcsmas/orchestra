@@ -7,6 +7,7 @@ import { OPEN_POINT_FIXED_RULE, decideOpenPoint, openFollowUp, openPointsOf, ope
 import { reviewOn } from './fanout-record.ts';
 import { idleDecision, idleEvent, idleNote, idleNow } from './fanout-loop-idle.ts';
 import { head12 } from './fanout-loop-events.ts';
+import { stepContractPoint } from './fanout-loop-contract-point.ts';
 
 /** Orders for ONE point over every head (a new head that approves without addressing it earns a new order): past this the fixed rule decides. */
 export const MAX_POINT_ORDERS = 4;
@@ -24,6 +25,7 @@ export async function stepOpenPoints(ctx: LoopCtx): Promise<void> {
       ctx.update((x) => withLoop(decideOpenPoint(x, p.id, { by: 'loop', text: `${OPEN_POINT_FIXED_RULE} — ${why}`, now }), x.loop));
       ctx.did(`open point ${p.id} (${p.from} → ${p.about}) decided by the fixed rule: ${why}`, { kind: 'point-decide', point: p.id, ticket: p.about, rule: 'fixed-rule', actor: 'loop', reason: why.slice(0, 200), from: p.from });
     };
+    if (p.contract) return stepContractPoint(ctx, p); // #733: a contract point — the plan step is asked, never an order about code
     const about = s.tickets[p.about];
     if (!p.followUp && about?.status === 'merged') { // the ticket it is about is already in the target: a follow-up ticket carries the point (the normal steps start, review and merge it)
       ctx.update((x) => withLoop(openFollowUp(x, p.id, now), x.loop));

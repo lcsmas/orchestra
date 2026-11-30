@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "run": "contract-amended-parties",
+  "repo": {
+    "tickets": [
+      {
+        "id": "T1",
+        "dependsOn": [],
+        "spec": "spec/T1.md"
+      },
+      {
+        "id": "T2",
+        "dependsOn": [
+          "T1"
+        ],
+        "spec": "spec/T2.md"
+      },
+      {
+        "id": "T3",
+        "dependsOn": [
+          "T1"
+        ],
+        "spec": "spec/T3.md"
+      },
+      {
+        "id": "T4",
+        "dependsOn": [
+          "T2"
+        ],
+        "spec": "spec/T4.md"
+      },
+      {
+        "id": "T5",
+        "dependsOn": [
+          "T2"
+        ],
+        "spec": "spec/T5.md"
+      },
+      {
+        "id": "T6",
+        "dependsOn": [],
+        "spec": "spec/T6.md"
+      },
+      {
+        "id": "T7",
+        "dependsOn": [],
+        "spec": "spec/T7.md"
+      }
+    ],
+    "contracts": [
+      {
+        "id": "c-rma",
+        "owner": "T1",
+        "must": "before the draft re-shipment opens, the device of a returned parcel is in the rma state at the supplier stock and the order line no longer holds it",
+        "consumers": [
+          "T2",
+          "T3"
+        ]
+      }
+    ]
+  },
+  "agents": {
+    "T2": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "retree",
+          "afterMs": 900000
+        },
+        {
+          "do": "repush"
+        },
+        {
+          "do": "connect"
+        }
+      ],
+      "reviewer": [
+        {
+          "do": "changes",
+          "unmet": [
+            "c-rma"
+          ]
+        },
+        {
+          "do": "changes",
+          "findings": []
+        },
+        {
+          "do": "approve"
+        }
+      ]
+    },
+    "T3": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "repush"
+        },
+        {
+          "do": "connect"
+        }
+      ]
+    },
+    "T1": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "repush"
+        }
+      ]
+    },
+    "T4": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "connect"
+        }
+      ]
+    },
+    "T5": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "connect"
+        }
+      ]
+    }
+  },
+  "contractPlan": [
+    {
+      "decision": "amend",
+      "must": "once the parcel is returned_to_sender the order line no longer holds the device and the device is in the rma state at the supplier stock, whichever handler runs first"
+    }
+  ],
+  "timing": {
+    "ciMs": 2400000
+  }
+}

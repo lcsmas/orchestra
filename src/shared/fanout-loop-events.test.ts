@@ -66,7 +66,7 @@ test('A4 record event: findings with severity/action, the rule-3 downgrade, the 
 });
 
 // ── B. the enumeration ───────────────────────────────────────────────────────────────────────────────────────────
-const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
+const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
 const sourceOf = (f: string): ts.SourceFile => ts.createSourceFile(f, fs.readFileSync(path.join(here, f), 'utf8'), ts.ScriptTarget.Latest, true);
 const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', settledPointEvents: 'point-settle', outcomeEvent: 'wake-outcome', owedAgent: 'wake|replace' };
 const kindsOfExpr = (e: ts.Expression): string[] | null => {
@@ -146,7 +146,7 @@ test('B2 the only `DUP` sites (a line whose event another call of the same pass 
     'fanout-loop.ts#stepReconcile': 3, // adopted / released / parked: runReconcile's own log calls journal adopt / unpark / park
     'fanout-loop.ts#stepCi': 5, // re-run / told / parked / flaky / PAUSED: stepCi (fanout-loop-ci.ts) journals ci-rerun / order ci / park / flaky / pause
     'fanout-loop.ts#stepPauseWatch': 2, // re-run / lifted: journaled in fanout-loop-ci.ts
-    'fanout-loop.ts#stepCorrections': 4, // sent / parked / blocked: journaled by sendBatch / runCorrections; reviewer-woken: stepReview journals the brief (the host op here is a no-op)
+    'fanout-loop.ts#stepCorrections': 5, // sent / parked / contract-point / blocked: journaled by sendBatch / runCorrections; reviewer-woken: stepReview journals the brief (the host op here is a no-op)
     'fanout-loop.ts#stepStart': 1, // the `waiting:` line: its `hold` event is `ctx.event`, one per reported episode (not deduped like the line)
   });
 });
@@ -225,6 +225,9 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop-corrections.ts#sendBatch:fleet.wake': 1,
   'fanout-loop-idle.ts#owedAgent:(none)': 0,
   'fanout-loop-points.ts#stepOpenPoints:fleet.wake': 1,
+  'fanout-loop-contract-point.ts#stepContractPoint:fleet.wake': 2, // #733: the confirmed order, the amended order
+  'fanout-loop-contract-point.ts#stepContractPoint:fleet.spawnReviewer': 1, // #733: the reviewer reads the new head of an amended contract
+  'fanout-loop-contract-point.ts#stepContractPoint:parkTicket': 2, // #733: the escalation of the holder, and of a party that cannot answer the new version
   'fanout-relaunch.ts#stepReconcile:ctx.park': 1,
   'fanout-relaunch.ts#parkBehindDropped:ctx.park': 1,
 };
@@ -260,6 +263,7 @@ for (const name of names) {
     assert.equal(k('order', (e) => e.order === 'fix') + k('reorder', (e) => e.order === 'fix'), sent(/^FIX /), 'FIX orders (any other refusal the forge gives)');
     assert.equal(k('order', (e) => e.order === 'connect') + k('wake', (e) => e.role === 'implementer' && e.upstream !== undefined) + k('reorder', (e) => e.order === 'connect'), (w['connect-ask'] ?? 0) + lostOrIgnored(/^CONNECT /), 'CONNECT asks (+ the idle rule\'s same CONNECT again, + the one explicit re-order of it)');
     assert.equal(k('order', (e) => e.order === 'point'), w['point-order'] ?? 0, 'open-point orders');
+    assert.equal(k('order', (e) => e.order === 'contract'), w['contract-order'] ?? 0, 'contract-point orders (#733)');
     assert.equal(k('order', (e) => e.order === 'corrections'), w['corrections-batch'] ?? 0, 'corrections batches');
     assert.equal(k('order', (e) => e.order === 'ci'), w['ci-told'] ?? 0, 'CI told to the author');
     assert.equal(k('wake', (e) => e.role === 'reviewer') + k('reorder', (e) => e.role === 'reviewer'), w['review-reminder'] ?? 0, 'reviewer reminders (+ the one explicit re-order)');

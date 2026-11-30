@@ -109,6 +109,7 @@ import { readState as readFanoutState, resolveFanoutRun, seatRecordsOn as fanout
 import { pauseGateDecision } from '../shared/bus-pause.ts';
 import { runStart } from './fanout-start.ts';
 import { runPlan } from './fanout-plan.ts';
+import { runContractPlan } from './fanout-contract-plan.ts';
 import { runFanoutRun } from './fanout-run.ts';
 import { runAudit } from './fanout-audit.ts';
 import { runAcceptance } from './fanout-acceptance.ts';
@@ -2654,6 +2655,17 @@ async function main(argv: string[]): Promise<void> {
         if (sr.code === 1) fail(sr.stderr.trimEnd());
         if (sr.stderr) process.stderr.write(sr.stderr);
         if (sr.code !== 0) throw new CliExit(sr.code);
+        return;
+      }
+      if (args[0] === 'contract-plan') { // #733: the plan step re-run for ONE contract — the loop asks, the contract plan agent submits; both on the word of the HOST
+        const cpOffline = args.includes('--help') || args.includes('-h') || args.includes('--print');
+        if (!cpOffline) await settleHostIdentity();
+        fanoutDeps.vouchedCaller = !cpOffline && hostIdentity?.source === 'host' ? (process.env.ORCHESTRA_WS_ID || process.env.ORCHESTRA_WS_ID_IDENTITY || '').trim() || null : null;
+        const cp = await runContractPlan(args.slice(1), fanoutDeps, (body) => request('/fanoutAcceptance', body, { timeoutMs: 180_000 }));
+        if (cp.stdout) process.stdout.write(cp.stdout);
+        if (cp.code === 1) fail(cp.stderr.trimEnd());
+        if (cp.stderr) process.stderr.write(cp.stderr);
+        if (cp.code !== 0) throw new CliExit(cp.code);
         return;
       }
       if (args[0] === 'plan') { // #604: the plan step — the coordinator asks for it, the plan agent submits; both on the word of the HOST (a session it cannot vouch asks / submits nothing)
