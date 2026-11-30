@@ -7,12 +7,15 @@ import { TICKET_ID } from '../shared/fanout-plan.ts';
 import { FanoutStateError, SeatRefusal, assertRunId, newState, readState, seatRecordsOn, stateFile, updateState } from '../shared/fanout-state.ts';
 import type { Exec } from '../shared/fanout-loop-live-git.ts';
 import { realExec, resolveRunTarget } from './fanout-run-live.ts';
-import { PLAN_CORRECTION_ROUNDS, acceptedNormalised, normalisedText, submitPlan, submitText } from '../shared/fanout-plan-host.ts';
+import { PLAN_CORRECTION_ROUNDS, acceptedNormalised, checkStoredPlan, normalisedText, submitPlan, submitText } from '../shared/fanout-plan-host.ts';
+import { resolveBase } from '../shared/fanout-plan-tree.ts';
 import { PLAN_REPO, renderPlanBrief } from '../shared/fanout-plan-brief.ts';
 import { homeOf, parseArgs, runOf, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
 export const PLAN_USAGE = `usage: orchestra fanout plan --tickets <id,id,…> [--run <id>] [--repo <owner/name>] [--also-repos <owner/name,…>] [--no-tree-check] [--print] [--timeout <min>]
        orchestra fanout plan submit <file|-> --run <id>
+       orchestra fanout plan check <file|run> --base <sha> [--dir <checkout>]
+  check (#741): replay the two passes (shape, then meaning against the tree at --base) on a stored plan — a plan file, or a run id (its accepted plan, archived as plan-accepted.json next to state.json). Exit 0 = passes, 2 = refused (every reason listed, JSON path first), 1 = could not run. --dir = a checkout of the target repository (default: the current directory). Records nothing.
   A fresh run needs no \`state init\` (#626): the state is created with the switches \`fanout run\` uses (seatRecords=on, minorPolicy=demonstrated, verifier=off; --repo <owner/name> optional, the target = origin/HEAD, else the GitHub default branch).
   seatRecords=on, coordinator only: spawns ONE single-use agent (explo-plan-<run8>, explorer role) whose brief is rendered by code from the ticket ids (no flag takes text), and returns when its plan is accepted:
   prints {"plan":"accepted","hash","attempts","tickets"} (exit 0). --print renders the brief and spawns nothing. --timeout (default 45, minutes) = how long to wait for the plan.
@@ -45,6 +48,7 @@ export async function runPlan(args: string[], deps: FanoutDeps, host: (body: Rec
   try {
     if (args.includes('--help') || args.includes('-h')) return { code: 0, stdout: `${PLAN_USAGE}\n`, stderr: '' };
     if (args[0] === 'submit') return submit(args.slice(1), deps);
+    if (args[0] === 'check') return check(args.slice(1), deps);
     const p = parseArgs(args, ['--run', '--tickets', '--timeout', '--repo', '--also-repos'], ['--print', '--no-tree-check']);
     if (p.pos.length) throw new FanoutStateError(`unexpected argument ${p.pos[0]} (fanout plan takes --tickets, --run, --repo, --also-repos, --print, --timeout; the plan agent uses \`plan submit\`)`);
     const tickets = [...new Set((p.vals['--tickets'] ?? '').split(',').map((t) => t.trim()).filter(Boolean))];
@@ -122,4 +126,16 @@ function submit(args: string[], deps: FanoutDeps): RunResult {
   const caller = (deps.vouchedCaller ?? '').trim() || null; // the HOST-vouched id, null = nobody
   const res = submitText(submitPlan({ home: homeOf(deps.env), run, text, caller, now: deps.now() }));
   return res;
+}
+
+function check(args: string[], deps: FanoutDeps): RunResult {
+  const p = parseArgs(args, ['--base', '--dir'], []);
+  if (p.pos.length !== 1) throw new FanoutStateError(`a plan file or a run id is required, and nothing else positional\n${PLAN_USAGE}`);
+  const rev = p.vals['--base']?.trim();
+  if (!rev) throw new FanoutStateError(`--base <sha> is required: the commit whose tree the plan's paths and emitter lines are checked against\n${PLAN_USAGE}`);
+  const base = resolveBase(p.vals['--dir']?.trim() || deps.cwd, rev);
+  const r = checkStoredPlan({ home: homeOf(deps.env), target: p.pos[0], base });
+  const at = `${base.sha.slice(0, 12)}`;
+  if (r.ok) return { code: 0, stdout: `plan ok (${r.tickets} tickets, ${r.hash?.slice(0, 12)}; ${r.source}; paths checked against ${at})\n`, stderr: '' };
+  return { code: 2, stdout: '', stderr: `plan refused (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}; ${r.source}; checked against ${at}):\n${r.reasons.map((x) => `[${x.code}] ${x.detail}`).join('\n')}\n` };
 }

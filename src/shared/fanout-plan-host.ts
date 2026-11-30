@@ -3,7 +3,7 @@
 // step has to remember (which agent, how many submissions) lives in `fanout/<run>/plan-agent.json`, written under the state lock.
 import fs from 'node:fs';
 import path from 'node:path';
-import { TICKET_ID, applyPlan, parsePlan, planHash, validatePlan, PlanError, type PlanCtx, type PlanNormalisation, type PlanReason } from './fanout-plan.ts';
+import { TICKET_ID, applyPlan, parsePlan, planHash, validatePlan, PlanError, type Plan, type PlanCtx, type PlanNormalisation, type PlanReason } from './fanout-plan.ts';
 import { headShaOf, snapshotTree, type PlanBase } from './fanout-plan-tree.ts';
 import { journalFromVerb } from './fanout-loop-events.ts';
 import { PLAN_REPO, planAgentName, renderPlanBrief, type PlanCheckout } from './fanout-plan-brief.ts';
@@ -37,6 +37,20 @@ export interface PlanSidecar {
 }
 
 export const planSidecarFile = (home: string, run: string): string => path.join(path.dirname(stateFile(home, run)), 'plan-agent.json');
+
+/** #741 — the accepted plan itself (the normalised plan, pretty JSON), next to state.json: state.json keeps only its hash, and the agent's working file may be purged. Replayable with `fanout plan check <run>`. */
+export const planArchiveFile = (home: string, run: string): string => path.join(path.dirname(stateFile(home, run)), 'plan-accepted.json');
+
+/** Best effort AFTER the state write (the state is the truth): a failed archive is said on stderr, never undoes an accepted plan. */
+function archivePlan(home: string, run: string, plan: Plan): void {
+  const file = planArchiveFile(home, run);
+  try {
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, `${JSON.stringify(plan, null, 2)}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (e) { process.stderr.write(`plan archive not written (${file}): ${e instanceof Error ? e.message : String(e)}\n`); }
+}
 
 export function readPlanSidecar(home: string, run: string): PlanSidecar | null {
   let raw: string;
@@ -85,7 +99,7 @@ export function submitPlan(i: { home: string; run: string; text: string; caller:
   if (i.text.length > PLAN_FILE_MAX) throw new FanoutStateError(`the plan file is over ${PLAN_FILE_MAX} bytes`);
   let result: SubmitResult | null = null;
   let failure: unknown = null;
-  const accepted: { sc: PlanSidecar | null } = { sc: null };
+  const accepted: { sc: PlanSidecar | null; plan: Plan | null } = { sc: null, plan: null };
   updateState(stateFile(i.home, run), (cur) => {
     if (!cur) throw new FanoutStateError(`no fanout state for run ${run} — run \`orchestra fanout state init\` first`);
     const sc = readPlanSidecar(i.home, run);
@@ -105,7 +119,7 @@ export function submitPlan(i: { home: string; run: string; text: string; caller:
         failure = e;
         return { ...cur, planRefusal: { at: i.now, code: 'plan-apply-failed', detail: msg }, updatedAt: i.now };
       }
-      accepted.sc = sc; // the sidecar says `accepted` only AFTER the state write below succeeded (the state is the truth)
+      accepted.sc = sc; accepted.plan = v.plan; // the sidecar says `accepted` only AFTER the state write below succeeded (the state is the truth)
       result = { kind: 'accepted', attempts: n, hash: planHash(v.plan), tickets: v.plan.tickets.length, normalised: v.normalised, ...(sc.bases?.length ? { bases: sc.bases } : {}) };
       return next;
     }
@@ -118,6 +132,7 @@ export function submitPlan(i: { home: string; run: string; text: string; caller:
   const sc0n = done ? (done.kind === 'accepted' ? done.attempts : done.attempt) : 0;
   if (failure) throw failure; // after the state remembered it
   if (accepted.sc) writePlanSidecar(i.home, run, { ...accepted.sc, attempts: [...accepted.sc.attempts, { at: i.now, ok: true, reasons: [], ...(result!.normalised.length ? { normalised: result!.normalised } : {}) }], outcome: 'accepted' });
+  if (accepted.plan) archivePlan(i.home, run, accepted.plan);
   if (done) journalNormalised(i.home, run, 'cli:plan-submit', done.normalised, sc0n, done.kind === 'accepted', i.now);
   if (done?.kind === 'accepted') journalAccepted(i.home, run, 'cli:plan-submit', { attempts: done.attempts, tickets: accepted.sc!.tickets, bases: done.bases }, i.now);
   return result!;
@@ -294,5 +309,24 @@ export function applyPlanText(i: { home: string; run: string; text: string; tick
     if (!cur) throw new FanoutStateError(`no fanout state for run ${run} — run \`orchestra fanout state init\` first`);
     return applyPlan(cur, plan, i.now, 1);
   });
+  archivePlan(i.home, run, plan);
   return { ok: true, hash: planHash(plan), tickets: plan.tickets.length };
+}
+
+/** #741 — `fanout plan check <file|run> --base <sha>`: the two passes of #726 (shape, then meaning against the tree at `base`) on a STORED plan. A file path wins; otherwise the argument is a run id and its `plan-accepted.json` is read.
+ *  `tickets` = the run's tickets when the plan is a run's (its sidecar), else the plan's own ids. Reads only; never records anything. */
+export function checkStoredPlan(i: { home: string; target: string; base: PlanBase | null; exists?: (p: string) => boolean }): { ok: boolean; hash: string | null; tickets: number; source: string; reasons: PlanReason[] } {
+  const isFile = (i.exists ?? ((p: string) => { try { return fs.statSync(p).isFile(); } catch { return false; } }))(i.target);
+  let source = i.target, tickets: string[] | null = null;
+  if (!isFile) {
+    assertRunId(i.target);
+    source = planArchiveFile(i.home, i.target);
+    try { tickets = readPlanSidecar(i.home, i.target)?.tickets ?? null; } catch { tickets = null; }
+  }
+  let text: string;
+  try { text = fs.readFileSync(source, 'utf8'); } catch (e) { throw new FanoutStateError(`cannot read the plan ${source}${isFile ? '' : ` (run ${i.target} archived none: a run accepted before #741 has no copy)`}: ${e instanceof Error ? e.message : String(e)}`); }
+  if (text.length > PLAN_FILE_MAX) throw new FanoutStateError(`the plan file is over ${PLAN_FILE_MAX} bytes`);
+  if (!tickets) { try { tickets = parsePlan(text).tickets.map((t) => t.id); } catch (e) { if (e instanceof PlanError) return { ok: false, hash: null, tickets: 0, source, reasons: e.reasons }; throw e; } }
+  const v = validatePlan(text, { tickets, tree: i.base ? snapshotTree([i.base]) : null });
+  return { ok: v.ok, hash: v.plan ? planHash(v.plan) : null, tickets: v.plan?.tickets.length ?? 0, source, reasons: v.reasons };
 }

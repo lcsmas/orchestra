@@ -171,6 +171,8 @@ import {
   type PluginManifest,
   type PluginSettings,
 } from '../shared/plugin-skills';
+import { isLoopRun } from '../shared/fanout-member';
+import { loopMemberSkillsOf } from './loop-member-skills-scan';
 
 // ─── Structured-agent-view session manager ───────────────────────────────────
 //
@@ -1832,9 +1834,12 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
   // Bound the black box the moment a new capture appears: age + total-bytes +
   // file-count caps, oldest evicted first, never the file we're about to write.
   if (debugFile) sweepSessionDebugLogs(debugFile);
+  // #741: a member of a run the LOOP leads sees only the skills whose text does not point at verified-fanout / a ledger / a raw send (content, not names: user skills ride the config dir)
+  const loopSkills = remote || !isLoopRun(resolveWaveRunId(ws), (id) => store.getWorkspace(id)) ? null : await (async () => { const cfg = workspaceAccountConfigDir(ws, undefined) || path.join(os.homedir(), '.claude'); return loopMemberSkillsOf(ws.worktreePath, cfg, await pluginSkillDirs(cfg)); })();
   session.q = query({
     prompt: promptStream(session),
     options: {
+      ...(loopSkills ? { skills: loopSkills } : {}),
       // #177 — set BEFORE the rest so a future edit can't accidentally drop it
       // behind a conditional. `debugFile` implicitly enables debug mode.
       ...(debugFile ? { debugFile } : {}),

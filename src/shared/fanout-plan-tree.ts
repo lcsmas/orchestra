@@ -1,6 +1,7 @@
 // #723 — the SNAPSHOT of the base tree the plan's meaning pass reads: `git ls-tree -r --name-only <base sha>` (the files) and, for a line an emitter cites, `git show <base sha>:<path>` (its line count).
 // Pinned to a SHA, so a refusal can be reproduced from the sha the `plan-accepted` event records. Any codebase: nothing here knows a directory or an extension.
 import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 import { planTreeOf, type PlanTree } from './fanout-plan.ts';
 import { FanoutStateError } from './fanout-state.ts';
 
@@ -11,6 +12,13 @@ const runGit = (cwd: string, args: string[], max = 256 << 20): Buffer => execFil
 /** The commit a checkout is at (null = not a git checkout). */
 export function headShaOf(dir: string): string | null {
   try { const s = runGit(dir, ['rev-parse', '--verify', 'HEAD^{commit}'], 1 << 16).toString('utf8').trim(); return /^[0-9a-f]{40}$/.test(s) ? s : null; } catch { return null; }
+}
+/** #741 — the full commit `rev` names in the checkout `dir` (a branch, a short sha…); a FanoutStateError says what could not be read. */
+export function resolveBase(dir: string, rev: string): PlanBase {
+  if (!rev || rev.startsWith('-')) throw new FanoutStateError(`--base must be a commit (got ${JSON.stringify(rev.slice(0, 40))})`);
+  let sha: string;
+  try { sha = runGit(dir, ['rev-parse', '--verify', '--end-of-options', `${rev}^{commit}`], 1 << 16).toString('utf8').trim(); } catch (e) { throw new FanoutStateError(`--base ${rev}: not a commit of ${dir} (${e instanceof Error ? e.message.split('\n')[0] : String(e)}) — pass --dir <a checkout of the target repository>`); }
+  return { repo: path.basename(dir), path: dir, sha };
 }
 /** Line count of a file's text: its newline-terminated lines, +1 when the last line has no newline (an empty file has 0). */
 export function countLines(buf: Buffer): number {
