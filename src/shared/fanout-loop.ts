@@ -12,10 +12,11 @@ import { renderRunChoices } from './fanout-brief-common.ts';
 import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type EventOrDup } from './fanout-loop-events.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
 import { idleEvent, idleNote, idleNow, lastAnswerOf, outcomeEvent, owedAgent, renderReorder, startedAfter, wakeOutcome, withPreface } from './fanout-loop-idle.ts';
+import type { ContractPlanRequest } from './fanout-contract-point.ts';
 import { renderNominateOrder } from './fanout-nominate.ts';
 import { hostPauseGate } from './fanout-loop-pause.ts';
 import { ownerCriteriaOf } from './fanout-contracts.ts';
-import { openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
+import { holdsTicket, openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile } from './fanout-relaunch.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
 import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
@@ -77,6 +78,8 @@ export interface LoopDeps {
   options: LoopOptions;
   /** #625 — asks for the plan of `options.tickets` when no plan is given: resolves once a plan is ACCEPTED (live: the shipped `fanout plan --tickets … --run <id>`), throws a SeatRefusal when the plan step ended without one. Absent = `--plan` is required. */
   planner?: (tickets: string[]) => Promise<void>;
+  /** #733 — the plan step re-run for ONE contract (a contract point): resolves once the plan step has answered (live: the shipped `fanout contract-plan --point <n>`, which leaves the checked answer on the point; a dummy hands the raw answer back). Absent = a contract point is escalated (the consumer parks). */
+  contractPlanner?: (req: ContractPlanRequest) => Promise<unknown>;
 }
 export interface LoopResult { exit: 0 | 1 | 2 | 3 | 4; report: Report; passes: number; reason?: string }
 
@@ -225,6 +228,7 @@ export async function stepCorrections(ctx: LoopCtx): Promise<void> {
     if (o.action === 'sent') ctx.did(`${o.ticket}: round ${o.round} sent to ${o.to} (${o.findings.join(', ')})`, DUP); // journaled by sendBatch (order corrections)
     else if (o.action === 'parked') ctx.did(`parked ${o.ticket}: ${o.why} (${o.findings.join(', ')})`, DUP); // journaled by runCorrections (park)
     else if (o.action === 'reviewer-woken') ctx.note(`${o.ticket}: reviewer ${o.reviewer} reads ${o.head.slice(0, 12)}`, DUP); // journaled by stepReview (review-brief), which runs first and is the one that really briefs the head — this call is the host's no-op on a head already briefed; NOT progress: the host op is a no-op on a head the reviewer already holds, so a silent reviewer would feed the stall clock every pass for ever
+    else if (o.action === 'contract-point') ctx.did(`${o.ticket}: contract ${o.contract} held on the same tree twice — contract point ${o.point} opened (${o.findings.join(', ')})`, DUP); // journaled by runCorrections (contract-point)
     else if (o.action === 'blocked') ctx.note(`${o.ticket}: corrections blocked — ${o.why}`, DUP); // journaled by sendBatch (skip / error)
   }
   await runOpenPoints(ctx); // #676: the open points of the tickets: an order to the `about` implementer, a follow-up ticket when it is merged, the fixed rule when nobody addresses it
@@ -835,7 +839,7 @@ function stuckWhy(s: LoopState, id: string): string {
   if (lastRev?.verdict === 'changes-requested' && (loopSameSha(lastRev.head, t.head) || (!!lastRev.tree && lastRev.tree === t.tree))) return `has changes requested by its reviewer (open: ${countsThrough(t, lastRev.n).open.join(', ') || 'none recorded'}) and no fix yet`;
   if (!reviewOn(t, t.head, t.tree)) return 'has no recorded review on its head';
   const open = t.dependsOn.filter((u) => !ticketMerged(s, u));
-  const held = openPointsOpen(s).filter((p) => (p.from === id || p.about === id || p.followUp === id) && openPointBlocked(s, id)).map((p) => p.id);
+  const held = openPointsOpen(s).filter((p) => holdsTicket(p, id) && openPointBlocked(s, id)).map((p) => p.id);
   if (held.length) return `is approved but held by open point${held.length > 1 ? 's' : ''} ${held.join(', ')}`;
   const ord = orderOwed(s, id);
   if (ord) return ord.reason === 'upstream-changed' ? `is approved but its upstream merged at another head than the one it was built on (verdict void) — ${ord.n} order(s) to rebase sent, no new head yet` : `is approved but the forge refuses to merge it (${ord.reason}) — ${ord.n} order(s) sent, no new head yet`;

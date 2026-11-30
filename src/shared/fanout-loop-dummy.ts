@@ -20,9 +20,10 @@ import { recordOpenPoint } from './fanout-open-point.ts';
 import { applyTicketPatch, effectiveSpec, FanoutStateError, newState, SeatRefusal, stateFile } from './fanout-state.ts';
 import { judgeRun, type Ev, type Violation } from './fanout-loop-judge.ts';
 import { recordNomination } from './fanout-nominate.ts';
+import type { ContractPlanRequest } from './fanout-contract-point.ts';
 import { DEFAULT_OPTIONS, runLoop, type LoopOptions, type LoopResult } from './fanout-loop.ts';
 
-export const STEP_KINDS_IMPLEMENTER = ['code', 'nominate', 'fix', 'connect', 'sync', 'retree', 'wait', 'die', 'choice', 'point', 'address'] as const; // die = the implementer's workspace ends (its branch stays); choice = `fanout choice` (#675: with `narrows` when the option cuts a ticket sentence)
+export const STEP_KINDS_IMPLEMENTER = ['code', 'nominate', 'fix', 'connect', 'sync', 'retree', 'wait', 'die', 'choice', 'point', 'address', 'repush'] as const; // die = the implementer's workspace ends (its branch stays); choice = `fanout choice` (#675: with `narrows` when the option cuts a ticket sentence)
 export const STEP_KINDS_REVIEWER = ['approve', 'changes', 'die', 'silent'] as const; // die = the reviewer's workspace ends with no record; silent = alive, never records
 export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof STEP_KINDS_REVIEWER)[number]; afterMs?: number;
   /** #731: a step started by a MESSAGE (an ask / an order) takes this long to run: the agent is in a running turn meanwhile (default 1 s) */
@@ -39,6 +40,8 @@ export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof ST
   action?: 'fix' | 'later'; choices?: Record<string, string>;
   /** `changes` step (#680): the contracts of the plan this reviewer finds UNMET (the others it answers met) */
   unmet?: string[];
+  /** `approve` / `changes` step (#733): the contracts this reviewer answers `met-equivalent` (the intent met another way: it cites a line and quotes part of the sentence) */
+  equivalent?: string[];
   /** `point` step (#691): the ticket the open point is about and its text; `approve` step: the open point numbers this approval lists as addressed */
   about?: string; text?: string; addressed?: number[] }
 export interface Scenario {
@@ -50,6 +53,8 @@ export interface Scenario {
   /** #607's start check: what the checks of the EMPTY probe PR say — `green` (default) | `red:<check>` | `missing` (no check at all) */
   startCheck?: string;
   admissionHold?: Record<string, number>;
+  /** #733 — what the plan step answers, in order, each time a contract point asks it (`amend` carries the new sentence; absent = `confirm`); no list = no plan step is wired (the point escalates) */
+  contractPlan?: Array<{ decision: 'amend' | 'confirm'; must?: string; reason?: string }>;
   events?: Record<string, Array<{ at: string; kind: 'question' | 'no-safe-option'; /** the ask's exact body (default: a well-formed one) */ body?: string }>>;
   /** the state already holds a COMPLETE plan written by hand (no `loopPlan` marker) when the loop starts: `stepPlan` adopts it and starts */
   prePlanned?: boolean;
@@ -112,7 +117,7 @@ const dummySameSha = (a: string, b: string): boolean => a.startsWith(b) || b.sta
 
 interface Commit { parents: string[]; tree: string; at: number }
 interface Pr { n: number; ticket: string; branch: string; state: 'open' | 'merged' | 'closed'; mergedHead?: string; openedAt: number; runs: Array<{ head: string; startedAt: number; doneAt: number; result: string }>; created: number }
-interface Impl { ws: string; ticket: string; branch: string; steps: Step[]; idx: number; mode: 'held' | 'running' | 'asking' | 'connect' | 'stuck' | 'done'; asks: Array<{ up: string; head: string }>; syncs: number; points: number; /** #724: NOMINATE orders received, not yet acted on */ nominateOrders: number; fired: Set<string>; heldTicks: number; /** #731: this session takes no turn on a message */ deaf: boolean; /** #731: messages still to read and not act on */ ignore: number; /** idle-rule: the last time the agent did anything (a step, a wake it read) — its idle clock when no step is pending */ lastActive: number }
+interface Impl { ws: string; ticket: string; branch: string; steps: Step[]; idx: number; mode: 'held' | 'running' | 'asking' | 'connect' | 'stuck' | 'done'; asks: Array<{ up: string; head: string }>; syncs: number; points: number; /** #724: NOMINATE orders received, not yet acted on */ nominateOrders: number; /** #733: CONTRACT orders received, not yet acted on */ contractOrders?: number; fired: Set<string>; heldTicks: number; /** #731: this session takes no turn on a message */ deaf: boolean; /** #731: messages still to read and not act on */ ignore: number; /** idle-rule: the last time the agent did anything (a step, a wake it read) — its idle clock when no step is pending */ lastActive: number }
 interface Rev { ws: string; ticket: string; steps: Step[]; idx: number; armed: boolean; lastActive: number }
 
 export class DummyWorld {
@@ -293,6 +298,17 @@ export class DummyWorld {
         this.post('status', a.ws, a.ticket, `addressed the open point — head ${c}`);
         break;
       }
+      case 'repush': { // #733: waits for the loop's CONTRACT order, then pushes a new head with the same content (an empty commit): its reviewer answers the amended sentence
+        if ((a.contractOrders ?? 0) <= 0) { a.mode = 'connect'; return; }
+        a.contractOrders = (a.contractOrders ?? 0) - 1;
+        const head = this.branches.get(a.branch)!;
+        const c = this.commit([head], `${a.branch}:repush${a.idx}`, 'repush');
+        this.commits.get(c)!.tree = this.commits.get(head)!.tree;
+        this.branches.set(a.branch, c);
+        this.ev('repush', a.ticket, { head: c, from: head });
+        this.post('status', a.ws, a.ticket, `pushed an empty commit for the amended contract — head ${c}`);
+        break;
+      }
       case 'retree': { // #637: a new commit that adds NOTHING (a merge of what the branch already holds): another sha, the SAME git tree — the recorded verdict still covers it (#512)
         const head = this.branches.get(a.branch)!;
         const c = this.commit([head], `${a.branch}:retree${a.idx}`, 'retree');
@@ -332,7 +348,7 @@ export class DummyWorld {
     if (a) {
       if ((a.mode === 'running' && !this.paused) || a.mode === 'held') return null; // a paused member's turn was interrupted: it reads idle (the bug this rig pins is the loop acting on that)
       const rest = a.steps.slice(a.idx).map((x) => x.do);
-      if ((a.nominateOrders > 0 && rest.includes('nominate')) || (a.syncs > 0 && rest.includes('sync')) || (a.points > 0 && rest.includes('address')) || (a.asks.length > 0 && rest.includes('connect'))) return null; // an order its script will act on is QUEUED for it, as a real host reads it (idleReading)
+      if ((a.nominateOrders > 0 && rest.includes('nominate')) || (a.syncs > 0 && rest.includes('sync')) || (a.points > 0 && rest.includes('address')) || ((a.contractOrders ?? 0) > 0 && rest.includes('repush')) || (a.asks.length > 0 && rest.includes('connect'))) return null; // an order its script will act on is QUEUED for it, as a real host reads it (idleReading)
       return this.t - a.lastActive;
     }
     const r = this.revs.get(ws);
@@ -372,6 +388,12 @@ export class DummyWorld {
       this.ev('sync-order', a.ticket, { ws, text: text.split('\n')[0] });
       a.syncs++;
       if (a.mode === 'connect') { a.mode = 'running'; this.after(a.steps[a.idx]?.turnMs ?? 1_000, () => this.runStep(a)); }
+      return;
+    }
+    if (/^CONTRACT /.test(text)) { // #733: the order after a contract point's answer — acted on only when the script has a `repush` step left (an amendment); a confirmation leaves the script's own `fix`
+      this.ev('contract-order', a.ticket, { ws, text: text.split('\n')[0], amended: /^CONTRACT \S+ AMENDED/.test(text) });
+      a.contractOrders = (a.contractOrders ?? 0) + 1;
+      if (a.mode === 'connect') { a.mode = 'running'; this.after(1_000, () => this.runStep(a)); }
       return;
     }
     if (/^OPEN POINT /.test(text)) { // #676: the order to the `about` ticket's implementer — it acts on it only when its script has an `address` step left
@@ -439,8 +461,9 @@ export class DummyWorld {
     const nCriteria = criteriaLines(effectiveSpec(s, t).specText).length;
     const criteria = nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => [String(k + 1), 'met' as const])) : undefined; // the dummy reviewer finds every numbered criterion met (a scenario that needs `unmet` scripts findings instead)
     const mine = contractsOf(s, r.ticket); // #680: a dummy reviewer answers every contract of its ticket (met, unless its script says unmet; a consumer's met carries an evidence line)
-    const contracts = mine.length ? Object.fromEntries(mine.map((x) => [x.c.id, step.do === 'changes' && step.unmet?.includes(x.c.id) ? 'unmet' as const : 'met' as const])) : undefined;
-    const contractEvidence = mine.length ? Object.fromEntries(mine.filter((x) => x.role === 'consumer' && contracts![x.c.id] === 'met').map((x) => [x.c.id, `src/${r.ticket}.ts:1`])) : undefined;
+    const contracts = mine.length ? Object.fromEntries(mine.map((x) => [x.c.id, step.do === 'changes' && step.unmet?.includes(x.c.id) ? 'unmet' as const : step.equivalent?.includes(x.c.id) ? 'met-equivalent' as const : 'met' as const])) : undefined;
+    const contractEvidence = mine.length ? Object.fromEntries(mine.filter((x) => (x.role === 'consumer' && contracts![x.c.id] === 'met') || contracts![x.c.id] === 'met-equivalent').map((x) => [x.c.id, `src/${r.ticket}.ts:1`])) : undefined;
+    const contractNotMet = mine.length ? Object.fromEntries(mine.filter((x) => contracts![x.c.id] === 'met-equivalent').map((x) => { const w = x.c.must.split(/\s+/); return [x.c.id, w.slice(0, Math.max(2, Math.floor(w.length / 3))).join(' ')]; })) : undefined; // #733: a verbatim, not whole, part of the sentence
     const kept = ownerCriteriaOf(s, r.ticket); // #708 (R-A): a consumer's approve answers every owner criterion (met unless the script lists it in `unmet`)
     const ownerCriteria = kept.length ? Object.fromEntries(kept.map((x) => [x.key, step.do === 'changes' && step.unmet?.includes(x.key) ? 'unmet' as const : 'met' as const])) : undefined;
     const narrowing = (s.choices ?? []).filter((c) => c.ticket === r.ticket && c.narrows !== undefined); // Rule 1: an approve answers every choice that narrows the ticket (met unless the script says otherwise)
@@ -448,9 +471,9 @@ export class DummyWorld {
     const onChoice = step.do === 'changes' && step.onChoice !== undefined ? Object.fromEntries((step.findings ?? ['F1']).map((id) => [id, step.onChoice!])) : undefined;
     const tree = this.commits.get(head)?.tree ?? null;
     try {
-      const recInput = { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && step.addressed?.length ? { addressed: step.addressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) } as never as RecordInput;
+      const recInput = { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && step.addressed?.length ? { addressed: step.addressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(contractNotMet && Object.keys(contractNotMet).length ? { contractNotMet } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) } as never as RecordInput;
       let prevS: LoopState | null = null;
-      const nextS = updateLoopState(this.home, this.run, (cur) => { prevS = cur; return withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: recInput, callerId: r.ws, callerVouched: true, tree, now: this.iso(), textOnHead: () => mine.flatMap((x) => x.c.trigger?.read ?? []).join('\n'), ...(onChoice ? { onChoice } : {}) }), cur!.loop); });
+      const nextS = updateLoopState(this.home, this.run, (cur) => { prevS = cur; return withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: recInput, callerId: r.ws, callerVouched: true, tree, now: this.iso(), textOnHead: () => [...mine.flatMap((x) => x.c.trigger?.read ?? []), '// the consumer\'s code'].join('\n'), ...(onChoice ? { onChoice } : {}) }), cur!.loop); });
       journalRecord(this.home, this.run, prevS!, nextS, r.ticket, recInput, this.iso(), 'dummy:record'); // what `fanout record` journals on the live path
       this.ev('review-record', r.ticket, { ws: r.ws, head, tree, verdict: step.do === 'changes' ? 'changes-requested' : 'approve' });
       this.post('worker_done', r.ws, r.ticket, `recorded ${step.do} on ${head}`);
@@ -603,7 +626,18 @@ export async function runDummyLoop(i: { home: string; run?: string; scenario: Sc
     d.world.ev('plan-accepted', undefined, {});
     d.world.ev('plan-agent-released', undefined, {});
   } : undefined;
-  const result = await runLoop({ home: i.home, run, caller: run, fleet: d.fleet, forge: d.forge, git: d.git, now: d.now, sleep: d.sleep, log: (l) => log.push(l), options, ...(planner ? { planner } : {}) });
+  // #733: what the plan step answers when a contract point asks it (virtual time passes; the scripted answers go out in order)
+  const script = i.scenario.contractPlan;
+  let asked = 0;
+  const contractPlanner = script ? async (req: ContractPlanRequest): Promise<unknown> => {
+    d.world.ev('contract-plan-ask', req.consumer, { point: req.point, contract: req.contract.id });
+    await d.sleep(60_000);
+    const a = script[asked++] ?? { decision: 'confirm' as const };
+    return a.decision === 'amend'
+      ? { decision: 'amend', reason: a.reason ?? 'the consumer meets the intent another way; the sentence fixed an order the intent does not need', contract: { must: a.must ?? `${req.contract.must}, in whatever order`, trigger: req.contract.trigger ?? { kind: 'state', name: `${req.owner}.${req.contract.id}`, read: [`${req.owner}.${req.contract.id}`] } } }
+      : { decision: 'confirm', reason: a.reason ?? 'the sentence states behaviour the consumer lacks' };
+  } : undefined;
+  const result = await runLoop({ home: i.home, run, caller: run, fleet: d.fleet, forge: d.forge, git: d.git, now: d.now, sleep: d.sleep, log: (l) => log.push(l), options, ...(planner ? { planner } : {}), ...(contractPlanner ? { contractPlanner } : {}) });
   d.world.dump();
   const s = readLoopState(i.home, run);
   const startAt: Record<string, number | null> = {};

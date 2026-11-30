@@ -6,6 +6,7 @@ import {
 import { readRepoFacts } from './fanout-harness-facts.ts';
 import { resolveHarness, type RepoFacts, type ResolvedHarness } from './fanout-harness.ts';
 import { dispatchReview, type ReviewHostDeps, type ReviewHostResult } from './fanout-review-host.ts';
+import { dispatchContractPlan, dispatchContractPlanRelease } from './fanout-contract-plan-host.ts';
 import { dispatchPlan, dispatchPlanRelease, type PlanHostDeps, type PlanHostResult } from './fanout-plan-host.ts';
 import { startRun, type StartDeps, type StartResult } from './fanout-start.ts';
 import { acceptanceBranch, acceptorBrief, acceptorName, amendedStatusText, claimAcceptor, frozenRecipients, frozenStatusText, settleAcceptor } from './fanout-acceptance.ts';
@@ -98,6 +99,8 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
     }
     if (input.op === 'review') return await dispatchReview(input, deps); // #588: spawn / wake / replace the ticket's reviewer (src/shared/fanout-review-host.ts)
     if (input.op === 'plan') return await dispatchPlan(input, deps); // #604: spawn (or adopt) the single-use plan agent (src/shared/fanout-plan-host.ts)
+    if (input.op === 'contract-plan') return await dispatchContractPlan(input, deps); // #733: spawn (or adopt) the single-use agent that answers a contract point (src/shared/fanout-contract-plan-host.ts)
+    if (input.op === 'contract-plan-release') return await dispatchContractPlanRelease(input, deps);
     if (input.op === 'plan-release') return await dispatchPlanRelease(input, deps); // #629: archive the plan agent once its plan is accepted
     if (input.op === 'start') { // #587 PR B: launch the implementers of the plan (every refusal is a SeatRefusal: its message starts with [name])
       if (!deps.implementerLive || !deps.spawnImplementer) return { ok: false, error: 'this host does not launch implementers (fanout start is not wired)' };

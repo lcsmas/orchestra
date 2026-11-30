@@ -151,6 +151,8 @@ export interface PlanHostDeps {
 export type PlanHostResult =
   | { ok: true; op: 'plan'; action: 'spawn' | 'respawn' | 'adopt' | 'in-flight' | 'accepted'; id: string | null; name: string }
   | { ok: true; op: 'plan-release'; released: string | null }
+  | { ok: true; op: 'contract-plan'; action: 'spawn' | 'respawn' | 'adopt' | 'in-flight' | 'accepted'; id: string | null; name: string } // #733
+  | { ok: true; op: 'contract-plan-release'; released: string | null }
   | { ok: false; error: string };
 
 export type PlanAgentDecision = { action: 'spawn' | 'respawn' | 'adopt' | 'in-flight'; id?: string } | { action: 'refuse'; refusal: string; detail: string };

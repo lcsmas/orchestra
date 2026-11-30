@@ -1,9 +1,9 @@
 // #589 (I4, switch seatRecords=on) — the reviewer RECORDS its verdict and findings; `gate` and `deliver` read nothing else. Pure; the verb is src/cli/fanout-record.ts.
 // Every refusal is a FanoutStateError whose message STARTS with its name in brackets. Who the caller is = `resolveCaller` (#588, src/shared/fanout-caller.ts) — this file never judges identity itself.
-import { CONTRACT_ID, OWNER_CRITERION_KEY, FanoutStateError, SeatRefusal, applyTicketPatchCore, blockingMinors, effectiveSpec, findingClosed, recordChoice, sameContent, seatRecordsOn, sentenceAccepted, switchesOf, type FanoutState, type FindingRecord, type ReviewEntry, type TicketState } from './fanout-state.ts';
+import { CONTRACT_ANSWERS, CONTRACT_ID, OWNER_CRITERION_KEY, FanoutStateError, SeatRefusal, applyTicketPatchCore, blockingMinors, effectiveSpec, findingClosed, recordChoice, sameContent, seatRecordsOn, sentenceAccepted, switchesOf, type ContractAnswer, type FanoutState, type FindingRecord, type ReviewEntry, type TicketState } from './fanout-state.ts';
 import type { FileOnHead } from './fanout-demonstration.ts';
 import { criteriaLines, quotesCriterion } from './fanout-criteria.ts';
-import { contractsOf, evidenceReadGap, ownerCriteriaOf } from './fanout-contracts.ts';
+import { contractFindingId, contractVersion, contractsOf, equivalentEvidenceGap, evidenceReadGap, notMetFragmentGap, ownerCriteriaOf } from './fanout-contracts.ts';
 import { settleAddressed } from './fanout-open-point.ts';
 
 const FINDING_ID = /^[A-Za-z0-9][A-Za-z0-9._#:-]{0,63}$/;
@@ -15,7 +15,7 @@ const recordRefuse = (name: string, msg: string): never => { throw new SeatRefus
 export const recordCommand = (ticket: string, head: string): string => `orchestra fanout record ${ticket} --head ${head} --verdict approve|changes-requested --json <file|->`;
 
 // ── the --json of `fanout record` ──────────────────────────────────────────────────────────────────────────────
-export interface RecordInput { findings: Record<string, Record<string, unknown>>; fixed: string[]; /** #675 — `{"<n>":"met|unmet"}` per numbered acceptance criterion of the ticket text */ criteria?: Record<string, 'met' | 'unmet'>; /** #680 — `{"<contract id>":"met|unmet"}` for every contract the ticket is part of, + the evidence line of a consumer's `met` */ contracts?: Record<string, 'met' | 'unmet'>; contractEvidence?: Record<string, string>; /** #676 — open points (numbers) the approved head addresses; only the reviewer of the `about` ticket (or its follow-up) */ addressed?: number[];
+export interface RecordInput { findings: Record<string, Record<string, unknown>>; fixed: string[]; /** #675 — `{"<n>":"met|unmet"}` per numbered acceptance criterion of the ticket text */ criteria?: Record<string, 'met' | 'unmet'>; /** #680 — `{"<contract id>":"met|unmet|met-equivalent"}` for every contract the ticket is part of, + the evidence line of a consumer's `met` (#733: of every `met-equivalent`, with `contractNotMet` = the verbatim part of the sentence the code does not meet) */ contracts?: Record<string, ContractAnswer>; contractEvidence?: Record<string, string>; contractNotMet?: Record<string, string>; /** #676 — open points (numbers) the approved head addresses; only the reviewer of the `about` ticket (or its follow-up) */ addressed?: number[];
   /** #708 — `{"<choice n>":"met|<finding id>"}`: one verdict per `narrows` choice of the ticket; an approve answers every one */ choices?: Record<string, string>;
   /** #708 (R-A) — `{"<owner>#<n>":"met|unmet"}`: the owner tickets' preserved-behaviour criteria a consumer's approve answers on the integrated head */ ownerCriteria?: Record<string, 'met' | 'unmet'> }
 const INPUT_FINDING_KEYS = new Set(['severity', 'evidence', 'text', 'demonstration', 'report', 'specSentence', 'kind', 'action']);
@@ -26,7 +26,7 @@ export function parseRecordJson(text: string): RecordInput {
   try { raw = JSON.parse(text); } catch { return recordRefuse('record-json', 'the --json is not valid JSON'); }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return recordRefuse('record-json', 'the --json must be {"findings":{<id>:{…}},"fixed":[<id>,…]}');
   const o = raw as Record<string, unknown>;
-  for (const k of Object.keys(o)) if (k !== 'findings' && k !== 'fixed' && k !== 'criteria' && k !== 'contracts' && k !== 'contractEvidence' && k !== 'addressed' && k !== 'choices' && k !== 'ownerCriteria') recordRefuse('record-json', `unknown key "${k}" (only findings, fixed, criteria, contracts, contractEvidence, addressed, choices and ownerCriteria)`);
+  for (const k of Object.keys(o)) if (k !== 'findings' && k !== 'fixed' && k !== 'criteria' && k !== 'contracts' && k !== 'contractEvidence' && k !== 'contractNotMet' && k !== 'addressed' && k !== 'choices' && k !== 'ownerCriteria') recordRefuse('record-json', `unknown key "${k}" (only findings, fixed, criteria, contracts, contractEvidence, contractNotMet, addressed, choices and ownerCriteria)`);
   const findings: RecordInput['findings'] = {};
   if (o.findings !== undefined) {
     if (typeof o.findings !== 'object' || o.findings === null || Array.isArray(o.findings)) recordRefuse('record-json', '"findings" must be an object {<id>: {severity, evidence, text, …}}');
@@ -71,11 +71,11 @@ export function parseRecordJson(text: string): RecordInput {
   }
   let contracts: RecordInput['contracts'];
   if (o.contracts !== undefined) {
-    if (typeof o.contracts !== 'object' || o.contracts === null || Array.isArray(o.contracts)) recordRefuse('record-json', '"contracts" must be {"<contract id>":"met|unmet"} — one entry per contract of the brief');
+    if (typeof o.contracts !== 'object' || o.contracts === null || Array.isArray(o.contracts)) recordRefuse('record-json', '"contracts" must be {"<contract id>":"met|unmet|met-equivalent"} — one entry per contract of the brief');
     contracts = {};
     for (const [k, v] of Object.entries(o.contracts as Record<string, unknown>)) {
-      if (!CONTRACT_ID.test(k) || (v !== 'met' && v !== 'unmet')) recordRefuse('record-json', `"contracts" entry ${JSON.stringify(k)}: ${JSON.stringify(v)} — the key is a contract id, the value "met" or "unmet"`);
-      contracts[k] = v as 'met' | 'unmet';
+      if (!CONTRACT_ID.test(k) || !(CONTRACT_ANSWERS as readonly unknown[]).includes(v)) recordRefuse('record-json', `"contracts" entry ${JSON.stringify(k)}: ${JSON.stringify(v)} — the key is a contract id, the value "met", "unmet" or "met-equivalent" (the intent is met another way: evidence + the part of the sentence not met)`);
+      contracts[k] = v as ContractAnswer;
     }
   }
   let contractEvidence: RecordInput['contractEvidence'];
@@ -87,6 +87,15 @@ export function parseRecordJson(text: string): RecordInput {
       contractEvidence[k] = (v as string).trim();
     }
   }
+  let contractNotMet: RecordInput['contractNotMet'];
+  if (o.contractNotMet !== undefined) {
+    if (typeof o.contractNotMet !== 'object' || o.contractNotMet === null || Array.isArray(o.contractNotMet)) recordRefuse('record-json', '"contractNotMet" must be {"<contract id>":"<the part of the contract sentence the code does not meet, quoted verbatim>"}');
+    contractNotMet = {};
+    for (const [k, v] of Object.entries(o.contractNotMet as Record<string, unknown>)) {
+      if (!CONTRACT_ID.test(k) || typeof v !== 'string' || !v.trim() || v.length > 500 || /[\x00-\x1f\x7f]/.test(v)) recordRefuse('record-json', `"contractNotMet" entry ${JSON.stringify(k)} must be one printable line (non-empty, at most 500 characters)`);
+      contractNotMet[k] = (v as string).trim();
+    }
+  }
   let ownerCriteria: RecordInput['ownerCriteria'];
   if (o.ownerCriteria !== undefined) {
     if (typeof o.ownerCriteria !== 'object' || o.ownerCriteria === null || Array.isArray(o.ownerCriteria)) recordRefuse('record-json', '"ownerCriteria" must be {"<owner>#<n>":"met|unmet"} — one entry per owner criterion of the brief');
@@ -96,7 +105,7 @@ export function parseRecordJson(text: string): RecordInput {
       ownerCriteria[k] = v as 'met' | 'unmet';
     }
   }
-  return { findings, fixed, ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence ? { contractEvidence } : {}), ...(addressed ? { addressed } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) };
+  return { findings, fixed, ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence ? { contractEvidence } : {}), ...(contractNotMet ? { contractNotMet } : {}), ...(addressed ? { addressed } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) };
 }
 
 // ── #708 rank 5 — a `fix` needs ground
@@ -208,7 +217,7 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   for (const k of Object.keys(cAnswers)) if (!mine.some((x) => x.c.id === k)) recordRefuse('contracts-unknown', `"contracts" names ${k}, which is not a contract ${ticketId} is part of (${mine.map((x) => x.c.id).join(', ') || 'none'})`);
   if (mine.length && a.verdict === 'approve') {
     const missing = mine.map((x) => x.c.id).filter((id) => cAnswers[id] === undefined);
-    if (missing.length) recordRefuse('contracts-missing', `approve without an answer for contract ${missing.join(', ')}: add "contracts":{${mine.map((x) => `"${x.c.id}":"met|unmet"`).join(',')}} to the --json — judged on this head, against the contract's sentence (${mine.filter((x) => missing.includes(x.c.id)).map((x) => `${x.c.id}: ${x.c.must}`).join(' | ').slice(0, 400)})`);
+    if (missing.length) recordRefuse('contracts-missing', `approve without an answer for contract ${missing.join(', ')}: add "contracts":{${mine.map((x) => `"${x.c.id}":"met|unmet|met-equivalent"`).join(',')}} to the --json — judged on this head, against the contract's sentence (${mine.filter((x) => missing.includes(x.c.id)).map((x) => `${x.c.id}: ${x.c.must}`).join(' | ').slice(0, 400)})`);
   }
   for (const x of mine) if (x.role === 'consumer' && cAnswers[x.c.id] === 'met' && !(a.input.contractEvidence?.[x.c.id])) recordRefuse('contracts-evidence-missing', `contract ${x.c.id}: ${ticketId} is a CONSUMER — a "met" names where its code reaches ${x.c.owner}'s behaviour: add "contractEvidence":{"${x.c.id}":"<file:line>"}`);
   for (const x of mine) { // #708 (R-B): a contract that names what the consumer must READ (`trigger.read`) is only `met` on a line that reads it
@@ -218,6 +227,18 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
     if (gap) recordRefuse('contracts-evidence-read', `contract ${x.c.id}: your evidence for ${ticketId} does not show it reading what the contract names (trigger.read ${read.join(' | ')}): ${gap}`);
   }
   for (const k of Object.keys(a.input.contractEvidence ?? {})) if (!mine.some((x) => x.c.id === k)) recordRefuse('contracts-unknown', `"contractEvidence" names ${k}, which is not a contract ${ticketId} is part of`);
+  // #733 — `met-equivalent`: the intent is met another way. Only with evidence the code can check: the file:line that meets it (it must exist on the head the reviewer read) and the part of the literal sentence that is NOT met (a verbatim fragment of it)
+  for (const k of Object.keys(a.input.contractNotMet ?? {})) if (cAnswers[k] !== 'met-equivalent') recordRefuse('contracts-not-met-unused', `"contractNotMet" names ${k}, whose answer is ${cAnswers[k] ? JSON.stringify(cAnswers[k]) : 'not given'}: it goes with "met-equivalent" only`);
+  for (const x of mine) {
+    if (cAnswers[x.c.id] !== 'met-equivalent') continue;
+    const ev = a.input.contractEvidence?.[x.c.id], nm = a.input.contractNotMet?.[x.c.id];
+    if (!ev) recordRefuse('contracts-equivalent-evidence', `contract ${x.c.id}: "met-equivalent" names the file:line where the intent is met another way: add "contractEvidence":{"${x.c.id}":"<file:line — what it does>"}`);
+    const evGap = equivalentEvidenceGap(ev!, a.textOnHead);
+    if (evGap) recordRefuse('contracts-equivalent-evidence', `contract ${x.c.id}: your "met-equivalent" evidence for ${ticketId} does not hold on the head you read: ${evGap}`);
+    if (!nm) recordRefuse('contracts-equivalent-not-met', `contract ${x.c.id}: "met-equivalent" says WHICH part of the literal sentence the code does not meet: add "contractNotMet":{"${x.c.id}":"<that part, quoted from « ${x.c.must.slice(0, 160)} »>"}`);
+    const nmGap = notMetFragmentGap(x.c.must, nm!);
+    if (nmGap) recordRefuse('contracts-equivalent-not-met', `contract ${x.c.id}: "contractNotMet" ${nmGap}`);
+  }
   // #708 (R-A) — the preserved-behaviour criteria of the OWNER tickets this ticket consumes: an approve answers each, on the head the reviewer read (the integrated one); `unmet` is a BLOCKING finding
   const kept = ownerCriteriaOf(state, ticketId);
   const oAnswers = a.input.ownerCriteria ?? {};
@@ -240,7 +261,7 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   for (const [k, v] of Object.entries(chAnswers)) if (v !== 'met' && !fin[v]) recordRefuse('choices-finding-unknown', `"choices" ${k}: ${v} is not a finding of this record (raised now: ${Object.keys(fin).join(', ') || 'none'}) — name the finding that says choice ${k} cuts its sentence, or answer "met"`);
   for (const [k, v] of Object.entries(cAnswers)) {
     if (v !== 'unmet') continue;
-    const id = `contract-${k}`, c = mine.find((x) => x.c.id === k)!.c;
+    const c = mine.find((x) => x.c.id === k)!.c, id = contractFindingId(c);
     if (fin[id]) recordRefuse('contracts-finding-clash', `finding ${id} is the finding code makes for the unmet contract ${k}: drop yours (or rename it) — it is recorded BLOCKING from your "contracts"`);
     fin[id] = { severity: 'BLOCKING', evidence: 'argued', action: 'fix', text: `contract ${k} is unmet on this head: ${c.owner} must — ${c.must}` };
   }
@@ -289,7 +310,7 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   const nt0 = next.tickets[ticketId];
   const findings: Record<string, FindingRecord> = { ...nt0.findings };
   for (const id of a.input.fixed) findings[id] = { ...findings[id], fixedBy: { by: a.callerId, head, at: a.now } };
-  const entry: ReviewEntry = { n: (t.reviews?.length ?? 0) + 1, reviewer, head, tree: a.tree, verdict: a.verdict, findings: ids, closed: a.input.fixed, at: a.now, ...(a.input.criteria ? { criteria: a.input.criteria } : {}), ...(a.input.contracts ? { contracts: a.input.contracts } : {}), ...(a.input.contractEvidence ? { contractEvidence: a.input.contractEvidence } : {}), ...(a.input.choices ? { choices: a.input.choices } : {}), ...(a.input.ownerCriteria ? { ownerCriteria: a.input.ownerCriteria } : {}) };
+  const entry: ReviewEntry = { n: (t.reviews?.length ?? 0) + 1, reviewer, head, tree: a.tree, verdict: a.verdict, findings: ids, closed: a.input.fixed, at: a.now, ...(a.input.criteria ? { criteria: a.input.criteria } : {}), ...(a.input.contracts ? { contracts: a.input.contracts } : {}), ...(a.input.contractEvidence ? { contractEvidence: a.input.contractEvidence } : {}), ...(a.input.contractNotMet ? { contractNotMet: a.input.contractNotMet } : {}), ...(Object.keys(cAnswers).length ? { contractVersions: Object.fromEntries(Object.keys(cAnswers).map((k) => [k, contractVersion(mine.find((x) => x.c.id === k)!.c)])) } : {}), ...(a.input.choices ? { choices: a.input.choices } : {}), ...(a.input.ownerCriteria ? { ownerCriteria: a.input.ownerCriteria } : {}) };
   const nt: TicketState = { ...nt0, findings, reviews: [...(t.reviews ?? []), entry], ...(t.head && sameSha(head, t.head) ? { verdict: a.verdict } : {}), updatedAt: a.now };
   const out: FanoutState = { ...next, tickets: { ...next.tickets, [ticketId]: nt }, updatedAt: a.now };
 

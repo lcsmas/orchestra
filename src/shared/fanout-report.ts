@@ -3,7 +3,7 @@
 // The `parked` / `choices` / `pause` / `flaky` fields are written by #603 / #607 (stack C connect: read straight from the state, no casts).
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ContractRecord, FanoutState, FindingRecord, OpenPoint, TicketState } from './fanout-state.ts';
+import type { ContractAmendment, ContractAnswer, ContractRecord, FanoutState, FindingRecord, OpenPoint, TicketState } from './fanout-state.ts';
 import { lastContractAnswer } from './fanout-contracts.ts';
 import { reportPointLine } from './fanout-open-point.ts';
 
@@ -35,7 +35,7 @@ export interface ReportChoice { n: number; ticket: string; question: string; rul
 export interface ReportFinding { ticket: string; finding: string; severity: FindingRecord['severity']; end: 'open' | 'decided' | 'pr-body' | 'on-choice'; note?: string }
 
 /** #680 — a contract of the plan with each party's last recorded answer (null = none recorded: the ticket never got a verdict on it). */
-export interface ReportContract { id: string; owner: string; must: string; owned: 'met' | 'unmet' | null; consumers: Array<{ ticket: string; answer: 'met' | 'unmet' | null }> }
+export interface ReportContract { id: string; owner: string; must: string; owned: ContractAnswer | null; consumers: Array<{ ticket: string; answer: ContractAnswer | null }>; /** #733 — set when the plan step amended the text (the version it is at now) */ version?: number; amendments?: ContractAmendment[] }
 export interface Report {
   run: string;
   merged: string[];
@@ -118,7 +118,7 @@ export function buildReport(state: FanoutState, costs: Record<string, TokenCost 
     openPointCount: openPointCountOf(state),
     ...(state.openPoints?.length ? { openPoints: state.openPoints } : {}),
     ...(state.noSharedBehaviour?.length ? { noSharedBehaviour: state.noSharedBehaviour } : {}),
-    ...(state.contracts?.length ? { contracts: state.contracts.map((c: ContractRecord): ReportContract => ({ id: c.id, owner: c.owner, must: c.must, owned: lastContractAnswer(state, c.owner, c.id), consumers: c.consumers.map((t) => ({ ticket: t, answer: lastContractAnswer(state, t, c.id) })) })) } : {}),
+    ...(state.contracts?.length ? { contracts: state.contracts.map((c: ContractRecord): ReportContract => ({ id: c.id, owner: c.owner, must: c.must, ...(c.version && c.version > 1 ? { version: c.version, amendments: c.amendments } : {}), owned: lastContractAnswer(state, c.owner, c.id), consumers: c.consumers.map((t) => ({ ticket: t, answer: lastContractAnswer(state, t, c.id) })) })) } : {}),
     flaky: [...(state.startFlaky ?? []).map((c) => `start-check/${c}`), ...ids.flatMap((id) => flakyOf(state.tickets[id]).map((c) => `${id}/${c}`))],
     costPerTicket: Object.fromEntries(ids.map((id) => [id, costs[id] ?? null])),
     paused: pauseOf(state),
@@ -163,7 +163,7 @@ export function renderReport(r: Report): string {
   }
   if (r.contracts?.length) {
     L.push(`contracts of the plan (${r.contracts.length}) — each a behaviour one ticket owns and others rely on, with the last verdict recorded for each party:`);
-    for (const c of r.contracts) L.push(`  ${c.id}: ${c.owner} [${c.owned ?? 'no verdict'}] must ${oneLine(c.must, 200)} — consumers: ${c.consumers.map((x) => `${x.ticket} [${x.answer ?? 'no verdict'}]`).join(', ')}`);
+    for (const c of r.contracts) L.push(`  ${c.id}${c.version ? ` (version ${c.version}, amended ${c.amendments?.length ?? 0}×)` : ''}: ${c.owner} [${c.owned ?? 'no verdict'}] must ${oneLine(c.must, 200)} — consumers: ${c.consumers.map((x) => `${x.ticket} [${x.answer ?? 'no verdict'}]`).join(', ')}`);
   }
   if (r.noSharedBehaviour?.length) L.push(`pairs the plan declared sharing no behaviour (${r.noSharedBehaviour.length}) — each a dependency with no contract, stated on purpose: ${r.noSharedBehaviour.join(', ')}`);
   const oc = r.openPointCount;

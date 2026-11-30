@@ -1,5 +1,5 @@
 // #680 — cross-ticket contracts: a behaviour one ticket OWNS and others rely on, written in the plan and answered by every reviewer's approve. Pure.
-import { effectiveSpec, type ContractRecord, type FanoutState } from './fanout-state.ts';
+import { effectiveSpec, type ContractAnswer, type ContractRecord, type FanoutState } from './fanout-state.ts';
 import { criteriaLines } from './fanout-criteria.ts';
 
 /** The contracts `ticket` is part of, in plan order, with its part. */
@@ -7,16 +7,21 @@ export function contractsOf(state: FanoutState, ticket: string): Array<{ c: Cont
   return (state.contracts ?? []).flatMap((c): Array<{ c: ContractRecord; role: 'owner' | 'consumer' }> => (c.owner === ticket ? [{ c, role: 'owner' }] : c.consumers.includes(ticket) ? [{ c, role: 'consumer' }] : []));
 }
 
+/** #733 — the version of a contract's text: the plan's own is 1, each amendment of a contract point makes the next. */
+export const contractVersion = (c: Pick<ContractRecord, 'version'>): number => c.version ?? 1;
+/** #733 — the id of the finding code makes for an unmet contract: `contract-<id>` for version 1 (unchanged), `contract-<id>.v<n>` after an amendment (a finding id is never reused, and the amended text is a new question). */
+export const contractFindingId = (c: Pick<ContractRecord, 'id' | 'version'>): string => (contractVersion(c) <= 1 ? `contract-${c.id}` : `contract-${c.id}.v${contractVersion(c)}`);
+
 /** `## Contracts of the run` body for `ticket`'s brief (its owner / consumer / reviewer): '' when the ticket is part of none — nothing is printed. */
 export function renderContracts(state: FanoutState, ticket: string): string {
   const mine = contractsOf(state, ticket);
   if (!mine.length) return '';
-  const lines = mine.map(({ c, role }) => `- ${c.id}: ${c.owner} MUST — ${c.must} (consumers: ${c.consumers.join(', ')})${c.scope ? ` — scope: ${c.scope}` : ''}${c.trigger ? ` — trigger: ${c.trigger.kind} ${c.trigger.name}${c.trigger.read?.length ? ` (a consumer's code must read it: ${c.trigger.read.join(' | ')})` : ''}${c.trigger.kind === 'event' && c.trigger.emitters.length ? ` (emitted today at ${c.trigger.emitters.map((e) => `${e.path}:${e.line}`).join(', ')}: a consumer reads those sites, not only the owner's)` : ''}` : ''} — ${ticket} is ${role === 'owner' ? 'the OWNER: it provides this on every path' : 'a CONSUMER: it relies on it and must reach it through the owner, never copy it'}`);
+  const lines = mine.map(({ c, role }) => `- ${c.id}${contractVersion(c) > 1 ? ` (version ${contractVersion(c)}, amended by the plan step: this text replaces the earlier one)` : ''}: ${c.owner} MUST — ${c.must} (consumers: ${c.consumers.join(', ')})${c.scope ? ` — scope: ${c.scope}` : ''}${c.trigger ? ` — trigger: ${c.trigger.kind} ${c.trigger.name}${c.trigger.read?.length ? ` (a consumer's code must read it: ${c.trigger.read.join(' | ')})` : ''}${c.trigger.kind === 'event' && c.trigger.emitters.length ? ` (emitted today at ${c.trigger.emitters.map((e) => `${e.path}:${e.line}`).join(', ')}: a consumer reads those sites, not only the owner's)` : ''}` : ''} — ${ticket} is ${role === 'owner' ? 'the OWNER: it provides this on every path' : 'a CONSUMER: it relies on it and must reach it through the owner, never copy it'}`);
   return `Contracts of the run (written in the plan; every approve answers each one the ticket is part of):\n${lines.join('\n')}`;
 }
 
-/** The last answer recorded for contract `id` by `ticket`'s reviews: met | unmet | null (none recorded). */
-export function lastContractAnswer(state: FanoutState, ticket: string, id: string): 'met' | 'unmet' | null {
+/** The last answer recorded for contract `id` by `ticket`'s reviews: met | met-equivalent | unmet | null (none recorded). */
+export function lastContractAnswer(state: FanoutState, ticket: string, id: string): ContractAnswer | null {
   const rs = state.tickets[ticket]?.reviews ?? [];
   for (let k = rs.length - 1; k >= 0; k--) { const a = rs[k].contracts?.[id]; if (a) return a; }
   return null;
@@ -55,4 +60,26 @@ export function evidenceReadGap(read: readonly string[], evidence: string, textO
   const lines = text.split('\n');
   const near = lines.slice(Math.max(0, cite.from - 1 - 3), Math.min(lines.length, cite.to + 3)).join('\n');
   return read.some((sym) => near.includes(sym)) ? null : `${cite.path}:${cite.from} (±3 lines) holds none of ${read.map((x) => JSON.stringify(x)).join(', ')} — cite the line where the consumer code READS it`;
+}
+
+// ── #733 — `met-equivalent`: the intent is met another way
+/** Why `evidence` does not show, on the head the reviewer read, code that meets the intent (null = it does): a `<file:line[-line]>` that exists there — the file is readable and the cited lines are in it and not blank. Unlike `evidenceReadGap` it asks for no symbol: the point is that the consumer does NOT read what the sentence names. */
+export function equivalentEvidenceGap(evidence: string, textOnHead: ((path: string) => string | null) | undefined): string | null {
+  const cite = evidenceCitation(evidence);
+  if (!cite) return `name the line as <file:line>, “${evidence.slice(0, 80)}” is not one`;
+  const text = textOnHead?.(cite.path) ?? null;
+  if (text === null) return `${cite.path} is not readable on the head you read (not fetched, or no such file)`;
+  const lines = text.replace(/\n$/, '').split('\n');
+  if (cite.to > lines.length) return `${cite.path} has ${lines.length} line(s) on the head: ${cite.from}${cite.to > cite.from ? `-${cite.to}` : ''} is not in it`;
+  if (!lines.slice(cite.from - 1, cite.to).some((l) => l.trim())) return `${cite.path}:${cite.from}${cite.to > cite.from ? `-${cite.to}` : ''} is blank on the head`;
+  return null;
+}
+const squashText = (x: string): string => x.replace(/\s+/g, ' ').trim().toLowerCase();
+/** Why `fragment` is not the part of the contract's sentence a `met-equivalent` leaves unmet (null = it is): a verbatim piece of `must` (case and spacing aside), two words or more, and NOT the whole sentence — a sentence of which nothing is met is `unmet`. */
+export function notMetFragmentGap(must: string, fragment: string): string | null {
+  const f = squashText(fragment.replace(/^["“«`']+|["”»`']+$/g, '')), m = squashText(must);
+  if (f.split(' ').length < 2) return `must quote at least two words of the sentence (got “${fragment.slice(0, 80)}”)`;
+  if (!m.includes(f)) return `must be quoted verbatim from the contract's sentence « ${must.slice(0, 200)} » (got “${fragment.slice(0, 120)}”)`;
+  if (f === m) return 'is the WHOLE sentence: a sentence of which nothing is met is "unmet" — "met-equivalent" leaves ONE part of it unmet and meets the rest';
+  return null;
 }

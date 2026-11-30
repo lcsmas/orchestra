@@ -54,7 +54,7 @@ test('rule 2: `## Contracts of the run` in the review brief of the owner AND of 
   const s = load(home);
   assert.match(brief1(home, 'T1'), /## Frozen interfaces[\s\S]*## Contracts of the run\nContracts of the run[^\n]*\n- c1: T1 MUST — every path that sets the state dispatches ParcelReturned through one function \(consumers: T2\) — T1 is the OWNER/);
   assert.match(brief1(home, 'T2'), /- c1: T1 MUST — [^\n]*\(consumers: T2\) — T2 is a CONSUMER: it relies on it/);
-  assert.match(brief1(home, 'T1'), /"contracts":\{"c1":"met\|unmet"\}/);
+  assert.match(brief1(home, 'T1'), /"contracts":\{"c1":"met\|unmet\|met-equivalent"\}/);
   assert.match(renderImplementerBrief({ state: s, ticket: 'T1' }), /## Contracts of the run\nContracts of the run[^\n]*\n- c1:[^\n]*the OWNER/);
   assert.match(renderImplementerBrief({ state: s, ticket: 'T2' }), /## Contracts of the run[\s\S]*a CONSUMER/);
   for (const text of [renderBriefOf(s, 'T3', { kind: 'spawn', head: A, base: null }).text, renderImplementerBrief({ state: s, ticket: 'T3' })]) assert.doesNotMatch(text, /Contracts of the run|"contracts"/);
@@ -77,7 +77,7 @@ test('rule 2 default path: no contract ⇒ nothing printed — the renderers are
 test('rule 3: approve is refused without an answer for EVERY contract of the ticket ([contracts-missing]); an unknown id [contracts-unknown]; a ticket in none needs nothing', (t) => {
   const home = mkHome(t); seed(home);
   const none = rec(home, 'T1', 'approve', { findings: {} });
-  assert.equal(none.code, 2); assert.match(none.stderr, /^\[contracts-missing\] approve without an answer for contract c1: add "contracts":\{"c1":"met\|unmet"\}/);
+  assert.equal(none.code, 2); assert.match(none.stderr, /^\[contracts-missing\] approve without an answer for contract c1: add "contracts":\{"c1":"met\|unmet\|met-equivalent"\}/);
   assert.match(none.stderr, /c1: every path that sets the state/, 'the contract\'s sentence is in the refusal');
   const unk = rec(home, 'T1', 'approve', { contracts: { c1: 'met', c9: 'met' } });
   assert.equal(unk.code, 2); assert.match(unk.stderr, /^\[contracts-unknown\].*names c9/);

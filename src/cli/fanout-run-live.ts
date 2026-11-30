@@ -103,6 +103,19 @@ export function livePlanner(i: { cli: Cli; run: string; log: (l: string) => void
   };
 }
 
+/** #733 — the contract planner port, live: the shipped `fanout contract-plan --point <n>` (it spawns the single-use agent and waits for its answer, which its `submit` leaves on the point — the loop reads it there, hence `undefined`). An exit 1 `no answer` / a refusal throws: the loop counts the ask and asks again (a live agent is adopted, never duplicated). */
+export function liveContractPlanner(i: { cli: Cli; run: string; log: (l: string) => void }): (req: { point: number }) => Promise<unknown> {
+  return async (req) => {
+    const r = await i.cli(['fanout', 'contract-plan', '--point', String(req.point), '--run', i.run]);
+    if (r.stderr.trim()) i.log(r.stderr.trim());
+    if (r.code === 0) return undefined;
+    const text = (r.stderr || r.stdout).trim();
+    const m = /^\[([a-z0-9-]+)\]\s*([\s\S]*)/m.exec(text);
+    if (r.code === 2 && m) throw new SeatRefusal(m[1], m[2].trim());
+    throw new FanoutStateError(`orchestra fanout contract-plan failed (exit ${r.code}): ${text.slice(0, 400)}`);
+  };
+}
+
 export async function runLive(i: LiveRunInput): Promise<LoopResult> {
   const exec = i.exec ?? realExec;
   const cliJs = i.cliJs ?? process.argv[1];
@@ -124,6 +137,7 @@ export async function runLive(i: LiveRunInput): Promise<LoopResult> {
     log: i.log,
     options: { ...DEFAULT_OPTIONS, ...i.options, target },
     planner: livePlanner({ cli, run: i.run, log: i.log, noTreeCheck: i.options.noTreeCheck }),
+    contractPlanner: liveContractPlanner({ cli, run: i.run, log: i.log }),
   });
   return result;
 }
