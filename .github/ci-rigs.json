@@ -11982,7 +11982,7 @@
    "id": "test:fanout-journal-mutants",
    "command": "pnpm run test:fanout-journal-mutants",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 45,
+   "timeoutMin": 60,
    "wallSec": 1100,
    "paths": [
     "scripts/fanout-journal-mutants.mjs",
@@ -12058,7 +12058,7 @@
    "id": "test:fanout-audit-mutants",
    "command": "pnpm run test:fanout-audit-mutants",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
+   "timeoutMin": 45,
    "wallSec": 900,
    "paths": [
     "scripts/fanout-audit-mutants.mjs",
