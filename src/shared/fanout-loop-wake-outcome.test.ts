@@ -124,6 +124,17 @@ test('case 3, again — the re-order\'s turn ends the same way: ESCALATE = the e
 });
 const journalIndex = (ev: (k: string) => LoopEvent[], k: string): number => Date.parse(ev(k)[0].ts) * 1000 + ev(k)[0].pass!;
 
+test('the SYNC order ladder: order → ended without the new head → ONE re-order (journaled as a `reorder`, not a second `order`) → ended again → escalate → replace', async () => {
+  const { r, ev, world } = await go('conflict-invisible-replace');
+  assert.equal(r.result.exit, 0, JSON.stringify(r.result.report.parked));
+  assert.equal(ev('order', (e) => e.order === 'sync').length, 2, 'the order, then the same order to the fresh implementer');
+  assert.deepEqual(ev('reorder').map((e) => [e.order, e.role, e.n]), [['sync', 'implementer', 2]], 'the one re-order, as a re-order');
+  assert.equal(world('sync-order').length, 3, 'the agent read the order and the re-order; the successor reads its own');
+  assert.deepEqual(ev('wake-outcome').slice(0, 2).map((e) => [e.outcome, e.after]), [['ended-without-action', 'order'], ['ended-without-action', 're-order']]);
+  assert.equal(ev('escalate').length, 1);
+  assert.deepEqual(ev('replace', (e) => e.role === 'implementer').map((e) => e.because), ['ended-twice']);
+});
+
 test('fanout audit counts each outcome and each decision', async () => {
   const home = tmp();
   const scenario = load('wake-ended-escalate');

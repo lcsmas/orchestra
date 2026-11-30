@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
-const TESTS = ['src/shared/fanout-loop-events.test.ts', 'src/shared/fanout-relaunch.test.ts', 'src/cli/fanout-journal-cli.test.ts'];
+const TESTS = ['src/shared/fanout-loop-events.test.ts', 'src/shared/fanout-loop-wake-outcome.test.ts', 'src/shared/fanout-relaunch.test.ts', 'src/cli/fanout-journal-cli.test.ts'];
 const L = 'src/shared/fanout-loop.ts', EV = 'src/shared/fanout-loop-events.ts', ID = 'src/shared/fanout-loop-idle.ts', PA = 'src/shared/fanout-loop-pause.ts', PT = 'src/shared/fanout-loop-points.ts';
 const CO = 'src/shared/fanout-loop-corrections.ts', CI = 'src/shared/fanout-loop-ci.ts', JO = 'src/shared/fanout-journal.ts', DU = 'src/shared/fanout-loop-dummy.ts', RL = 'src/shared/fanout-relaunch.ts';
 const CC = 'src/cli/fanout-choice.ts', CP = 'src/cli/fanout-open-point.ts', CS = 'src/cli/fanout-state.ts', CR = 'src/cli/fanout-record.ts';
