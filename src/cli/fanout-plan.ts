@@ -1,13 +1,13 @@
 // #604 (ledger #613 FROZEN v1) — `orchestra fanout plan`: the plan step of the Boucle.
 //   plan --tickets <id,id,…> [--run <id>] [--print] [--timeout <min>]   the COORDINATOR: spawns the single-use plan agent (host op), returns when a plan is accepted
-//   plan submit <file|-> --run <id>                                       the PLAN AGENT: checks the plan, answers synchronously with the reasons
+//   plan submit <file|-> --run <id>                                       the PLAN AGENT: checks the plan, answers synchronously with the reasons (up to 3 correction rounds, #720)
 // Exits as the other fanout verbs: 0 accepted · 2 refused (`[plan-…]` first; `[plan-refused-twice]` = the run does not start) · 1 usage / could not run.
 import fs from 'node:fs';
 import { TICKET_ID } from '../shared/fanout-plan.ts';
 import { FanoutStateError, SeatRefusal, assertRunId, newState, readState, seatRecordsOn, stateFile, updateState } from '../shared/fanout-state.ts';
 import type { Exec } from '../shared/fanout-loop-live-git.ts';
 import { realExec, resolveRunTarget } from './fanout-run-live.ts';
-import { submitPlan, submitText } from '../shared/fanout-plan-host.ts';
+import { PLAN_CORRECTION_ROUNDS, acceptedNormalised, normalisedText, submitPlan, submitText } from '../shared/fanout-plan-host.ts';
 import { PLAN_REPO, renderPlanBrief } from '../shared/fanout-plan-brief.ts';
 import { homeOf, parseArgs, runOf, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
@@ -18,7 +18,8 @@ export const PLAN_USAGE = `usage: orchestra fanout plan --tickets <id,id,…> [-
   prints {"plan":"accepted","hash","attempts","tickets"} (exit 0). --print renders the brief and spawns nothing. --timeout (default 45, minutes) = how long to wait for the plan.
   The plan agent submits with \`plan submit\`: the CLI checks the file and answers at once. The plan file holds exactly {version, tickets[{id,title,spec,specText,dependsOn}], interfaces{<depended-on ticket>: one line per \`exact name\` — kind: <field|column|event|function|route|query|mutation>; shape: <type or payload fields>; where: <path of the code it extends | new <module path>>}, contracts[{id,owner,must,consumers,trigger{kind:state|event,name,emitters?}}], noSharedBehaviour["A-B"]}; every dependency pair shares a contract or is declared in noSharedBehaviour.
   Refused (exit 2, [name] …): [plan-free-text] · [plan-bad-json] · [plan-ticket-missing] · [plan-ticket-unknown] · [plan-duplicate-ticket] · [plan-cycle] · [plan-interface-missing] · [plan-interface-no-name] · [plan-interface-no-kind] · [plan-interface-no-shape] · [plan-interface-no-where] · [plan-interface-multi-name] · [plan-contract-missing] · [plan-no-shared-bad] · [plan-bad-dependency]
-  — the first refusal gives the agent the reasons and ONE more submission; the second is [plan-refused-twice]: loopPlan is NOT set, the verb exits 2, the run does not start.
+  — a refusal lists only what is still wrong (the field and the value received) and gives the agent another submission, up to ${PLAN_CORRECTION_ROUNDS} correction rounds; a refusal after the last is [plan-refused-twice] (the frozen name): loopPlan is NOT set, the verb exits 2, the run does not start.
+  A \`where\` (or an event emitter) written as prose that holds exactly ONE repo path is read as that path (\`new resolver src/a.ts\` → \`new src/a.ts\`): the canonical form is recorded, said in the run's log and journaled as a \`plan\` event; no path, or two or more, is refused.
   Other refusals: [plan-bad-repo] · [plan-checkout-failed] · [plan-caller] · [plan-not-requested] · [plan-closed] · [plan-tickets-changed] · [plan-agent-dead] · [plan-after-spawn] · [plan-after-decision] · [plan-bad-ticket-id] · [plan-apply-failed] · [seat-records-off]. After an accepted plan \`state set --run-decision\` is refused [decision-after-plan].`;
 
 export interface PlanLoopOpts {
@@ -71,7 +72,8 @@ export async function runPlan(args: string[], deps: FanoutDeps, host: (body: Rec
     const release = async (): Promise<string> => { // #629: the plan agent has nothing left to do — the host archives it (best effort: a refusal is said, never fatal)
       try { const x = await host({ op: 'plan-release', run: r.run, from: caller, key: deps.env.ORCHESTRA_SESSION_KEY?.trim() || undefined }); return x.ok ? (x.released ? `plan agent ${String(x.released)} released\n` : '') : `plan agent not released: ${String(x.error ?? 'the host refused')}\n`; } catch (e) { return `plan agent not released: ${e instanceof Error ? e.message : String(e)}\n`; }
     };
-    if (state.loopPlan) return accepted(state, preNote + await release());
+    const normNote = (): string => normalisedText(acceptedNormalised(homeOf(deps.env), r.run)); // #720: the prose line of what the check read tolerantly
+    if (state.loopPlan) return accepted(state, preNote + normNote() + await release());
     if (state.decisions?.length) throw new SeatRefusal('plan-after-decision', `run ${r.run} already holds ${state.decisions.length} run decision(s): they ride in every brief verbatim — no plan agent is spawned (start from a state with none)`);
     const timeoutMin = p.vals['--timeout'] === undefined ? 45 : Number(p.vals['--timeout']);
     if (!Number.isFinite(timeoutMin) || timeoutMin <= 0) throw new FanoutStateError('--timeout must be a number of minutes > 0');
@@ -86,7 +88,7 @@ export async function runPlan(args: string[], deps: FanoutDeps, host: (body: Rec
     let lastAsk = start;
     for (;;) {
       const st = readState(file);
-      if (st?.loopPlan) return accepted(st, note + await release());
+      if (st?.loopPlan) return accepted(st, note + normNote() + await release());
       if (st?.planRefusal) return { code: 2, stdout: '', stderr: `${note}[${st.planRefusal.code}] the plan step ended without a plan (loopPlan not set) — the run does not start: ${st.planRefusal.detail}\n` }; // the state remembers it, whatever happened to the record
       if (nowMs() - start > timeoutMin * 60_000) return { code: 1, stdout: '', stderr: `${note}no accepted plan after ${timeoutMin} min — nothing was recorded (run \`orchestra fanout plan --tickets …\` again: a live agent is adopted, never duplicated)\n` };
       if (nowMs() - lastAsk >= recheckMs) { // a dead plan agent is replaced ONCE; a second death is [plan-agent-dead]

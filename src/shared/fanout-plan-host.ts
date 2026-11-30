@@ -1,13 +1,16 @@
 // #604 (ledger #613 FROZEN v1) — the plan step's flow, pure of Electron: the HOST op that spawns the single-use plan agent (`dispatchPlan`, op `plan` of the `/fanoutAcceptance` route) and the
-// SUBMIT the agent's CLI runs (`submitPlan`): check the plan, answer with the reasons, one retry, a second refusal ends the run. State: the plan itself lands in state.json (`applyPlan`); what the
+// SUBMIT the agent's CLI runs (`submitPlan`): check the plan, answer with the reasons still wrong, up to PLAN_CORRECTION_ROUNDS corrections (#720), a refusal after the last ends the run. State: the plan itself lands in state.json (`applyPlan`); what the
 // step has to remember (which agent, how many submissions) lives in `fanout/<run>/plan-agent.json`, written under the state lock.
 import fs from 'node:fs';
 import path from 'node:path';
-import { TICKET_ID, applyPlan, parsePlan, planHash, validatePlan, PlanError, type PlanReason } from './fanout-plan.ts';
+import { TICKET_ID, applyPlan, parsePlan, planHash, validatePlan, PlanError, type PlanNormalisation, type PlanReason } from './fanout-plan.ts';
+import { journalFromVerb } from './fanout-loop-events.ts';
 import { PLAN_REPO, planAgentName, renderPlanBrief, type PlanCheckout } from './fanout-plan-brief.ts';
 import { FanoutStateError, SeatRefusal, assertRunId, readState, seatRecordsOn, stampDefaults, stateFile, switchesLockedWhy, updateState, type FanoutState } from './fanout-state.ts';
 
-export const PLAN_MAX_SUBMISSIONS = 2;
+/** #720 — the correction rounds the plan agent gets after its first submission (it was 1: one missed line ended a run). A refusal AFTER the last round ends the run (`plan-refused-twice` is the frozen name of that end). */
+export const PLAN_CORRECTION_ROUNDS = 3;
+export const PLAN_MAX_SUBMISSIONS = 1 + PLAN_CORRECTION_ROUNDS;
 /** The agent may be (re)spawned at most this many times for one run (a dead one is replaced once). */
 export const PLAN_MAX_SPAWNS = 2;
 /** A claim whose spawn never settled (the host died between the two writes) is taken over after this long. */
@@ -21,7 +24,10 @@ export interface PlanSidecar {
   /** The plan agent: `id` null = the spawn is in flight (or failed). */
   agent: { id: string | null; name: string; at: string } | null;
   spawns: number;
-  attempts: Array<{ at: string; ok: boolean; reasons: PlanReason[] }>;
+  /** `normalised` (#720) = the values the check read tolerantly and rewrote (a `where` / an emitter), whether or not the submission was accepted. */
+  attempts: Array<{ at: string; ok: boolean; reasons: PlanReason[]; normalised?: PlanNormalisation[] }>;
+  /** #720 — the absolute paths of the checkouts the plan agent reads: a `where` path that exists under one of them is a repo path. Absent = only the `src/` / `packages/` / `<file>.<ext>` shapes count. */
+  roots?: string[];
   /** `failed` = a plan that passed the check could not be recorded (`failure` = why): the step ends, the coordinator is told. */
   outcome: 'open' | 'accepted' | 'refused-twice' | 'failed';
   failure?: string;
@@ -49,8 +55,25 @@ function writePlanSidecar(home: string, run: string, sc: PlanSidecar): void {
 const reasonsText = (rs: PlanReason[]): string => rs.map((r) => `[${r.code}] ${r.detail}`).join('\n');
 
 export type SubmitResult =
-  | { kind: 'accepted'; attempts: number; hash: string; tickets: number }
-  | { kind: 'refused'; attempt: number; final: boolean; reasons: PlanReason[] };
+  | { kind: 'accepted'; attempts: number; hash: string; tickets: number; normalised: PlanNormalisation[] }
+  | { kind: 'refused'; attempt: number; final: boolean; reasons: PlanReason[]; normalised: PlanNormalisation[] };
+
+/** #720 — does `rel` exist under one of the checkouts? Never outside them (`..`, an absolute path). */
+export function existsUnder(roots: string[] | undefined, rel: string): boolean {
+  if (!roots?.length || path.isAbsolute(rel) || rel.split('/').includes('..')) return false;
+  return roots.some((r) => { try { return fs.existsSync(path.join(r, rel)); } catch { return false; } });
+}
+/** #720 — the typed `plan` event of a submission that was read tolerantly (the prose line is `normalisedText`, printed by the verbs). Best effort. */
+export function journalNormalised(home: string, run: string, step: string, n: PlanNormalisation[], submission: number, recorded: boolean, now: string): void {
+  if (!n.length) return;
+  journalFromVerb(home, run, step, { kind: 'plan', reason: 'plan-normalised', count: n.length, submission, recorded, fields: n.map((x) => x.field), to: n.map((x) => x.to) }, now);
+}
+/** The values the ACCEPTED submission had read tolerantly (what the coordinator's verb prints, and so what the run's prose log holds). */
+export function acceptedNormalised(home: string, run: string): PlanNormalisation[] {
+  try { return readPlanSidecar(home, run)?.attempts.find((a) => a.ok)?.normalised ?? []; } catch { return []; }
+}
+/** The prose line(s) of what was read tolerantly: the field, the value written, the value recorded. */
+export const normalisedText = (n: PlanNormalisation[]): string => (n.length ? `${n.length} value${n.length === 1 ? '' : 's'} read tolerantly (one repo path inside the text) and recorded in canonical form:\n${n.map((x) => `  ${x.field}: ${JSON.stringify(x.from)} -> ${JSON.stringify(x.to)}`).join('\n')}\n` : '');
 
 /** `orchestra fanout plan submit`, store-side: ONE critical section under the state lock. `caller` = the workspace the HOST vouched (null = nobody). Refusals that are not about the plan throw a SeatRefusal:
  *  `[plan-not-requested]` · `[plan-closed]` (a plan was accepted) · `[plan-refused-twice]` · `[plan-caller]` (not the recorded plan agent, or not vouched). A plan refused is a RESULT (the reasons), counted. */
@@ -67,7 +90,7 @@ export function submitPlan(i: { home: string; run: string; text: string; caller:
     if (cur.planRefusal) throw new SeatRefusal(cur.planRefusal.code, `the plan step of run ${run} ended (${cur.planRefusal.at}): ${cur.planRefusal.detail}`); // the state remembers it: deleting the plan record reopens nothing
     if (!sc) throw new SeatRefusal('plan-not-requested', `run ${run} has no plan request (the coordinator asks for one with \`orchestra fanout plan --tickets <id,…>\`)`);
     if (!i.caller || !sc.agent?.id || i.caller !== sc.agent.id) throw new SeatRefusal('plan-caller', `only the plan agent of run ${run}${sc.agent?.id ? ` (${sc.agent.name})` : ' (not recorded yet — retry in a few seconds)'} submits its plan${i.caller ? `, not ${i.caller}` : ' — the host could not vouch this session'}`);
-    const v = validatePlan(i.text, sc.tickets);
+    const v = validatePlan(i.text, sc.tickets, { pathExists: (p) => existsUnder(sc.roots, p) });
     const n = sc.attempts.length + 1;
     if (v.ok && v.plan) {
       let next: FanoutState;
@@ -78,24 +101,28 @@ export function submitPlan(i: { home: string; run: string; text: string; caller:
         return { ...cur, planRefusal: { at: i.now, code: 'plan-apply-failed', detail: msg }, updatedAt: i.now };
       }
       accepted.sc = sc; // the sidecar says `accepted` only AFTER the state write below succeeded (the state is the truth)
-      result = { kind: 'accepted', attempts: n, hash: planHash(v.plan), tickets: v.plan.tickets.length };
+      result = { kind: 'accepted', attempts: n, hash: planHash(v.plan), tickets: v.plan.tickets.length, normalised: v.normalised };
       return next;
     }
     const final = n >= PLAN_MAX_SUBMISSIONS;
-    writePlanSidecar(i.home, run, { ...sc, attempts: [...sc.attempts, { at: i.now, ok: false, reasons: v.reasons }], outcome: final ? 'refused-twice' : 'open' });
-    result = { kind: 'refused', attempt: n, final, reasons: v.reasons };
-    return final ? { ...cur, planRefusal: { at: i.now, code: 'plan-refused-twice', detail: `refused twice — ${v.reasons.map((r) => `[${r.code}] ${r.detail}`).join('; ').slice(0, 1500)}` }, updatedAt: i.now } : cur;
+    writePlanSidecar(i.home, run, { ...sc, attempts: [...sc.attempts, { at: i.now, ok: false, reasons: v.reasons, ...(v.normalised.length ? { normalised: v.normalised } : {}) }], outcome: final ? 'refused-twice' : 'open' });
+    result = { kind: 'refused', attempt: n, final, reasons: v.reasons, normalised: v.normalised };
+    return final ? { ...cur, planRefusal: { at: i.now, code: 'plan-refused-twice', detail: `refused after ${n} submissions — ${v.reasons.map((r) => `[${r.code}] ${r.detail}`).join('; ').slice(0, 1500)}` }, updatedAt: i.now } : cur;
   });
+  const done = result as SubmitResult | null; // assigned inside the lock callback
+  const sc0n = done ? (done.kind === 'accepted' ? done.attempts : done.attempt) : 0;
   if (failure) throw failure; // after the state remembered it
-  if (accepted.sc) writePlanSidecar(i.home, run, { ...accepted.sc, attempts: [...accepted.sc.attempts, { at: i.now, ok: true, reasons: [] }], outcome: 'accepted' });
+  if (accepted.sc) writePlanSidecar(i.home, run, { ...accepted.sc, attempts: [...accepted.sc.attempts, { at: i.now, ok: true, reasons: [], ...(result!.normalised.length ? { normalised: result!.normalised } : {}) }], outcome: 'accepted' });
+  if (done) journalNormalised(i.home, run, 'cli:plan-submit', done.normalised, sc0n, done.kind === 'accepted', i.now);
   return result!;
 }
 
-/** What the agent is told. Accepted ends it; the first refusal lists the reasons and allows one more; the second is final. */
+/** What the agent is told. Accepted ends it; a refusal lists ONLY what is still wrong (field + value received) and the rounds left; a refusal after the last correction round is final. */
 export function submitText(r: SubmitResult): { code: number; stdout: string; stderr: string } {
-  if (r.kind === 'accepted') return { code: 0, stdout: `plan accepted (${r.tickets} tickets, submission ${r.attempts}, ${r.hash.slice(0, 12)}). You are done: end your session now, write nothing else.\n`, stderr: '' };
-  if (r.final) return { code: 2, stdout: '', stderr: `[plan-refused-twice] the plan was refused a second time — the run does not start. Reasons:\n${reasonsText(r.reasons)}\nYou are done: end your session.\n` };
-  return { code: 2, stdout: '', stderr: `plan refused (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}) — fix the file and submit ONCE more; a second refusal ends the run:\n${reasonsText(r.reasons)}\n` };
+  if (r.kind === 'accepted') return { code: 0, stdout: `plan accepted (${r.tickets} tickets, submission ${r.attempts}, ${r.hash.slice(0, 12)}). ${normalisedText(r.normalised)}You are done: end your session now, write nothing else.\n`, stderr: '' };
+  if (r.final) return { code: 2, stdout: '', stderr: `[plan-refused-twice] the plan was refused after ${r.attempt} submissions (the ${PLAN_CORRECTION_ROUNDS} correction rounds are used) — the run does not start. Reasons:\n${reasonsText(r.reasons)}\nYou are done: end your session.\n` };
+  const used = r.attempt, left = PLAN_CORRECTION_ROUNDS - used + 1;
+  return { code: 2, stdout: '', stderr: `plan refused (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}) — fix ONLY the lines below and submit again: correction round ${used} of ${PLAN_CORRECTION_ROUNDS} (${left} left); a refusal after the last round ends the run. Each line names the field and the value received:\n${reasonsText(r.reasons)}\n${normalisedText(r.normalised)}` };
 }
 
 // ── the host op: spawn the single-use agent ────────────────────────────────────────────────────────────────────
@@ -190,7 +217,7 @@ export async function dispatchPlan(input: Record<string, unknown>, deps: PlanHos
           updateState(file, (cur) => {
             const sc = readPlanSidecar(deps.home, run);
             if (!sc || sc.agent?.id !== null || sc.agent.at !== now) { mine = false; return cur as FanoutState; }
-            writePlanSidecar(deps.home, run, id ? { ...sc, agent: { id, name, at: deps.now() } } : { ...sc, agent: null, spawns: Math.max(0, sc.spawns - 1) });
+            writePlanSidecar(deps.home, run, id ? { ...sc, agent: { id, name, at: deps.now() }, ...(checkouts.length ? { roots: checkouts.map((c) => c.path) } : {}) } : { ...sc, agent: null, spawns: Math.max(0, sc.spawns - 1) });
             return cur as FanoutState;
           });
           return mine;
@@ -248,6 +275,7 @@ export function applyPlanText(i: { home: string; run: string; text: string; tick
   }
   const v = validatePlan(i.text, ids);
   if (!v.ok || !v.plan) return { ok: false, reasons: v.reasons };
+  journalNormalised(i.home, run, 'cli:plan-file', v.normalised, 1, true, i.now);
   const plan = v.plan;
   updateState(stateFile(i.home, run), (cur) => {
     if (!cur) throw new FanoutStateError(`no fanout state for run ${run} — run \`orchestra fanout state init\` first`);
