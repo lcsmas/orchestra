@@ -15,7 +15,8 @@ const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
 
 const VERBS = 'src/cli/bus-verbs.ts', CLIX = 'src/cli/index.ts', MEMBER = 'src/shared/fanout-member.ts', LOOP = 'src/shared/fanout-loop.ts', IMPL = 'src/shared/fanout-implementer-brief.ts';
-const T = { bus: 'src/cli/fanout-star-bus.test.ts', cli: 'src/cli/fanout-star-cli.test.ts', star: 'src/shared/fanout-star.test.ts' };
+const SKILLS = 'src/shared/loop-member-skills.ts';
+const T = { skills: 'src/main/loop-member-skills-scan.test.ts', bus: 'src/cli/fanout-star-bus.test.ts', cli: 'src/cli/fanout-star-cli.test.ts', star: 'src/shared/fanout-star.test.ts' };
 
 /** One mutant = exact-once edits [file, find, replacement]. `tests` must go red; `cli` = rebuild the CLI bundle first. */
 const MUTANTS = [
@@ -35,7 +36,11 @@ const MUTANTS = [
   { id: 'M14', name: 'wake: the host wakes a fanout member for a message its inbox filters out', edits: [['src/main/bus-wake.ts', 'AND (? IS NULL OR m.sender = ?)  -- #724: a fanout member is woken by its loop only', 'AND (? IS NULL OR m.sender = ? OR 1 = 1)']], tests: ['src/main/fanout-star-wake.test.ts'] },
   { id: 'M15', name: 'loop run: every run is judged a loop run (not the coordinator\'s no-agent mark)', edits: [[MEMBER, 'lookup(run)?.noAgent === true;', 'true;']], tests: [T.star] },
   { id: 'M16', name: 'nominate-not-loop: `fanout nominate` is accepted outside a loop run', edits: [['src/cli/fanout-member.ts', 'if (!deps.isLoopRun?.(r.run)) throw', 'if (false as boolean) throw']], tests: [T.bus, T.cli] },
-  { id: 'M17', name: 'skills: a loop member keeps the skills that teach a raw send', edits: [['src/main/workspaces.ts', 'const teachesSend = (body: string): boolean => /orchestra send\\b/.test(body);', 'const teachesSend = (body: string): boolean => false as boolean && /orchestra send\\b/.test(body);']], tests: [T.star] },
+  { id: 'M17', name: 'skills: a loop member keeps the installed skills that point at verified-fanout / a ledger / a raw send', edits: [['src/main/workspaces.ts', 'const teachesSend = (body: string): boolean => FANOUT_POINTER.test(body);', 'const teachesSend = (body: string): boolean => false as boolean && FANOUT_POINTER.test(body);']], tests: [T.star] },
+  { id: 'M18', name: 'skills (#741): the pointer forgets verified-fanout (delegate-or-do: "the mechanics are verified-fanout" stays listed)', edits: [[SKILLS, 'export const FANOUT_POINTER = /verified-fanout|\\bledger\\b|\\borchestra send\\b/i;', 'export const FANOUT_POINTER = /\\bledger\\b|\\borchestra send\\b/i;']], tests: [T.skills, T.star] },
+  { id: 'M19', name: 'skills (#741): the filter keeps every skill (judged by nothing)', edits: [[SKILLS, 'all.filter((s) => !pointsAtFanout(s)).map', 'all.filter(() => true).map']], tests: [T.skills] },
+  { id: 'M20', name: 'skills (#741): the content judged is the name only (a description or a body that points at verified-fanout stays)', edits: [[SKILLS, 'FANOUT_POINTER.test(`${s.name}\\n${s.description}\\n${s.body}`)', 'FANOUT_POINTER.test(s.name)']], tests: [T.skills] },
+  { id: 'M21', name: 'skills (#741): the session never receives the allowlist (the member sees user skills as before)', edits: [['src/main/agent-sdk.ts', '...(loopSkills ? { skills: loopSkills } : {}),', '']], tests: [T.skills] },
 ];
 
 const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(REPO, f))).digest('hex');

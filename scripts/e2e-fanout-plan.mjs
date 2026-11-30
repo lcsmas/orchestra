@@ -259,6 +259,11 @@ const mutants = [
   ['#723 migration: a :line suffix stays in the path', SM, ".replace(/:\\d+(?:-\\d+)?$/, '');", ";"],
   ['#723 migration: a regexp is kept as a symbol', SM, "if (!parts.length || parts.some((a) => !a || !/^[^\\s\\x00-\\x1f\\x7f()[\\]{}*+?^$|\\\\]+$/.test(a) || a.length > 120)) return null;", "if (!parts.length) return null;"],
   ['#723 migration: a new <path> emitter is converted', SM, "const m = /^(\\S+?):([1-9][0-9]*)(?:-[1-9][0-9]*)?$/.exec(x.trim());", "const m = /^(?:new )?(\\S+?):?([1-9][0-9]*)?(?:-[1-9][0-9]*)?$/.exec(x.trim());"],
+  // #741: the accepted plan is archived; `plan check` replays the two passes
+  ['archive: an accepted plan (agent submission) is not archived', PH, 'if (accepted.plan) archivePlan(i.home, run, accepted.plan);', 'if (false as boolean) archivePlan(i.home, run, accepted.plan!);'],
+  ['archive: a plan handed over by file is not archived', PH, '  archivePlan(i.home, run, plan);\n  return { ok: true,', '  return { ok: true,'],
+  ['plan check: a refused plan exits 0', C, "return { code: 2, stdout: '', stderr: `plan refused (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}; ${r.source};", "return { code: 0, stdout: '', stderr: `plan refused (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}; ${r.source};", true],
+  ['plan check: the meaning pass is run against no tree (tree checks skipped)', PH, 'tree: i.base ? snapshotTree([i.base]) : null });', 'tree: null });'],
 ];
 
 only_and_main();

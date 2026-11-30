@@ -5005,6 +5005,7 @@
     "src/cli/fanout-state.ts",
     "src/cli/index.ts",
     "src/main/admission.ts",
+    "src/main/agent-sdk.ts",
     "src/main/bus-binding.ts",
     "src/main/bus-pause-records.ts",
     "src/main/bus-pause.ts",

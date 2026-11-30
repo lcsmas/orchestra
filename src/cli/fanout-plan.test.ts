@@ -15,7 +15,7 @@ import { PLAN_CORRECTION_ROUNDS, PLAN_MAX_SUBMISSIONS, acceptedNormalised, apply
 import { eventsFile, readEvents } from '../shared/fanout-loop-events.ts';
 import { renderPlanBrief } from '../shared/fanout-plan-brief.ts';
 import { dispatchFanoutAcceptance, type AcceptanceHostDeps } from '../shared/fanout-acceptance-host.ts';
-import type { Plan } from '../shared/fanout-plan.ts';
+import { parsePlan, planHash, type Plan } from '../shared/fanout-plan.ts';
 
 const NOW = '2026-11-25T10:00:00.000Z';
 const RUN = 'c77b2530-198b-4dc9-bc1b-ef387ad5efdf';
@@ -781,4 +781,67 @@ test('#723 `plan --tickets --no-tree-check`: the flag reaches the host op, the v
   const refused = await runPlan(['--tickets', 'A,B'], d2, hostVia(fakeHost(d2.env.ORCHESTRA_HOME!), false), clock());
   assert.equal(refused.code, 2);
   assert.match(refused.stderr, /^\[plan-tree-missing\]/);
+});
+
+// ── #741: the accepted plan is archived; `plan check` replays the two passes on it ─────────────────────────────
+
+const archived = (home: string): string => path.join(path.dirname(stateFile(home, RUN)), 'plan-accepted.json');
+const checkVerb = (home: string, args: string[]) => runPlan(['check', ...args], depsOf(home, RUN, RUN), async () => ({ ok: false }));
+
+test('#741 archive: an accepted plan is kept next to state.json (content, not only the hash); a refused submission keeps nothing', async (t) => {
+  const repo = gitRepo(t, KOTLIN);
+  const { home, submit } = await requestedWithCheckout(t, repo.dir);
+  const wrong = kotlinPlan(); wrong.interfaces.A[0].where.path = 'nope/Order.kt';
+  assert.equal((await submit(wrong)).code, 2);
+  assert.equal(fs.existsSync(archived(home)), false, 'a refused plan is not archived');
+  assert.equal((await submit(kotlinPlan())).code, 0);
+  const kept = JSON.parse(fs.readFileSync(archived(home), 'utf8')) as Plan;
+  assert.deepEqual(kept, parsePlan(kotlinPlan()), 'the normalised accepted plan, whole');
+  assert.equal(planHash(kept), load(home).loopPlan!.hash, 'the stored content is the plan the hash names');
+});
+
+test('#741 archive: a plan a human hands over (applyPlanText) is archived too', (t) => {
+  const { home } = run(t);
+  assert.equal(applyPlanText({ home, run: RUN, text: JSON.stringify(goodPlan()), now: NOW }).ok, true);
+  assert.equal(planHash(JSON.parse(fs.readFileSync(archived(home), 'utf8')) as Plan), load(home).loopPlan!.hash);
+  const bad = run(t);
+  assert.equal(applyPlanText({ home: bad.home, run: RUN, text: 'nope', now: NOW }).ok, false);
+  assert.equal(fs.existsSync(archived(bad.home)), false);
+});
+
+test('#741 plan check <run>: replays the shape and meaning passes on the archived plan against --base (exit 0), and lists every refusal (exit 2) when the tree no longer has the path', async (t) => {
+  const repo = gitRepo(t, KOTLIN);
+  const { home, submit } = await requestedWithCheckout(t, repo.dir);
+  assert.equal((await submit(kotlinPlan())).code, 0);
+  const ok = await checkVerb(home, [RUN, '--base', repo.sha, '--dir', repo.dir]);
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.match(ok.stdout, new RegExp(`plan ok \\(2 tickets, [0-9a-f]{12}; .*plan-accepted\\.json; paths checked against ${repo.sha.slice(0, 12)}\\)`));
+  // a base without the files: the meaning pass refuses, each reason with its code and JSON path
+  const bare = gitRepo(t, { 'README.md': 'x' });
+  const bad = await checkVerb(home, [RUN, '--base', bare.sha, '--dir', bare.dir]);
+  assert.equal(bad.code, 2);
+  assert.match(bad.stderr, /\[plan-where-missing\] interfaces\.A\[0\]\.where\.path/);
+  assert.match(bad.stderr, /\[plan-where-no-dir\] interfaces\.A\[1\]\.where\.path/, 'ALL the reasons, not the first');
+});
+
+test('#741 plan check <file>: a plan file is read as is (shape pass first); --base is required; a run with no archive says so (exit 1)', async (t) => {
+  const repo = gitRepo(t, KOTLIN);
+  const home = mkHome(t);
+  const good = path.join(home, 'plan.json');
+  fs.writeFileSync(good, JSON.stringify(kotlinPlan()));
+  assert.equal((await checkVerb(home, [good, '--base', repo.sha, '--dir', repo.dir])).code, 0);
+  const broken = path.join(home, 'broken.json');
+  fs.writeFileSync(broken, JSON.stringify({ ...kotlinPlan(), notes: 'wait' }));
+  const r = await checkVerb(home, [broken, '--base', repo.sha, '--dir', repo.dir]);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /\[plan-free-text\]/);
+  const noBase = await checkVerb(home, [good]);
+  assert.equal(noBase.code, 1);
+  assert.match(noBase.stderr, /--base <sha> is required/);
+  const none = await checkVerb(home, [RUN, '--base', repo.sha, '--dir', repo.dir]);
+  assert.equal(none.code, 1);
+  assert.match(none.stderr, /archived none/);
+  const notCommit = await checkVerb(home, [good, '--base', 'nonexistent-ref', '--dir', repo.dir]);
+  assert.equal(notCommit.code, 1);
+  assert.match(notCommit.stderr, /not a commit/);
 });

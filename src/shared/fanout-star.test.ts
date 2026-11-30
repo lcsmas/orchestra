@@ -115,11 +115,13 @@ import { renderLoopImplementerRole, renderLoopReviewerRole } from './fanout-loop
 import { FANOUT_ROLE_FILES } from './fanout-role-files.ts';
 import { withLoop } from './fanout-loop-side.ts';
 import { isLoopRun } from './fanout-member.ts';
+import { FANOUT_POINTER } from './loop-member-skills.ts';
 import { renderBatch } from './fanout-loop-corrections.ts';
 import { renderCiMessage } from './fanout-loop-ci.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
 import { recordChoice } from './fanout-state.ts';
 
+const loopSkillTexts = (): Array<[string, string]> => [['orchestra-spawn', constText('SPAWN_SKILL')], ['orchestra-comms', constText('COMMS_SKILL')], ['orchestra-workspace-admin', constText('WORKSPACE_ADMIN_SKILL')], ['orchestra-rename', constText('RENAME_SKILL')], ['orchestra-status', constText('STATUS_SKILL')], ['orchestra-browser', BROWSER_SKILL]];
 const FORBIDDEN = /ledger|verified-fanout|orchestra send|coordinator/i;
 test('#724 loop role texts: the rendered text of a loop member holds none of "ledger", "verified-fanout", "orchestra send", "coordinator" — over every policy and switch, briefs and orders included', () => {
   const texts: Array<[string, string]> = [];
@@ -137,6 +139,10 @@ test('#724 loop role texts: the rendered text of a loop member holds none of "le
   texts.push(['CONNECT', renderConnectAsk({ ticket: 'T2', upstream: 'T1', branch: 'b', head: 'a'.repeat(40), choices: renderRunChoices(loopState) })], ['SYNC', renderSyncOrder({ ticket: 'T2', target: 'main', pr: 3, reason: 'merge-conflict', detail: 'x' })],
     ['SYNC upstream', renderSyncOrder({ ticket: 'T2', target: 'main', pr: 3, reason: 'upstream-changed', detail: 'x' })], ['NOMINATE', renderNominateOrder({ ticket: 'T2', head: 'b'.repeat(40), upstreams: ['T1'] })],
     ['OPEN POINT', renderPointOrder(loopState, { id: 1, from: 'T1', about: 'T2', text: 'a point', status: 'open', at: 'x' } as never, 2)], ['CI', renderCiMessage(3, 'a'.repeat(40), [{ name: 'test', status: 'red', logExtract: 'FAIL' } as never])]);
+  // #741 (attempt 12B): the listing a member sees is part of what it reads — the description of every skill a loop member KEEPS (the generic ones; the user's / plugins' are filtered by content at the session start) holds none of the words either
+  const kept = loopSkillTexts().filter(([, b]) => !FANOUT_POINTER.test(b));
+  assert.ok(kept.length >= 3, 'the generic skills a loop member keeps');
+  for (const [n, b] of kept) texts.push([`skill description ${n}`, /^description:\s*(.+)$/m.exec(b)?.[1] ?? '']);
   assert.ok(texts.length > 100, String(texts.length));
   for (const [name, text] of texts) assert.doesNotMatch(text, FORBIDDEN, `${name}: ${(FORBIDDEN.exec(text) ?? [''])[0]} … ${text.slice(Math.max(0, (FORBIDDEN.exec(text)?.index ?? 0) - 60), (FORBIDDEN.exec(text)?.index ?? 0) + 60).replace(/\n/g, ' ')}`);
   // #728: no loop text suggests a model (a pre-review subagent inherits the session's; the host refuses another) — a `model` / `opus` / `sonnet` / `haiku` word in any of them is a suggestion to pick one
@@ -189,12 +195,12 @@ const wsSource = fs.readFileSync(new URL('../main/workspaces.ts', import.meta.ur
 const constText = (name: string): string => { if (IMPORTED_SCRIPTS[name]) return IMPORTED_SCRIPTS[name]; const i = wsSource.indexOf(`const ${name} = `); assert.ok(i >= 0, `${name} is in workspaces.ts`); return wsSource.slice(i, wsSource.indexOf('`;', i)); };
 test('#724 skills of a loop member: genericSkillsFor drops, by CONTENT, every skill that teaches `orchestra send`; what stays holds none; the bundled verified-fanout skill is removed, not installed', () => {
   const fn = wsSource.slice(wsSource.indexOf('export function genericSkillsFor('), wsSource.indexOf('export async function installOrchestraHooks('));
-  assert.match(fn, /const teachesSend = \(body: string\): boolean => \/orchestra send\\b\/\.test\(body\);/);
+  assert.match(fn, /const teachesSend = \(body: string\): boolean => FANOUT_POINTER\.test\(body\);/);
   assert.match(fn, /loopRun \? \{ write: all\.filter\(\(\[, b\]\) => !teachesSend\(b\)\)/);
-  const SKILLS: Record<string, string> = { 'orchestra-spawn': constText('SPAWN_SKILL'), 'orchestra-comms': constText('COMMS_SKILL'), 'orchestra-workspace-admin': constText('WORKSPACE_ADMIN_SKILL'), 'orchestra-rename': constText('RENAME_SKILL'), 'orchestra-status': constText('STATUS_SKILL'), 'orchestra-browser': BROWSER_SKILL };
-  const teaching = Object.entries(SKILLS).filter(([, b]) => /orchestra send\b/.test(b)).map(([n]) => n);
+  const SKILLS: Record<string, string> = Object.fromEntries(loopSkillTexts());
+  const teaching = Object.entries(SKILLS).filter(([, b]) => FANOUT_POINTER.test(b)).map(([n]) => n);
   assert.deepEqual(teaching, ['orchestra-spawn', 'orchestra-comms', 'orchestra-workspace-admin'], 'the three that teach it are evicted for a loop member; the rest is what it keeps');
-  for (const n of ['orchestra-rename', 'orchestra-status', 'orchestra-browser']) assert.doesNotMatch(SKILLS[n], /orchestra send\b/, n);
+  for (const n of ['orchestra-rename', 'orchestra-status', 'orchestra-browser']) assert.doesNotMatch(SKILLS[n], FANOUT_POINTER, n);
   // the install site: written skills come from the filter, the evicted ones are removed, a loop member never gets the bundled verified-fanout
   const inst = wsSource.slice(wsSource.indexOf('const generic = genericSkillsFor(loopRun);'));
   assert.match(inst, /generic\.write\.map\(\(\[name, body\]\) => writeSkill\(name, body\)\)/);

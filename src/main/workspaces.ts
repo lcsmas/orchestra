@@ -65,6 +65,7 @@ import { VERIFIED_FANOUT_FILES, VERIFIED_FANOUT_V2_REFERENCES } from '../shared/
 import { installVerifiedFanoutSkill, removeVerifiedFanoutSkill } from './verified-fanout-install.ts';
 import { installFanoutRoleFiles } from './verified-fanout-install.ts';
 import { isLoopRun } from '../shared/fanout-member.ts';
+import { FANOUT_POINTER } from '../shared/loop-member-skills.ts';
 import { FANOUT_REVIEWER_SKILL_TEMPLATE } from '../shared/fanout-reviewer-skill.ts';
 import { FANOUT_IMPLEMENTER_SKILL_TEMPLATE } from '../shared/fanout-implementer-skill.ts';
 import { FANOUT_LOOP_IMPLEMENTER_TEMPLATE, FANOUT_LOOP_REVIEWER_TEMPLATE } from '../shared/fanout-loop-roles.ts';
@@ -4854,7 +4855,7 @@ function getLiveSwitchesAllOff() {
 /** #724 — the generic capability skills a worktree gets: all of them, except for a member of a run the loop leads — it never gets one whose text teaches a raw `orchestra send` (the host refuses it); those are evicted. Content-driven, pinned by test. */
 export function genericSkillsFor(loopRun: boolean): { write: Array<[string, string]>; evict: string[] } {
   const all: Array<[string, string]> = [['orchestra-spawn', SPAWN_SKILL], ['orchestra-comms', COMMS_SKILL], ['orchestra-workspace-admin', WORKSPACE_ADMIN_SKILL], ['orchestra-rename', RENAME_SKILL], ['orchestra-status', STATUS_SKILL], [BROWSER_SKILL_NAME, BROWSER_SKILL]];
-  const teachesSend = (body: string): boolean => /orchestra send\b/.test(body);
+  const teachesSend = (body: string): boolean => FANOUT_POINTER.test(body); // #741: a raw `orchestra send`, verified-fanout or a ledger
   return loopRun ? { write: all.filter(([, b]) => !teachesSend(b)), evict: all.filter(([, b]) => teachesSend(b)).map(([n]) => n) } : { write: all, evict: [] };
 }
 
