@@ -160,6 +160,11 @@
     "MUTANTS"
    ]
   },
+  "scripts/subagent-model-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
+  },
   "scripts/mail-strangers-mutants.mjs": {
    "check": "own"
   },
