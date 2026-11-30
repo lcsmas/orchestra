@@ -78,7 +78,7 @@ function runTests(dir) {
 }
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'relaunch-mutants-'));
-const fresh = (id) => { const dir = path.join(work, id); copyTree(path.join(REPO, 'src', 'shared'), path.join(dir, 'src', 'shared')); return dir; };
+const fresh = (id) => { const dir = path.join(work, id); copyTree(path.join(REPO, 'src', 'shared'), path.join(dir, 'src', 'shared')); fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dir, 'node_modules'), 'dir'); return dir; }; // #723: the fanout plan schema imports zod
 
 let bad = 0;
 try {
