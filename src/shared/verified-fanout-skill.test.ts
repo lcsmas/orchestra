@@ -460,8 +460,8 @@ test('docs/evidence/470-v1-vs-v2.diff: its v2 side is this module\'s text and it
 test('wiring: workspaces.ts calls the guarded installer and hashes the text AND the bundled files into HOOKS_VERSION', () => {
   const check = (src: string): string[] => {
     const probs: string[] = [];
-    if (!/import \{ installVerifiedFanoutSkill \} from '\.\/verified-fanout-install\.ts';/.test(src)) probs.push('import missing');
-    if (!/\n\s+installVerifiedFanoutSkill\(skillsDir, /.test(src)) probs.push('installVerifiedFanoutSkill(skillsDir) call missing');
+    if (!/import \{ installVerifiedFanoutSkill(, removeVerifiedFanoutSkill)? \} from '\.\/verified-fanout-install\.ts';/.test(src)) probs.push('import missing');
+    if (!/[\s?:]installVerifiedFanoutSkill\(skillsDir, /.test(src)) probs.push('installVerifiedFanoutSkill(skillsDir) call missing');
     const v = src.slice(src.indexOf('const HOOKS_VERSION = createHash'), src.indexOf('.digest(', src.indexOf('const HOOKS_VERSION = createHash')));
     if (!/\n\s+VERIFIED_FANOUT_SKILL,\n/.test(v)) probs.push('VERIFIED_FANOUT_SKILL not hashed into HOOKS_VERSION (an edited text would never reinstall)');
     if (!/\n\s+JSON\.stringify\(VERIFIED_FANOUT_FILES\),\n/.test(v)) probs.push('VERIFIED_FANOUT_FILES not hashed into HOOKS_VERSION');
@@ -471,7 +471,7 @@ test('wiring: workspaces.ts calls the guarded installer and hashes the text AND 
   };
   assert.deepEqual(check(workspacesSrc), []);
   // must-FAIL: each deletion is seen
-  assert.ok(check(workspacesSrc.replace('      installVerifiedFanoutSkill(skillsDir, (e) => log.warn(`verified-fanout skill install skipped for ${worktreePath}`, e), fanoutSwitches),\n', '')).includes('installVerifiedFanoutSkill(skillsDir) call missing'));
+  assert.ok(check(workspacesSrc.replace('      loopRun ? removeVerifiedFanoutSkill(skillsDir) : installVerifiedFanoutSkill(skillsDir, (e) => log.warn(`verified-fanout skill install skipped for ${worktreePath}`, e), fanoutSwitches),\n', '')).includes('installVerifiedFanoutSkill(skillsDir) call missing'));
   assert.ok(check(workspacesSrc.replace('      VERIFIED_FANOUT_SKILL,\n', '')).some((p) => /VERIFIED_FANOUT_SKILL not hashed/.test(p)));
   assert.ok(check(workspacesSrc.replace('      JSON.stringify(VERIFIED_FANOUT_FILES),\n', '')).some((p) => /VERIFIED_FANOUT_FILES not hashed/.test(p)));
   assert.ok(check(workspacesSrc.replace('      JSON.stringify(VERIFIED_FANOUT_V2_REFERENCES),\n', '')).some((p) => /VERIFIED_FANOUT_V2_REFERENCES not hashed/.test(p)));

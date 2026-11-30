@@ -16,6 +16,8 @@ export interface ReviewHostDeps {
   verifyCaller?: (id: string, key: string) => 'ok' | 'superseded' | 'unregistered';
   /** I5 — the reviewer's role file, when one exists (#590). */
   reviewerSkillPath?: () => string | null;
+  /** #724 — is the run led by the loop (its coordinator is a no-agent workspace)? Absent = no. The reviewer's brief is worded for the loop then. */
+  isLoopRun?: (run: string) => boolean;
 }
 
 export type ReviewHostResult =
@@ -42,6 +44,7 @@ export async function dispatchReview(input: Record<string, unknown>, deps: Revie
     const file = stateFile(deps.home, run);
     const live = deps.isLive ?? deps.isWorkspace;
     const skillPath = deps.reviewerSkillPath?.() ?? undefined;
+    const loop = deps.isLoopRun?.(run) ?? false; // #724: the loop's wording for a reviewer of a loop run
     const now = deps.now();
     const st = readState(file);
     if (!st) return { ok: false, error: `no fanout state for run ${run}` };
@@ -63,7 +66,7 @@ export async function dispatchReview(input: Record<string, unknown>, deps: Revie
         const t = assertReviewable(cur, ticket);
         const a = decideReview(t, t.head!, now, live);
         if (a.action !== 'wake') throw new ReviewRefusal('review-race', `the reviewer of ${ticket} changed meanwhile (${a.action}): run \`fanout review\` again`);
-        const b = renderBriefOf(cur, ticket, { kind: 'wake', head: t.head!, base, reviewerSkillPath: skillPath });
+        const b = renderBriefOf(cur, ticket, { kind: 'wake', head: t.head!, base, reviewerSkillPath: skillPath, loop });
         text = b.text; hash = b.hash; prev = t.review;
         return recordWake(cur, ticket, { head: t.head!, base, text, now });
       });
@@ -85,7 +88,7 @@ export async function dispatchReview(input: Record<string, unknown>, deps: Revie
       const t = assertReviewable(cur, ticket);
       const a = decideReview(t, t.head!, now, live);
       if (a.action === 'noop' || a.action === 'wake') throw new ReviewRefusal('review-race', `the reviewer of ${ticket} changed meanwhile (${a.action}): run \`fanout review\` again`);
-      const b = renderBriefOf(cur, ticket, { kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath });
+      const b = renderBriefOf(cur, ticket, { kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop });
       task = b.text; hash = b.hash;
       return claimReviewer(cur, ticket, { kind: a.kind as 'spawn' | 'replace', name, head: t.head!, base, text: b.text, now });
     });

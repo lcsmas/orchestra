@@ -155,6 +155,11 @@
   "scripts/fanout-review-mutants.mjs": {
    "check": "own"
   },
+  "scripts/fanout-star-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
+  },
   "scripts/mail-strangers-mutants.mjs": {
    "check": "own"
   },

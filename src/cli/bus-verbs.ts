@@ -235,6 +235,12 @@ export interface BusVerbCtx {
   countCapabilityReject?: (runId?: string) => void;
   /** #589 (seatRecords=on) — the refusal text when `sender`'s completion filed in `runId` must wait: a recorded reviewer has not yet recorded the verdict of its head (null = nothing to refuse). Unwired = never refuses. */
   completionRefusal?: (sender: string, runId: string) => string | null;
+  /** #724 — the star topology of a fanout run: the refusal text when this caller is a MEMBER of a fanout run and `to` (canonical id, null = broadcast) is not its loop coordinator (null = allowed). Unwired = never refuses. */
+  memberSendRefusal?: (a: { kind: string; to: string | null }) => string | null;
+  /** #724 — end the command with a NAMED refusal (exit 2) instead of `fail`'s exit 1. Unwired = `fail`. */
+  refuse?: FailFn;
+  /** #724 — does this reader's inbox admit a message from `sender`? A member of a fanout run reads only its loop coordinator's orders. Unwired = everything. */
+  inboxAdmits?: (m: { sender: string }) => boolean;
 }
 
 /** The slice of src/main/bus.ts the verbs use (injected so a test can drive the
@@ -583,6 +589,8 @@ export function verbSend(ctx: BusVerbCtx, a: SendArgs): void {
   }
   if (!a.body.trim()) ctx.fail('orchestra send: the message body is empty');
   assertRunsOpen(ctx, 'send', ctx.id.runId, a.toRunId, a.to); // #437: a closed run is refused, not parked
+  const star = ctx.memberSendRefusal?.({ kind: a.kind!, to: a.to ?? null }); // #724: a fanout member writes to its loop and nobody else
+  if (star) (ctx.refuse ?? ctx.fail)(star);
   // #436 — route by the recipient's run (cross-run status/ask → ITS run; dispatch/gate/other refused) BEFORE any write.
   const wctx = filedWithCoordinator(a.to ? routeMail(ctx, 'send', a.kind!, a.to, a.toRunId) : ctx, a);
 
@@ -712,7 +720,9 @@ export function lotToOutput(
   id: BusIdentity,
   lot: BusLot,
   gates: readonly BusDecisionGate[] = [],
+  admits: (m: { sender: string }) => boolean = () => true,
 ): CheckOutput {
+  const messages = lot.messages.filter((m: BusMessage) => admits(m)); // #724: a fanout member's inbox holds the loop's orders only (the lot itself is acked whole)
   return {
     run: id.runId,
     reader: id.handle,
@@ -720,8 +730,8 @@ export function lotToOutput(
     replay: lot.replay,
     from: lot.delivery ? lot.delivery.from_seq : 0,
     to: lot.delivery ? lot.delivery.to_seq : 0,
-    count: lot.messages.length,
-    messages: lot.messages.map((m: BusMessage) => ({
+    count: messages.length,
+    messages: messages.map((m: BusMessage) => ({
       sequence: m.sequence,
       kind: m.kind,
       sender: m.sender,
@@ -803,12 +813,12 @@ export function verbCheck(ctx: BusVerbCtx, a: CheckArgs): void {
       // No lot was outstanding, so `check` just took a FRESH one. Acking it now
       // would ack messages the caller has not seen — the caller asked to close
       // the PREVIOUS lot, and there was none. Hand this one back unacked.
-      ctx.out(emit(ctx, a, lotToOutput(ctx.id, outstanding, gates)));
+      ctx.out(emit(ctx, a, lotToOutput(ctx.id, outstanding, gates, ctx.inboxAdmits)));
       return;
     }
   }
   const lot = ctx.bus.check(ctx.db, ctx.id.runId, ctx.id.handle, a.limit);
-  ctx.out(emit(ctx, a, lotToOutput(ctx.id, lot, gates)));
+  ctx.out(emit(ctx, a, lotToOutput(ctx.id, lot, gates, ctx.inboxAdmits)));
 }
 
 function emit(_ctx: BusVerbCtx, a: CheckArgs, o: CheckOutput): string {
@@ -869,6 +879,8 @@ export function verbAsk(
   if (!to?.trim()) ctx.fail('usage: orchestra ask --to <handle> <question...>');
   if (!question.trim()) ctx.fail('orchestra ask: the question is empty');
   assertRunsOpen(ctx, 'ask', ctx.id.runId, toRunId, to); // #437
+  const star = ctx.memberSendRefusal?.({ kind: 'question', to: to!.trim() }); // #724
+  if (star) (ctx.refuse ?? ctx.fail)(star);
   // #436 — an ask to a recipient in an UNRELATED run is filed in ITS run (the wake + re-wake-until-answered arm there).
   const wctx = routeMail(ctx, 'ask', 'question', to!.trim(), toRunId);
   const seq = ctx.bus.send(ctx.db, {
@@ -910,12 +922,18 @@ export function verbAsk(
  * and be rejected with a confusing message. The caller identity is the `--as`
  * handle (default $ORCHESTRA_WS_ID), the same recipient the dispatch addressed.
  */
-export function verbToken(ctx: BusVerbCtx): void {
+/** The caller's current capability token (rotated), or null when nothing was dispatched to it — what `orchestra token` prints and what `fanout nominate` / `fanout status done` present with their completion (#724). */
+export function retrieveToken(ctx: BusVerbCtx): string | null {
   let token = ctx.bus.rotateCapabilityForRecipient(ctx.db, ctx.id.runId, ctx.id.handle);
   // #435: a spawned child that spawned in turn owns a run of its own, but its capability sits in its coordinator's run (no explicit --run).
   if (token === null && ctx.memberRunId && ctx.ownRunId !== undefined && ctx.id.runId === ctx.ownRunId && ctx.memberRunId !== ctx.id.runId) {
     token = ctx.bus.rotateCapabilityForRecipient(ctx.db, ctx.memberRunId, ctx.id.handle);
   }
+  return token;
+}
+
+export function verbToken(ctx: BusVerbCtx): void {
+  const token = retrieveToken(ctx);
   if (token === null) {
     ctx.fail(
       `orchestra token: no active dispatch capability for ${ctx.id.handle} in run ${ctx.id.runId} ` +

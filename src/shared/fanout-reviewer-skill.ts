@@ -80,10 +80,8 @@ review no longer carries it) or the coordinator's ¤--decide <id>=<reason>¤. **
 
 Your brief names no ledger: your verdict goes through ¤fanout record¤ and your report in the ¤worker_done¤ to the coordinator it names. Where a message of the coordinator names a ledger, the rules below apply to it.
 
-- **Every report, verdict and blocking question lands as a LEDGER COMMENT**; the message channel
-  carries ONE thing: the ping "new comment on ledger". **The FINAL report's ping is
-  ¤orchestra send --type worker_done --cap "$(orchestra token)"¤, never ¤status¤**, in the SAME turn as the
-  final act: the host counts a dispatched task finished ONLY on its ¤worker_done¤ (#160); a status-only close leaves it unreleased.
+- **Your report is your record; the FINAL ping is ¤orchestra fanout status <ticket> done "<one line>"¤**, in the SAME turn as the final act: it sends your ¤worker_done¤ to the loop
+  (the host counts a dispatched task finished ONLY on its ¤worker_done¤, #160) and is refused until your verdict is recorded. The loop is your ONLY correspondent: any other bus message is refused (¤fanout-member-send¤).
 - **Fixed report format, ≤15 lines:** ¤STATE: <tip via ls-remote>¤ · each gate
   as ¤command → exact counts/RC¤ side by side · findings · NOT VERIFIED. Only the **delta since the last report**.
 - **One ping per event** — checkpoint, gate verdict, blocking question.

@@ -75,6 +75,8 @@ export interface FanoutDeps {
   exec?: CheckExec;
   /** #588 — the host's answer to `/identity` for THIS call (index.ts `settleHostIdentity`); undefined / null = the host was not asked or did not vouch. The caller proof of `fanout review` (src/shared/fanout-caller.ts). */
   identity?: IdentityResolution | null;
+  /** #724 — is the run led by the loop (its coordinator is a no-agent workspace, read off the store by index.ts)? Absent = no. `fanout nominate` refuses outside one; `fanout review --print` words the brief for the loop. */
+  isLoopRun?: (run: string) => boolean;
 }
 
 /** #554 — is this `fanout state init|set … --switch …`? Returns the run it acts on (for the host question), else null. */

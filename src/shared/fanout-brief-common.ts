@@ -20,7 +20,7 @@ export function renderRunChoices(state: FanoutState, forTicket?: string): string
   const cs = state.choices ?? [];
   if (!cs.length) return '';
   const lines = cs.map((c) => `${c.n}. [${c.ticket}${c.ticket === forTicket ? ' — this ticket' : ''}] ${c.question} → TAKEN: ${c.answer}\n   Choice ${c.n} narrows: ${c.narrows !== undefined ? `« ${c.narrows} »` : 'none declared'}`);
-  const head = 'Choices of the run (the implementers took the reversible option; the rule is fixed, no coordinator rules on it afterwards). Read them side by side: two choices of different tickets that do not fit each other, or a choice that cuts a sentence of a ticket, are yours to raise.';
+  const head = 'Choices of the run (the implementers took the reversible option; the rule is fixed, nobody rules on it afterwards). Read them side by side: two choices of different tickets that do not fit each other, or a choice that cuts a sentence of a ticket, are yours to raise.';
   if (forTicket === undefined) return `${head}\n${lines.join('\n')}`;
   return `${head}\n${lines.join('\n')}\nA finding whose subject is one of THIS ticket's choices does not block the merge: record it with \`--on-choice <finding>=<n>\` — EXCEPT a finding whose \`specSentence\` is the sentence the choice narrows, or, for a choice with "narrows: none declared", a \`specSentence\` that quotes an acceptance criterion: that exemption does not apply and the finding keeps its severity. A finding that the code does NOT do what the choice says is a normal finding.`;
 }

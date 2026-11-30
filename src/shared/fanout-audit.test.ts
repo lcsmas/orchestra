@@ -99,6 +99,7 @@ for (const name of names) {
     assert.equal(s.orders.byType.fix ?? 0, sent(/^FIX /));
     assert.equal((s.orders.byType.connect ?? 0) + (s.wakes.byRole.implementer ?? 0), w['connect-ask'] ?? 0);
     assert.equal(s.orders.byType.point ?? 0, w['point-order'] ?? 0);
+    assert.equal(s.orders.byType.nominate ?? 0, w['nominate-order'] ?? 0); // #724: the loop's order to nominate
     assert.equal(s.orders.byType.corrections ?? 0, w['corrections-batch'] ?? 0);
     assert.equal(s.orders.byType.ci ?? 0, w['ci-told'] ?? 0);
     assert.equal(s.wakes.byRole.reviewer ?? 0, w['review-reminder'] ?? 0);

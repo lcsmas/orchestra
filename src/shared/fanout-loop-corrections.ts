@@ -71,7 +71,7 @@ export function renderBatch(state: FanoutState, ticket: string, c: { r: ReviewEn
     `Fix ALL ${c.fix.length} in ONE push to ${t.branch ?? 'your branch'}, then stop; your reviewer reads the fix. Do not message anyone and do not record a verdict.`,
     ...lines,
     ...(renderRunChoices(state) ? ['', '## Choices of the run', renderRunChoices(state)] : []),
-    ...(c.fix.some((id) => t.findings[id].kind === 'process') ? ['For a "process" finding: edit the PR body, then push a commit (`git commit --allow-empty` if nothing else changes) and send ONE `orchestra send --type status` saying it is done — a finding is only closed on a later head than the one it was raised on.'] : []),
+    ...(c.fix.some((id) => t.findings[id].kind === 'process') ? [`For a "process" finding: edit the PR body, then push a commit (\`git commit --allow-empty\` if nothing else changes) and run ONE \`orchestra fanout status ${ticket} fixed "<new head sha>"\` saying it is done — a finding is only closed on a later head than the one it was raised on.`] : []),
   ].join('\n');
 }
 

@@ -102,7 +102,9 @@ const RULES: ReadonlyArray<readonly [string, string, string?]> = [
   ["1. Work only in your own worktree, on your own", 'I', 'n'],
   ["The self-gate before you report and the final", 'I', 'n'],
   ["Churn burns a fleet's tokens and wall-clock.", 'C', 'r'],
-  ["Every report, verdict and blocking question ", 'RI'],
+  ["Every report, verdict and blocking question ", 'RI', 'o'], // #724: the role files say it with the fanout verbs (the two entries below); the OFF coordinator text keeps master's line
+  ["Your report is your nomination: orchestra fanou", 'I', 'n'],
+  ["Your report is your record; the FINAL ping is o", 'R', 'n'],
   ["Fixed report format, ≤15 lines: STATE: <tip ", 'RI'],
   ["One ping per event — checkpoint, gate verdic", 'RI'],
   ["Gate rhythm:", 'CI'],
@@ -414,8 +416,8 @@ test('#590 installer wiring: the role templates are in the HOOKS_VERSION hash (a
   const w = readFileSync(new URL('../main/workspaces.ts', import.meta.url), 'utf8');
   const hash = w.slice(w.indexOf('const HOOKS_VERSION'), w.indexOf('.digest('));
   assert.ok(hash.length > 500, 'the hash source was found');
-  assert.match(w, /installFanoutRoleFiles\(worktreePath, \(e\) => log\.warn\([^)]*\), fanoutSwitches\)/, 'installOrchestraHooks installs the role files for the run\'s switches');
-  for (const name of ['FANOUT_REVIEWER_SKILL_TEMPLATE', 'FANOUT_IMPLEMENTER_SKILL_TEMPLATE']) {
+  assert.match(w, /installFanoutRoleFiles\(worktreePath, \(e\) => log\.warn\([^)]*\), fanoutSwitches(, loopRun)?\)/, 'installOrchestraHooks installs the role files for the run\'s switches');
+  for (const name of ['FANOUT_REVIEWER_SKILL_TEMPLATE', 'FANOUT_IMPLEMENTER_SKILL_TEMPLATE', 'FANOUT_LOOP_IMPLEMENTER_TEMPLATE', 'FANOUT_LOOP_REVIEWER_TEMPLATE']) {
     assert.ok(hash.includes(name), `${name} is hashed`);
     assert.ok(!hash.replaceAll(name, 'X').includes(name), 'the mutated hash source (name removed) fails the same check');
   }

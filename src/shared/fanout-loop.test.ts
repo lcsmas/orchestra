@@ -13,7 +13,7 @@ import { applyPlan } from './fanout-plan.ts';
 import { startRun } from './fanout-start.ts';
 import { applyTicketPatch, CHOICES_MAX, newState, parkTicket, pauseRun, recordChoice, resumeRun, sha256Hex, TICKET_STATUSES } from './fanout-state.ts';
 import { buildReport, renderReport } from './fanout-report.ts';
-import { LOOP_BRIEF, renderImplementerBrief } from './fanout-implementer-brief.ts';
+import { IMPLEMENTER_RULES, IMPLEMENTER_RULES_LOOP, LOOP_BRIEF, renderImplementerBrief } from './fanout-implementer-brief.ts';
 import { eventsFile, readEvents } from './fanout-loop-events.ts';
 
 const dir = path.join(path.dirname(new URL(import.meta.url).pathname), 'fanout-loop-scenarios');
@@ -574,7 +574,8 @@ test('MINOR-3: the loop section of the implementer brief — present for a loop-
   assert.equal(sha256Hex(renderImplementerBrief({ state: st, ticket: 'T3' })), '3172fcf54ff9e9a96f1cc9875eb9f3a0856218e665288ce34889226b8509ec9a', 'no loop ⇒ the brief is what it was before #605 (re-pinned #682: the dummy plan\'s interface line now carries kind + shape — the only change)');
   assert.equal(sha256Hex(renderImplementerBrief({ state: st, ticket: 'T1' })), '6db5e0fbea164656044cb58fde0d88e42782377868b18185e31807419aabd15a');
   assert.equal(renderImplementerBrief({ state: st, ticket: 'T3', loop: false }), renderImplementerBrief({ state: st, ticket: 'T3' }));
-  assert.equal(renderImplementerBrief({ state: st, ticket: 'T3', loop: true }), `${renderImplementerBrief({ state: st, ticket: 'T3' })}\n\n${LOOP_BRIEF}`);
+  // #724: a loop-led brief says "led by the loop" (no coordinator) and points at the loop's role file, then carries the loop section
+  assert.equal(renderImplementerBrief({ state: st, ticket: 'T3', loop: true }), `${renderImplementerBrief({ state: st, ticket: 'T3' }).replace(' (your coordinator: rts7).', ', led by the loop.').replace(IMPLEMENTER_RULES, IMPLEMENTER_RULES_LOOP)}\n\n${LOOP_BRIEF}`);
   assert.ok(planned.loopPlan, 'a loop-planned run carries #604\'s marker');
   assert.ok(renderImplementerBrief({ state: planned, ticket: 'T3' }).endsWith(LOOP_BRIEF), 'the #604 marker (state.loopPlan) turns the loop section on by itself');
 });
@@ -946,7 +947,7 @@ test('#628: the order text says merge commit, push, report — never rebase, nev
   assert.match(t, /^SYNC main\n/);
   assert.match(t, /MERGE COMMIT/);
   assert.match(t, /never rebase, never squash/);
-  assert.match(t, /send a status with the new head sha/);
+  assert.match(t, /orchestra fanout status T2 synced/);
 });
 test('#628: 2 orders and the head never moved → the implementer is replaced by a fresh one on the same branch (not counted as a death, nothing parked), the order is sent again, the run merges', async () => {
   const r = await go('merge-conflict-replace', { ...syncOpts, maxReplacements: 0, idleRule: false }); // a replacement on purpose is no death: the cap of deaths (0 here) never parks it
@@ -1256,7 +1257,7 @@ test('#715: the order text says merge commit, push, report — and not `fanout s
   assert.match(t, /^SYNC main\n/);
   assert.match(t, /upstream T1 merged at bbbbbbbbbbbb but this ticket was built and gated on aaaaaaaaaaaa/);
   assert.match(t, /MERGE COMMIT/);
-  assert.match(t, /send a status with the new head sha/);
+  assert.match(t, /orchestra fanout status T2 synced/);
   assert.match(t, /Do not run `fanout state set`/);
   assert.ok(!/re-gate, then/.test(t), 'the contradictory tail of the refusal detail is not repeated');
 });

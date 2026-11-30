@@ -110,7 +110,7 @@ export function acceptorBrief(o: { run: string; ticket: string; spec: string; re
       : `Write tests that fail without the feature and pass with it, derived from the spec's sentences, as self-contained files (they import the production code by path; no helper, config or fixture outside the files you freeze). Commit them in your worktree.`,
     ...(h ? harnessBriefLines(h, o.target) : []),
     `Then freeze them: \`orchestra fanout acceptance freeze ${o.ticket} --run ${o.run} --files <p1,p2,…> --run-cmd "<runner> <the same paths>"\` — a DIRECT runner call (e.g. \`node --test tests/x.test.ts\`; \`orchestra fanout acceptance --help\` lists the runners). It publishes the files to branch ${acceptanceBranch(o.run)}${o.repo ? ` of ${o.repo}` : ''} and tells the ticket's implementer and verifier the path + command.`,
-    `Finish with ONE \`orchestra send --type worker_done\` to your parent. You may freeze only ticket ${o.ticket}.`,
+    `Finish with ONE \`orchestra fanout status ${o.ticket} done --run ${o.run} "<one line>"\` (it closes your task). The loop or your coordinator is your only correspondent: no other bus message. You may freeze only ticket ${o.ticket}.`,
   ].join('\n');
 }
 

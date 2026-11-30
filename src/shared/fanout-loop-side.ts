@@ -33,6 +33,8 @@ export interface LoopSide {
   journalFailed?: { count: number; reported?: number; last: string; at: string };
   /** #676 — open point id → the orders sent for it: `head` the `about` ticket had, `n` orders for that head, `at` the last, `total` over every head (the fixed rule decides at the cap). */
   pointOrders: Record<string, { head: string; n: number; at: string; total: number }>;
+  /** #724 — ticket → its implementer's `fanout nominate` (the head it nominated, the interface versions that head builds on, when, by whom). A signal the loop reads at `nominations`, whether or not the ping reached it; absent = never nominated. */
+  nominated?: Record<string, { head: string; follows: Record<string, number>; at: string; by: string }>;
 }
 /** `FanoutState` + the sidecar.  */
 export type LoopState = FanoutState & { loop: LoopSide };

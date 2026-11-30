@@ -223,7 +223,7 @@ export function renderPointOrder(state: FanoutState, p: OpenPoint, n: number): s
   return [
     `OPEN POINT ${p.id} — ${p.from} left a point about your ticket ${p.about}${n > 1 ? ` (order ${n}: your head has not moved since)` : ''}:`,
     p.text,
-    `Address it in code on your branch, push, then send a status. Your reviewer reads the new head and approves with the point listed as addressed; ${p.from} and ${p.about} stay blocked until then. If the point is wrong, say so in a status — the loop's fixed rule (the reversible option) closes it after two orders.`,
+    `Address it in code on your branch, push, then run \`orchestra fanout status ${p.about} pushed "<new head sha>"\`. Your reviewer reads the new head and approves with the point listed as addressed; ${p.from} and ${p.about} stay blocked until then. If the point is wrong, say so with \`orchestra fanout status ${p.about} blocked "<why>"\` — the loop's fixed rule (the reversible option) closes it after two orders.`,
   ].join('\n');
 }
 /** The closing report's lines: every point, how it settled. */

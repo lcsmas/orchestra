@@ -66,7 +66,7 @@ test('A4 record event: findings with severity/action, the rule-3 downgrade, the 
 });
 
 // ── B. the enumeration ───────────────────────────────────────────────────────────────────────────────────────────
-const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts'];
+const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
 const sourceOf = (f: string): ts.SourceFile => ts.createSourceFile(f, fs.readFileSync(path.join(here, f), 'utf8'), ts.ScriptTarget.Latest, true);
 const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', settledPointEvents: 'point-settle', owedAgent: 'wake|replace' };
 const kindsOfExpr = (e: ts.Expression): string[] | null => {
@@ -197,6 +197,7 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop.ts#stepStart:fleet.start': 1,
   'fanout-loop.ts#stepMail:fleet.send': 1,
   'fanout-loop.ts#stepNominations:fleet.send': 1,
+  'fanout-loop.ts#stepNominateOrders:fleet.wake': 1, // #724: the NOMINATE order (journaled as an `order` event by the same closure)
   'fanout-loop.ts#stepReview:fleet.wake': 1,
   'fanout-loop.ts#stepReview:fleet.replaceReviewer': 1,
   'fanout-loop.ts#stepReview:fleet.spawnReviewer': 1,

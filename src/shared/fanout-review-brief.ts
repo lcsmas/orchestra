@@ -12,6 +12,8 @@ export interface BriefFollow { id: string; current: number; followed: number | n
 export interface BriefInput {
   run: string;
   coordinator: string;
+  /** #724 — the run is led by the LOOP: the brief's wording has no coordinator, no ledger, no verified-fanout (briefInputOf: `state.loopPlan`, or the caller's word for a hand-planned loop run). Absent = the wording of a run led by a coordinator agent. */
+  loop?: boolean;
   ticket: string;
   kind: BriefKind;
   /** The ticket's spec text (captured), else its spec reference, else null. */
@@ -60,6 +62,12 @@ export const REVIEWER_RULES = [
   'Your rules — what you report, how you grade (BLOCKING / MAJOR / MINOR), the merge rule you work under, how you RECORD your verdict — are in your role file, named below: read it first. Do NOT load the verified-fanout skill: it is the coordinator\'s.',
 ].join('\n');
 
+/** #724 — the same pointer for a reviewer of a run the LOOP leads. */
+export const REVIEWER_RULES_LOOP = [
+  'You are the reviewer of ONE merge candidate. You read; you do not edit, commit, push or merge.',
+  'Your rules — what you report, how you grade (BLOCKING / MAJOR / MINOR), the merge rule you work under, how you RECORD your verdict — are in your role file, named below: read it first.',
+].join('\n');
+
 /** The merge rule the reviewer works under, per `minorPolicy` — the SAME wording as the verified-fanout skill's per-policy variants (verified-fanout-skill.ts, §4); rendered from the policy, never a constant. */
 export const MERGE_RULES: Readonly<Record<Switches['minorPolicy'], string>> = {
   spec: 'Merge rule you work under: a review round with 0 BLOCKING, 0 MAJOR and no unsettled spec-sentence MINOR merges on its current gate; every other MINOR is `noted` — no follow-up PR.',
@@ -77,8 +85,8 @@ export const SWITCH_SENTENCES: Readonly<Record<string, string>> = {
   'preNominationChecks=on': 'preNominationChecks=on: the candidate carries a passing `orchestra fanout check` record for its tree; do not repeat what it covers, attack what it cannot.',
 };
 
-export const switchSentencesOf = (sw: Switches): string[] =>
-  SWITCH_NAMES.map((n) => SWITCH_SENTENCES[`${n}=${sw[n]}`]).filter((x): x is string => !!x);
+export const switchSentencesOf = (sw: Switches, loop = false): string[] =>
+  SWITCH_NAMES.map((n) => SWITCH_SENTENCES[`${n}=${sw[n]}`]).filter((x): x is string => !!x).map((x) => (loop ? x.replace('an amend is a coordinator decision', 'an amend is a decision of the run\'s owner') : x));
 
 const briefShort = (s: string | null): string => (s ? s.slice(0, 12) : 'unknown');
 const briefIndent = (s: string): string => s.trimEnd().split('\n').map((l) => `  ${l}`).join('\n'); // the ticket text only; interfaces / decisions use the shared renderers
@@ -98,7 +106,7 @@ export function renderReviewerBrief(i: BriefInput): string {
     `base: ${i.base ?? 'unknown (merge-base not computed)'}${i.builtOn.length ? ' (the head this ticket was built on)' : ''}`,
     ...i.builtOn.map((b) => `built on: ${b.id}@${b.sha} (read only what is ABOVE it: its diff is the upstream's)`),
     ...(i.kind === 'wake' && i.prevHead ? [`previous head: ${i.prevHead}`] : []),
-    `coordinator: ${i.coordinator} (report to it)`, '');
+    i.loop ? `loop: ${i.coordinator} (your only correspondent)` : `coordinator: ${i.coordinator} (report to it)`, '');
   out.push('## Ticket text', i.ticketText ? briefIndent(i.ticketText) : i.ticketRef ? `(no text captured; spec reference: ${i.ticketRef})` : '(no spec recorded for this ticket)', '');
   const criteria = i.criteria ?? [];
   if (criteria.length) out.push('## Acceptance criteria', ...criteria.map((c, k) => `${k + 1}. ${c}`), '', `Your verdict MUST answer each one: \`"criteria":{${criteria.map((_, k) => `"${k + 1}":"met|unmet"`).join(',')}}\` in your record. \`unmet\` = the head does not do it, for the input you traced: it becomes a BLOCKING finding. A criterion a recorded choice narrows is judged against the TICKET's sentence, not the choice.`, '');
@@ -112,7 +120,7 @@ export function renderReviewerBrief(i: BriefInput): string {
   for (const f of i.follows) out.push(f.followed === null ? `- ${f.id}: this ticket records no followed version (current v${f.current})` : f.followed === f.current ? `- ${f.id}: followed v${f.followed} = current` : `- ${f.id}: this ticket follows v${f.followed} but the current is v${f.current}: STALE`);
   out.push('', '## Run decisions', i.decisionsText, ...(i.choicesText ? ['', '## Choices of the run', i.choicesText] : []), '');
   out.push('## Switches in force', i.switchesLine);
-  const sentences = switchSentencesOf(i.switches);
+  const sentences = switchSentencesOf(i.switches, i.loop);
   for (const s of sentences) out.push(`- ${s}`);
   out.push('');
   if (i.kind !== 'spawn') {
@@ -122,16 +130,16 @@ export function renderReviewerBrief(i: BriefInput): string {
     out.push('');
   }
   if (i.pointsText) out.push(i.pointsText, '');
-  out.push('## Rules', REVIEWER_RULES, MERGE_RULES[i.switches.minorPolicy], OPEN_POINT_LINE, '');
+  out.push('## Rules', i.loop ? REVIEWER_RULES_LOOP : REVIEWER_RULES, MERGE_RULES[i.switches.minorPolicy], OPEN_POINT_LINE, '');
   if (i.reviewerSkillPath) out.push(`Your role file: ${i.reviewerSkillPath}`, '');
   out.push('## How to end',
-    `Record your verdict and EVERY finding with ONE command — gate and deliver read nothing else (a verdict written in prose or typed by the coordinator is not read):`,
+    `Record your verdict and EVERY finding with ONE command — gate and deliver read nothing else (a verdict written in prose or typed by anyone else is not read):`,
     `  orchestra fanout record ${i.ticket} --run ${i.run} --head ${i.head} --verdict approve|changes-requested --json <file|->`,
     `  json = {"findings":{"<id>":{"severity":"BLOCKING|MAJOR|MINOR","evidence":"measured|argued","text":"<the finding>","action":"fix|later","specSentence"?:"<verbatim spec text>","kind"?:"code|process","report"?:{…},"demonstration"?:{…}}},"fixed":["<id of an open finding you raised on an earlier head and have now read FIXED on this head>"]${criteria.length ? ',"criteria":{"1":"met|unmet",…}' : ''}${contractIds.length ? ',"contracts":{"<id>":"met|unmet",…},"contractEvidence"?:{"<id>":"<file:line>"}' : ''}${kept.length ? ',"ownerCriteria":{"<owner>#<n>":"met|unmet",…}' : ''}${narrowing.length ? ',"choices":{"<n>":"met|<finding id>",…}' : ''}}`,
     'Every finding says what it asks for: `"action":"fix"` = the ticket goes back to its implementer (any severity, a MINOR too — it blocks your approve), `"action":"later"` = a follow-up; a finding with no action is refused.',
     'Counts are derived from the findings you list; approve is refused while a BLOCKING / MAJOR finding is open, changes-requested needs one. A finding you do not list does not exist for the merge.',
-    `Then end with: orchestra send --type worker_done --to ${i.coordinator} --cap "$(orchestra token)" "<one line>" — it is refused until your verdict for ${briefShort(i.head)} is recorded.`,
-    'Review this head only; if the ticket moves, the coordinator wakes you with the delta.');
+    `Then end with: orchestra fanout status ${i.ticket} done --run ${i.run} "<one line>" (it sends your worker_done to ${i.loop ? 'the loop' : i.coordinator}) — it is refused until your verdict for ${briefShort(i.head)} is recorded. The loop is your only correspondent: no raw bus message (refused in a fanout run: [fanout-member-send]).`,
+    `Review this head only; if the ticket moves, ${i.loop ? 'the loop' : 'the coordinator'} wakes you with the delta.`);
   return `${out.join('\n')}\n`;
 }
 

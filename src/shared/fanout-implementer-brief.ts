@@ -13,13 +13,20 @@ export const IMPLEMENTER_RULES = [
   `Your role file: ${FANOUT_IMPLEMENTER_SKILL_PATH}`,
 ].join('\n');
 
+/** #724 — the same pointer for a member of a run the LOOP leads: no coordinator agent, no verified-fanout skill, a loop role file instead. */
+export const IMPLEMENTER_RULES_LOOP = [
+  'Your rules — your own worktree and branch, the frozen interface names, the self-gate before you nominate, the nomination with the interface versions you built on — are in your role file: read it first.',
+  `Your role file: ${FANOUT_IMPLEMENTER_SKILL_PATH}`,
+].join('\n');
+
 /** #605 — the agent-side half of decisions 3, 4 and 5, appended ONLY when the Boucle leads the run (`input.loop`, else `state.loopPlan` once #604 freezes it): absent ⇒ the brief is byte-identical to before (pinned by test). */
 export const LOOP_BRIEF = [
   '## The loop leads this run (this overrides anything else you were told)',
   '- Start NOW on the frozen interface names above and write code at once: never wait for an upstream to merge. Merges in this run are MERGE COMMITS.',
   '- A question that would wait for a person gets a fixed answer from the loop: take the reversible option unless the spec imposes the action; an irreversible need is code or a script in the PR that you never run, recorded with `orchestra fanout choice <your ticket> --question "<the question>" --taken "irreversible: <what>"`. Record every other choice the same way with `--taken "<the option you took>"` BEFORE you push (every reviewer of the run is shown it). When the option cuts a sentence of your ticket, quote that sentence verbatim with `--narrows "<the sentence>"`: it is shown to your reviewer, who judges the sentence, not your choice (the choice itself blocks nothing and nobody orders you to redo it). Continue. No ticket is ever set aside for caution: do not stop to ask.',
-  '- When the loop sends `CONNECT <upstream> <head>`: merge that exact head into your branch with a MERGE COMMIT (`git merge --no-ff <head>`; never rebase, never squash), rebuild on its real names, push, then send a `status`.',
-  '- After you push a candidate, send a `status`: the loop reads git for the head, not your words.',
+  '- The loop is your ONLY correspondent: you talk to it with `orchestra fanout …` verbs (`nominate`, `status`, `choice`, `open-point`) and never with a raw bus message (refused in a fanout run: [fanout-member-send]). You receive only its addressed orders.',
+  '- When your candidate is pushed and self-gated, run `orchestra fanout nominate <your ticket>` AT ONCE: nomination does NOT wait for a CONNECT — merge the CONNECT later, when the loop sends it. The loop reads git for the head, not your words.',
+  '- When the loop sends `CONNECT <upstream> <head>`: merge that exact head into your branch with a MERGE COMMIT (`git merge --no-ff <head>`; never rebase, never squash), rebuild on its real names, push, then run `orchestra fanout status <your ticket> connected "<new head sha>"`.',
   `- ${OPEN_POINT_LINE}`,
 ].join('\n');
 
@@ -42,8 +49,9 @@ export function renderImplementerBrief(input: ImplementerBriefInput): string {
   const t = state.tickets[ticket];
   if (!t) throw new Error(`renderImplementerBrief: ticket ${ticket} is not in the state`);
   const own = t.iface;
+  const loop = input.loop ?? !!(state as { loopPlan?: unknown }).loopPlan; // #724: the loop's wording has no coordinator, no ledger, no verified-fanout
   const lines: string[] = [
-    `You are the implementer of ticket ${ticket} in run ${state.run} (your coordinator: ${state.run}).`,
+    loop ? `You are the implementer of ticket ${ticket} in run ${state.run}, led by the loop.` : `You are the implementer of ticket ${ticket} in run ${state.run} (your coordinator: ${state.run}).`,
     '',
     `## Ticket ${ticket}`,
     t.spec ? `Spec: ${t.spec}` : 'Spec: none registered.',
@@ -52,9 +60,9 @@ export function renderImplementerBrief(input: ImplementerBriefInput): string {
     '',
     '## Branch',
     ...(input.continueFrom
-      ? [`Continue the work of the agent that died: you are ON its branch ${input.continueFrom.branch}${input.continueFrom.head ? ` (last recorded head ${input.continueFrom.head.slice(0, 12)})` : ''}, same name, same PR. Read \`git log\` first; if the branch holds none of that work (it was deleted and recreated), say so to your coordinator before redoing it.`]
+      ? [`Continue the work of the agent that died: you are ON its branch ${input.continueFrom.branch}${input.continueFrom.head ? ` (last recorded head ${input.continueFrom.head.slice(0, 12)})` : ''}, same name, same PR. Read \`git log\` first; if the branch holds none of that work (it was deleted and recreated), say so with \`orchestra fanout status ${ticket} blocked\` before redoing it.`]
       : input.crossRepo ? [`Branch base: your worktree is cut from ${input.crossRepo.defaultBranch ?? 'the default branch'} of THIS repository, not from the run's target.`] : [`Branch base: origin/${state.target}${state.repo ? ` of ${state.repo}` : ''}.`]),
-    ...(input.crossRepo ? [`Run target: branch ${state.target} of ${input.crossRepo.targetRepo} — another repository than your worktree's; no branch of that name exists here, and your work lands there through your coordinator.`] : []),
+    ...(input.crossRepo ? [`Run target: branch ${state.target} of ${input.crossRepo.targetRepo} — another repository than your worktree's; no branch of that name exists here, and your work lands there through the loop.`] : []),
     ...(input.crossRepo && input.ticketBranch ? renderTicketBranchSection({ branch: input.ticketBranch, targetRepo: input.crossRepo.targetRepo, target: state.target }) : []),
     '',
     '## Interfaces',
@@ -70,8 +78,8 @@ export function renderImplementerBrief(input: ImplementerBriefInput): string {
     renderSwitchesLine(state),
     '',
     '## Rules',
-    IMPLEMENTER_RULES,
-    ...((input.loop ?? !!(state as { loopPlan?: unknown }).loopPlan) ? ['', LOOP_BRIEF] : []),
+    loop ? IMPLEMENTER_RULES_LOOP : IMPLEMENTER_RULES,
+    ...(loop ? ['', LOOP_BRIEF] : []),
   ];
   return lines.join('\n');
 }
