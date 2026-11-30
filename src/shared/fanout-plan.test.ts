@@ -3,7 +3,7 @@
 import { renderContracts } from './fanout-contracts.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAN_REASON_CODES, PlanError, applyPlan, checkPlan, interfaceEntries, isWhere, interfaceNames, isExactName, normaliseEmitter, normaliseWhere, parsePlan, repoPathsIn, resolveDependencyPair, planHash, validatePlan, type Plan, type PlanContract, type PlanReason, type PlanReasonCode } from './fanout-plan.ts';
+import { PLAN_REASON_CODES, PlanError, applyPlan, canonicalKind, checkPlan, interfaceEntries, isWhere, interfaceNames, isExactName, normaliseEmitter, normaliseWhere, parsePlan, repoPathsIn, resolveDependencyPair, planHash, validatePlan, type Plan, type PlanContract, type PlanReason, type PlanReasonCode } from './fanout-plan.ts';
 import { planAgentName, renderPlanBrief } from './fanout-plan-brief.ts';
 import { roleOfName } from './fleet-roles.ts';
 import { SeatRefusal, addDecision, newState, parseState, planMissing, readyTickets, setSwitches, type FanoutState } from './fanout-state.ts';
@@ -628,4 +628,69 @@ test('#720 validatePlan: an event contract whose emitter reads `new <word> <path
   assert.deepEqual(ok.plan!.contracts![0].trigger.emitters, ['new src/orders/shipped.emitter.ts', 'src/orders/order.ts:40']);
   assert.deepEqual(ok.normalised.map((x) => [x.from, x.to]), [['new emitter src/orders/shipped.emitter.ts', 'new src/orders/shipped.emitter.ts']]);
   for (const bad of [['the order service'], ['new bus src/a.ts and src/b.ts']]) assert.deepEqual(codes(validatePlan(mk(...bad), ids)), ['plan-contract-no-emitters'], bad.join());
+});
+
+// ── #720 (coordinator's second ask): the other refusals whose intent is unambiguous ───────────────────────────────
+test('#720 ticket ids in another case are the run\'s ticket (tickets, dependsOn, interface keys, contract owner / consumers) — logged; an unknown id stays refused', () => {
+  const p = good(); p.noSharedBehaviour = undefined;
+  p.tickets = p.tickets.map((t) => ({ ...t, id: t.id.toLowerCase(), dependsOn: t.dependsOn.map((d) => d.toLowerCase()) }));
+  p.interfaces = { a: p.interfaces.A };
+  p.contracts = [{ id: 'c1', owner: 'a', must: 'every path sets the status through the service', consumers: ['b'], trigger: { kind: 'state', name: 'orders.status' } }];
+  const r = validatePlan(p, ids);
+  assert.equal(r.ok, true, JSON.stringify(r.reasons));
+  assert.deepEqual(r.plan!.tickets.map((t) => t.id), ['A', 'B', 'C']);
+  assert.deepEqual(r.plan!.tickets[1].dependsOn, ['A']);
+  assert.deepEqual(Object.keys(r.plan!.interfaces), ['A']);
+  assert.deepEqual([r.plan!.contracts![0].owner, r.plan!.contracts![0].consumers], ['A', ['B']]);
+  assert.ok(['tickets[0].id', 'tickets[1].dependsOn[0]', 'interfaces.a', 'contracts[0].owner', 'contracts[0].consumers[0]'].every((f) => r.normalised.some((n) => n.field === f)));
+  const unknown = good(); unknown.tickets[2].id = 'zz';
+  assert.deepEqual(codes(validatePlan(unknown, ids)), ['plan-ticket-missing', 'plan-ticket-unknown']);
+  assert.deepEqual(validatePlan(JSON.stringify(good()), ids).normalised, []);
+});
+
+test('#720 a ticket id that matches TWO of the run\'s ids by case is not guessed; an exact match is never rewritten', () => {
+  const two = ['Ab', 'aB'];
+  const p = good(); p.tickets = [{ ...good().tickets[0], id: 'AB' }, { ...good().tickets[0], id: 'Ab' }]; p.interfaces = {}; p.noSharedBehaviour = undefined;
+  const r = validatePlan(p, two);
+  assert.equal(r.normalised.some((n) => n.from === 'AB'), false);
+  assert.ok(codes(r).includes('plan-ticket-unknown'));
+  assert.equal(r.normalised.some((n) => n.from === 'Ab'), false);
+});
+
+test('#720 canonicalKind: a plural or a known alias names a kind; a kind, a case variant and a stranger are left alone', () => {
+  for (const [w, k] of [['columns', 'column'], ['Events', 'event'], ['method', 'function'], ['methods', 'function'], ['endpoint', 'route'], ['attribute', 'field'], ['property', 'field']] as const) assert.equal(canonicalKind(w), k, w);
+  for (const w of ['column', 'Column', 'widget', 'table', 'class']) assert.equal(canonicalKind(w), null, w);
+});
+
+test('#720 validatePlan: `kind: columns` / `kind: method` is read as column / function, recorded, logged; `kind: widget` is still refused', () => {
+  const p = good(); p.interfaces.A = [E('orders.status', 'columns'), E('OrderCreated', 'method', '() => void'), E('x.y', 'Endpoint', 'string', 'src/x.ts')].join('\n');
+  const r = validatePlan(p, ids);
+  assert.equal(r.ok, true, JSON.stringify(r.reasons));
+  assert.deepEqual(interfaceEntries(r.plan!.interfaces.A).map((e) => e.kind), ['column', 'function', 'route']);
+  assert.deepEqual(r.normalised.map((n) => [n.field, n.from, n.to]), [['interfaces.A `orders.status` kind', 'columns', 'column'], ['interfaces.A `OrderCreated` kind', 'method', 'function'], ['interfaces.A `x.y` kind', 'Endpoint', 'route']]);
+  const bad = good(); bad.interfaces.A = E('orders.status', 'widget');
+  assert.deepEqual(codes(validatePlan(bad, ids)), ['plan-interface-no-kind']);
+  assert.deepEqual(validatePlan(good(), ids).normalised, []);
+});
+
+test('#720 normaliseEmitter: `path#L42` → `path:42`, `path#L10-L20` → `path:10-20` (an anchor with no line stays refused)', () => {
+  assert.equal(normaliseEmitter('src/orders/order.ts#L42'), 'src/orders/order.ts:42');
+  assert.equal(normaliseEmitter('src/orders/order.ts#L10-L20'), 'src/orders/order.ts:10-20');
+  assert.equal(normaliseEmitter('src/orders/order.ts#section'), 'src/orders/order.ts#section');
+  const mk = (...emitters: string[]): Plan => { const p = good(); p.noSharedBehaviour = undefined; p.contracts = [{ id: 'c1', owner: 'A', must: 'every path sets the status through the service', consumers: ['B'], trigger: { kind: 'event', name: 'OrderShipped', emitters } }]; return p; };
+  const r = validatePlan(mk('src/orders/order.ts#L40', 'src/a.ts#L1-L3'), ids);
+  assert.equal(r.ok, true, JSON.stringify(r.reasons));
+  assert.deepEqual(r.plan!.contracts![0].trigger.emitters, ['src/orders/order.ts:40', 'src/a.ts:1-3']);
+  assert.equal(r.normalised.length, 2);
+  assert.deepEqual(codes(validatePlan(mk('src/orders/order.ts#section'), ids)), ['plan-contract-no-emitters']);
+});
+
+test('#720 validatePlan: `"version": "1"` is version 1, logged; any other version is refused', () => {
+  for (const v of ['1', ' 1 ', '1.0']) {
+    const r = validatePlan({ ...good(), version: v }, ids);
+    assert.equal(r.ok, true, v);
+    assert.deepEqual(r.normalised.map((n) => [n.field, n.to]), [['version', '1']]);
+    assert.equal(r.plan!.version, 1);
+  }
+  for (const v of ['2', 'one', '', '11', 2, null]) assert.deepEqual(codes(validatePlan({ ...good(), version: v }, ids)), ['plan-bad-json'], String(v));
 });

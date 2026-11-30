@@ -73,7 +73,7 @@ export function acceptedNormalised(home: string, run: string): PlanNormalisation
   try { return readPlanSidecar(home, run)?.attempts.find((a) => a.ok)?.normalised ?? []; } catch { return []; }
 }
 /** The prose line(s) of what was read tolerantly: the field, the value written, the value recorded. */
-export const normalisedText = (n: PlanNormalisation[]): string => (n.length ? `${n.length} value${n.length === 1 ? '' : 's'} read tolerantly (one repo path inside the text) and recorded in canonical form:\n${n.map((x) => `  ${x.field}: ${JSON.stringify(x.from)} -> ${JSON.stringify(x.to)}`).join('\n')}\n` : '');
+export const normalisedText = (n: PlanNormalisation[]): string => (n.length ? `${n.length} value${n.length === 1 ? '' : 's'} read tolerantly and recorded in canonical form:\n${n.map((x) => `  ${x.field}: ${JSON.stringify(x.from)} -> ${JSON.stringify(x.to)}`).join('\n')}\n` : '');
 
 /** `orchestra fanout plan submit`, store-side: ONE critical section under the state lock. `caller` = the workspace the HOST vouched (null = nobody). Refusals that are not about the plan throw a SeatRefusal:
  *  `[plan-not-requested]` · `[plan-closed]` (a plan was accepted) · `[plan-refused-twice]` · `[plan-caller]` (not the recorded plan agent, or not vouched). A plan refused is a RESULT (the reasons), counted. */
