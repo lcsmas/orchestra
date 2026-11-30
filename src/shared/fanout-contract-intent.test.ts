@@ -127,7 +127,7 @@ test('R2 the same contract finding held on the same tree twice does NOT park: a 
   assert.deepEqual([last.verdict, last.contracts, last.contractVersions], ['approve', { 'c-rma': 'met' }, { 'c-rma': 2 }], 'the consumer answered the NEW version, on a new head');
   assert.notEqual(last.head, st.tickets.T2.reviews![1].head, 'a new sha');
   assert.equal(last.tree, st.tickets.T2.reviews![1].tree, 'an empty commit: the same tree — it still had to be read');
-  assert.deepEqual(journal.filter((e) => e.kind === 'contract-point').map((e) => e.reason), ['opened', 'asked', 'amended', 'merged-party-point']);
+  assert.deepEqual(journal.filter((e) => e.kind === 'contract-point').map((e) => e.reason), ['opened', 'asked', 'merged-party-point', 'amended']);
   const am = journal.find((e) => e.kind === 'contract-point' && e.reason === 'amended')!;
   assert.deepEqual([am.touched, am.reanswer, am.merged], [['T2', 'T1'], [], ['T1']], 'the journal lists the tickets the amendment touched');
   assert.ok(journal.some((e) => e.kind === 'order' && e.order === 'contract' && e.reason === 'contract-amended'));
