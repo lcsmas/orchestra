@@ -1078,7 +1078,7 @@ test('#629: a nomination the state REFUSES is logged "has a head", never "nomina
   });
   const sha = 'a'.repeat(40);
   const lines: string[] = [];
-  const deps = { home, run, caller: run, fleet: d.fleet, forge: d.forge, git: { ...d.git, head: async () => sha, tree: async () => 'b'.repeat(40), isMerged: async () => true }, now: d.now, sleep: d.sleep, log: (l: string) => lines.push(l), options: { ...DEFAULT_OPTIONS } } as unknown as LoopDeps;
+  const deps = { home, run, caller: run, fleet: d.fleet, forge: d.forge, git: { ...d.git, head: async () => sha, tree: async () => 'b'.repeat(40), isMerged: async (_b: string, base: string) => base !== 'main' }, now: d.now, sleep: d.sleep, log: (l: string) => lines.push(l), options: { ...DEFAULT_OPTIONS } } as unknown as LoopDeps;
   const ctx = newCtx(deps, 1, new Map());
   ctx.signals.add('T2');
   await stepNominations(ctx);
@@ -1282,7 +1282,7 @@ function upstreamWorld(holds: boolean) {
     return withLoop(s, { ...withLoop(s).loop, orders: { T2: { head: OLD_HEAD, n: 1, at: now, reason: 'upstream-changed' } } });
   });
   const lines: string[] = [];
-  const deps = { home, run, caller: run, fleet: { ...d.fleet, live: () => true }, forge: { ...d.forge, prState: async () => ({ state: 'merged' as const, head: MERGED, mergeable: 'MERGEABLE' }) }, git: { ...d.git, head: async () => NEWHEAD, tree: async () => 'f'.repeat(40), isMerged: async () => holds }, now: d.now, sleep: d.sleep, log: (l: string) => lines.push(l), options: { ...DEFAULT_OPTIONS } } as unknown as LoopDeps;
+  const deps = { home, run, caller: run, fleet: { ...d.fleet, live: () => true }, forge: { ...d.forge, prState: async () => ({ state: 'merged' as const, head: MERGED, mergeable: 'MERGEABLE' }) }, git: { ...d.git, head: async () => NEWHEAD, tree: async () => 'f'.repeat(40), isMerged: async (_b: string, base: string) => base !== 'main' && holds }, now: d.now, sleep: d.sleep, log: (l: string) => lines.push(l), options: { ...DEFAULT_OPTIONS } } as unknown as LoopDeps;
   const ctx = newCtx(deps, 1, new Map());
   ctx.signals.add('T2');
   return { ctx, st: () => readLoopState(home, run)! };

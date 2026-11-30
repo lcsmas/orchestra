@@ -2,8 +2,9 @@
 // (`followUpOf` set) that carries it; a point nobody addresses is closed by the loop's FIXED RULE, recorded as a decision the report lists — the loop never waits for a person (decision 11).
 // Orders are spaced by `orderWaitMs`; the same head after 2 orders, or `MAX_POINT_ORDERS` orders over new heads that approve without addressing it, decides the point.
 import type { LoopCtx } from './fanout-loop.ts';
-import { withLoop } from './fanout-loop-side.ts';
-import { OPEN_POINT_FIXED_RULE, decideOpenPoint, openFollowUp, openPointsOf, openPointsOpen, renderPointOrder, unconnectedTowards } from './fanout-open-point.ts';
+import { withLoop, type LoopState } from './fanout-loop-side.ts';
+import type { OpenPoint } from './fanout-state.ts';
+import { OPEN_POINT_FIXED_RULE, askRecheck, decideOpenPoint, markRecheckUnanswered, openFollowUp, openPointsOf, openPointsOpen, renderPointOrder, renderRecheckOrder, staleTestedHead, unconnectedTowards } from './fanout-open-point.ts';
 import { reviewOn } from './fanout-record.ts';
 import { idleDecision, idleEvent, idleNote, idleNow } from './fanout-loop-idle.ts';
 import { head12 } from './fanout-loop-events.ts';
@@ -14,6 +15,38 @@ export const MAX_POINT_ORDERS = 4;
 const pointSameSha = (a: string, b: string): boolean => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
 const pointMs = (iso: string): number => Date.parse(iso);
 
+/** The fixed rule closes point `p` (the reversible option: the ticket it is about stays as recorded) — recorded as a decision the report lists. */
+export function decideByFixedRule(ctx: LoopCtx, p: OpenPoint, why: string, now: string = ctx.deps.now(), also?: (x: LoopState) => LoopState): void {
+  ctx.update((x) => withLoop(decideOpenPoint(also ? also(x) : x, p.id, { by: 'loop', text: `${OPEN_POINT_FIXED_RULE} — ${why}`, now }), x.loop));
+  ctx.did(`open point ${p.id} (${p.from} → ${p.about}) decided by the fixed rule: ${why}`, { kind: 'point-decide', point: p.id, ticket: p.about, rule: 'fixed-rule', actor: 'loop', reason: why.slice(0, 200), from: p.from });
+}
+
+/** #744 — the point is about a head that is already behind (the raiser tested H, the ticket is now at H'): the loop answers the RAISER first (`RECHECK POINT`: re-run on the current head, `--recheck <n>=gone|still`) — before an order goes to the other ticket's implementer, before a follow-up opens. 2 asks unanswered = go on (never waits for a person). 'go' = nothing stale / answered / the raiser cannot answer. */
+async function recheckGate(ctx: LoopCtx, p: OpenPoint, now: string): Promise<'go' | 'wait'> {
+  const { deps } = ctx;
+  const s = ctx.st();
+  const stale = staleTestedHead(s, p);
+  const raiser = s.tickets[p.from];
+  if (!stale || p.recheck?.answer || !raiser || raiser.status === 'merged' || raiser.status === 'dropped' || raiser.status === 'parked' || raiser.parked) return 'go';
+  const rimpl = raiser.implementer;
+  if (!rimpl || !deps.fleet.live(rimpl)) { ctx.waitOn(`point:${p.id}:recheck-start`, deps.options.stallMs); return 'wait'; }
+  const merged = s.tickets[p.about]?.status === 'merged';
+  const ask = async (n: number): Promise<'wait'> => {
+    await deps.fleet.wake(rimpl, renderRecheckOrder({ ...p, recheck: { head: stale.current, at: now, n } }, s.target, n, merged));
+    ctx.update((x) => withLoop(askRecheck(x, p.id, { head: stale.current, now }), x.loop));
+    ctx.did(`open point ${p.id}: ${p.about} is at ${stale.current.slice(0, 12)}${merged ? ' (merged)' : ''}, ${p.from} tested ${stale.tested.slice(0, 12)} — ask ${n} sent to ${rimpl} to re-run on the current head before ${merged ? 'a follow-up opens' : 'the other ticket is ordered'}`, { kind: 'recheck', point: p.id, ticket: p.about, actor: rimpl, reason: 'asked', n, from: p.from, head: head12(stale.current), tested: head12(stale.tested) });
+    return 'wait';
+  };
+  if (!p.recheck) return ask(1);
+  const idle = idleNow(ctx, rimpl);
+  const act = idleDecision({ idle, woken: p.recheck.n >= 2 });
+  if (pointMs(now) - pointMs(p.recheck.at) < (deps.options.orderWaitMs ?? 15 * 60_000) && act === 'none') { ctx.busy = true; return 'wait'; }
+  if (p.recheck.n < 2) return ask(p.recheck.n + 1);
+  ctx.update((x) => withLoop(markRecheckUnanswered(x, p.id, now), x.loop));
+  ctx.did(`open point ${p.id}: ${p.from} did not answer the re-check after ${p.recheck.n} asks — the loop goes on`, { kind: 'recheck', point: p.id, ticket: p.about, actor: rimpl, reason: 'unanswered', n: p.recheck.n, from: p.from });
+  return 'go';
+}
+
 export async function stepOpenPoints(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
   for (const p0 of openPointsOpen(ctx.st())) await ctx.guard(`open point ${p0.id}`, async () => {
@@ -21,13 +54,11 @@ export async function stepOpenPoints(ctx: LoopCtx): Promise<void> {
     const p = openPointsOf(s).find((x) => x.id === p0.id);
     if (!p || p.status !== 'open') return;
     const now = deps.now();
-    const decide = (why: string): void => {
-      ctx.update((x) => withLoop(decideOpenPoint(x, p.id, { by: 'loop', text: `${OPEN_POINT_FIXED_RULE} — ${why}`, now }), x.loop));
-      ctx.did(`open point ${p.id} (${p.from} → ${p.about}) decided by the fixed rule: ${why}`, { kind: 'point-decide', point: p.id, ticket: p.about, rule: 'fixed-rule', actor: 'loop', reason: why.slice(0, 200), from: p.from });
-    };
+    const decide = (why: string): void => decideByFixedRule(ctx, p, why, now);
     if (p.contract) return stepContractPoint(ctx, p); // #733: a contract point — the plan step is asked, never an order about code
     const about = s.tickets[p.about];
     if (!p.followUp && about?.status === 'merged') { // the ticket it is about is already in the target: a follow-up ticket carries the point (the normal steps start, review and merge it)
+      if ((await recheckGate(ctx, p, now)) === 'wait') return; // #744: the raiser tested an OLDER head than the one that merged: ITS implementer re-runs first
       ctx.update((x) => withLoop(openFollowUp(x, p.id, now), x.loop));
       ctx.did(`open point ${p.id}: ${p.about} is merged — follow-up ticket ${openPointsOf(ctx.st()).find((x) => x.id === p.id)?.followUp} opened (followUpOf ${p.about})`, { kind: 'follow-up', point: p.id, ticket: openPointsOf(ctx.st()).find((x) => x.id === p.id)?.followUp ?? p.about, reason: 'about-ticket-merged', about: p.about });
       return;
@@ -35,6 +66,7 @@ export async function stepOpenPoints(ctx: LoopCtx): Promise<void> {
     const target = p.followUp ?? p.about;
     const tt = s.tickets[target];
     if (!tt || tt.status === 'dropped' || tt.status === 'parked' || tt.parked) { decide(`${target} is ${tt ? (tt.status === 'parked' || tt.parked ? 'parked' : tt.status) : 'gone'} — nothing can address the point`); return; }
+    if (p.followUp && tt.status === 'merged') { decide(`${target} is merged and its reviewer never addressed the point (adopted or merged outside the loop) — nothing else can settle it`); return; } // #744: a point never waits for a carrier that is already done
     if (p.followUp) { ctx.waitOn(`point:${p.id}:${target}`, deps.options.stallMs); return; } // the follow-up flows through the ordinary steps; its reviewer settles the point
     const impl = tt.implementer;
     const o = s.loop.pointOrders[String(p.id)];
@@ -47,6 +79,7 @@ export async function stepOpenPoints(ctx: LoopCtx): Promise<void> {
       ctx.update((x) => ({ ...x, loop: { ...x.loop, pointOrders: { ...x.loop.pointOrders, [String(p.id)]: { head, n, at: now, total } } } }));
       ctx.did(`open point ${p.id}: order ${n} sent to ${impl} (${p.about})`, { kind: 'order', order: 'point', point: p.id, ticket: p.about, actor: impl, reason: 'open-point', n, total, ...(head ? { head: head12(head) } : {}) });
     };
+    if (!o && (await recheckGate(ctx, p, now)) === 'wait') return; // #744: the ticket moved since the head the raiser tested: the raiser re-runs BEFORE the first order
     if (!o) return send(1, 1);
     if (!pointSameSha(o.head, head) && (o.head || head)) { // the implementer pushed since the order: the reviewer reads it (it was briefed with the point)
       const rv = head ? reviewOn(tt, head, tt.tree) : null;

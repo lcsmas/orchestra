@@ -16,14 +16,14 @@ import { contractsOf, ownerCriteriaOf } from './fanout-contracts.ts';
 import { LOOP_BRIEF } from './fanout-implementer-brief.ts';
 import { implementerName, startRun, type StartResult } from './fanout-start.ts';
 import { applyPlan, type PlanContract } from './fanout-plan.ts';
-import { addressablePoints, recordOpenPoint } from './fanout-open-point.ts';
+import { addressablePoints, answerRecheck, recordOpenPoint } from './fanout-open-point.ts';
 import { applyTicketPatch, effectiveSpec, FanoutStateError, newState, SeatRefusal, stateFile } from './fanout-state.ts';
 import { judgeRun, type Ev, type Violation } from './fanout-loop-judge.ts';
 import { recordNomination } from './fanout-nominate.ts';
 import type { ContractPlanRequest } from './fanout-contract-point.ts';
 import { DEFAULT_OPTIONS, runLoop, type LoopOptions, type LoopResult } from './fanout-loop.ts';
 
-export const STEP_KINDS_IMPLEMENTER = ['code', 'nominate', 'fix', 'connect', 'sync', 'retree', 'wait', 'die', 'choice', 'point', 'address', 'repush'] as const; // die = the implementer's workspace ends (its branch stays); choice = `fanout choice` (#675: with `narrows` when the option cuts a ticket sentence)
+export const STEP_KINDS_IMPLEMENTER = ['code', 'nominate', 'fix', 'connect', 'sync', 'retree', 'wait', 'die', 'choice', 'point', 'address', 'repush', 'push', 'recheck'] as const; // push (#744) = waits for the loop's EMPTY HEAD order, then pushes a commit of its own; die = the implementer's workspace ends (its branch stays); choice = `fanout choice` (#675: with `narrows` when the option cuts a ticket sentence)
 export const STEP_KINDS_REVIEWER = ['approve', 'changes', 'die', 'silent'] as const; // die = the reviewer's workspace ends with no record; silent = alive, never records
 export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof STEP_KINDS_REVIEWER)[number]; afterMs?: number;
   /** #731: a step started by a MESSAGE (an ask / an order) takes this long to run: the agent is in a running turn meanwhile (default 1 s) */
@@ -43,7 +43,11 @@ export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof ST
   /** `approve` / `changes` step (#733): the contracts this reviewer answers `met-equivalent` (the intent met another way: it cites a line and quotes part of the sentence) */
   equivalent?: string[];
   /** `point` step (#691): the ticket the open point is about and its text; `approve` step: the open point numbers this approval lists as addressed */
-  about?: string; text?: string; addressed?: number[] }
+  about?: string; text?: string; addressed?: number[];
+  /** `recheck` step (#744): waits for the loop's RECHECK POINT order, re-runs on the merged head and answers `gone` (the point is withdrawn) or `still` (default) */
+  answer?: 'still' | 'gone';
+  /** `point` step (#744): `current` = it states the head of the other ticket it tested as that ticket's CURRENT head (`open-point --at`), as an agent that re-verified does */
+  at?: 'current' }
 export interface Scenario {
   version: 1;
   run?: string;
@@ -79,7 +83,7 @@ export function parseScenario(raw: unknown): Scenario {
     for (const s of v) if (!dummyIsObj(s) || typeof s.do !== 'string' || !kinds.includes(s.do)) bad(`${where}: a step is {do: ${kinds.join('|')}, afterMs?, findings?, head?}`);
   };
   for (const [tk, a] of Object.entries(dummyIsObj(raw.agents) ? raw.agents : {})) {
-    if (!ids.has(tk)) return bad(`agents.${tk} is not a ticket`);
+    if (!ids.has(tk) && !/^.+-op[1-9][0-9]*$/.test(tk)) return bad(`agents.${tk} is not a ticket (nor a follow-up \`<ticket>-op<n>\`)`); // #744: the follow-up ticket an open point opens is scripted by its id
     if (!dummyIsObj(a)) return bad(`agents.${tk} must be an object`);
     if (a.deaf !== undefined && typeof a.deaf !== 'boolean') return bad(`agents.${tk}.deaf must be a boolean`);
     if (a.ignores !== undefined && !(Number.isInteger(a.ignores) && (a.ignores as number) >= 0)) return bad(`agents.${tk}.ignores must be a count`);
@@ -117,7 +121,7 @@ const dummySameSha = (a: string, b: string): boolean => a.startsWith(b) || b.sta
 
 interface Commit { parents: string[]; tree: string; at: number }
 interface Pr { n: number; ticket: string; branch: string; state: 'open' | 'merged' | 'closed'; mergedHead?: string; openedAt: number; runs: Array<{ head: string; startedAt: number; doneAt: number; result: string }>; created: number }
-interface Impl { ws: string; ticket: string; branch: string; steps: Step[]; idx: number; mode: 'held' | 'running' | 'asking' | 'connect' | 'stuck' | 'done'; asks: Array<{ up: string; head: string }>; syncs: number; points: number; /** #724: NOMINATE orders received, not yet acted on */ nominateOrders: number; /** #733: CONTRACT orders received, not yet acted on */ contractOrders?: number; fired: Set<string>; heldTicks: number; /** #731: this session takes no turn on a message */ deaf: boolean; /** #731: messages still to read and not act on */ ignore: number; /** idle-rule: the last time the agent did anything (a step, a wake it read) — its idle clock when no step is pending */ lastActive: number }
+interface Impl { ws: string; ticket: string; branch: string; steps: Step[]; idx: number; mode: 'held' | 'running' | 'asking' | 'connect' | 'stuck' | 'done'; asks: Array<{ up: string; head: string }>; syncs: number; points: number; /** #724: NOMINATE orders received, not yet acted on */ nominateOrders: number; /** #733: CONTRACT orders received, not yet acted on */ contractOrders?: number; /** #744: EMPTY HEAD orders received, not yet acted on */ pushOrders?: number; /** #744: RECHECK POINT orders received, not yet acted on */ rechecks?: number; fired: Set<string>; heldTicks: number; /** #731: this session takes no turn on a message */ deaf: boolean; /** #731: messages still to read and not act on */ ignore: number; /** idle-rule: the last time the agent did anything (a step, a wake it read) — its idle clock when no step is pending */ lastActive: number }
 interface Rev { ws: string; ticket: string; steps: Step[]; idx: number; armed: boolean; lastActive: number }
 
 export class DummyWorld {
@@ -232,7 +236,7 @@ export class DummyWorld {
   private arm(a: Impl): void {
     const step = a.steps[a.idx];
     if (!step) { a.mode = 'done'; return; }
-    const dflt = step.do === 'code' || step.do === 'fix' || step.do === 'address' ? this.timing.codeMs : step.do === 'connect' || step.do === 'sync' ? this.timing.connectMs : this.timing.nominateMs;
+    const dflt = step.do === 'code' || step.do === 'fix' || step.do === 'address' || step.do === 'push' ? this.timing.codeMs : step.do === 'connect' || step.do === 'sync' ? this.timing.connectMs : this.timing.nominateMs;
     this.after(step.afterMs ?? dflt, () => this.runStep(a));
   }
   private commitOn(a: Impl, label: string): string {
@@ -285,7 +289,7 @@ export class DummyWorld {
         break;
       }
       case 'point': { // #691: `fanout open-point <this ticket> --about <about> --text <t>`, raised by the ticket's own implementer
-        updateLoopState(this.home, this.run, (cur) => withLoop(recordOpenPoint(cur!, a.ticket, { about: step.about ?? '', text: step.text ?? `${a.ticket} needs ${step.about} to do the thing in src/${step.about}.ts`, callerId: a.ws, callerVouched: true, now: this.iso() }).state, cur!.loop));
+        try { updateLoopState(this.home, this.run, (cur) => withLoop(recordOpenPoint(cur!, a.ticket, { about: step.about ?? '', text: step.text ?? `${a.ticket} needs ${step.about} to do the thing in src/${step.about}.ts`, callerId: a.ws, callerVouched: true, ...(step.at === 'current' ? { at: ((s2) => { const ab = s2.tickets[step.about ?? '']; return (ab?.status === 'merged' ? ab.mergedHead ?? ab.head : ab?.head) ?? undefined; })(cur!) } : {}), now: this.iso() }).state, cur!.loop)); } catch (e) { if (!(e instanceof SeatRefusal)) throw e; this.ev('point-refused', a.ticket, { about: step.about, error: e.message.slice(0, 120) }); break; } // #744: the verb's refusal ([open-point-stale]) is the agent's to read: it raised nothing
         journalFromVerb(this.home, this.run, 'dummy:open-point', { kind: 'point-open', ticket: step.about ?? '', from: a.ticket, actor: a.ws, reason: 'raised', point: (readLoopState(this.home, this.run)?.openPoints ?? []).slice(-1)[0]?.id ?? 0 }, this.iso());
         this.ev('point', a.ticket, { ws: a.ws, about: step.about });
         break;
@@ -296,6 +300,25 @@ export class DummyWorld {
         const c = this.commitOn(a, `address${a.idx}`);
         this.ev('point-fix', a.ticket, { head: c });
         this.post('status', a.ws, a.ticket, `addressed the open point — head ${c}`);
+        break;
+      }
+      case 'push': { // #744: waits for the loop's EMPTY HEAD order, then pushes a commit of its own (the next `nominate` then has a head)
+        if ((a.pushOrders ?? 0) <= 0) { a.mode = 'connect'; return; }
+        a.pushOrders = (a.pushOrders ?? 0) - 1;
+        const c = this.commitOn(a, `push${a.idx}`);
+        this.ev('push', a.ticket, { head: c });
+        this.post('status', a.ws, a.ticket, `pushed — head ${c}`);
+        break;
+      }
+      case 'recheck': { // #744: waits for the loop's RECHECK POINT order, then answers it (`orchestra fanout open-point --recheck <n>=still|gone`)
+        if ((a.rechecks ?? 0) <= 0) { a.mode = 'connect'; return; }
+        a.rechecks = (a.rechecks ?? 0) - 1;
+        const cur = readLoopState(this.home, this.run)!;
+        for (const pt of (cur.openPoints ?? []).filter((x) => x.status === 'open' && x.from === a.ticket && x.recheck && !x.recheck.answer)) {
+          updateLoopState(this.home, this.run, (c) => withLoop(answerRecheck(c!, pt.id, { answer: step.answer ?? 'still', callerId: a.ws, callerVouched: true, now: this.iso() }), c!.loop));
+          journalFromVerb(this.home, this.run, 'dummy:open-point', { kind: 'recheck', point: pt.id, actor: a.ws, reason: step.answer ?? 'still' }, this.iso());
+          this.ev('recheck', a.ticket, { point: pt.id, answer: step.answer ?? 'still' });
+        }
         break;
       }
       case 'repush': { // #733: waits for the loop's CONTRACT order, then pushes a new head with the same content (an empty commit): its reviewer answers the amended sentence
@@ -348,7 +371,7 @@ export class DummyWorld {
     if (a) {
       if ((a.mode === 'running' && !this.paused) || a.mode === 'held') return null; // a paused member's turn was interrupted: it reads idle (the bug this rig pins is the loop acting on that)
       const rest = a.steps.slice(a.idx).map((x) => x.do);
-      if ((a.nominateOrders > 0 && rest.includes('nominate')) || (a.syncs > 0 && rest.includes('sync')) || (a.points > 0 && rest.includes('address')) || ((a.contractOrders ?? 0) > 0 && rest.includes('repush')) || (a.asks.length > 0 && rest.includes('connect'))) return null; // an order its script will act on is QUEUED for it, as a real host reads it (idleReading)
+      if ((a.nominateOrders > 0 && rest.includes('nominate')) || (a.syncs > 0 && rest.includes('sync')) || (a.points > 0 && rest.includes('address')) || ((a.contractOrders ?? 0) > 0 && rest.includes('repush')) || ((a.pushOrders ?? 0) > 0 && rest.includes('push')) || ((a.rechecks ?? 0) > 0 && rest.includes('recheck')) || (a.asks.length > 0 && rest.includes('connect'))) return null; // an order its script will act on is QUEUED for it, as a real host reads it (idleReading)
       return this.t - a.lastActive;
     }
     const r = this.revs.get(ws);
@@ -387,6 +410,18 @@ export class DummyWorld {
     if (/^(SYNC|FIX) /.test(text)) { // #628: a delivery refusal order — the author acts on it only when its script has a `sync` step left
       this.ev('sync-order', a.ticket, { ws, text: text.split('\n')[0] });
       a.syncs++;
+      if (a.mode === 'connect') { a.mode = 'running'; this.after(a.steps[a.idx]?.turnMs ?? 1_000, () => this.runStep(a)); }
+      return;
+    }
+    if (/^RECHECK POINT /.test(text)) { // #744: the loop asks the raiser to re-run on the merged head — acted on only when the script has a `recheck` step left
+      this.ev('recheck-order', a.ticket, { ws, text: text.split('\n')[0] });
+      a.rechecks = (a.rechecks ?? 0) + 1;
+      if (a.mode === 'connect') { a.mode = 'running'; this.after(a.steps[a.idx]?.turnMs ?? 1_000, () => this.runStep(a)); }
+      return;
+    }
+    if (/^EMPTY HEAD /.test(text)) { // #744: the order to push work when the branch holds nothing beyond the target — acted on only when the script has a `push` step left
+      this.ev('empty-order', a.ticket, { ws, text: text.split('\n')[0] });
+      a.pushOrders = (a.pushOrders ?? 0) + 1;
       if (a.mode === 'connect') { a.mode = 'running'; this.after(a.steps[a.idx]?.turnMs ?? 1_000, () => this.runStep(a)); }
       return;
     }
@@ -484,6 +519,7 @@ export class DummyWorld {
   // ── forge ──
   openPr(branch: string, ticket: string): number {
     for (const p of this.prs.values()) if (p.branch === branch) return p.n;
+    if (this.contains(branch, this.target)) { this.ev('pr-refused', ticket, { branch }); throw new Error(`pull request create failed: GraphQL: No commits between ${this.target} and ${branch} (createPullRequest)`); } // #744: as GitHub does — a branch with nothing beyond the base has no PR
     const n = this.prs.size + 1;
     this.prs.set(n, { n, ticket, branch, state: 'open', openedAt: this.t, runs: [], created: 0 });
     this.ev('pr-open', ticket, { n, branch });
@@ -601,7 +637,7 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     async head(branch) { return w.branches.get(branch) ?? null; },
     async tree(s) { return w.commits.get(w.resolve(s) ?? '')?.tree ?? null; },
     async isMerged(branch, base) { return w.contains(branch, base); },
-    async emptyBranch(branch, base) { const h = w.resolve(base)!; w.branches.set(branch, h); return { head: h }; },
+    async emptyBranch(branch, base) { const h = w.resolve(base)!; const had = w.branches.get(branch); if (had && w.commits.get(had)?.tree === w.commits.get(h)?.tree && w.contains(h, had)) return { head: had }; const c = w.commit([h], `${branch}:empty`, 'start-check'); w.commits.get(c)!.tree = w.commits.get(h)!.tree; w.branches.set(branch, c); return { head: c }; }, // as the live port: ONE empty commit over the base (same tree) — a PR can open on it, unlike on the base itself (#744)
     async deleteBranch(branch) { w.branches.delete(branch); w.ev('branch-delete', undefined, { branch }); },
   };
   return { world: w, fleet, forge, git, now: () => w.iso(), plan, async sleep(ms) { w.tickHolds(); w.advance(ms); } };

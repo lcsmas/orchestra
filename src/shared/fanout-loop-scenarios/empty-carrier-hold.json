@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "run": "empty-carrier-hold",
+  "repo": {
+    "tickets": [
+      {
+        "id": "U",
+        "dependsOn": [],
+        "spec": "spec/U.md"
+      },
+      {
+        "id": "P",
+        "dependsOn": [],
+        "spec": "spec/P.md"
+      },
+      {
+        "id": "X",
+        "dependsOn": [],
+        "spec": "spec/X.md"
+      },
+      {
+        "id": "D",
+        "dependsOn": [
+          "U"
+        ],
+        "spec": "spec/D.md"
+      },
+      {
+        "id": "C1",
+        "dependsOn": [
+          "D"
+        ],
+        "spec": "spec/C1.md"
+      },
+      {
+        "id": "C2",
+        "dependsOn": [
+          "D"
+        ],
+        "spec": "spec/C2.md"
+      },
+      {
+        "id": "C3",
+        "dependsOn": [
+          "D"
+        ],
+        "spec": "spec/C3.md"
+      }
+    ]
+  },
+  "timing": {
+    "ciMs": 900000
+  },
+  "agents": {
+    "U": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "fix",
+          "afterMs": 420000
+        }
+      ]
+    },
+    "D": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "point",
+          "about": "P",
+          "text": "On the merged head of P, src/P.ts fails 2 tests against a fresh database restored from the dump",
+          "afterMs": 1000000
+        },
+        {
+          "do": "point",
+          "about": "C1",
+          "text": "C1 scans parcels with the wrong origin; src/C1.ts must read the supplier stock",
+          "afterMs": 60000
+        },
+        {
+          "do": "wait"
+        },
+        {
+          "do": "sync",
+          "afterMs": 600000
+        }
+      ]
+    },
+    "P-op1": {
+      "implementer": [
+        {
+          "do": "nominate"
+        }
+      ]
+    },
+    "C1": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "address"
+        }
+      ],
+      "reviewer": [
+        {
+          "do": "approve"
+        },
+        {
+          "do": "approve",
+          "addressed": [
+            2
+          ]
+        }
+      ]
+    },
+    "C2": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "connect"
+        }
+      ]
+    },
+    "C3": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "connect"
+        }
+      ]
+    }
+  }
+}

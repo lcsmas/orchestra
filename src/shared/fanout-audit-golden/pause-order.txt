@@ -55,7 +55,7 @@ RUN SUMMARY — pause-order
   wake outcomes 4: ended-without-action 3, running 1   re-orders 2: implementer 2   escalations 1: implementer 1
   replacements  1: by role implementer 1; by reason orders-without-new-head 1
   holds         0 admission, 0 released
-  deadlocks     0 broken
+  deadlocks     0 point(s) broken, 0 break event(s) in the journal
   refusals      1: merge-conflict 1
   subagent model  0 refused: none   (an Agent call of a member on a model other than its run's; the bench wants 0 — scripts/fanout-model-trace.mjs counts the rows that ran)
   reviews       3 recorded (approve 3, changes 0); findings none; actions none

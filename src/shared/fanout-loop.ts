@@ -11,12 +11,13 @@ import { runCorrections } from './fanout-loop-corrections.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
 import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type EventOrDup } from './fanout-loop-events.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
+import { stepEmptyHeads } from './fanout-loop-empty.ts';
 import { idleEvent, idleNote, idleNow, lastAnswerOf, outcomeEvent, owedAgent, renderReorder, startedAfter, wakeOutcome, withPreface } from './fanout-loop-idle.ts';
 import type { ContractPlanRequest } from './fanout-contract-point.ts';
 import { renderNominateOrder } from './fanout-nominate.ts';
 import { hostPauseGate } from './fanout-loop-pause.ts';
 import { ownerCriteriaOf } from './fanout-contracts.ts';
-import { holdsTicket, openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
+import { emptyClaimPoints, openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile } from './fanout-relaunch.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
 import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
@@ -137,11 +138,32 @@ export const ticketParked = (s: LoopState, id: string): boolean => s.tickets[id]
 export const activeTickets = (s: LoopState): string[] => (s.plan?.tickets ?? []).filter((id) => { const t = s.tickets[id]; return !!t && t.status !== 'merged' && t.status !== 'dropped' && t.status !== 'parked'; });
 const implementerTicket = (s: LoopState, ws: string): string | null => Object.entries(s.tickets).find(([, t]) => t.implementer === ws)?.[0] ?? null;
 
-export function renderConnectAsk(i: { ticket: string; upstream: string; branch: string | null; head: string; /** #675 — `renderRunChoices(state)`: '' / absent = none (the message is byte-identical) */ choices?: string }): string {
+/** #744 — the heads of `id`'s upstreams as they are NOW (the loop's state, its merge records and git): carried by every CONNECT / SYNC / rebase order, so the author works on what the upstreams ARE, not on the head an earlier message named. `list` = `<upstream>@<head12>` for the journal. */
+export async function upstreamHeadsOf(ctx: LoopCtx, s: LoopState, id: string): Promise<{ text: string; list: string[] }> {
+  const t = s.tickets[id];
+  const lines: string[] = [];
+  const list: string[] = [];
+  for (const up of t?.dependsOn ?? []) {
+    const u = s.tickets[up];
+    if (!u) continue;
+    const merged = u.status === 'merged';
+    let tip: string | null = null;
+    try { tip = u.branch ? await ctx.deps.git.head(u.branch) : null; } catch { tip = null; } // git's word first; an unreadable ref falls back to what the loop recorded
+    const cur = merged ? u.mergedHead ?? u.head ?? tip : tip ?? u.head;
+    if (!cur) continue;
+    const built = t.builtOn[up];
+    lines.push(`${up}: ${merged ? 'MERGED' : u.status} at ${cur.slice(0, 12)}${merged ? '' : u.branch ? ` (branch ${u.branch})` : ''}${built ? ` — you built on ${built.slice(0, 12)}${loopSameSha(built, cur) ? ' (same)' : ' (it moved)'}` : ' — you are not connected to it yet'}`);
+    list.push(`${up}@${cur.slice(0, 12)}`);
+  }
+  return { text: lines.length ? `Upstream heads NOW (the loop's state and git — use these, not an older message):\n${lines.map((l) => `  ${l}`).join('\n')}` : '', list };
+}
+
+export function renderConnectAsk(i: { ticket: string; upstream: string; branch: string | null; head: string; /** #675 — `renderRunChoices(state)`: '' / absent = none (the message is byte-identical) */ choices?: string; /** #744 — `upstreamHeadsOf`: the heads of the ticket's upstreams NOW; '' / absent = none (byte-identical) */ heads?: string }): string {
   return [
     `CONNECT ${i.upstream} ${i.head}`,
     `${i.ticket}: your upstream ${i.upstream}${i.branch ? ` (branch ${i.branch})` : ''} was approved at ${i.head}. Connect once: merge it into your branch with a MERGE COMMIT (git merge --no-ff ${i.head} — never rebase, never squash),`,
     `rebuild on its real names, push, then run \`orchestra fanout status ${i.ticket} connected "<new head sha>"\`. Keep going on your own ticket meanwhile; do not wait for anything else.`,
+    ...(i.heads ? [i.heads] : []),
     ...(i.choices ? ['', '## Choices of the run', i.choices] : []),
   ].join('\n');
 }
@@ -374,6 +396,17 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
       connected = true;
     }
     const headChanged = !t.head || !loopSameSha(head, t.head);
+    if (!headChanged && s.loop.emptyHeads?.[id]?.claim) { spend(); return; } // #744: the recorded head is the empty one its reviewer is verifying — never nominated
+    if (headChanged && (await deps.git.isMerged(head, s.target))) { // #744: a head already in the target holds no commit of its own — never nominated (no PR can open on it, reconcile must not read it as merged): the implementer is ordered to push work (`stepEmptyHeads`)
+      const carries = !!t.followUpOf && t.status === 'started' && openPointsOpen(s).some((p) => p.followUp === id); // a follow-up that carries an open point and pushed nothing is CLAIMING « nothing to change »: its head is recorded (no PR can open on it) and a REVIEWER verifies the claim (`stepReview`)
+      ctx.note(`${id}: ${head.slice(0, 12)} is already in ${s.target} — ${carries ? 'no commit of its own: the claim « nothing to change » goes to a reviewer' : 'nothing to nominate (no commit of its own)'}`, { kind: 'skip', ticket: id, reason: carries ? 'empty-head-claim' : 'empty-head', head: head12(head) });
+      if (!s.loop.emptyHeads?.[id] || !loopSameSha(s.loop.emptyHeads[id].head, head)) {
+        const tree = carries ? await deps.git.tree(head) : null;
+        ctx.update((x) => withLoop(carries ? applyTicketPatch(x, id, { head }, deps.now(), { tree }) : x, { ...x.loop, emptyHeads: { ...x.loop.emptyHeads, [id]: { head, n: 0, at: deps.now(), ...(carries ? { claim: true as const } : {}) } } }));
+      }
+      spend();
+      return;
+    }
     // #715: after an `upstream-changed` order the implementer cannot write the state — once the new head HOLDS the merged upstream, the loop records `builtOn` and the order is spent (a new head restarts the count)
     const o715 = s.loop.orders[id];
     let spent715 = false;
@@ -476,7 +509,7 @@ export async function stepReview(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
   for (const id of activeTickets(ctx.st())) await ctx.guard(`${id} review`, async () => {
     const t = ctx.st().tickets[id];
-    if (!t.pr || !t.head) return;
+    if (!t.head || (!t.pr && !emptyClaimPoints(ctx.st(), id).length)) return; // #744: an empty follow-up has no PR — its claim « nothing to change » still gets a reviewer
     if (reviewOn(t, t.head, t.tree)) return; // a verdict on this content is recorded
     const last = t.review?.briefs[t.review.briefs.length - 1];
     const rv = t.review?.reviewer?.id;
@@ -558,6 +591,7 @@ export async function stepConnect(ctx: LoopCtx): Promise<void> {
     const s = ctx.st();
     const t = s.tickets[id];
     if (!t.implementer || !deps.fleet.live(t.implementer)) return;
+    const heads = await upstreamHeadsOf(ctx, s, id);
     for (const up of t.dependsOn) {
       const u = s.tickets[up];
       const a = ctx.approved.get(up);
@@ -567,22 +601,26 @@ export async function stepConnect(ctx: LoopCtx): Promise<void> {
       if (asked && loopSameSha(asked, a.head) && s.loop.askedTo[id]?.[up] === t.implementer) { // once per (dependent, upstream, head, AUTHOR): a respawned author is asked again
         if (!connected) { // idle-rule: asked, alive, idle, still not connected: the same CONNECT again, then a fresh author (asked again on its own)
           const ws = t.implementer;
-          await owedAgent(ctx, { key: `connect:${id}:${up}:${a.head}:${ws}`, ws, ticket: id, role: 'implementer', order: 'connect', upstream: up, head: a.head, what: `the connection to ${up} at ${a.head.slice(0, 12)}`, wake: (p) => deps.fleet.wake(ws, withPreface(p, renderConnectAsk({ ticket: id, upstream: up, branch: u.branch, head: a.head, choices: renderRunChoices(ctx.st()) }))), replace: async () => { await releaseImplementer(ctx, id, 'idle'); ctx.update((x) => { const { [id]: _a, ...asked } = x.loop.asked; const { [id]: _t, ...askedTo } = x.loop.askedTo; return { ...x, loop: { ...x.loop, asked, askedTo, idle: Object.fromEntries(Object.entries(x.loop.idle).filter(([k]) => !k.startsWith(`connect:${id}:`))) } }; }); } }); // the fresh author starts clean: asked again, whatever its workspace id
+          await owedAgent(ctx, { key: `connect:${id}:${up}:${a.head}:${ws}`, ws, ticket: id, role: 'implementer', order: 'connect', upstream: up, head: a.head, what: `the connection to ${up} at ${a.head.slice(0, 12)}`, wake: (p) => deps.fleet.wake(ws, withPreface(p, renderConnectAsk({ ticket: id, upstream: up, branch: u.branch, head: a.head, choices: renderRunChoices(ctx.st()), heads: heads.text }))), replace: async () => { await releaseImplementer(ctx, id, 'idle'); ctx.update((x) => { const { [id]: _a, ...asked } = x.loop.asked; const { [id]: _t, ...askedTo } = x.loop.askedTo; return { ...x, loop: { ...x.loop, asked, askedTo, idle: Object.fromEntries(Object.entries(x.loop.idle).filter(([k]) => !k.startsWith(`connect:${id}:`))) } }; }); } }); // the fresh author starts clean: asked again, whatever its workspace id
         }
         continue;
       }
       if (connected) continue;
-      await deps.fleet.wake(t.implementer, renderConnectAsk({ ticket: id, upstream: up, branch: u.branch, head: a.head, choices: renderRunChoices(ctx.st()) }));
+      await deps.fleet.wake(t.implementer, renderConnectAsk({ ticket: id, upstream: up, branch: u.branch, head: a.head, choices: renderRunChoices(ctx.st()), heads: heads.text }));
       const moved = !!asked && !loopSameSha(asked, a.head); // #649: a CONNECT sent again because the upstream moved (a respawned author re-asked on the SAME head is not one)
       ctx.update((x) => ({ ...x, loop: { ...x.loop, ...(moved ? { reconnects: { ...x.loop.reconnects, [id]: (x.loop.reconnects[id] ?? 0) + 1 } } : {}), asked: { ...x.loop.asked, [id]: { ...(x.loop.asked[id] ?? {}), [up]: a.head } }, askedTo: { ...x.loop.askedTo, [id]: { ...(x.loop.askedTo[id] ?? {}), [up]: t.implementer! } } } }));
-      ctx.did(`asked ${id} to connect to ${up} at ${a.head.slice(0, 12)}`, { kind: 'order', order: 'connect', ticket: id, upstream: up, actor: t.implementer, head: head12(a.head), reason: moved ? 'upstream-moved' : 'upstream-approved', n: 1 });
+      ctx.did(`asked ${id} to connect to ${up} at ${a.head.slice(0, 12)}`, { kind: 'order', order: 'connect', ticket: id, upstream: up, actor: t.implementer, head: head12(a.head), reason: moved ? 'upstream-moved' : 'upstream-approved', n: 1, ...(heads.list.length ? { upstreamHeads: heads.list } : {}) });
     }
   });
 }
 
 /** #628 — refusals another step already has a rule for (CI waits and parks, the corrections / review steps, the nominations step reading a moved head, an unfinished upstream, a closed PR): noted only. Every OTHER refusal goes to the ticket's implementer (#715: `upstream-changed` too — nobody else owes the rebase). */
 export const RULED_REFUSALS: ReadonlySet<string> = new Set(['head-moved', 'ci-red', 'no-checks', 'zero-steps', 'review-blocking', 'verdict-head-mismatch', 'upstream-not-merged', 'pr-closed', 'record-missing', 'no-verdict', 'timeout', 'acceptance-pending', 'gh-failed', 'pr-not-open', 'pr-mismatch', 'no-ticket']);
-export function renderSyncOrder(i: { ticket: string; target: string; pr: number; reason: string; detail: string }): string {
+export function renderSyncOrder(i: { ticket: string; target: string; pr: number; reason: string; detail: string; /** #744 — `upstreamHeadsOf`: '' / absent = none (byte-identical) */ heads?: string }): string {
+  const out = renderSyncBody(i);
+  return i.heads ? `${out}\n${i.heads}` : out;
+}
+function renderSyncBody(i: { ticket: string; target: string; pr: number; reason: string; detail: string }): string {
   const conflict = i.reason === 'merge-conflict';
   if (i.reason === 'upstream-changed') { // #715: the upstream merged at another head than the one this ticket was built on — the merged content comes in by a merge commit, the LOOP records --built-on, the reviewer reads the new head
     return [
@@ -615,9 +653,10 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
   }
   const sameHead = !!o && loopSameSha(o.head, t.head);
   const send = async (n: number, preface?: string): Promise<void> => { // `preface` = the ONE explicit re-order (#731): the same order behind what is missing and the last answer; journaled as a `reorder`, not a second `order`
-    await deps.fleet.wake(t.implementer!, withPreface(preface, renderSyncOrder({ ticket: id, target: ctx.st().target, pr: t.pr!, reason, detail })));
+    const heads = await upstreamHeadsOf(ctx, ctx.st(), id);
+    await deps.fleet.wake(t.implementer!, withPreface(preface, renderSyncOrder({ ticket: id, target: ctx.st().target, pr: t.pr!, reason, detail, heads: heads.text })));
     ctx.update((x) => ({ ...x, loop: { ...x.loop, orders: { ...x.loop.orders, [id]: { head: t.head!, n, at: now, reason } } } }));
-    ctx.did(`${id}: ${reason} — ${preface ? 're-order' : 'order'} ${n} sent to ${t.implementer}`, { kind: preface ? 'reorder' : 'order', role: 'implementer', ...(preface ? { what: `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head` } : {}), order: reason === 'merge-conflict' ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head) });
+    ctx.did(`${id}: ${reason} — ${preface ? 're-order' : 'order'} ${n} sent to ${t.implementer}`, { kind: preface ? 'reorder' : 'order', role: 'implementer', ...(preface ? { what: `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head` } : {}), order: reason === 'merge-conflict' ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head), ...(heads.list.length ? { upstreamHeads: heads.list } : {}) });
   };
   if (!sameHead) return send(1); // a new head = progress: the count starts again
   if (replacing) { // released on purpose but still alive (the release failed): again
@@ -672,6 +711,37 @@ export function transitiveDependents(tickets: Record<string, { dependsOn: string
 }
 /** #649 — the merge order of the tickets ready in one pass: the most transitive dependents first (a chain root moves every dependent when another merge lands before it), then READINESS order. Never waits for a ticket that is not ready. */
 export const sortReady = <T extends { dependents: number; readyAt: number; order: number }>(ready: T[]): T[] => [...ready].sort((x, y) => y.dependents - x.dependents || x.readyAt - y.readyAt || x.order - y.order);
+/** What the forge and git say of every upstream of `t` (its head recorded): the input of `decideUpstreams`. A ticket never connected to an upstream must at least contain the merged head (`builtOn` null → the merged head). */
+async function upstreamFactsOf(ctx: LoopCtx, s0: LoopState, t: LoopState['tickets'][string]): Promise<UpstreamFacts[]> {
+  const { deps } = ctx;
+  const facts: UpstreamFacts[] = [];
+  for (const up of t.dependsOn) {
+    const u = s0.tickets[up];
+    const upPr = u.pr ? await deps.forge.prState(u.pr) : null;
+    const builtOn = t.builtOn[up] ?? null;
+    facts.push({
+      id: up, accepted: !!u.mergedAccepted, builtOn,
+      pr: upPr ? { state: upPr.state === 'merged' ? 'MERGED' : upPr.state === 'closed' ? 'CLOSED' : 'OPEN', baseRefName: s0.target, headRefOid: upPr.head, mergeCommit: null } : null,
+      sameTree: null,
+      dependentOnBuiltOn: builtOn ? await deps.git.isMerged(builtOn, t.head!) : upPr ? await deps.git.isMerged(upPr.head, t.head!) : null,
+      dependentOnMerge: null,
+    });
+  }
+  return facts.map((f) => (f.builtOn === null ? { ...f, builtOn: f.pr?.headRefOid ?? null } : f));
+}
+/** #744 — the SYNC order of an `upstream-changed` refusal for a ticket with NO approval to deliver on (held by an open point, in review, findings open): the verdict on its head is void whatever its state, and a new head is what lifts a hold. Every upstream must be merged and the PR open; anything else is another step's. */
+async function orderUpstreamChanged(ctx: LoopCtx, s0: LoopState, id: string): Promise<void> {
+  const { deps } = ctx;
+  const t = s0.tickets[id];
+  if (!t.head || !t.pr || !t.dependsOn.length || t.dependsOn.some((u) => !ticketMerged(s0, u))) return;
+  if (t.dependsOn.some((u) => s0.loop.asked[id]?.[u] && !t.builtOn[u])) return; // a CONNECT is in flight (asked, not yet recorded): the head it pushes holds the upstream — no second order on the same move
+  if ((await deps.forge.prState(t.pr)).state !== 'open') return;
+  const dec = decideUpstreams(await upstreamFactsOf(ctx, s0, t), s0.target);
+  if (dec.ok || dec.reason !== 'upstream-changed') return;
+  ctx.note(`${id}: not deliverable — ${dec.reason}: ${dec.detail}`, { kind: 'deliver-refused', ticket: id, reason: dec.reason, by: 'upstreams', head: head12(t.head) });
+  await orderImplementer(ctx, id, dec.reason, dec.detail);
+}
+
 /** Decision 10 + #649: recorded approval on the head + green CI on the head + upstreams merged — merged most-depended-on first, then in READINESS order (the moment the last condition held), never declaration order. */
 export async function stepDeliver(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
@@ -684,7 +754,11 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     const a = ctx.approved.get(id);
     if (!t.head) { ctx.note(`${id}: not delivered — no head yet (status ${t.status})`, { kind: 'skip', ticket: id, reason: 'no-head', status: t.status }); return; } // #701: a skip is said, never silent
     if (!t.pr) { ctx.note(`${id}: not delivered — no PR yet (status ${t.status}, head ${t.head.slice(0, 12)})`, { kind: 'skip', ticket: id, reason: 'no-pr', status: t.status, head: head12(t.head) }); return; }
-    if (!a) { ctx.note(`${id}: not delivered — no recorded approval on ${t.head.slice(0, 12)} yet — ${stuckWhy(s0, id)}`, { kind: 'skip', ticket: id, reason: 'no-approval', head: head12(t.head), turn: turnOf(s0, id, (ws) => deps.fleet.live(ws)) }); return; }
+    if (!a) { // #744: no approval (a hold voids it) never hides the SYNC order the loop owes: the upstream merged at another head than the one this ticket was built on, whatever its approval state
+      await orderUpstreamChanged(ctx, s0, id);
+      ctx.note(`${id}: not delivered — no recorded approval on ${t.head.slice(0, 12)} yet — ${stuckWhy(s0, id)}`, { kind: 'skip', ticket: id, reason: 'no-approval', head: head12(t.head), turn: turnOf(s0, id, (ws) => deps.fleet.live(ws)) });
+      return;
+    }
     const unmerged = t.dependsOn.filter((u) => !ticketMerged(s0, u));
     if (unmerged.length) { ctx.note(`${id}: not delivered — waits for upstream ${unmerged.join(', ')} to merge first`, { kind: 'skip', ticket: id, reason: 'upstream-unmerged', upstream: unmerged.join(',') }); return; } // an unmerged upstream: never first
     const pr = await deps.forge.prState(t.pr);
@@ -695,20 +769,8 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
       return;
     }
     // upstreams: merged on the forge at the head this ticket was built on, and this head sits on it
-    const facts: UpstreamFacts[] = [];
-    for (const up of t.dependsOn) {
-      const u = s0.tickets[up];
-      const upPr = u.pr ? await deps.forge.prState(u.pr) : null;
-      const builtOn = t.builtOn[up] ?? null;
-      facts.push({
-        id: up, accepted: !!u.mergedAccepted, builtOn,
-        pr: upPr ? { state: upPr.state === 'merged' ? 'MERGED' : upPr.state === 'closed' ? 'CLOSED' : 'OPEN', baseRefName: s0.target, headRefOid: upPr.head, mergeCommit: null } : null,
-        sameTree: null,
-        dependentOnBuiltOn: builtOn ? await deps.git.isMerged(builtOn, t.head) : upPr ? await deps.git.isMerged(upPr.head, t.head) : null,
-        dependentOnMerge: null,
-      });
-    }
-    const upDecision = decideUpstreams(facts.map((f) => (f.builtOn === null ? { ...f, builtOn: f.pr?.headRefOid ?? null } : f)), s0.target); // never connected: it must at least contain the merged head
+    const facts = await upstreamFactsOf(ctx, s0, t);
+    const upDecision = decideUpstreams(facts, s0.target);
     if (!upDecision.ok) { ctx.note(`${id}: not deliverable — ${upDecision.reason}: ${upDecision.detail}`, { kind: 'deliver-refused', ticket: id, reason: upDecision.reason, by: 'upstreams', head: head12(t.head) }); if (upDecision.reason === 'upstream-changed') await orderImplementer(ctx, id, upDecision.reason, upDecision.detail); return; } // #715: the verdict is void and only the implementer can bring the merged upstream in: ONE order, counted like the others
     const checks = await deps.forge.checks(t.pr, t.head);
     // `decideDelivery`'s own guards, fed with what the forge says: the check set must be IDENTICAL on two polls of this head (kept in the sidecar) and a green check must have run ≥1 step
@@ -751,7 +813,7 @@ export async function stepEnd(ctx: LoopCtx): Promise<void> {
 }
 
 const LOOP_STEP_FNS: Record<LoopStep, (ctx: LoopCtx) => Promise<void>> = {
-  reconcile: stepReconcile, plan: stepPlan, start: stepStart, mail: stepMail, nominations: async (c) => { await stepNominations(c); await stepNominateOrders(c); }, open: stepOpen, review: stepReview,
+  reconcile: stepReconcile, plan: stepPlan, start: stepStart, mail: stepMail, nominations: async (c) => { await stepNominations(c); await stepNominateOrders(c); await stepEmptyHeads(c); }, open: stepOpen, review: stepReview,
   approvals: stepApprovals, connect: stepConnect, ci: stepCi, corrections: stepCorrections, deliver: stepDeliver, end: stepEnd,
 };
 
@@ -839,9 +901,9 @@ function stuckWhy(s: LoopState, id: string): string {
   if (lastRev?.verdict === 'changes-requested' && (loopSameSha(lastRev.head, t.head) || (!!lastRev.tree && lastRev.tree === t.tree))) return `has changes requested by its reviewer (open: ${countsThrough(t, lastRev.n).open.join(', ') || 'none recorded'}) and no fix yet`;
   if (!reviewOn(t, t.head, t.tree)) return 'has no recorded review on its head';
   const open = t.dependsOn.filter((u) => !ticketMerged(s, u));
-  const held = openPointsOpen(s).filter((p) => holdsTicket(p, id) && openPointBlocked(s, id)).map((p) => p.id);
-  if (held.length) return `is approved but held by open point${held.length > 1 ? 's' : ''} ${held.join(', ')}`;
+  const held = openPointHolds(s, id).map((h) => h.point); // #744: the SAME source as the typed `approval-held` events (a point #691 releases the raiser from is no hold of it)
   const ord = orderOwed(s, id);
+  if (held.length) return `is approved but held by open point${held.length > 1 ? 's' : ''} ${held.join(', ')}${ord?.reason === 'upstream-changed' ? ` — and its upstream merged at another head than the one it was built on: ${ord.n} order(s) to rebase sent, no new head yet` : ''}`;
   if (ord) return ord.reason === 'upstream-changed' ? `is approved but its upstream merged at another head than the one it was built on (verdict void) — ${ord.n} order(s) to rebase sent, no new head yet` : `is approved but the forge refuses to merge it (${ord.reason}) — ${ord.n} order(s) sent, no new head yet`;
   return open.length ? `waits for ${open.join(', ')}` : 'is approved but not mergeable (CI or the forge)';
 }

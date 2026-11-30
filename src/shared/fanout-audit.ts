@@ -18,7 +18,9 @@ export interface AuditSummary {
   replacements: { total: number; byRole: Record<string, number>; byReason: Record<string, number>; /** `role:reason` — "implementer:died" vs "implementer:orders-without-new-head" */ byRoleReason: Record<string, number> };
   starts: { first: number; respawn: number };
   holds: { admission: number; released: number };
+  /** #744 — `deadlock-break` events as the journal holds them, said-again lines included (the loop says an unbroken hold every pass), and the DISTINCT points they name: two numbers, never one for both */
   deadlockBreaks: number;
+  deadlockPoints: string[];
   refusals: { total: number; byReason: Record<string, number> };
   /** #728 — Agent/Task calls of a member denied for a `model` other than the run's: the bench check wants 0 */
   subagentModels: { refused: number; byModel: Record<string, number> };
@@ -49,7 +51,7 @@ export function summarize(i: AuditInput): AuditSummary {
     events: evs.length, repeats: i.events.length - evs.length, badLines: i.bad, passes: 0, from: i.events[0]?.ts ?? null, to: i.events.at(-1)?.ts ?? null, exit: null, endReason: null,
     tickets: { total: i.tickets.length, merged: 0, parked: 0, other: 0 },
     orders: { total: 0, byType: {} }, wakes: { total: 0, byRole: {} }, idle: { total: 0, byAction: {} }, wakeOutcomes: { total: 0, byOutcome: {} }, reorders: { total: 0, byRole: {}, byOrder: {} }, escalations: { total: 0, byRole: {} },
-    replacements: { total: 0, byRole: {}, byReason: {}, byRoleReason: {} }, starts: { first: 0, respawn: 0 }, holds: { admission: 0, released: 0 }, deadlockBreaks: 0,
+    replacements: { total: 0, byRole: {}, byReason: {}, byRoleReason: {} }, starts: { first: 0, respawn: 0 }, holds: { admission: 0, released: 0 }, deadlockBreaks: 0, deadlockPoints: [],
     refusals: { total: 0, byReason: {} }, subagentModels: { refused: 0, byModel: {} },
     records: { total: 0, approve: 0, changesRequested: 0, findings: {}, actions: {} }, downgrades: { total: 0, items: [] }, asToday: { answers: 0, met: 0, unmet: 0 }, contracts: { answers: 0, met: 0, metEquivalent: 0, unmet: 0, points: { opened: 0, asked: 0, amended: 0, confirmed: 0, escalated: 0, mergedParties: 0 } },
     choices: { total: 0, answeredByLoop: 0 }, points: { opened: 0, settled: 0, decided: 0, followUps: 0 },
@@ -57,6 +59,9 @@ export function summarize(i: AuditInput): AuditSummary {
     journalWriteFailed: { count: i.journalFailed?.count ?? 0, saidInJournal: 0, last: i.journalFailed?.last ?? null, at: i.journalFailed?.at ?? null },
   };
   for (const t of i.tickets) { if (t.status === 'merged') s.tickets.merged++; else if (t.status === 'parked') s.tickets.parked++; else s.tickets.other++; }
+  const breaks = i.events.filter((e) => e.kind === 'deadlock-break');
+  s.deadlockBreaks = breaks.length;
+  s.deadlockPoints = [...new Set(breaks.map((e) => str(e.point)))].sort((a, b) => Number(a) - Number(b));
   const open = new Map<string, LoopEvent>(); // pause by `by` → its start
   for (const e of evs) {
     if (typeof e.pass === 'number') s.passes = Math.max(s.passes, e.pass);
@@ -71,7 +76,6 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'start': if (e.reason === 'first-start') s.starts.first++; else s.starts.respawn++; break;
       case 'hold': s.holds.admission++; break;
       case 'release-hold': s.holds.released++; break;
-      case 'deadlock-break': s.deadlockBreaks++; break;
       case 'deliver-refused': s.refusals.total++; inc(s.refusals.byReason, str(e.reason) || '?'); break;
       case 'subagent-model-refused': s.subagentModels.refused++; inc(s.subagentModels.byModel, str(e.asked) || '?'); break;
       case 'record': {
@@ -87,6 +91,7 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'choice': s.choices.total++; if (e.reason === 'listed-from-ask') s.choices.answeredByLoop++; break;
       case 'point-open': s.points.opened++; break;
       case 'point-settle': s.points.settled++; break;
+      case 'recheck': if (e.reason === 'gone') s.points.decided++; break; // #744: a point its raiser withdrew after the re-check is a decision the report lists
       case 'point-decide': s.points.decided++; break;
       case 'follow-up': s.points.followUps++; break;
       case 'pause': { s.pauses.total++; const by = str(e.by) || '?'; inc(s.pauses.byWho, by); open.set(by, e); break; }
@@ -148,6 +153,8 @@ export function describe(e: LoopEvent): string {
     case 'point-settle': return `POINT ${str(e.point)} settled by the approved head`;
     case 'contract-point': return `CONTRACT POINT ${str(e.point)} ${str(e.reason)} — contract ${str(e.contract)}${e.version ? ` v${str(e.version)}` : ''}`;
     case 'point-decide': return `POINT ${str(e.point)} decided (${str(e.rule)}) — ${str(e.reason)}`;
+    case 'recheck': return `RECHECK point ${str(e.point)} — ${str(e.reason)}${who}`; // #744
+    case 'drop': return `DROP ${str(e.ticket)} — ${str(e.reason)}`; // #744
     case 'follow-up': return `follow-up ${str(e.ticket)} opened for point ${str(e.point)} (about ${str(e.about)})`;
     case 'hold': return `HOLD admission — ${str(e.why)}`;
     case 'release-hold': return 'the held start ended';
@@ -208,7 +215,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  wake outcomes ${s.wakeOutcomes.total}: ${fmtCounts(s.wakeOutcomes.byOutcome)}   re-orders ${s.reorders.total}: ${fmtCounts(s.reorders.byRole)}   escalations ${s.escalations.total}: ${fmtCounts(s.escalations.byRole)}`);
   L.push(`  replacements  ${s.replacements.total}: by role ${fmtCounts(s.replacements.byRole)}; by reason ${fmtCounts(s.replacements.byReason)}`);
   L.push(`  holds         ${s.holds.admission} admission, ${s.holds.released} released`);
-  L.push(`  deadlocks     ${s.deadlockBreaks} broken`);
+  L.push(`  deadlocks     ${s.deadlockPoints.length} point(s) broken${s.deadlockPoints.length ? ` (${s.deadlockPoints.join(', ')})` : ''}, ${s.deadlockBreaks} break event(s) in the journal`);
   L.push(`  refusals      ${s.refusals.total}: ${fmtCounts(s.refusals.byReason)}`);
   L.push(`  subagent model  ${s.subagentModels.refused} refused: ${fmtCounts(s.subagentModels.byModel)}   (an Agent call of a member on a model other than its run's; the bench wants 0 — scripts/fanout-model-trace.mjs counts the rows that ran)`);
   L.push(`  reviews       ${s.records.total} recorded (approve ${s.records.approve}, changes ${s.records.changesRequested}); findings ${fmtCounts(s.records.findings)}; actions ${fmtCounts(s.records.actions)}`);

@@ -49,7 +49,7 @@ const MUTANTS = [
   { id: 'P25', name: 'a park patch may carry other keys', edits: [[ST, "if (Object.keys(patch).some((k) => k !== 'park' && k !== 'status')) throw", `${F} throw`]] },
   { id: 'P26', name: '--status parked with no park is accepted', edits: [[ST, "if (!park) throw parkRefusal('park-no-reason'", `${F} throw parkRefusal('park-no-reason'`]] },
   { id: 'P27', name: 'the patch path is not routed to the parking transition', edits: [[ST, "if ('park' in patch || 'unpark' in patch || patch.status === 'parked') return applyParkPatch", `${F} return applyParkPatch`]] },
-  { id: 'P28', name: 'reconcile counts a parked branch contained in the target as MERGED', edits: [[ST, "status !== 'started' && status !== 'parked') return true;", "status !== 'started') return true;"]] },
+  { id: 'P28', name: 'reconcile counts a parked branch contained in the target as MERGED', edits: [[ST, "status !== 'started' && status !== 'parked' && !followUp) return true;", "status !== 'started' && !followUp) return true;"]] },
   { id: 'P29', name: 'a parked ticket is classified as in-progress', edits: [[ST, "case 'parked': return { class: 'parked',", "case 'parked': return { class: 'in-progress',"]] },
   { id: 'P30', name: 'a parked ticket whose branch is gone is a divergence', edits: [[ST, "&& t.status !== 'dropped' && t.status !== 'parked'; // #603", "&& t.status !== 'dropped'; // #603"]] },
   { id: 'P31', name: 'a parked ticket whose PR was closed is a divergence', edits: [[ST, "r?.pr?.state === 'CLOSED' && t.status !== 'merged' && t.status !== 'dropped' && t.status !== 'parked'", "r?.pr?.state === 'CLOSED' && t.status !== 'merged' && t.status !== 'dropped'"]] },

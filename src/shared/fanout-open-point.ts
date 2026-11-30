@@ -48,7 +48,7 @@ export function pointTextGap(state: FanoutState, about: string, text: string): s
 }
 
 /** `fanout open-point <from> --about <about> --text <t>`. Under seatRecords=on only `from`'s own implementer or recorded reviewer, vouched by the host, raises it (an implementer / reviewer of ANOTHER ticket, the coordinator: `[open-point-caller]`). Same point twice = the same number (idempotent). */
-export function recordOpenPoint(state: FanoutState, from: string, a: { about: string; text: string; callerId: string | null; callerVouched?: boolean; now: string }): { state: FanoutState; point: OpenPoint; fresh: boolean } {
+export function recordOpenPoint(state: FanoutState, from: string, a: { about: string; text: string; callerId: string | null; callerVouched?: boolean; /** #744 — the head of `about` the raiser tested */ at?: string; now: string }): { state: FanoutState; point: OpenPoint; fresh: boolean } {
   const t = state.tickets[from];
   if (!t) return openPointRefuse('open-point-unknown-ticket', `${from} is not in the state of run ${state.run} (tickets: ${Object.keys(state.tickets).join(', ') || 'none'})`);
   const about = state.tickets[a.about];
@@ -65,11 +65,14 @@ export function recordOpenPoint(state: FanoutState, from: string, a: { about: st
     const mine = !!a.callerId && (t.implementer === a.callerId || t.review?.reviewer?.id === a.callerId);
     if (!mine) return openPointRefuse('open-point-caller', `only ${from}'s implementer (${t.implementer ?? 'none recorded'}) or recorded reviewer (${t.review?.reviewer?.id ?? 'none recorded'}) raises an open point on it; you are ${a.callerId ?? 'not identified'}`);
   }
+  if (a.at !== undefined && !/^[0-9a-f]{7,64}$/.test(a.at)) return openPointRefuse('open-point-bad', `--at must be the head of ${a.about} you tested (7-40 lowercase hex), not ${JSON.stringify(a.at)}`);
+  const stale = staleTestedHead(state, { from, about: a.about, ...(a.at ? { testedHead: a.at } : {}), status: 'open' });
+  if (stale) return openPointRefuse('open-point-stale', `${a.about} has moved since the head you tested: you tested ${stale.tested.slice(0, 12)}, it is now ${stale.current.slice(0, 12)}${about.status === 'merged' ? ' (merged)' : ''} — re-verify on the current head; raise the point again only if it still fails there (\`--at ${stale.current.slice(0, 12)}\`)`);
   const list = openPointsOf(state);
   const same = list.find((p) => p.status === 'open' && p.from === from && p.about === a.about && p.text === text);
   if (same) return { state, point: same, fresh: false };
   if (list.length >= OPEN_POINTS_MAX) return openPointRefuse('open-point-bad', `the run already holds ${list.length} open points (at most ${OPEN_POINTS_MAX})`);
-  const point: OpenPoint = { id: list.length + 1, from, about: a.about, text, at: a.now, status: 'open', aboutHead: about.head ?? null, aboutTree: about.tree ?? null };
+  const point: OpenPoint = { id: list.length + 1, from, about: a.about, text, at: a.now, status: 'open', aboutHead: about.head ?? null, aboutTree: about.tree ?? null, ...(a.at ? { testedHead: a.at } : {}) };
   return { state: { ...state, openPoints: [...list, point], updatedAt: a.now }, point, fresh: true };
 }
 
@@ -214,12 +217,63 @@ export function openFollowUp(state: FanoutState, n: number, now: string): Fanout
   return { ...s, openPoints: openPointsOf(s).map((x) => (x.id === n ? { ...x, followUp: id } : x)), updatedAt: now };
 }
 
+// ── #744 — what a point about a MERGED ticket owes before a follow-up opens ──────────────────────────────────────
+/** The head of `about` the raiser TESTED (`--at`, else what it was built on) when it is not the content `about` has NOW (merged, else its current head): the point may describe what a later head already fixed. null = nothing says so, or the point is a contract point / already carried by a follow-up / settled. */
+export function staleTestedHead(state: FanoutState, p: Pick<OpenPoint, 'from' | 'about' | 'testedHead' | 'followUp' | 'contract' | 'status'>): { tested: string; current: string } | null {
+  if (p.contract || p.followUp || p.status !== 'open') return null;
+  const about = state.tickets[p.about];
+  const from = state.tickets[p.from];
+  if (!about || !from) return null;
+  const current = about.status === 'merged' ? about.mergedHead ?? about.head : about.head;
+  const tested = p.testedHead ?? from.builtOn?.[p.about] ?? null;
+  if (!tested || !current) return null;
+  const testedTree = p.testedHead ? null : from.builtOnTree?.[p.about] ?? null;
+  const currentTree = about.status === 'merged' ? about.mergedTree ?? about.tree : about.tree;
+  return sameContent(tested, testedTree, current, currentTree) ? null : { tested, current };
+}
+/** The loop asks `from`'s implementer to re-run on the merged head: `recheck` = what was asked (n asks, the head). */
+export function askRecheck(state: FanoutState, n: number, a: { head: string; now: string }): FanoutState {
+  const p = openPointsOf(state).find((x) => x.id === n);
+  if (!p || p.status !== 'open') return state;
+  return { ...state, openPoints: openPointsOf(state).map((x) => (x.id === n ? { ...x, recheck: { head: a.head, at: a.now, n: (x.recheck?.n ?? 0) + 1 } } : x)), updatedAt: a.now };
+}
+/** The loop went on without the answer (2 asks): the follow-up opens as before — the point is tested by a carrier and its reviewer. */
+export function markRecheckUnanswered(state: FanoutState, n: number, now: string): FanoutState {
+  return { ...state, openPoints: openPointsOf(state).map((x) => (x.id === n && x.recheck ? { ...x, recheck: { ...x.recheck, answer: 'unanswered' as const } } : x)), updatedAt: now };
+}
+/** `fanout open-point --recheck <n>=still|gone`: the raiser's word after re-running on the merged head. `gone` settles the point (decided: withdrawn, listed in the report); `still` lets the loop open the follow-up. Under seatRecords=on only `from`'s own implementer, vouched by the host. */
+export function answerRecheck(state: FanoutState, n: number, a: { answer: 'still' | 'gone'; callerId: string | null; callerVouched?: boolean; now: string }): FanoutState {
+  const list = openPointsOpen(state);
+  const p = list.find((x) => x.id === n);
+  if (!p) return openPointRefuse('recheck-unknown', `open point ${n} is not open (open points: ${list.map((x) => x.id).join(', ') || 'none'})`);
+  if (!p.recheck || p.recheck.answer) return openPointRefuse('recheck-not-asked', `the loop did not ask ${p.from} to re-check point ${n}${p.recheck?.answer ? ` (already answered: ${p.recheck.answer})` : ''}`);
+  const t = state.tickets[p.from];
+  if (seatRecordsOn(state)) {
+    if (a.callerVouched !== true) return openPointRefuse('recheck-caller', `the host could not vouch for ${a.callerId ?? 'this session'}: only ${p.from}'s implementer, from its live session, answers the re-check`);
+    if (!a.callerId || t?.implementer !== a.callerId) return openPointRefuse('recheck-caller', `only ${p.from}'s implementer (${t?.implementer ?? 'none recorded'}) answers the re-check of point ${n}; you are ${a.callerId ?? 'not identified'}`);
+  }
+  if (a.answer === 'still') return { ...state, openPoints: openPointsOf(state).map((x) => (x.id === n ? { ...x, recheck: { ...x.recheck!, answer: 'still' as const } } : x)), updatedAt: a.now };
+  return { ...state, openPoints: openPointsOf(state).map((x) => (x.id === n ? { ...x, recheck: { ...x.recheck!, answer: 'gone' as const }, status: 'settled' as const, settled: { how: 'decided' as const, at: a.now, by: a.callerId ?? p.from, text: `withdrawn by ${p.from}: re-run on the merged head ${p.recheck!.head.slice(0, 12)} of ${p.about}, it no longer reproduces` } } : x)), updatedAt: a.now };
+}
+export const renderRecheckOrder = (p: OpenPoint, target: string, n: number, merged = true): string => [
+  `RECHECK POINT ${p.id}${n > 1 ? ` (ask ${n}: no answer yet)` : ''} — ${p.about} has moved since the head you tested: it is now at ${(p.recheck?.head ?? '').slice(0, 12)}${merged ? ' (merged)' : ''}. You left this point about it:`,
+  p.text,
+  `${merged ? `Merge ${target} into your branch (MERGE COMMIT)` : `Bring ${p.about}'s current head into your branch (MERGE COMMIT)`}, re-run what failed, then run \`orchestra fanout open-point --recheck ${p.id}=gone\` if it no longer reproduces (the point is withdrawn) or \`--recheck ${p.id}=still\` if it does (${merged ? 'a follow-up ticket is opened for it' : `${p.about}'s implementer is ordered`}). Do not wait for anything else; two asks without an answer let the loop go on.`,
+].join('\n');
+/** Open follow-up carriers that carry NOTHING of their own: the implementer signalled a head with no PR (no diff can open one) and says nothing is to change — their reviewer verifies the claim (#744). */
+export function emptyClaimPoints(state: FanoutState, ticket: string): OpenPoint[] {
+  const t = state.tickets[ticket];
+  if (!t || !t.followUpOf || t.pr !== null || !t.head || t.status !== 'started') return [];
+  return openPointsOpen(state).filter((p) => !p.contract && p.followUp === ticket);
+}
+
 // ── what the seats read ────────────────────────────────────────────────────────────────────────────────────────
 /** The reviewer's brief section: the points it can address (ids to cite in `"addressed"`). '' when there are none (the brief stays byte-identical). */
 export function renderPointsForReviewer(state: FanoutState, ticket: string): string {
   const ps = addressablePoints(state, ticket);
   if (!ps.length) return '';
-  return [`## Open points about this ticket (raised by other tickets — they block them until you settle them)`,
+  const claim = emptyClaimPoints(state, ticket);
+  return [...(claim.length ? [`## Claim to verify — NOTHING TO CHANGE`, `The implementer of this follow-up pushed NO commit: its branch holds nothing beyond ${state.target}, so there is no diff and no PR. It says the point(s) below need no change (already fixed on the current head, or not reproducible). Verify it yourself, never on its word: re-run what the point names on the CURRENT head (a fresh database where the point says so), find the commit that already fixes it and cite its sha. Proven → record approve with "addressed":[${claim.map((p) => p.id).join(',')}] (the point settles "verified, nothing to change" and this follow-up leaves the run, never as merged). Not proven → record changes-requested with the finding that says what the fix must be; the implementer is sent back.`, ''] : []),`## Open points about this ticket (raised by other tickets — they block them until you settle them)`,
     ...ps.map((p) => `- point ${p.id}, from ${p.from}: ${p.text.replace(/\s+/g, ' ')}`),
     'When you APPROVE a head that addresses one of them (a NEW head: not the one the point was raised on), list its number in the record\'s "addressed":[n,…]; a point the code still does not address is a finding.'].join('\n');
 }

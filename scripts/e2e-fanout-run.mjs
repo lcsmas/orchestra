@@ -288,7 +288,7 @@ const mutants = [
   ["Rule 3: a MINOR with action fix does not hold (no corrections, no refused approve)", [[S, "const holds = (f: FindingRecord): boolean => (f.action === 'fix' && f.severity === 'MINOR') || (", "const holds = (f: FindingRecord): boolean => (false as boolean) || ("]]],
   ["Rule 3: the action is ignored — every MINOR holds", [[S, "(f.action === 'fix' && f.severity === 'MINOR') || (", "(f.severity === 'MINOR') || ("]]],
   ["#701: the log lines carry no time", [[L, "const deps: LoopDeps = { ...deps0, log: (line) => deps0.log(`${deps0.now()} ${line}`) };", "const deps: LoopDeps = { ...deps0 };"]]],
-  ["#701: a ticket with no approval is skipped by the delivery in silence", [[L, "if (!a) { ctx.note(`${id}: not delivered — no recorded approval on", "if (!a) { void (`${id}: not delivered — no recorded approval on"]]],
+  ["#701: a ticket with no approval is skipped by the delivery in silence", [[L, "      ctx.note(`${id}: not delivered — no recorded approval on", "      void (`${id}: not delivered — no recorded approval on"]]],
   ["#701: an unmerged upstream is skipped by the delivery in silence", [[L, "if (unmerged.length) { ctx.note(`${id}: not delivered — waits for upstream", "if (unmerged.length) { void (`${id}: not delivered — waits for upstream"]]],
   ["#701: the start of a wait is not written", [[L, "waits.set(key, since); ctx.say(`[pass ${pass}] wait start:", "waits.set(key, since); void (`[pass ${pass}] wait start:"]]],
   ["#701: the end of a wait is not written", [[L, "waits.delete(key); ctx.say(`[pass ${pass}] wait end:", "waits.delete(key); void (`[pass ${pass}] wait end:"]]],

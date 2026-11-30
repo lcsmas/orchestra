@@ -171,6 +171,9 @@
   "scripts/fanout-contract-intent-mutants.mjs": {
    "check": "own"
   },
+  "scripts/fanout-empty-carrier-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/migrate-transcripts-mutants.mjs": {
    "lists": [
     "MUTANTS"

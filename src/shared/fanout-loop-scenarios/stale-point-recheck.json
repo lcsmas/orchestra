@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "run": "stale-point-recheck",
+  "repo": {
+    "tickets": [
+      {
+        "id": "T1",
+        "dependsOn": [],
+        "spec": "spec/T1.md"
+      },
+      {
+        "id": "T2",
+        "dependsOn": [
+          "T1"
+        ],
+        "spec": "spec/T2.md"
+      }
+    ]
+  },
+  "timing": {
+    "ciMs": 900000
+  },
+  "agents": {
+    "T1": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "fix",
+          "afterMs": 360000
+        }
+      ]
+    },
+    "T2": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        },
+        {
+          "do": "connect"
+        },
+        {
+          "do": "point",
+          "about": "T1",
+          "text": "On the head I tested, src/T1.ts fails 2 tests against a fresh database restored from the dump",
+          "afterMs": 20000
+        },
+        {
+          "do": "recheck",
+          "answer": "gone"
+        },
+        {
+          "do": "wait"
+        },
+        {
+          "do": "sync",
+          "afterMs": 600000
+        }
+      ]
+    }
+  }
+}
