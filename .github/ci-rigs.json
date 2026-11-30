@@ -5001,8 +5001,8 @@
    "id": "test:subagent-model-mutants",
    "command": "pnpm run test:subagent-model-mutants",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 240,
+   "timeoutMin": 10,
+   "wallSec": 40,
    "paths": [
     "scripts/fanout-model-trace.mjs",
     "scripts/subagent-model-mutants.mjs",
@@ -5089,7 +5089,7 @@
     "src/shared/fanout-star.test.ts",
     "src/shared/subagent-model.test.ts"
    ],
-   "group": 10
+   "group": 7
   },
   {
    "id": "test:old-channel-closed",
