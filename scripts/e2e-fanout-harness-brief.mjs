@@ -191,6 +191,7 @@ if (baselineBad) { console.error('baseline is not clean: the mutant verdicts bel
 
 let survived = 0;
 const scratch = fs.mkdtempSync(path.join(tmpBase, 'fanout-harness-mut-'));
+fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), 'dir'); // #723: the copied src/shared imports zod
 const only = process.env.MUT_ONLY?.split(',');
 for (const [i, m] of BUNDLE_MUTANTS.entries()) {
   if (only && !only.includes(`b${i}`)) continue;

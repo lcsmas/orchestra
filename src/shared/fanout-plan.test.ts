@@ -256,6 +256,9 @@ test('applyPlan: the contracts are recorded (strict reader round-trip) and rende
   assert.deepEqual(parseState(JSON.parse(JSON.stringify(st))).contracts, st.contracts);
   assert.match(renderContracts(st, 'B'), /trigger: event OrderCreated \(a consumer's code must read it: OrderCreated\) \(emitted today at app\/src\/main\/kotlin\/orders\/OrderService\.kt:7/);
   assert.equal(applyPlan(seatState(), good(), NOW).contracts, undefined);
+  const scoped = applyPlan(seatState(), withContract({ trigger: { kind: 'state', name: 'orders.status', read: ['x'] }, scope: 'orders' }), NOW).contracts![0]; // #708 R-B: scope + read are copied into the state (mutant in e2e-fanout-run.mjs)
+  assert.equal(scoped.scope, 'orders'); assert.deepEqual(scoped.trigger.read, ['x']);
+  assert.equal('scope' in applyPlan(seatState(), withContract(), NOW).contracts![0], false, 'no scope given → no key');
   assert.throws(() => parseState({ ...JSON.parse(JSON.stringify(st)), contracts: [{ id: 'c1', owner: 'A', must: 'x y', consumers: ['A'], trigger: { kind: 'state', name: 'x.state' } }] }), /cannot consume its own contract/);
   assert.throws(() => parseState({ ...JSON.parse(JSON.stringify(st)), contracts: [{ id: 'c1', owner: 'A', must: 'x y', consumers: ['B'], trigger: { kind: 'state', name: 'x', read: 'A|B' } }] }), /trigger/);
 });
