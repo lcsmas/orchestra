@@ -25,6 +25,9 @@
           "do": "silent"
         },
         {
+          "do": "silent"
+        },
+        {
           "do": "approve"
         }
       ]

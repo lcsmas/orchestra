@@ -11,7 +11,7 @@ import { runCorrections } from './fanout-loop-corrections.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
 import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type EventOrDup } from './fanout-loop-events.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
-import { idleDecision, idleEvent, idleNote, idleNow, owedAgent } from './fanout-loop-idle.ts';
+import { idleEvent, idleNote, idleNow, lastAnswerOf, outcomeEvent, owedAgent, renderReorder, startedAfter, wakeOutcome, withPreface } from './fanout-loop-idle.ts';
 import { renderNominateOrder } from './fanout-nominate.ts';
 import { hostPauseGate } from './fanout-loop-pause.ts';
 import { ownerCriteriaOf } from './fanout-contracts.ts';
@@ -444,8 +444,8 @@ export async function stepNominateOrders(ctx: LoopCtx): Promise<void> {
       ctx.did(`${id}: ordered ${ws} to nominate ${head.slice(0, 12)} (idle ${Math.round(idle / 60_000)} min; pushed, nothing nominated)`, { kind: 'order', order: 'nominate', ticket: id, actor: ws, head: head12(head), reason: 'nomination-owed', n: 1, idleMin: Math.round(idle / 60_000) });
       return;
     }
-    // ordered once and idle again with nothing nominated: the idle rule's last step — replaced (the order is never sent twice)
-    await owedAgent(ctx, { key, ws, ticket: id, role: 'implementer', head, what: `a nomination of ${head.slice(0, 12)}`, wake: async () => undefined, replace: async () => { await releaseImplementer(ctx, id, 'idle'); } });
+    // ordered once: judged on what the order produced (#731) — no turn: replaced; a turn ended with nothing nominated: ONE explicit re-order, then replaced
+    await owedAgent(ctx, { key, ws, ticket: id, role: 'implementer', order: 'nominate', head, what: `a nomination of ${head.slice(0, 12)}`, wake: (p) => deps.fleet.wake(ws, withPreface(p, renderNominateOrder({ ticket: id, head, upstreams }))), replace: async () => { await releaseImplementer(ctx, id, 'idle'); } });
   });
 }
 
@@ -479,7 +479,7 @@ export async function stepReview(ctx: LoopCtx): Promise<void> {
     if (last && loopSameSha(last.head, t.head) && (!rv || deps.fleet.live(rv))) { // briefed on this head and the reviewer is alive: it owes its record (bounded); a DEAD reviewer is replaced below
       const head = t.head;
       if (rv) { // idle-rule: alive but idle with no record: woken again, then released (the next pass replaces it like a dead one); once released and still there it is no progress
-        const v = await owedAgent(ctx, { key: `rev:${rv}:${t.head}`, ws: rv, ticket: id, role: 'reviewer', head, what: `a review record on ${t.head.slice(0, 12)}`, wake: () => deps.fleet.wake(rv, renderReviewReminder(t, last.text, head)), replace: async () => { await deps.fleet.replaceReviewer?.(id); } });
+        const v = await owedAgent(ctx, { key: `rev:${rv}:${t.head}`, ws: rv, ticket: id, role: 'reviewer', head, what: `a review record on ${t.head.slice(0, 12)}`, wake: (p) => deps.fleet.wake(rv, withPreface(p, renderReviewReminder(t, last.text, head))), replace: async () => { await deps.fleet.replaceReviewer?.(id); } });
         if (v === 'stalled' || v === 'replaced') return;
       }
       ctx.waitOn(`review:${id}:${t.head}`, deps.options.stallMs);
@@ -563,7 +563,7 @@ export async function stepConnect(ctx: LoopCtx): Promise<void> {
       if (asked && loopSameSha(asked, a.head) && s.loop.askedTo[id]?.[up] === t.implementer) { // once per (dependent, upstream, head, AUTHOR): a respawned author is asked again
         if (!connected) { // idle-rule: asked, alive, idle, still not connected: the same CONNECT again, then a fresh author (asked again on its own)
           const ws = t.implementer;
-          await owedAgent(ctx, { key: `connect:${id}:${up}:${a.head}:${ws}`, ws, ticket: id, role: 'implementer', upstream: up, head: a.head, what: `the connection to ${up} at ${a.head.slice(0, 12)}`, wake: () => deps.fleet.wake(ws, renderConnectAsk({ ticket: id, upstream: up, branch: u.branch, head: a.head, choices: renderRunChoices(ctx.st()) })), replace: async () => { await releaseImplementer(ctx, id, 'idle'); ctx.update((x) => { const { [id]: _a, ...asked } = x.loop.asked; const { [id]: _t, ...askedTo } = x.loop.askedTo; return { ...x, loop: { ...x.loop, asked, askedTo, idle: Object.fromEntries(Object.entries(x.loop.idle).filter(([k]) => !k.startsWith(`connect:${id}:`))) } }; }); } }); // the fresh author starts clean: asked again, whatever its workspace id
+          await owedAgent(ctx, { key: `connect:${id}:${up}:${a.head}:${ws}`, ws, ticket: id, role: 'implementer', order: 'connect', upstream: up, head: a.head, what: `the connection to ${up} at ${a.head.slice(0, 12)}`, wake: (p) => deps.fleet.wake(ws, withPreface(p, renderConnectAsk({ ticket: id, upstream: up, branch: u.branch, head: a.head, choices: renderRunChoices(ctx.st()) }))), replace: async () => { await releaseImplementer(ctx, id, 'idle'); ctx.update((x) => { const { [id]: _a, ...asked } = x.loop.asked; const { [id]: _t, ...askedTo } = x.loop.askedTo; return { ...x, loop: { ...x.loop, asked, askedTo, idle: Object.fromEntries(Object.entries(x.loop.idle).filter(([k]) => !k.startsWith(`connect:${id}:`))) } }; }); } }); // the fresh author starts clean: asked again, whatever its workspace id
         }
         continue;
       }
@@ -610,10 +610,10 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
     return;
   }
   const sameHead = !!o && loopSameSha(o.head, t.head);
-  const send = async (n: number): Promise<void> => {
-    await deps.fleet.wake(t.implementer!, renderSyncOrder({ ticket: id, target: ctx.st().target, pr: t.pr!, reason, detail }));
+  const send = async (n: number, preface?: string): Promise<void> => { // `preface` = the ONE explicit re-order (#731): the same order behind what is missing and the last answer; journaled as a `reorder`, not a second `order`
+    await deps.fleet.wake(t.implementer!, withPreface(preface, renderSyncOrder({ ticket: id, target: ctx.st().target, pr: t.pr!, reason, detail })));
     ctx.update((x) => ({ ...x, loop: { ...x.loop, orders: { ...x.loop.orders, [id]: { head: t.head!, n, at: now, reason } } } }));
-    ctx.did(`${id}: ${reason} — order ${n} sent to ${t.implementer}`, { kind: 'order', order: reason === 'merge-conflict' ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head) });
+    ctx.did(`${id}: ${reason} — ${preface ? 're-order' : 'order'} ${n} sent to ${t.implementer}`, { kind: preface ? 'reorder' : 'order', role: 'implementer', ...(preface ? { what: `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head` } : {}), order: reason === 'merge-conflict' ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head) });
   };
   if (!sameHead) return send(1); // a new head = progress: the count starts again
   if (replacing) { // released on purpose but still alive (the release failed): again
@@ -621,15 +621,27 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
     return;
   }
   if (o.n === 0) return send(1); // a fresh implementer: it gets the order at once
+  const ws = t.implementer;
+  const what = `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head`;
   const waited = loopMs(now) - loopMs(o.at);
-  const idle = idleNow(ctx, t.implementer);
-  const act = idleDecision({ idle, woken: o.n >= 2 }); // idle-rule: session idle, nothing queued for it, the order unanswered: the next rung of the ladder comes at the next pass, without waiting `orderWaitMs` (a running implementer keeps that wait)
-  if (waited < (deps.options.orderWaitMs ?? 15 * 60_000) && act === 'none') { ctx.busy = true; return; } // the implementer is on it
-  if (act !== 'none') ctx.did(idleNote(id, t.implementer, idle!, `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head`, act === 'wake' ? 'woken again' : 'replaced'), idleEvent(id, t.implementer, idle!, `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head`, act));
-  if (o.n < 2) return send(o.n + 1);
-  // 2 orders, the head never moved: a fresh implementer on the same branch (state first: `started` is what `fanout start` respawns; the release after — a failed release is retried)
+  const idle = idleNow(ctx, ws);
+  const outcome = wakeOutcome({ idle, started: startedAfter(ctx, ws, o.sentAt ?? o.at) }); // #731: what the last order PRODUCED, not how long the session has been idle
+  if (outcome !== 'pending' && o.outcomeSeen !== outcome) {
+    ctx.event(outcomeEvent({ role: 'implementer', ticket: id, ws, outcome, after: o.n >= 2 ? 're-order' : 'order', what }));
+    ctx.update((x) => ({ ...x, loop: { ...x.loop, orders: { ...x.loop.orders, [id]: { ...x.loop.orders[id], outcomeSeen: outcome } } } }));
+  }
+  if (outcome === 'running') { ctx.waitOn(`turn:${id}:order`, deps.options.stallMs); return; } // the implementer is on it: no replace clock, only the run's own stall bound
+  if (outcome === 'pending' && waited < (deps.options.orderWaitMs ?? 15 * 60_000)) { ctx.busy = true; return; } // the order is queued / in dispatch: wait for it to be read
+  if (outcome !== 'pending') ctx.did(idleNote(id, ws, idle!, what, outcome === 'ended-without-action' && o.n < 2 ? 'woken again' : 'replaced'), idleEvent(id, ws, idle!, what, outcome === 'ended-without-action' && o.n < 2 ? 'wake' : 'replace'));
+  if (o.n < 2 && outcome !== 'no-turn') { // the turn ended without the new head: ONE explicit re-order, naming what is missing and quoting the last answer
+    const preface = outcome === 'ended-without-action' ? renderReorder({ what, lastAnswer: await lastAnswerOf(ctx, ws) }) : undefined;
+    return send(o.n + 1, preface);
+  }
+  // no turn at all, or 2 orders and the head never moved: a fresh implementer on the same branch (state first: `started` is what `fanout start` respawns; the release after — a failed release is retried)
+  const because = outcome === 'no-turn' ? 'no-turn' : 'ended-twice';
+  if (because === 'ended-twice') ctx.event({ kind: 'escalate', role: 'implementer', ticket: id, actor: ws, reason: 'ended-twice', what, to: 'replace', head: head12(t.head) });
   await releaseImplementer(ctx, id, reason, o);
-  ctx.did(`${id}: ${o.n} orders without a new head — implementer ${t.implementer} replaced by a fresh one on the same branch`, { kind: 'replace', role: 'implementer', ticket: id, actor: t.implementer, reason: 'orders-without-new-head', orders: o.n, head: head12(t.head) });
+  ctx.did(`${id}: ${o.n} order(s) without a new head (${because}) — implementer ${ws} replaced by a fresh one on the same branch`, { kind: 'replace', role: 'implementer', ticket: id, actor: ws, reason: 'orders-without-new-head', because, orders: o.n, head: head12(t.head) });
 }
 
 /** #628 / idle-rule — end the ticket's implementer ON PURPOSE (state first: `started` is what `fanout start` respawns; the release after — a failed release is retried). `replacing` keeps it from being charged as a death. */

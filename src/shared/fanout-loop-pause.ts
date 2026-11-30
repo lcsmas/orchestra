@@ -10,7 +10,7 @@ export type PauseGate = 'paused' | 'resumed' | 'clear';
 
 /** What the loop's clocks become after a pause: an order already sent counts as ONE (never more), its wait starts at `now`; the idle marks and the bounded waits are forgotten. Pure, tested. */
 export function resetAfterPause(s: LoopState, now: string): LoopState {
-  const orders = Object.fromEntries(Object.entries(s.loop.orders).map(([id, o]) => [id, { ...o, n: Math.min(o.n, 1), at: now }]));
+  const orders = Object.fromEntries(Object.entries(s.loop.orders).map(([id, o]) => [id, { ...o, n: Math.min(o.n, 1), at: now, sentAt: o.sentAt ?? o.at }])); // #731: the wait restarts, but the turn reading keeps the send time: a turn the order started before the pause, or the parked message starts after the lift, still counts as started after it
   const pointOrders = Object.fromEntries(Object.entries(s.loop.pointOrders).map(([id, o]) => [id, { ...o, n: Math.min(o.n, 1), at: now, total: Math.max(1, o.total - Math.max(0, o.n - 1)) }]));
   const { hostPause: _p, ...loop } = s.loop;
   return withLoop(s, { ...loop, orders, pointOrders, idle: {}, busySince: {} });

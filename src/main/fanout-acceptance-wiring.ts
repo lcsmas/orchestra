@@ -13,7 +13,7 @@ import { sessionKeys } from './session-identity-host.ts';
 import { idleClockOf } from './idle-clock.ts';
 import { archiveWorkspace, dispatchAgentSpawnRequest, installOrchestraHooks, resolveWaveRunId } from './workspaces';
 import { sdkGateProbe, transcriptDirOfWorkspace } from './agent-sdk';
-import { idleReading } from '../shared/fanout-loop-idle.ts';
+import { idleReading, lastAnswerFromTranscript } from '../shared/fanout-loop-idle.ts';
 
 const productionDeps: AcceptanceHostDeps = {
   get home() { return orchestraHome(); },
@@ -36,6 +36,16 @@ const productionDeps: AcceptanceHostDeps = {
     if (!w) return null;
     const probe = sdkGateProbe(id);
     return idleReading({ status: w.status, archived: w.archived, gateHeld: probe?.gateHeld, queuedCount: probe?.queuedCount, pendingPromptCount: probe?.pendingPromptCount, queuedPrompts: w.queuedPrompts?.length, parkedInboxCount: w.parkedInboxCount, idleSince: idleClockOf(w), now: Date.now() });
+  },
+  turnStartMs: (id) => store.getWorkspace(id)?.lastTurnStartAt ?? null, // #731: with `idleMs`, what a wake PRODUCED — a turn started after it, running or ended
+  lastAnswerOf: (id) => { // #731: the tail of the session's transcript (the last 256 KiB), its last assistant text — quoted in the one explicit re-order
+    const w = store.getWorkspace(id);
+    const dir = w ? transcriptDirOfWorkspace(w) : null;
+    if (!w?.sdkSessionId || !dir) return null;
+    try {
+      const fd = fs.openSync(path.join(dir, `${w.sdkSessionId}.jsonl`), 'r');
+      try { const size = fs.fstatSync(fd).size, n = Math.min(size, 256 * 1024), buf = Buffer.alloc(n); fs.readSync(fd, buf, 0, n, size - n); return lastAnswerFromTranscript(buf.toString('utf8')); } finally { fs.closeSync(fd); }
+    } catch { return null; }
   },
   // #587 PR B: `fanout start` — the implementer spawn (the one `impl-` door of a seatRecords run), and liveness = the workspace exists and is not archived
   implementerLive: (id) => { const w = store.getWorkspace(id); return !!w && !w.archived; },

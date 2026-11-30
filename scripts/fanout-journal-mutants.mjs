@@ -22,11 +22,15 @@ const CC = 'src/cli/fanout-choice.ts', CP = 'src/cli/fanout-open-point.ts', CS =
 export const MUTANTS = [
   ['M01-merge-event-forgotten', L, [["{ kind: 'merge', ticket: r.id, reason: 'approved-green-upstreams-merged', pr: r.pr, head: head12(r.head), dependents: r.dependents }", 'DUP']]],
   ['M02-pr-open-event-forgotten', L, [["{ kind: 'pr-open', ticket: id, reason: 'nominated', pr: n, head: head12(t.head) }", 'DUP']]],
-  ['M03-sync-order-event-forgotten', L, [["{ kind: 'order', order: reason === 'merge-conflict' ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head) }", 'DUP']]],
+  ['M03-sync-order-event-forgotten', L, [["{ kind: preface ? 'reorder' : 'order', role: 'implementer', ...(preface ? { what: `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head` } : {}), order: reason === 'merge-conflict' ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head) }", 'DUP']]],
   ['M04-connect-order-event-forgotten', L, [["{ kind: 'order', order: 'connect', ticket: id, upstream: up, actor: t.implementer, head: head12(a.head), reason: moved ? 'upstream-moved' : 'upstream-approved', n: 1 }", 'DUP']]],
   ['M05-sync-order-counted-as-fix', L, [["order: reason === 'merge-conflict' ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!", "order: 'fix', ticket: id, actor: t.implementer!"]]],
   ['M06-idle-wake-kind-changed', ID, [["{ kind: 'wake', role: o.role,", "{ kind: 'skip', role: o.role,"]]],
   ['M07-idle-replace-kind-changed', ID, [["{ kind: 'replace', role: o.role,", "{ kind: 'skip', role: o.role,"]]],
+  ['M07b-reorder-kind-changed', ID, [["{ kind: 'reorder', role: o.role,", "{ kind: 'skip', role: o.role,"]]], // #731: the one explicit re-order is a typed event
+  ['M07c-escalate-event-forgotten', ID, [["ctx.event({ kind: 'escalate', role: o.role, ticket: o.ticket, actor: o.ws, reason: 'ended-twice', what: o.what, to: 'replace', ...ids });", "void 0;"]]], // #731: the escalation is a typed event
+  ['M07d-wake-outcome-event-forgotten', ID, [["    ctx.event(outcomeEvent({ role: o.role, ticket: o.ticket, ws: o.ws, outcome, after, what: o.what }));", "    void 0;"]]], // #731: what each wake produced is a typed event
+  ['M07e-ladder-reorder-counted-as-order', L, [["{ kind: preface ? 'reorder' : 'order', role: 'implementer',", "{ kind: 'order', role: 'implementer',"]]], // #731: a re-order sent by the order ladder is journaled as a re-order
   ['M08-journal-never-written', L, [['    if (ev === DUP) return;\n    try { appendEvent(eventsFile(deps.home, deps.run), { ...ev, ts: deps.now(), pass, step: ctx.step }); }', '    if (ev === DUP || true) return;\n    try { appendEvent(eventsFile(deps.home, deps.run), { ...ev, ts: deps.now(), pass, step: ctx.step }); }']]],
   ['M09-note-gated-by-text-not-identity', L, [["if (!seen.has(key)) { seen.set(key, pass); emit(ev); } else if (print)", "if (print && !seen.has(key)) { seen.set(key, pass); emit(ev); } else if (print)"]]],
   ['M10-repeat-not-marked', L, [["emit({ ...ev, repeat: k }); }", "emit(ev); void k; }"]]],

@@ -59,17 +59,20 @@ const loopKind = (kind: string): string => (kind === 'question' ? 'ask' : kind);
 
 export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
   let liveSet = new Set<string>();
+  let startOf: Map<string, number> | null = null; // #731: when each live workspace's last turn started (null = the host does not say)
   let idleOf = new Map<string, number>(); // idle-rule: ms idle per live workspace the host reported (running / unknown = absent)
   let skip = 0; // seqs ≤ skip were acked PARTIALLY (the loop is past them, a later message of the same lot is not): they are not handed out again
   let held: { lot: number; last: number } | null = null; // the lot `mail()` handed out: acked by `ack(upToSeq)` once the loop has handled every message of it (a kill, or a failed message, before that replays it — at-least-once, never lost)
 
   const refresh = async (): Promise<void> => {
     const ids = workspacesOfRun(deps.readState());
-    if (!ids.length) { liveSet = new Set(); idleOf = new Map(); return; }
+    if (!ids.length) { liveSet = new Set(); idleOf = new Map(); startOf = null; return; }
     const r = await deps.host({ op: 'live', run: deps.run, from: deps.caller, key: deps.key, ids });
     if (!r.ok || !Array.isArray(r.live)) throw new FanoutStateError(`the host could not tell which workspaces are alive: ${String(r.error ?? 'no answer')}`);
     liveSet = new Set((r.live as unknown[]).filter((x): x is string => typeof x === 'string'));
     const idle = typeof r.idle === 'object' && r.idle !== null ? (r.idle as Record<string, unknown>) : {};
+    const turns = typeof r.turns === 'object' && r.turns !== null ? (r.turns as Record<string, unknown>) : null;
+    startOf = turns ? new Map(Object.entries(turns).filter(([id, ms]) => liveSet.has(id) && typeof ms === 'number' && Number.isFinite(ms)).map(([id, ms]) => [id, ms as number])) : null;
     idleOf = new Map(Object.entries(idle).filter(([id, ms]) => liveSet.has(id) && typeof ms === 'number' && Number.isFinite(ms)).map(([id, ms]) => [id, ms as number]));
   };
   /** A transient failure of a shipped verb (exit 1: the host busy, the bus locked) is retried twice; a refusal (exit 2, `[name]`) never is. */
@@ -95,6 +98,12 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     },
     live: (ws) => liveSet.has(ws),
     idleFor: (ws) => (liveSet.has(ws) ? idleOf.get(ws) ?? null : null),
+    turnStartedAfter: (ws, sinceMs) => (!liveSet.has(ws) || !startOf ? null : (startOf.get(ws) ?? -1) >= sinceMs), // #731: a host that reports turns and has none for `ws` = it never took one
+    async lastAnswer(ws) {
+      const r = await deps.host({ op: 'last-answer', run: deps.run, from: deps.caller, key: deps.key, ids: [ws] });
+      const a = r.ok && typeof r.answers === 'object' && r.answers !== null ? (r.answers as Record<string, unknown>)[ws] : null;
+      return typeof a === 'string' && a ? a : null;
+    },
     wake: (ws, text) => say(ws, text),
     send: (to, text, _kind) => say(to, text), // the bus has no `answer` kind: the fixed answer is an ordinary status the agent reads on its next turn
     async mail() { // never acks (FleetPort.ack does): until it is acked, the same lot comes back — `check` replays an outstanding lot

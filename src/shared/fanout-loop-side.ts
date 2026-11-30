@@ -24,9 +24,9 @@ export interface LoopSide {
   /** #628 — ticket → the delivery refusal orders sent to its implementer: `head` it had, `n` orders sent for it (2 with no new head ⇒ the implementer is replaced), `at` the last order, `replacing` = released on purpose (a respawn that is no death). */
   /** #649 — dependent → how many times a CONNECT was sent again because its upstream moved (the report counts them). */
   reconnects: Record<string, number>;
-  orders: Record<string, { head: string; n: number; at: string; reason: string; replacing?: true }>;
+  orders: Record<string, { head: string; n: number; at: string; reason: string; replacing?: true; /** #731: the time a turn must have started after to count as read (default `at`; a pause's reset moves `at`, not this) */ sentAt?: string; /** #731: the last outcome of this order journaled (`wake-outcome`) */ outcomeSeen?: string }>;
   /** idle-rule — idle rule state per owed thing (`rev:<ws>:<head>` / `connect:<ticket>:<up>:<head>:<ws>`): when the agent was last woken for it / when it was released. The agent id is in the key: a replacement starts clean. */
-  idle: Record<string, { wokenAt?: string; replacedAt?: string }>;
+  idle: Record<string, { wokenAt?: string; replacedAt?: string; /** #731: when the ONE explicit re-order went out; `outcomeSeen` = the last wake outcome journaled for the current send */ reorderedAt?: string; outcomeSeen?: string }>;
   /** The host's pause of the run, when the loop last saw one (ISO of the first pass that saw it; absent = not paused): what makes the resume reset run exactly once, even over a loop restart. */
   hostPause?: { since: string; by: string | null };
   /** #717 — events the journal could not write (disk full, a directory in the way…): the run went on. `reported` = how many of them a later pass said in the journal itself; `audit` reads `count` (the journal cannot count its own gaps). */

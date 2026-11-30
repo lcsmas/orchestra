@@ -35,6 +35,10 @@ export interface AcceptanceHostDeps {
   isLive?: (id: string) => boolean;
   /** idle-rule — ms since this workspace went idle (its status is idle; the host's idle clock); null = running / waiting / unknown. Absent = the `live` op reports no idle times and the loop's idle rule never fires. */
   idleMs?: (id: string) => number | null;
+  /** #731 — epoch ms the workspace's last turn STARTED (the host's `lastTurnStartAt`), null = never / unknown. Absent = the `live` op reports no turn starts and the loop reads "unknown" (the pre-#731 rule). */
+  turnStartMs?: (id: string) => number | null;
+  /** #731 — the text of the workspace's last answer (read from its transcript), null = none / unreadable. Absent = op `last-answer` answers null. */
+  lastAnswerOf?: (id: string) => string | null;
   /** #587 PR B — `fanout start`: is this implementer workspace live (exists, not archived)? Absent = `start` is not wired in this host. */
   implementerLive?: (id: string) => boolean;
   /** #587 PR B — the implementer spawn of `fanout start` (the ONLY door `handSpawnRefusal` leaves open for an `impl-` name of a seatRecords run). */
@@ -64,6 +68,7 @@ export type AcceptanceHostResult =
   | { ok: true; op: 'start'; result: StartResult }
   | { ok: true; op: 'live'; live: string[] } // #614: which of the asked workspaces are alive (exist, not archived)
   | { ok: true; op: 'transcripts'; dirs: Record<string, string | null> } // #614: where each asked workspace's transcripts are
+  | { ok: true; op: 'last-answer'; answers: Record<string, string | null> } // #731: what each asked workspace last said (the loop's one explicit re-order quotes it)
   | { ok: true; op: 'release'; released: string[] } // #628: the implementers archived (the Boucle replaces them)
   | Extract<PlanHostResult, { ok: true }> // #604: `fanout plan`
   | { ok: true; op: 'frozen' | 'amended'; notified: string[]; failed: Array<{ id: string; error: string }>; note?: string }
@@ -102,7 +107,7 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
       const result = await startRun(run, vouched ? caller : undefined, { orphanImplementer: deps.orphanImplementer, prepareTicketBranch: deps.prepareTicketBranch, worktreeRepo: deps.worktreeRepo, refExists: deps.refExists, home: deps.home, now: deps.now, implementerLive: deps.implementerLive, repoPath: ({ run: r, ticket: tk, repo }) => deps.repoPath({ run: r, ticket: tk, from: str(input.from), repo, implementer: null }), spawn: spawnImplementer });
       return { ok: true, op: 'start', result };
     }
-    if (input.op === 'live' || input.op === 'transcripts' || input.op === 'release') { // #614: the Boucle's two host-only facts. Read-only, but still the run's coordinator's: vouched by the host like `start`, and only for workspaces of THIS run's state
+    if (input.op === 'live' || input.op === 'transcripts' || input.op === 'release' || input.op === 'last-answer') { // #614: the Boucle's two host-only facts. Read-only, but still the run's coordinator's: vouched by the host like `start`, and only for workspaces of THIS run's state
       const caller = str(input.from);
       if (!caller || caller !== run || !deps.vouches || !deps.vouches(caller, str(input.key))) return { ok: false, error: `[${input.op}-caller] the host could not vouch that the caller is the run's coordinator (${run})` };
       const asked = Array.isArray(input.ids) ? (input.ids as unknown[]).filter((x): x is string => typeof x === 'string') : [];
@@ -120,7 +125,11 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
         const live = deps.isLive ?? deps.isWorkspace;
         const alive = ids.filter((id) => live(id));
         const idle = deps.idleMs ? Object.fromEntries(alive.flatMap((id) => { const ms = deps.idleMs!(id); return ms === null || !Number.isFinite(ms) ? [] : [[id, Math.max(0, Math.round(ms))]]; })) : null; // idle-rule
-        return { ok: true, op: 'live', live: alive, ...(idle ? { idle } : {}) };
+        const turns = deps.turnStartMs ? Object.fromEntries(alive.flatMap((id) => { const ms = deps.turnStartMs!(id); return ms === null || !Number.isFinite(ms) ? [] : [[id, Math.round(ms)]]; })) : null; // #731
+        return { ok: true, op: 'live', live: alive, ...(idle ? { idle } : {}), ...(turns ? { turns } : {}) };
+      }
+      if (input.op === 'last-answer') { // #731: what the agent last said, for the loop's one explicit re-order
+        return { ok: true, op: 'last-answer', answers: Object.fromEntries(ids.map((id) => [id, deps.lastAnswerOf?.(id) ?? null])) };
       }
       if (!deps.transcriptDirOf) return { ok: false, error: 'this host does not report transcript directories' };
       return { ok: true, op: 'transcripts', dirs: Object.fromEntries(ids.map((id) => [id, deps.transcriptDirOf!(id)])) };

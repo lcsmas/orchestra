@@ -43,7 +43,8 @@ test('the audit of a dummy run: titles from state.json, the timeline of each tic
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^AUDIT conflict-invisible-replace — .*events\.jsonl — 2026-01-01\n\nTICKET T1 — spec\/T1\.md \[merged\]/);
   assert.match(r.stdout, /ORDER sync #1 → ws-impl-T2/);
-  assert.match(r.stdout, /orders        3: sync 3/);
+  assert.match(r.stdout, /orders        2: sync 2/);
+  assert.match(r.stdout, /wake outcomes 3: ended-without-action 2, running 1   re-orders 1: implementer 1   escalations 1: implementer 1/); // #731: the second order is the ONE explicit re-order; the third turn that ends the same way escalates to the replacement
   assert.match(r.stdout, /replacements  1: by role implementer 1; by reason orders-without-new-head 1/);
   assert.equal(r.stderr, '');
   assert.equal(fs.readFileSync(eventsFile(home, run), 'utf8'), before, 'read-only');
@@ -57,7 +58,7 @@ test('--json is one document; --ticket narrows the timeline and adds the ticket\
   const home = mkHome(t);
   const run = await dummyRun(home, 'conflict-invisible-replace');
   const j = JSON.parse(runAudit([run, '--json'], depsOf(home)).stdout);
-  assert.deepEqual([j.run, j.summary.merges, j.summary.orders.total, j.summary.replacements.total, j.summary.exit], ['conflict-invisible-replace', 2, 3, 1, 0]);
+  assert.deepEqual([j.run, j.summary.merges, j.summary.orders.total, j.summary.reorders.total, j.summary.replacements.total, j.summary.exit], ['conflict-invisible-replace', 2, 2, 1, 1, 0]);
   assert.deepEqual(j.tickets.map((x: { id: string; title: string; status: string }) => [x.id, x.title, x.status]), [['T1', 'spec/T1.md', 'merged'], ['T2', 'spec/T2.md', 'merged']]);
   const one = JSON.parse(runAudit([run, '--json', '--ticket', 'T2'], depsOf(home)).stdout);
   assert.deepEqual(Object.keys(one.timeline), ['T2']);

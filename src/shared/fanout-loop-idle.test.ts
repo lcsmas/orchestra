@@ -40,15 +40,15 @@ test('the reviewer reminder carries the brief of the current head and says when 
   assert.match(moved, /The head moved: your last record is on 27fc9051aaaa/);
 });
 
-test('idle-rule: a reviewer that is alive and idle and never records is woken again, then replaced; the fresh one records and the run merges', async () => {
+test('idle-rule: a reviewer that is alive and idle and never records is woken again, re-ordered once (#731), then replaced; the fresh one records and the run merges', async () => {
   const r = await go('reviewer-idle');
   assert.equal(r.result.exit, 0, JSON.stringify(r.result.report.parked));
-  assert.equal(count(r.world.events, 'review-reminder', 'T1'), 1, 'woken again once');
+  assert.equal(count(r.world.events, 'review-reminder', 'T1'), 2, 'woken again once, then the one explicit re-order (each a turn that ended without recording)');
   assert.equal(count(r.world.events, 'review-released', 'T1'), 1, 'then released');
   assert.equal(count(r.world.events, 'review-spawn', 'T1'), 2, 'the replacement is a second reviewer');
   assert.ok(r.world.events.findIndex((e) => e.ev === 'review-reminder') < r.world.events.findIndex((e) => e.ev === 'review-released'));
   assert.deepEqual([...r.result.report.merged].sort(), ['T1', 'T2']);
-  assert.equal(count(r.world.events, 'review-silent', 'T1'), 2);
+  assert.equal(count(r.world.events, 'review-silent', 'T1'), 3);
   assert.ok(r.log.some((l) => /T1: ws-\S+ idle \d+ min owing a review record on \w+ — woken again/.test(l)), r.log.filter((l) => /idle/.test(l)).join('\n'));
   assert.ok(r.log.some((l) => /T1: ws-\S+ idle \d+ min owing a review record on \w+ — replaced/.test(l)));
   assert.deepEqual(r.violations, []);

@@ -11,6 +11,10 @@ export interface FleetPort {
   live(ws: string): boolean;
   /** idle-rule — ms since the agent's session went idle / last wrote (the host's idle clock); null = running, or unknown. Absent = unknown for every agent: the idle rule (`fanout-loop-idle.ts`) never fires. */
   idleFor?(ws: string): number | null;
+  /** #731 — did a turn of `ws` START at or after `sinceMs` (epoch ms)? The host's own session state, read with `idleFor` to say what a wake produced: false + idle = no turn (replace now), true + running = wait, true + idle = the turn ended. null / absent = unknown (read as no turn: the pre-#731 rule). */
+  turnStartedAfter?(ws: string, sinceMs: number): boolean | null;
+  /** #731 — the text of the agent's last answer (its last assistant message), quoted in the one explicit re-order; null = none / unreadable. */
+  lastAnswer?(ws: string): Promise<string | null>;
   /** Start a turn of an agent with `text` (the loop's ask to connect to an upstream). */
   wake(ws: string, text: string): Promise<void>;
   /** Mail to an agent (`answer` = the fixed answer to a question). */
