@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FleetPort, ForgeCheck, ForgePort, GitPort, LoopMail } from './fanout-loop-ports.ts';
+import type { Delivery, FleetPort, ForgeCheck, ForgePort, GitPort, LoopMail } from './fanout-loop-ports.ts';
 import { readLoopState, updateLoopState, withLoop, type LoopState } from './fanout-loop-side.ts';
 import type { Plan } from './fanout-plan.ts';
 import { decideReview, claimReviewer, recordWake, reviewerName, nthReviewer, settleReviewer } from './fanout-review.ts';
@@ -52,7 +52,7 @@ export interface Scenario {
   version: 1;
   run?: string;
   repo: { tickets: Array<{ id: string; dependsOn: string[]; spec: string; /** #675: the ticket's description the plan carries (default: one line, no criteria) */ specText?: string }>; plan?: Plan; /** #680: the contracts the plan carries (owner / consumers are scenario tickets) */ contracts?: Array<{ id: string; owner: string; must: string; consumers: string[]; /** Rule 2: default = a state trigger named after the contract */ trigger?: PlanContract['trigger'] }> };
-  agents?: Record<string, { /** #731: the FIRST implementer's session takes NO turn on a message (not delivered / broken session): case `no-turn` */ deaf?: boolean; /** #731: the first N messages to the FIRST implementer start a turn that ends having read them and done nothing: case `ended-without-action` */ ignores?: number; implementer?: Step[]; /** the script of the 2nd+ implementer of the ticket (a respawn); default = `implementer` */ respawn?: Step[]; reviewer?: Step[] }>;
+  agents?: Record<string, { /** #731: the FIRST implementer's session takes NO turn on a message (not delivered / broken session): case `no-turn` */ deaf?: boolean; /** #731: the first N messages to the FIRST implementer start a turn that ends having read them and done nothing: case `ended-without-action` */ ignores?: number; /** #747 case 3: the FIRST implementer's turn ended waiting on a background job (a test run, a container) that runs this long from its spawn — its session reads idle, the host sees it working, and it acts on an order only once the job ends */ workingMs?: number; implementer?: Step[]; /** the script of the 2nd+ implementer of the ticket (a respawn); default = `implementer` */ respawn?: Step[]; reviewer?: Step[] }>;
   ci?: Record<string, string[]>;
   /** #607's start check: what the checks of the EMPTY probe PR say — `green` (default) | `red:<check>` | `missing` (no check at all) */
   startCheck?: string;
@@ -63,6 +63,8 @@ export interface Scenario {
   /** the state already holds a COMPLETE plan written by hand (no `loopPlan` marker) when the loop starts: `stepPlan` adopts it and starts */
   prePlanned?: boolean;
   faults?: { stealMail?: boolean; /** tickets whose agent never records `--follows` before it nominates */ noFollows?: string[]; /** ticket → ms after its CI starts before the `build`/`test` checks register (only `lint` exists before) */ noChecks?: string[]; lateCheck?: Record<string, number>; /** tickets whose green checks report 0 steps */ zeroStepCi?: string[]; /** #628: tickets whose merge the forge refuses with `merge-conflict` while their branch lacks the target's tip (until their `sync` step merges it in) */ conflictOnStale?: string[]; /** #689: tickets whose PR READS `mergeable: CONFLICTING` while their branch lacks the target's tip — and, as on GitHub, no Actions run starts on it (only an external check shows) */ conflictVisible?: string[]; /** #715: someone closes a ticket's PR (without merging) `afterMs` into the run (retried every 30 s until the PR exists and is open) */ closePr?: Array<{ ticket: string; afterMs: number }>; /** #715: tickets whose PR the forge refuses to reopen */ reopenRefused?: string[]; /** #625: the plan is NOT handed to the loop — the planner port (the plan agent) writes it */ viaPlanner?: boolean; /** the HOST's hard pause of the run (a 429 on the pool, a human): from `afterMs` every agent is frozen (steps and reviews wait, a message to it is parked) until `afterMs + forMs` (the auto-resume); `forMs` null = never lifted */ pause?: Array<{ afterMs: number; forMs: number | null; by?: string }> };
+  /** #747 — how the loop's orders reach a member. `prompt` (default, the fix) = a turn starts at once with the order text; `bus` = mail behind the host's wake: the member reads it `lagMs` after it was sent (the host wakes once per 5 min: `already-woken`), and while a stale unacked lot hides it (`lotHides[ticket]` = how many such reads of the FIRST implementer replay an old lot and act on nothing) */
+  orders?: { path?: 'prompt' | 'bus'; lagMs?: number; /** prompt path: Admission holds every order this long (the host takes it, delivers on release) */ heldMs?: number; lotHides?: Record<string, number> };
   timing?: { codeMs?: number; nominateMs?: number; connectMs?: number; reviewMs?: number; ciMs?: number };
 }
 
@@ -87,6 +89,7 @@ export function parseScenario(raw: unknown): Scenario {
     if (!dummyIsObj(a)) return bad(`agents.${tk} must be an object`);
     if (a.deaf !== undefined && typeof a.deaf !== 'boolean') return bad(`agents.${tk}.deaf must be a boolean`);
     if (a.ignores !== undefined && !(Number.isInteger(a.ignores) && (a.ignores as number) >= 0)) return bad(`agents.${tk}.ignores must be a count`);
+    if (a.workingMs !== undefined && !(typeof a.workingMs === 'number' && a.workingMs >= 0)) return bad(`agents.${tk}.workingMs must be a duration in ms`);
     steps(a.implementer, STEP_KINDS_IMPLEMENTER, `agents.${tk}.implementer`);
     steps(a.respawn, STEP_KINDS_IMPLEMENTER, `agents.${tk}.respawn`);
     steps(a.reviewer, STEP_KINDS_REVIEWER, `agents.${tk}.reviewer`);
@@ -99,6 +102,10 @@ export function parseScenario(raw: unknown): Scenario {
   for (const [tk, list] of Object.entries(dummyIsObj(raw.events) ? raw.events : {})) {
     if (!ids.has(tk)) return bad(`events.${tk} is not a ticket`);
     if (!Array.isArray(list) || list.some((e) => !dummyIsObj(e) || typeof e.at !== 'string' || (e.kind !== 'question' && e.kind !== 'no-safe-option'))) return bad(`events.${tk} is a list of {at, kind: question|no-safe-option}`);
+  }
+  if (raw.orders !== undefined) {
+    const o = raw.orders;
+    if (!dummyIsObj(o) || (o.path !== undefined && o.path !== 'prompt' && o.path !== 'bus') || (o.lagMs !== undefined && !(typeof o.lagMs === 'number' && o.lagMs >= 0)) || (o.heldMs !== undefined && !(typeof o.heldMs === 'number' && o.heldMs >= 0))) return bad('orders is {path?: prompt|bus, lagMs?, heldMs?, lotHides?}');
   }
   return raw as unknown as Scenario;
 }
@@ -121,7 +128,7 @@ const dummySameSha = (a: string, b: string): boolean => a.startsWith(b) || b.sta
 
 interface Commit { parents: string[]; tree: string; at: number }
 interface Pr { n: number; ticket: string; branch: string; state: 'open' | 'merged' | 'closed'; mergedHead?: string; openedAt: number; runs: Array<{ head: string; startedAt: number; doneAt: number; result: string }>; created: number }
-interface Impl { ws: string; ticket: string; branch: string; steps: Step[]; idx: number; mode: 'held' | 'running' | 'asking' | 'connect' | 'stuck' | 'done'; asks: Array<{ up: string; head: string }>; syncs: number; points: number; /** #724: NOMINATE orders received, not yet acted on */ nominateOrders: number; /** #733: CONTRACT orders received, not yet acted on */ contractOrders?: number; /** #744: EMPTY HEAD orders received, not yet acted on */ pushOrders?: number; /** #744: RECHECK POINT orders received, not yet acted on */ rechecks?: number; fired: Set<string>; heldTicks: number; /** #731: this session takes no turn on a message */ deaf: boolean; /** #731: messages still to read and not act on */ ignore: number; /** idle-rule: the last time the agent did anything (a step, a wake it read) — its idle clock when no step is pending */ lastActive: number }
+interface Impl { ws: string; ticket: string; branch: string; steps: Step[]; idx: number; mode: 'held' | 'running' | 'asking' | 'connect' | 'stuck' | 'done'; asks: Array<{ up: string; head: string }>; syncs: number; points: number; /** #724: NOMINATE orders received, not yet acted on */ nominateOrders: number; /** #733: CONTRACT orders received, not yet acted on */ contractOrders?: number; /** #744: EMPTY HEAD orders received, not yet acted on */ pushOrders?: number; /** #744: RECHECK POINT orders received, not yet acted on */ rechecks?: number; fired: Set<string>; heldTicks: number; /** #731: this session takes no turn on a message */ deaf: boolean; /** #731: messages still to read and not act on */ ignore: number; /** idle-rule: the last time the agent did anything (a step, a wake it read) — its idle clock when no step is pending */ lastActive: number; /** #747: a background job runs until this virtual time (the host sees the member working) */ workUntil: number; /** #747: bus reads of a replayed lot still to go (they act on nothing) */ lotHides: number; /** #747: a kick is scheduled for when the job ends */ kicked?: boolean }
 interface Rev { ws: string; ticket: string; steps: Step[]; idx: number; armed: boolean; lastActive: number }
 
 export class DummyWorld {
@@ -226,7 +233,7 @@ export class DummyWorld {
     if (!this.branches.has(branch)) this.branches.set(branch, this.branches.get(this.target)!);
     const hold = this.sc.admissionHold?.[ticket] ?? 0;
     const first = (this.spawns.get(ticket) ?? 0) === 0; // read BEFORE scriptOf counts this spawn
-    const a: Impl = { ws, ticket, branch, steps: this.scriptOf(ticket), idx: 0, mode: hold > 0 ? 'held' : 'running', asks: [], syncs: 0, points: 0, nominateOrders: 0, fired: new Set(), heldTicks: hold, deaf: first && !!this.sc.agents?.[ticket]?.deaf, ignore: first ? this.sc.agents?.[ticket]?.ignores ?? 0 : 0, lastActive: this.t };
+    const a: Impl = { ws, ticket, branch, steps: this.scriptOf(ticket), idx: 0, mode: hold > 0 ? 'held' : 'running', asks: [], syncs: 0, points: 0, nominateOrders: 0, fired: new Set(), heldTicks: hold, deaf: first && !!this.sc.agents?.[ticket]?.deaf, ignore: first ? this.sc.agents?.[ticket]?.ignores ?? 0 : 0, lastActive: this.t, workUntil: first ? this.t + (this.sc.agents?.[ticket]?.workingMs ?? 0) : 0, lotHides: first ? this.sc.orders?.lotHides?.[ticket] ?? 0 : 0 };
     this.impls.set(ws, a);
     this.ev('spawn', ticket, { ws, branch, held: hold > 0, briefHasLoop });
     if (!hold) this.begin(a);
@@ -369,6 +376,7 @@ export class DummyWorld {
   idleFor(ws: string): number | null {
     const a = this.impls.get(ws);
     if (a) {
+      if (this.workingBy(ws)) return this.t - a.lastActive; // #747: the turn ended waiting on a background job: the session reads idle (an order queued for it does not make it busy until the job ends)
       if ((a.mode === 'running' && !this.paused) || a.mode === 'held') return null; // a paused member's turn was interrupted: it reads idle (the bug this rig pins is the loop acting on that)
       const rest = a.steps.slice(a.idx).map((x) => x.do);
       if ((a.nominateOrders > 0 && rest.includes('nominate')) || (a.syncs > 0 && rest.includes('sync')) || (a.points > 0 && rest.includes('address')) || ((a.contractOrders ?? 0) > 0 && rest.includes('repush')) || ((a.pushOrders ?? 0) > 0 && rest.includes('push')) || ((a.rechecks ?? 0) > 0 && rest.includes('recheck')) || (a.asks.length > 0 && rest.includes('connect'))) return null; // an order its script will act on is QUEUED for it, as a real host reads it (idleReading)
@@ -379,6 +387,31 @@ export class DummyWorld {
   }
   /** idle-rule: the loop ends a silent reviewer on purpose (the host archives it). */
   releaseReviewer(ticket: string): void { this.actedWhilePaused('release-reviewer', ticket); for (const [ws, r] of this.revs) if (r.ticket === ticket) { this.revs.delete(ws); this.ev('review-released', ticket, { ws }); } }
+  /** #747 case 3: why the host counts the member as working though its session reads idle. */
+  workingBy(ws: string): 'process' | null { const a = this.impls.get(ws); return a && this.t < a.workUntil ? 'process' : null; }
+  /** An order was read: the agent acts on it now — or, while its background job runs, when that ends (its next turn is the job's notification). */
+  private kick(a: Impl, turnMs: number): void {
+    if (a.mode !== 'connect') return;
+    if (this.t < a.workUntil) {
+      if (a.kicked) return;
+      a.kicked = true;
+      this.after(a.workUntil - this.t + 1_000, () => { a.kicked = false; this.startTurn(a.ws, 'The background job ended; I act on the order.'); this.kick(a, turnMs); });
+      return;
+    }
+    a.mode = 'running';
+    this.after(turnMs, () => this.runStep(a));
+  }
+  /** #747: the host's wake of a BUS order — read `lagMs` after it was sent; a stale unacked lot may hide it (a turn that replays an old lot and acts on nothing). */
+  busOrder(ws: string, text: string): void {
+    const lag = this.sc.orders?.lagMs ?? 240_000;
+    this.after(lag, () => {
+      const a = this.impls.get(ws);
+      if (!a && !this.revs.has(ws)) return;
+      if (a && a.lotHides > 0) { a.lotHides--; this.startTurn(ws, 'Lot replay: nothing new for me.'); a.lastActive = this.t; this.ev('message-hidden', a.ticket, { ws, text: text.split('\n')[0] }); return; }
+      this.ev('bus-read', (a ?? this.revs.get(ws))?.ticket, { ws, text: text.split('\n')[0] });
+      this.wakeImpl(ws, text);
+    });
+  }
   /** The loop's ask to connect (a wake) reaches the agent. */
   wakeImpl(ws: string, text: string): void {
     if (this.paused) { this.actedWhilePaused('wake', this.impls.get(ws)?.ticket ?? this.revs.get(ws)?.ticket); this.parked.push(() => this.wakeImpl(ws, text)); return; } // a message to a paused member is parked until the lift
@@ -404,44 +437,44 @@ export class DummyWorld {
     if (/^NOMINATE /.test(text)) { // #724: the loop's order to nominate now — the agent acts on it only when its script has a `nominate` step left
       this.ev('nominate-order', a.ticket, { ws, text: text.split('\n')[0] });
       a.nominateOrders++;
-      if (a.mode === 'connect') { a.mode = 'running'; this.after(a.steps[a.idx]?.turnMs ?? 1_000, () => this.runStep(a)); }
+      this.kick(a, a.steps[a.idx]?.turnMs ?? 1_000);
       return;
     }
     if (/^(SYNC|FIX) /.test(text)) { // #628: a delivery refusal order — the author acts on it only when its script has a `sync` step left
       this.ev('sync-order', a.ticket, { ws, text: text.split('\n')[0] });
       a.syncs++;
-      if (a.mode === 'connect') { a.mode = 'running'; this.after(a.steps[a.idx]?.turnMs ?? 1_000, () => this.runStep(a)); }
+      this.kick(a, a.steps[a.idx]?.turnMs ?? 1_000);
       return;
     }
     if (/^RECHECK POINT /.test(text)) { // #744: the loop asks the raiser to re-run on the merged head — acted on only when the script has a `recheck` step left
       this.ev('recheck-order', a.ticket, { ws, text: text.split('\n')[0] });
       a.rechecks = (a.rechecks ?? 0) + 1;
-      if (a.mode === 'connect') { a.mode = 'running'; this.after(a.steps[a.idx]?.turnMs ?? 1_000, () => this.runStep(a)); }
+      this.kick(a, a.steps[a.idx]?.turnMs ?? 1_000);
       return;
     }
     if (/^EMPTY HEAD /.test(text)) { // #744: the order to push work when the branch holds nothing beyond the target — acted on only when the script has a `push` step left
       this.ev('empty-order', a.ticket, { ws, text: text.split('\n')[0] });
       a.pushOrders = (a.pushOrders ?? 0) + 1;
-      if (a.mode === 'connect') { a.mode = 'running'; this.after(a.steps[a.idx]?.turnMs ?? 1_000, () => this.runStep(a)); }
+      this.kick(a, a.steps[a.idx]?.turnMs ?? 1_000);
       return;
     }
     if (/^CONTRACT /.test(text)) { // #733: the order after a contract point's answer — acted on only when the script has a `repush` step left (an amendment); a confirmation leaves the script's own `fix`
       this.ev('contract-order', a.ticket, { ws, text: text.split('\n')[0], amended: /^CONTRACT \S+ AMENDED/.test(text) });
       a.contractOrders = (a.contractOrders ?? 0) + 1;
-      if (a.mode === 'connect') { a.mode = 'running'; this.after(1_000, () => this.runStep(a)); }
+      this.kick(a, 1_000);
       return;
     }
     if (/^OPEN POINT /.test(text)) { // #676: the order to the `about` ticket's implementer — it acts on it only when its script has an `address` step left
       this.ev('point-order', a.ticket, { ws, text: text.split('\n')[0], strict: /^STRICT READING/m.test(text.split('\n').slice(2).join('\n')) });
       a.points++;
-      if (a.mode === 'connect') { a.mode = 'running'; this.after(a.steps[a.idx]?.turnMs ?? 1_000, () => this.runStep(a)); }
+      this.kick(a, a.steps[a.idx]?.turnMs ?? 1_000);
       return;
     }
     const m = /^CONNECT (\S+) ([0-9a-f]{40})/.exec(text);
     if (!m) return;
     this.ev('connect-ask', a.ticket, { up: m[1], head: m[2], to: ws });
     a.asks.push({ up: m[1], head: m[2] });
-    if (a.mode === 'connect') { a.mode = 'running'; this.after(a.steps[a.idx]?.turnMs ?? 1_000, () => this.runStep(a)); }
+    this.kick(a, a.steps[a.idx]?.turnMs ?? 1_000);
   }
   answerImpl(ws: string, text: string): void {
     const a = this.impls.get(ws);
@@ -615,7 +648,14 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     async replaceReviewer(ticket) { w.releaseReviewer(ticket); },
     turnStartedAfter: (ws, sinceMs) => w.turnStartedAfter(ws, sinceMs),
     async lastAnswer(ws) { return w.lastAnswer(ws); },
-    async wake(ws, text) { w.wakeImpl(ws, text); },
+    workingBy: (ws) => w.workingBy(ws),
+    async wake(ws, text): Promise<Delivery> { // #747: the order's PATH — in the member's prompt (a turn at once), or by the bus (read when the host wakes it)
+      if ((i.scenario.orders?.path ?? 'prompt') === 'bus') { w.busOrder(ws, text); return { path: 'bus', ok: true }; }
+      const held = i.scenario.orders?.heldMs;
+      if (held) { w.after(held, () => w.wakeImpl(ws, text)); return { path: 'prompt', ok: true, held: true }; } // Admission holds it: the host took it, the turn starts on release
+      w.wakeImpl(ws, text);
+      return { path: 'prompt', ok: true };
+    },
     async send(to, text, kind) { if (kind === 'answer') w.answerImpl(to, text); else w.ev('send', undefined, { to, kind, text }); },
     async mail() { return w.drainMail(); },
     async ack(upTo) { w.ackMail(upTo); },

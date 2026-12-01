@@ -5,6 +5,10 @@ import type { StartResult } from './fanout-start.ts';
 /** One message of the run's mail. `ticket` = the ticket the host could attribute it to (null = unknown: the loop then maps the sender through the state). */
 export interface LoopMail { seq: number; kind: string; sender: string; ticket: string | null; body: string }
 
+/** #747 — how an order reached its member: `prompt` = the host started a turn of the member with the order text itself (no lot, no ack, no wake throttle); `bus` = a bus message (the host wakes the member with "lot pending", once per 5 min, and the order is only
+ *  read when the member checks and acks the lot before it). `ok: false` = not delivered (`why` says); `held` = the host accepted it and holds it behind Admission (low memory), delivered on release. */
+export interface Delivery { path: 'prompt' | 'bus'; ok: boolean; why?: string; held?: boolean }
+
 export interface FleetPort {
   /** The shipped `startRun` WITH `loop: true` (the briefs carry the loop section whether or not the plan came from #604): one implementer per ticket that has none live. A start held by Admission comes back in `waiting` — a wait, never a fault. */
   start(): Promise<StartResult>;
@@ -15,8 +19,10 @@ export interface FleetPort {
   turnStartedAfter?(ws: string, sinceMs: number): boolean | null;
   /** #731 — the text of the agent's last answer (its last assistant message), quoted in the one explicit re-order; null = none / unreadable. */
   lastAnswer?(ws: string): Promise<string | null>;
-  /** Start a turn of an agent with `text` (the loop's ask to connect to an upstream). */
-  wake(ws: string, text: string): Promise<void>;
+  /** #747 — why the host counts `ws` as WORKING though its session is idle: `process` (a background shell job / a tool process tree of its CLI) or `container` (a container it started). null / absent = nothing running: the idle reading stands. */
+  workingBy?(ws: string): 'process' | 'container' | null;
+  /** Start a turn of an agent with `text` (the loop's ask to connect to an upstream). #747: a port that can says HOW it got there (`Delivery`); void = unsaid (read as delivered, no grace). */
+  wake(ws: string, text: string): Promise<Delivery | void>;
   /** Mail to an agent (`answer` = the fixed answer to a question). */
   send(to: string, text: string, kind: 'status' | 'answer'): Promise<void>;
   /** The run's unread mail. The loop is the ONLY reader (one call per pass, in `stepMail`). */

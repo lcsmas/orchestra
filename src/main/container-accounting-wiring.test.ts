@@ -78,7 +78,7 @@ test('W7 who imports the producer: the monitor, the page sampler, /busStatus and
     .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
     .filter((f) => /from '\.\/container-accounting(\.ts)?'/.test(read(`src/main/${f}`)))
     .sort();
-  assert.deepEqual(importers, ['hooks-server.ts', 'memory-alert-host.ts', 'resource-monitor.ts', 'resources.ts']);
+  assert.deepEqual(importers, ['fanout-acceptance-wiring.ts', 'hooks-server.ts', 'memory-alert-host.ts', 'resource-monitor.ts', 'resources.ts']); // #747: the loop reads the cached per-workspace COUNT (a member with a container is working) — read-only, never a probe
 });
 
 test('W8 (D-pick4 A) the Resources page: keeper-hosted structured agents are SAMPLED (the PTY listing never saw them), the row shows the 🐳 chip and a container-only row, the unattributed line renders under the table, and no row has a stop button (#231: the only target was an agent PTY, which no longer exists)', () => {

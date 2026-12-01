@@ -157,6 +157,11 @@ export function runRewindArm(o) {
   return runContained(o, 'rewind-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null, exitDelayMs: o.exitDelayMs ?? 0, cold: o.cold === true }, '{"rewind"');
 }
 
+/** The turn-clock rig (`turn-clock.mjs`, #747 case 2): the session's own turn clock around a real turn and the loop's order delivered as the next one. */
+export function runTurnClockArm(o) {
+  return runContained(o, 'turn-clock-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"turnClock"');
+}
+
 /** The Bloc HTML rig (`bloc-html.mjs`, #418): the instruction in the context the real CLI sends the fake API, per switch / session scenario. */
 export function runBlocHtmlArm(o) {
   return runContained(o, 'bloc-html-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"bloc"');

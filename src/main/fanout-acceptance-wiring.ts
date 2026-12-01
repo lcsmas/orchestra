@@ -12,8 +12,35 @@ import { ensureTicketBranch } from '../shared/fanout-ticket-branch.ts';
 import { sessionKeys } from './session-identity-host.ts';
 import { idleClockOf } from './idle-clock.ts';
 import { archiveWorkspace, dispatchAgentSpawnRequest, installOrchestraHooks, resolveWaveRunId } from './workspaces';
-import { sdkGateProbe, transcriptDirOfWorkspace } from './agent-sdk';
+import { sdkGateProbe, sdkTurnClock, transcriptDirOfWorkspace } from './agent-sdk';
+import { sdkHasBackgroundTasks, sdkStartAndDeliver } from './sdk-delivery';
+import { wakeHeldForMemory } from './admission-wake';
+import { getContainerAccounting } from './container-accounting';
+import { cliOfMember } from './pause-trap-host';
+import { realKillDeps } from './pause-kill';
+import { planToolTrees } from '../shared/pause-procs.ts';
+import { idleSinceOf, mergedTurnStart } from '../shared/turn-clock.ts';
 import { idleReading, lastAnswerFromTranscript } from '../shared/fanout-loop-idle.ts';
+
+/** #747 cases 1 + 4: the loop's order as a TURN of the member's session — through the Réveil's own delivery (a sleeping member is started, resuming its conversation) behind the same Admission gate (held under low memory, re-entered on release). */
+async function deliverOrderNow(id: string, text: string): Promise<'sent' | 'held' | 'failed'> {
+  const ws = store.getWorkspace(id);
+  if (!ws) return 'failed';
+  if (await wakeHeldForMemory(ws, () => deliverOrderNow(id, text), { site: 'fanout-order' })) return 'held';
+  return (await sdkStartAndDeliver(id, text)) ? 'sent' : 'failed';
+}
+
+/** #747 case 3: is this member WORKING though its session reads idle? A background task its SDK session owns, a container it started (the relay's `orchestra.ws` label, the monitor's cached accounting), or a tool process tree of its CLI (the Pause's own planner, read-only). Unknown is never "working". */
+async function workingByNow(id: string): Promise<'process' | 'container' | null> {
+  if (sdkHasBackgroundTasks(id)) return 'process';
+  if ((getContainerAccounting().countByWorkspace.get(id) ?? 0) > 0) return 'container';
+  try {
+    const who = await cliOfMember({ wsId: id });
+    const cli = who && 'cli' in who ? who.cli : undefined;
+    if (cli && planToolTrees(realKillDeps().readTable(), cli).members.length > 0) return 'process';
+  } catch { /* unreadable: not working as far as anyone can prove */ }
+  return null;
+}
 
 const productionDeps: AcceptanceHostDeps = {
   get home() { return orchestraHome(); },
@@ -35,9 +62,11 @@ const productionDeps: AcceptanceHostDeps = {
     const w = store.getWorkspace(id);
     if (!w) return null;
     const probe = sdkGateProbe(id);
-    return idleReading({ status: w.status, archived: w.archived, gateHeld: probe?.gateHeld, queuedCount: probe?.queuedCount, pendingPromptCount: probe?.pendingPromptCount, queuedPrompts: w.queuedPrompts?.length, parkedInboxCount: w.parkedInboxCount, idleSince: idleClockOf(w), now: Date.now() });
+    return idleReading({ status: w.status, archived: w.archived, gateHeld: probe?.gateHeld, queuedCount: probe?.queuedCount, pendingPromptCount: probe?.pendingPromptCount, queuedPrompts: w.queuedPrompts?.length, parkedInboxCount: w.parkedInboxCount, idleSince: idleSinceOf(idleClockOf(w), sdkTurnClock(id)), now: Date.now() }); // #747: idle SINCE the last turn's end, whatever the spool has applied
   },
-  turnStartMs: (id) => store.getWorkspace(id)?.lastTurnStartAt ?? null, // #731: with `idleMs`, what a wake PRODUCED — a turn started after it, running or ended
+  turnStartMs: (id) => mergedTurnStart(store.getWorkspace(id)?.lastTurnStartAt, sdkTurnClock(id)), // #731: with `idleMs`, what a wake PRODUCED — a turn started after it, running or ended; #747: the session's own start stamp beside the spool's (case 2)
+  workingBy: workingByNow,
+  deliverOrder: deliverOrderNow,
   lastAnswerOf: (id) => { // #731: the tail of the session's transcript (the last 256 KiB), its last assistant text — quoted in the one explicit re-order
     const w = store.getWorkspace(id);
     const dir = w ? transcriptDirOfWorkspace(w) : null;
