@@ -22,7 +22,7 @@ export interface CorrectionsDeps {
   log(line: string, ev: EventInput): void;
   fleet: {
     live(ws: string): boolean;
-    wake(ws: string, text: string): Promise<void>;
+    wake(ws: string, text: string): Promise<unknown>;
     /** the shipped `startRun`: respawns the implementer of a ticket that has none LIVE (never a second one for a live one). */
     start(): Promise<unknown>;
     /** the shipped `review` verb's host op: wakes the SAME live reviewer on a new head, replaces it only when dead, noop when already briefed on the head. */

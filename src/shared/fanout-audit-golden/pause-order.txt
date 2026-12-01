@@ -15,19 +15,23 @@ TICKET T2 — spec/T2.md [merged]
     17  00:16:00  review-brief    first-brief → ws-review-T2 @497a01d0feb1
      -  00:21:00  record          RECORD approve by ws-review-T2 @497a01d0feb1 #1 — no finding — open 0B/0M/0m
     23  00:22:00  deliver-refused DELIVER-REFUSED merge-conflict (forge) @497a01d0feb1 — the branch lacks the target tip
+    23  00:22:00  deliver         DELIVER sync → ws-impl-T2 by prompt — delivered
     23  00:22:00  order           ORDER sync #1 → ws-impl-T2 @497a01d0feb1 — merge-conflict
     24  00:23:00  wake-outcome    wake outcome implementer → ws-impl-T2 — ended-without-action (after the order; owing the SYNC order's new head)
     24  00:23:00  idle            idle ws-impl-T2 1 min — next: wake
+    24  00:23:00  deliver         DELIVER re-order → ws-impl-T2 by prompt — delivered
     24  00:23:00  reorder         RE-ORDER implementer → ws-impl-T2 — merge-conflict (owing the SYNC order's new head)
     65  01:04:00  deliver-refused DELIVER-REFUSED merge-conflict (forge) @497a01d0feb1 — the branch lacks the target tip (said again ×1)
     65  01:04:00  wake-outcome    wake outcome implementer → ws-impl-T2 — ended-without-action (after the order; owing the SYNC order's new head)
     65  01:04:00  idle            idle ws-impl-T2 41 min — next: wake
+    65  01:04:00  deliver         DELIVER re-order → ws-impl-T2 by prompt — delivered
     65  01:04:00  reorder         RE-ORDER implementer → ws-impl-T2 — merge-conflict (owing the SYNC order's new head)
     66  01:05:00  wake-outcome    wake outcome implementer → ws-impl-T2 — ended-without-action (after the re-order; owing the SYNC order's new head)
     66  01:05:00  idle            idle ws-impl-T2 1 min — next: replace
     66  01:05:00  escalate        ESCALATE implementer → ws-impl-T2 — ended-twice → replace (owing the SYNC order's new head)
     66  01:05:00  replace         REPLACE implementer → ws-impl-T2 — orders-without-new-head (ended-twice) (2 orders)
     67  01:06:00  start           respawn-after-release → ws-impl-T2
+    67  01:06:00  deliver         DELIVER sync → ws-impl-T2 by prompt — delivered
     67  01:06:00  order           ORDER sync #1 → ws-impl-T2 @497a01d0feb1 — merge-conflict
     68  01:07:00  wake-outcome    wake outcome implementer → ws-impl-T2 — running (after the order; owing the SYNC order's new head)
     69  01:08:00  diverge         head-moved
@@ -44,7 +48,7 @@ RUN EVENTS
     75  01:14:00  end             exit — all-settled (exit 0)
 
 RUN SUMMARY — pause-order
-  journal       63 events (+4 said again, not counted) · 75 passes · 2026-01-01T00:00:00.000Z → 2026-01-01T01:14:00.000Z
+  journal       67 events (+4 said again, not counted) · 75 passes · 2026-01-01T00:00:00.000Z → 2026-01-01T01:14:00.000Z
   journal-write-failed  0
   end           exit 0 — all-settled
   tickets       2: merged 2, parked 0, other 0
@@ -53,6 +57,7 @@ RUN SUMMARY — pause-order
   orders        2: sync 2
   wakes         0: none   (idle readings 3: replace 1, wake 2)
   wake outcomes 4: ended-without-action 3, running 1   re-orders 2: implementer 2   escalations 1: implementer 1
+  deliveries    4: prompt 4, 0 not delivered, 0 by the bus after the prompt was refused   delivery waits 0: none   working, not idle 0: none
   replacements  1: by role implementer 1; by reason orders-without-new-head 1
   holds         0 admission, 0 released
   deadlocks     0 point(s) broken, 0 break event(s) in the journal

@@ -4,6 +4,7 @@
 import type { LoopCtx } from './fanout-loop.ts';
 import { head12, type EventInput } from './fanout-loop-events.ts';
 import { withLoop } from './fanout-loop-side.ts';
+import { busWakePending, noteDeliveryWait, workingOf } from './fanout-loop-deliver.ts';
 
 export type IdleAction = 'none' | 'wake' | 'replace' | 'reorder' | 'escalate';
 /** #731 — what the last message to an agent PRODUCED, read from the host's session state (a turn started after the send time? is it running or idle now?).
@@ -16,10 +17,10 @@ export function wakeOutcome(i: { idle: number | null; started: boolean | null })
 
 /** `idle` = what `FleetPort.idleFor` says (null = running / queued / unknown), `started` = `FleetPort.turnStartedAfter` the last send. First act: wake with the same brief. After it, #731: no turn started → replace now; a turn running → wait;
  *  a turn that ended with the action still owed → ONE explicit re-order, and if that turn ends the same way → escalate (the existing last rung: replace). Never a fixed delay. */
-export function idleDecision(i: { idle: number | null; woken: boolean; reordered?: boolean; started?: boolean | null }): IdleAction {
-  if (!i.woken) return i.idle === null ? 'none' : 'wake';
+export function idleDecision(i: { idle: number | null; woken: boolean; reordered?: boolean; started?: boolean | null; /** #747: the last send went by the bus and the host's wake window has not run out — `no turn` is not yet a reading */ deliveryPending?: boolean }): IdleAction {
+  if (!i.woken) return i.idle === null || i.deliveryPending ? 'none' : 'wake';
   const o = wakeOutcome({ idle: i.idle, started: i.started ?? null });
-  if (o === 'no-turn') return 'replace';
+  if (o === 'no-turn') return i.deliveryPending ? 'none' : 'replace';
   if (o === 'ended-without-action') return i.reordered ? 'escalate' : 'reorder';
   return 'none'; // running or pending: no clock
 }
@@ -32,7 +33,12 @@ export function idleReading(i: { status: string; archived?: boolean; gateHeld?: 
   if ((i.queuedCount ?? 0) + (i.pendingPromptCount ?? 0) + (i.queuedPrompts ?? 0) + (i.parkedInboxCount ?? 0) > 0) return null;
   return Math.max(0, i.now - i.idleSince);
 }
-export const idleNow = (ctx: LoopCtx, ws: string): number | null => (ctx.deps.options.idleRule === false ? null : ctx.deps.fleet.idleFor?.(ws) ?? null);
+/** #747 case 3 — a session that reads idle but that the host counts as WORKING (a background job, a container it started) is not idle: null, as for a running one. */
+export const idleNow = (ctx: LoopCtx, ws: string): number | null => {
+  if (ctx.deps.options.idleRule === false) return null;
+  const idle = ctx.deps.fleet.idleFor?.(ws) ?? null;
+  return workingOf(ctx, ws, idle) ? null : idle;
+};
 export const idleNote = (ticket: string, ws: string, idle: number, what: string, did: 'woken again' | 'replaced'): string => `${ticket}: ${ws} idle ${Math.round(idle / 60_000)} min owing ${what} — ${did}`;
 
 /** The idle reading as an event of its own, for a site where the ACTION is journaled by another call (an order re-sent, a release): kind `idle`, the rung it triggers in `action`. */
@@ -63,7 +69,7 @@ export const outcomeEvent = (i: { role: 'reviewer' | 'implementer'; ticket: stri
 
 /** A thing owed by `ws`, tracked under `key` in the loop's side file. Wakes (once), then decides on what the wake PRODUCED (#731): no turn → replace now; a turn running → wait; a turn ended without the action → ONE re-order naming what is missing
  *  and quoting the last answer, then (the same again) the existing last rung, replace. Returns what it did. `stalled` = released earlier and still there idle: the caller must NOT count the wait as progress. */
-export async function owedAgent(ctx: LoopCtx, o: { key: string; ws: string; ticket: string; role: 'reviewer' | 'implementer'; /** the order a re-order repeats (`connect` | `nominate`): the audit counts re-orders by it */ order?: string; upstream?: string; head?: string; what: string; wake: (preface?: string) => Promise<void>; replace: () => Promise<void> }): Promise<'active' | 'woken' | 'replaced' | 'stalled'> {
+export async function owedAgent(ctx: LoopCtx, o: { key: string; ws: string; ticket: string; role: 'reviewer' | 'implementer'; /** the order a re-order repeats (`connect` | `nominate`): the audit counts re-orders by it */ order?: string; upstream?: string; head?: string; what: string; wake: (preface?: string) => Promise<unknown>; replace: () => Promise<void> }): Promise<'active' | 'woken' | 'replaced' | 'stalled'> {
   const { deps } = ctx;
   const idle = idleNow(ctx, o.ws);
   const e = ctx.st().loop.idle[o.key];
@@ -80,7 +86,9 @@ export async function owedAgent(ctx: LoopCtx, o: { key: string; ws: string; tick
     ctx.event(outcomeEvent({ role: o.role, ticket: o.ticket, ws: o.ws, outcome, after, what: o.what }));
     ctx.update((x) => withLoop(x, { ...x.loop, idle: { ...x.loop.idle, [o.key]: { ...x.loop.idle[o.key], outcomeSeen: outcome } } }));
   }
-  const act = idleDecision({ idle, woken: !!e?.wokenAt, reordered: !!e?.reorderedAt, started });
+  const deliveryPending = (since ? outcome === 'no-turn' : idle !== null) && busWakePending(ctx, o.ws, since); // #747 case 4: the order went by the bus — the host could not have woken the member yet: no turn is not a reading, and a second copy of the order is not owed
+  if (deliveryPending) { noteDeliveryWait(ctx, o.ws, o.what); ctx.busy = true; }
+  const act = idleDecision({ idle, woken: !!e?.wokenAt, reordered: !!e?.reorderedAt, started, deliveryPending });
   if (act === 'none') { if (outcome === 'running') ctx.waitOn(`turn:${o.ticket}:${o.key}`, deps.options.stallMs); return 'active'; } // a turn is running: no replace clock, only the run's own stall bound
   const at = deps.now();
   const idleMin = Math.round(idle! / 60_000);

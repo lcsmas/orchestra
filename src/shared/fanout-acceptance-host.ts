@@ -11,6 +11,10 @@ import { dispatchPlan, dispatchPlanRelease, type PlanHostDeps, type PlanHostResu
 import { startRun, type StartDeps, type StartResult } from './fanout-start.ts';
 import { acceptanceBranch, acceptorBrief, acceptorName, amendedStatusText, claimAcceptor, frozenRecipients, frozenStatusText, settleAcceptor } from './fanout-acceptance.ts';
 
+/** #747 — what the member reads first in an order delivered as its prompt: this is NOT mail (nothing to check, nothing to ack). */
+export const ORDER_PROMPT_HEADER = '[loop order — delivered in this prompt, not by mail: no `orchestra check`, no ack; act on it now]';
+export const ORDER_TEXT_MAX = 20_000;
+
 export interface AcceptanceHostDeps {
   home: string;
   now: () => string;
@@ -38,6 +42,10 @@ export interface AcceptanceHostDeps {
   idleMs?: (id: string) => number | null;
   /** #731 — epoch ms the workspace's last turn STARTED (the host's `lastTurnStartAt`), null = never / unknown. Absent = the `live` op reports no turn starts and the loop reads "unknown" (the pre-#731 rule). */
   turnStartMs?: (id: string) => number | null;
+  /** #747 case 3 — why this workspace counts as WORKING though its session reads idle: `process` (a background shell job / a tool process tree of its CLI, or a background task the SDK session owns) or `container` (an attributed container it started); null = nothing running or unknown. Absent = the `live` op reports no `working`. */
+  workingBy?: (id: string) => Promise<'process' | 'container' | null> | 'process' | 'container' | null;
+  /** #747 cases 1 + 4 — start a turn of this member's session with `text` AT ONCE: no lot, no ack, no wake throttle (the bus's wake is once per 5 min and its message sits behind an unacked lot). `held` = accepted, behind the Admission hold, delivered on release. Absent = op `order` is not wired (the loop falls back to the bus). */
+  deliverOrder?: (id: string, text: string) => Promise<'sent' | 'held' | 'failed'>;
   /** #731 — the text of the workspace's last answer (read from its transcript), null = none / unreadable. Absent = op `last-answer` answers null. */
   lastAnswerOf?: (id: string) => string | null;
   /** #587 PR B — `fanout start`: is this implementer workspace live (exists, not archived)? Absent = `start` is not wired in this host. */
@@ -67,9 +75,10 @@ export type AcceptanceHostResult =
   | { ok: true; op: 'children'; children: string[] }
   | Extract<ReviewHostResult, { ok: true }> // #588: `fanout review`
   | { ok: true; op: 'start'; result: StartResult }
-  | { ok: true; op: 'live'; live: string[] } // #614: which of the asked workspaces are alive (exist, not archived)
+  | { ok: true; op: 'live'; live: string[]; idle?: Record<string, number>; turns?: Record<string, number>; working?: Record<string, string> } // #614: which of the asked workspaces are alive (exist, not archived); idle-rule / #731 / #747: their idle ms, last turn start, and why the host counts one as working
   | { ok: true; op: 'transcripts'; dirs: Record<string, string | null> } // #614: where each asked workspace's transcripts are
   | { ok: true; op: 'last-answer'; answers: Record<string, string | null> } // #731: what each asked workspace last said (the loop's one explicit re-order quotes it)
+  | { ok: true; op: 'order'; delivered: Record<string, string> } // #747: per asked workspace — `sent` | `held` | `failed` | `dead` (not live) | `refused` (not a member of the run)
   | { ok: true; op: 'release'; released: string[] } // #628: the implementers archived (the Boucle replaces them)
   | Extract<PlanHostResult, { ok: true }> // #604: `fanout plan`
   | { ok: true; op: 'frozen' | 'amended'; notified: string[]; failed: Array<{ id: string; error: string }>; note?: string }
@@ -110,7 +119,7 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
       const result = await startRun(run, vouched ? caller : undefined, { orphanImplementer: deps.orphanImplementer, prepareTicketBranch: deps.prepareTicketBranch, worktreeRepo: deps.worktreeRepo, refExists: deps.refExists, home: deps.home, now: deps.now, implementerLive: deps.implementerLive, repoPath: ({ run: r, ticket: tk, repo }) => deps.repoPath({ run: r, ticket: tk, from: str(input.from), repo, implementer: null }), spawn: spawnImplementer });
       return { ok: true, op: 'start', result };
     }
-    if (input.op === 'live' || input.op === 'transcripts' || input.op === 'release' || input.op === 'last-answer') { // #614: the Boucle's two host-only facts. Read-only, but still the run's coordinator's: vouched by the host like `start`, and only for workspaces of THIS run's state
+    if (input.op === 'live' || input.op === 'transcripts' || input.op === 'release' || input.op === 'last-answer' || input.op === 'order') { // #614: the Boucle's two host-only facts. Read-only, but still the run's coordinator's: vouched by the host like `start`, and only for workspaces of THIS run's state
       const caller = str(input.from);
       if (!caller || caller !== run || !deps.vouches || !deps.vouches(caller, str(input.key))) return { ok: false, error: `[${input.op}-caller] the host could not vouch that the caller is the run's coordinator (${run})` };
       const asked = Array.isArray(input.ids) ? (input.ids as unknown[]).filter((x): x is string => typeof x === 'string') : [];
@@ -129,7 +138,19 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
         const alive = ids.filter((id) => live(id));
         const idle = deps.idleMs ? Object.fromEntries(alive.flatMap((id) => { const ms = deps.idleMs!(id); return ms === null || !Number.isFinite(ms) ? [] : [[id, Math.max(0, Math.round(ms))]]; })) : null; // idle-rule
         const turns = deps.turnStartMs ? Object.fromEntries(alive.flatMap((id) => { const ms = deps.turnStartMs!(id); return ms === null || !Number.isFinite(ms) ? [] : [[id, Math.round(ms)]]; })) : null; // #731
-        return { ok: true, op: 'live', live: alive, ...(idle ? { idle } : {}), ...(turns ? { turns } : {}) };
+        // #747 case 3: of the members the idle clock reads idle, the ones the host sees working (a background job, a container it started) — asked only for those: it is a probe of the member's process table
+        const working: Record<string, string> = {};
+        if (deps.workingBy && idle) for (const id of alive) { if (idle[id] === undefined) continue; try { const w = await deps.workingBy(id); if (w) working[id] = w; } catch { /* unknown is never "working" */ } }
+        return { ok: true, op: 'live', live: alive, ...(idle ? { idle } : {}), ...(turns ? { turns } : {}), ...(deps.workingBy ? { working } : {}) };
+      }
+      if (input.op === 'order') { // #747: the loop's order, in the member's PROMPT. Only a LIVE member of this run's state; the text is the loop's own rendered order (never read from a file or the mail).
+        if (!deps.deliverOrder) return { ok: false, error: 'this host does not deliver orders in a prompt (order is not wired)' };
+        const text = typeof input.text === 'string' ? input.text : '';
+        if (!text.trim() || text.length > ORDER_TEXT_MAX) return { ok: false, error: `[order-text] an order is 1..${ORDER_TEXT_MAX} characters` };
+        const live = deps.isLive ?? deps.isWorkspace;
+        const delivered: Record<string, string> = {};
+        for (const id of asked) delivered[id] = !ofRun.has(id) ? 'refused' : !live(id) ? 'dead' : await deps.deliverOrder(id, `${ORDER_PROMPT_HEADER}\n${text}`).catch(() => 'failed' as const);
+        return { ok: true, op: 'order', delivered };
       }
       if (input.op === 'last-answer') { // #731: what the agent last said, for the loop's one explicit re-order
         return { ok: true, op: 'last-answer', answers: Object.fromEntries(ids.map((id) => [id, deps.lastAnswerOf?.(id) ?? null])) };

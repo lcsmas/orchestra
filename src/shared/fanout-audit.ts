@@ -15,6 +15,10 @@ export interface AuditSummary {
   wakeOutcomes: { total: number; byOutcome: Record<string, number> };
   reorders: { total: number; byRole: Record<string, number>; /** the order each one repeats (connect | nominate | sync | rebase | fix) */ byOrder: Record<string, number> };
   escalations: { total: number; byRole: Record<string, number> };
+  /** #747 — how each loop order reached its member (`prompt` = in the member's turn itself, `bus` = mail + the host's 5-min wake), whether the host took it, the waits the loop took for the host's wake instead of reading "no turn", and the members it counted as working (a live background job / container) instead of idle */
+  deliveries: { total: number; byPath: Record<string, number>; failed: number; fallbacks: number };
+  deliveryWaits: { total: number; byRole: Record<string, number> };
+  working: { total: number; by: Record<string, number> };
   replacements: { total: number; byRole: Record<string, number>; byReason: Record<string, number>; /** `role:reason` — "implementer:died" vs "implementer:orders-without-new-head" */ byRoleReason: Record<string, number> };
   starts: { first: number; respawn: number };
   holds: { admission: number; released: number };
@@ -50,7 +54,7 @@ export function summarize(i: AuditInput): AuditSummary {
   const s: AuditSummary = {
     events: evs.length, repeats: i.events.length - evs.length, badLines: i.bad, passes: 0, from: i.events[0]?.ts ?? null, to: i.events.at(-1)?.ts ?? null, exit: null, endReason: null,
     tickets: { total: i.tickets.length, merged: 0, parked: 0, other: 0 },
-    orders: { total: 0, byType: {} }, wakes: { total: 0, byRole: {} }, idle: { total: 0, byAction: {} }, wakeOutcomes: { total: 0, byOutcome: {} }, reorders: { total: 0, byRole: {}, byOrder: {} }, escalations: { total: 0, byRole: {} },
+    orders: { total: 0, byType: {} }, wakes: { total: 0, byRole: {} }, idle: { total: 0, byAction: {} }, wakeOutcomes: { total: 0, byOutcome: {} }, reorders: { total: 0, byRole: {}, byOrder: {} }, escalations: { total: 0, byRole: {} }, deliveries: { total: 0, byPath: {}, failed: 0, fallbacks: 0 }, deliveryWaits: { total: 0, byRole: {} }, working: { total: 0, by: {} },
     replacements: { total: 0, byRole: {}, byReason: {}, byRoleReason: {} }, starts: { first: 0, respawn: 0 }, holds: { admission: 0, released: 0 }, deadlockBreaks: 0, deadlockPoints: [],
     refusals: { total: 0, byReason: {} }, subagentModels: { refused: 0, byModel: {} },
     records: { total: 0, approve: 0, changesRequested: 0, findings: {}, actions: {} }, downgrades: { total: 0, items: [] }, asToday: { answers: 0, met: 0, unmet: 0 }, contracts: { answers: 0, met: 0, metEquivalent: 0, unmet: 0, points: { opened: 0, asked: 0, amended: 0, confirmed: 0, escalated: 0, mergedParties: 0 } },
@@ -71,6 +75,9 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'wake-outcome': s.wakeOutcomes.total++; inc(s.wakeOutcomes.byOutcome, str(e.outcome) || '?'); break;
       case 'reorder': s.reorders.total++; inc(s.reorders.byRole, str(e.role) || '?'); if (e.order) inc(s.reorders.byOrder, str(e.order)); break;
       case 'escalate': s.escalations.total++; inc(s.escalations.byRole, str(e.role) || '?'); break;
+      case 'deliver': s.deliveries.total++; inc(s.deliveries.byPath, str(e.path) || '?'); if (e.ok === false) s.deliveries.failed++; if (str(e.reason).startsWith('fallback')) s.deliveries.fallbacks++; break;
+      case 'delivery-wait': s.deliveryWaits.total++; inc(s.deliveryWaits.byRole, str(e.role) || '?'); break;
+      case 'working': s.working.total++; inc(s.working.by, str(e.by) || '?'); break;
       case 'idle': s.idle.total++; inc(s.idle.byAction, str(e.action) || '?'); break;
       case 'replace': s.replacements.total++; inc(s.replacements.byRole, str(e.role) || '?'); inc(s.replacements.byReason, str(e.reason) || '?'); inc(s.replacements.byRoleReason, `${str(e.role) || '?'}:${str(e.reason) || '?'}`); break;
       case 'start': if (e.reason === 'first-start') s.starts.first++; else s.starts.respawn++; break;
@@ -119,7 +126,7 @@ export function summarize(i: AuditInput): AuditSummary {
     }
   }
   for (const [by, start] of open) s.pauses.spans.push({ by, from: start.ts, to: null, ms: null, ...(start.actor ? { actor: String(start.actor) } : {}) });
-  s.pauses.byWho = sortedObj(s.pauses.byWho); s.orders.byType = sortedObj(s.orders.byType); s.wakes.byRole = sortedObj(s.wakes.byRole); s.idle.byAction = sortedObj(s.idle.byAction); s.wakeOutcomes.byOutcome = sortedObj(s.wakeOutcomes.byOutcome); s.reorders.byRole = sortedObj(s.reorders.byRole); s.reorders.byOrder = sortedObj(s.reorders.byOrder); s.escalations.byRole = sortedObj(s.escalations.byRole);
+  s.pauses.byWho = sortedObj(s.pauses.byWho); s.orders.byType = sortedObj(s.orders.byType); s.wakes.byRole = sortedObj(s.wakes.byRole); s.idle.byAction = sortedObj(s.idle.byAction); s.wakeOutcomes.byOutcome = sortedObj(s.wakeOutcomes.byOutcome); s.reorders.byRole = sortedObj(s.reorders.byRole); s.reorders.byOrder = sortedObj(s.reorders.byOrder); s.escalations.byRole = sortedObj(s.escalations.byRole); s.deliveries.byPath = sortedObj(s.deliveries.byPath); s.deliveryWaits.byRole = sortedObj(s.deliveryWaits.byRole); s.working.by = sortedObj(s.working.by);
   s.replacements.byRole = sortedObj(s.replacements.byRole); s.replacements.byReason = sortedObj(s.replacements.byReason); s.replacements.byRoleReason = sortedObj(s.replacements.byRoleReason); s.refusals.byReason = sortedObj(s.refusals.byReason); s.subagentModels.byModel = sortedObj(s.subagentModels.byModel);
   s.records.findings = sortedObj(s.records.findings); s.records.actions = sortedObj(s.records.actions); s.pauses.ms = sortedObj(s.pauses.ms);
   return s;
@@ -143,6 +150,9 @@ export function describe(e: LoopEvent): string {
     case 'wake-outcome': return `wake outcome ${str(e.role)}${who} — ${str(e.outcome)} (after the ${str(e.after)}; owing ${str(e.what)})`;
     case 'reorder': return `RE-ORDER ${str(e.role)}${who} — ${str(e.reason)} (owing ${str(e.what)})`;
     case 'escalate': return `ESCALATE ${str(e.role)}${who} — ${str(e.reason)} → ${str(e.to)} (owing ${str(e.what)})`;
+    case 'deliver': return `DELIVER ${str(e.order) || 'order'}${who} by ${str(e.path)} — ${str(e.reason)}`;
+    case 'delivery-wait': return `wait for the host's wake${who} — ${str(e.reason)} (owing ${str(e.what)}; ${str(e.graceMin)} min window)`;
+    case 'working': return `WORKING, not idle${who} — ${str(e.reason)} (session idle ${str(e.idleMin)} min)`;
     case 'idle': return `idle ${str(e.actor)} ${str(e.idleMin)} min — next: ${str(e.action)}`;
     case 'replace': return `REPLACE ${str(e.role)}${e.was ? ` ${str(e.was)}` : ''}${e.actor ? ` → ${str(e.actor)}` : ''} — ${str(e.reason)}${e.because ? ` (${str(e.because)})` : ''}${e.orders ? ` (${str(e.orders)} orders)` : ''}`;
     case 'review-brief': return `${str(e.reason)}${who} ${head}`.trim();
@@ -213,6 +223,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  orders        ${s.orders.total}: ${fmtCounts(s.orders.byType)}`);
   L.push(`  wakes         ${s.wakes.total}: ${fmtCounts(s.wakes.byRole)}   (idle readings ${s.idle.total}: ${fmtCounts(s.idle.byAction)})`);
   L.push(`  wake outcomes ${s.wakeOutcomes.total}: ${fmtCounts(s.wakeOutcomes.byOutcome)}   re-orders ${s.reorders.total}: ${fmtCounts(s.reorders.byRole)}   escalations ${s.escalations.total}: ${fmtCounts(s.escalations.byRole)}`);
+  if (s.deliveries.total + s.deliveryWaits.total + s.working.total > 0) L.push(`  deliveries    ${s.deliveries.total}: ${fmtCounts(s.deliveries.byPath)}, ${s.deliveries.failed} not delivered, ${s.deliveries.fallbacks} by the bus after the prompt was refused   delivery waits ${s.deliveryWaits.total}: ${fmtCounts(s.deliveryWaits.byRole)}   working, not idle ${s.working.total}: ${fmtCounts(s.working.by)}`);
   L.push(`  replacements  ${s.replacements.total}: by role ${fmtCounts(s.replacements.byRole)}; by reason ${fmtCounts(s.replacements.byReason)}`);
   L.push(`  holds         ${s.holds.admission} admission, ${s.holds.released} released`);
   L.push(`  deadlocks     ${s.deadlockPoints.length} point(s) broken${s.deadlockPoints.length ? ` (${s.deadlockPoints.join(', ')})` : ''}, ${s.deadlockBreaks} break event(s) in the journal`);

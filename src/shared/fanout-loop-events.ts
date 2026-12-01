@@ -8,7 +8,7 @@ export const EVENT_KINDS = [
   'plan', 'start', 'order', 'wake', 'wake-outcome', 'reorder', 'escalate', 'replace', 'review-brief', 'record', 'criteria', 'approval-held',
   'point-open', 'point-settle', 'point-decide', 'contract-point', 'follow-up', 'recheck', 'drop', 'hold', 'release-hold', 'deadlock-break',
   'deliver-refused', 'merge', 'adopt', 'pause', 'lift', 'park', 'unpark', 'reopen', 'pr-open', 'head', 'nominate',
-  'mail', 'answer', 'choice', 'idle', 'refusal', 'subagent-model-refused', 'ci-rerun', 'flaky', 'start-check', 'stall-wait-start', 'stall-wait-end', 'skip', 'error', 'diverge', 'state', 'end', 'command',
+  'mail', 'answer', 'choice', 'idle', 'deliver', 'working', 'delivery-wait', 'refusal', 'subagent-model-refused', 'ci-rerun', 'flaky', 'start-check', 'stall-wait-start', 'stall-wait-end', 'skip', 'error', 'diverge', 'state', 'end', 'command',
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 export type EventValue = string | number | boolean | null | string[] | number[];

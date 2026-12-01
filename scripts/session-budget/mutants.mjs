@@ -138,6 +138,17 @@ export const MUTANTS = {
     find: /  if \(cutAt >= 0\) entries\.length = cutAt \+ 1;\n/g,
     replace: '',
   },
+  // #747 turn-clock rig: the session never stamps the turn it hands to the CLI / the turn whose gate it releases → each must turn its clause of scripts/session-budget/turn-clock.mjs RED.
+  'turn-clock-no-start': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    session\.turnStartedAt = Date\.now\(\); \/\/ #747[^\n]*\n/g,
+    replace: '    /* mutant: the turn start is never stamped */\n',
+  },
+  'turn-clock-no-end': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  if \(session\.turnGate !== null\) session\.turnEndedAt = Date\.now\(\); \/\/ #747[^\n]*\n/g,
+    replace: '  /* mutant: the turn end is never stamped */\n',
+  },
   // Rewind rig: the pre-fix files path — a hibernated session is not woken, so nothing is restored.
   'rewind-no-wake': {
     file: '/src/main/agent-sdk.ts',

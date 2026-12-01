@@ -1,7 +1,7 @@
 // #614 (spec #601, ledger #613) — the LIVE FleetPort of the Boucle. It drives the SHIPPED verbs of the built `orchestra` CLI (`fanout start`, `fanout review`, `check`, `ack`, `send`) and asks the host for the two facts only it has
 // (which workspaces are alive, where their transcripts are) — so every caller proof, refusal and Admission rule is the verb's own, never a re-implementation. The loop runs as the run's coordinator (a no-agent workspace, #612): ORCHESTRA_SESSION_KEY
 // in the child env is what the host vouches.
-import type { FleetPort, LoopMail } from './fanout-loop-ports.ts';
+import type { Delivery, FleetPort, LoopMail } from './fanout-loop-ports.ts';
 import type { ExecResult } from './fanout-loop-live-git.ts';
 import type { StartResult } from './fanout-start.ts';
 import { FanoutStateError, SeatRefusal, type FanoutState } from './fanout-state.ts';
@@ -60,13 +60,14 @@ const loopKind = (kind: string): string => (kind === 'question' ? 'ask' : kind);
 export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
   let liveSet = new Set<string>();
   let startOf: Map<string, number> | null = null; // #731: when each live workspace's last turn started (null = the host does not say)
+  let workingOf = new Map<string, 'process' | 'container'>(); // #747 case 3: the host sees these working (a background job, a container) though their session reads idle
   let idleOf = new Map<string, number>(); // idle-rule: ms idle per live workspace the host reported (running / unknown = absent)
   let skip = 0; // seqs ≤ skip were acked PARTIALLY (the loop is past them, a later message of the same lot is not): they are not handed out again
   let held: { lot: number; last: number } | null = null; // the lot `mail()` handed out: acked by `ack(upToSeq)` once the loop has handled every message of it (a kill, or a failed message, before that replays it — at-least-once, never lost)
 
   const refresh = async (): Promise<void> => {
     const ids = workspacesOfRun(deps.readState());
-    if (!ids.length) { liveSet = new Set(); idleOf = new Map(); startOf = null; return; }
+    if (!ids.length) { liveSet = new Set(); idleOf = new Map(); workingOf = new Map(); startOf = null; return; }
     const r = await deps.host({ op: 'live', run: deps.run, from: deps.caller, key: deps.key, ids });
     if (!r.ok || !Array.isArray(r.live)) throw new FanoutStateError(`the host could not tell which workspaces are alive: ${String(r.error ?? 'no answer')}`);
     liveSet = new Set((r.live as unknown[]).filter((x): x is string => typeof x === 'string'));
@@ -74,6 +75,8 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     const turns = typeof r.turns === 'object' && r.turns !== null ? (r.turns as Record<string, unknown>) : null;
     startOf = turns ? new Map(Object.entries(turns).filter(([id, ms]) => liveSet.has(id) && typeof ms === 'number' && Number.isFinite(ms)).map(([id, ms]) => [id, ms as number])) : null;
     idleOf = new Map(Object.entries(idle).filter(([id, ms]) => liveSet.has(id) && typeof ms === 'number' && Number.isFinite(ms)).map(([id, ms]) => [id, ms as number]));
+    const working = typeof r.working === 'object' && r.working !== null ? (r.working as Record<string, unknown>) : {};
+    workingOf = new Map(Object.entries(working).filter(([id, w]) => liveSet.has(id) && (w === 'process' || w === 'container')).map(([id, w]) => [id, w as 'process' | 'container']));
   };
   /** A transient failure of a shipped verb (exit 1: the host busy, the bus locked) is retried twice; a refusal (exit 2, `[name]`) never is. */
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -104,7 +107,19 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
       const a = r.ok && typeof r.answers === 'object' && r.answers !== null ? (r.answers as Record<string, unknown>)[ws] : null;
       return typeof a === 'string' && a ? a : null;
     },
-    wake: (ws, text) => say(ws, text),
+    workingBy: (ws) => (liveSet.has(ws) ? workingOf.get(ws) ?? null : null),
+    /** #747 cases 1 + 4: the order goes IN THE MEMBER'S PROMPT through the host (no lot to read behind, no 5-min wake throttle); only when the host does not take it (not wired, refused, failed) does it go by the bus, as before, and the loop is told which path it took */
+    async wake(ws, text): Promise<Delivery> {
+      let why: string;
+      try {
+        const r = await deps.host({ op: 'order', run: deps.run, from: deps.caller, key: deps.key, ids: [ws], text });
+        const d = r.ok && typeof r.delivered === 'object' && r.delivered !== null ? (r.delivered as Record<string, unknown>)[ws] : null;
+        if (d === 'sent' || d === 'held') return { path: 'prompt', ok: true, ...(d === 'held' ? { held: true } : {}) };
+        why = typeof d === 'string' ? `host: ${d}` : `host: ${String(r.error ?? 'no answer')}`.slice(0, 120);
+      } catch (e) { why = `host: ${e instanceof Error ? e.message : String(e)}`.slice(0, 120); }
+      await say(ws, text);
+      return { path: 'bus', ok: true, why };
+    },
     send: (to, text, _kind) => say(to, text), // the bus has no `answer` kind: the fixed answer is an ordinary status the agent reads on its next turn
     async mail() { // never acks (FleetPort.ack does): until it is acked, the same lot comes back — `check` replays an outstanding lot
       await refresh();

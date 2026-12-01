@@ -12,6 +12,7 @@ import { renderRunChoices } from './fanout-brief-common.ts';
 import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type EventOrDup } from './fanout-loop-events.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
 import { stepEmptyHeads } from './fanout-loop-empty.ts';
+import { busWakePending, noteDeliveryWait, wrapFleet } from './fanout-loop-deliver.ts';
 import { idleEvent, idleNote, idleNow, lastAnswerOf, outcomeEvent, owedAgent, renderReorder, startedAfter, wakeOutcome, withPreface } from './fanout-loop-idle.ts';
 import type { ContractPlanRequest } from './fanout-contract-point.ts';
 import { renderNominateOrder } from './fanout-nominate.ts';
@@ -674,6 +675,7 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
     ctx.update((x) => ({ ...x, loop: { ...x.loop, orders: { ...x.loop.orders, [id]: { ...x.loop.orders[id], outcomeSeen: outcome } } } }));
   }
   if (outcome === 'running') { ctx.waitOn(`turn:${id}:order`, deps.options.stallMs); return; } // the implementer is on it: no replace clock, only the run's own stall bound
+  if (outcome === 'no-turn' && busWakePending(ctx, ws, o.sentAt ?? o.at)) { noteDeliveryWait(ctx, ws, what); ctx.busy = true; return; } // #747 case 4: the order went by the bus — the host could not have woken the member yet, so no turn is not a reading
   if (outcome === 'pending' && waited < (deps.options.orderWaitMs ?? 15 * 60_000)) { ctx.busy = true; return; } // the order is queued / in dispatch: wait for it to be read
   if (outcome !== 'pending') ctx.did(idleNote(id, ws, idle!, what, outcome === 'ended-without-action' && o.n < 2 ? 'woken again' : 'replaced'), idleEvent(id, ws, idle!, what, outcome === 'ended-without-action' && o.n < 2 ? 'wake' : 'replace'));
   if (o.n < 2 && outcome !== 'no-turn') { // the turn ended without the new head: ONE explicit re-order, naming what is missing and quoting the last answer
@@ -949,10 +951,10 @@ export function turnOf(s: LoopState, id: string, live: (ws: string) => boolean):
 export const stateLineOf = (s: LoopState, id: string, live: (ws: string) => boolean): string => `state ${id}: status=${s.tickets[id].status} head=${s.tickets[id].head ? s.tickets[id].head!.slice(0, 12) : 'none'} — ${stuckWhy(s, id)} — turn: ${turnOf(s, id, live)}`;
 
 export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
-  const deps: LoopDeps = { ...deps0, log: (line) => deps0.log(`${deps0.now()} ${line}`) }; // #701: every line of the log carries its time
+  let passes = 0;
+  const deps: LoopDeps = { ...deps0, log: (line) => deps0.log(`${deps0.now()} ${line}`), fleet: wrapFleet(deps0.fleet, { home: deps0.home, run: deps0.run, now: () => deps0.now(), pass: () => passes, state: () => readLoopState(deps0.home, deps0.run) }) }; // #701: every line of the log carries its time; #747: every `fleet.wake` is journaled (`deliver`)
   const waits = new Map<string, string>();
   let lastProgress = loopMs(deps.now());
-  let passes = 0;
   const seen = new Map<string, number>();
   const finish = async (exit: LoopResult['exit'], reason?: string): Promise<LoopResult> => {
     const s = readLoopState(deps.home, deps.run) ?? withLoop({ version: STATE_VERSION, run: deps.run, target: deps.options.target, repo: null, tickets: {}, updatedAt: deps.now(), reconciledAt: null });

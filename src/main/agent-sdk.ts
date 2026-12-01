@@ -434,6 +434,9 @@ interface Session {
   /** #252 D1b (round-2 F3): the turn the gate is held for contains a HUMAN-typed prompt. Set/cleared WITH `gateTurnUuid` — `humanTurns` itself is pruned to the queue at
    *  every `emitQueueUpdate` (the entry has left it by the time the gate opens), so it cannot answer "is the turn in flight human". */
   gateTurnHuman: boolean;
+  /** #747: when this session handed a turn to the CLI (`promptStream`'s yield) / when that turn's `result` landed (`releaseTurnGate`) — the host's OWN knowledge of a turn, independent of the hook spool (`sdkTurnClock`). */
+  turnStartedAt: number | null;
+  turnEndedAt: number | null;
   /** Set by {@link sdkInterrupt} just before calling the SDK's `interrupt()`, so
    *  the consume loop's catch can label the resulting throw "interrupted" from
    *  OUR OWN action instead of pattern-matching /abort/ against arbitrary error
@@ -1211,6 +1214,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     // the whole duration of the turn it just started.
     settleDelivery(msg.uuid, true);
     if (humanTurn) markPauseHumanTurn(session.wsId); // the pause trap's turn-start observer lets exactly this start through
+    session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
     yield msg;
   }
 }
@@ -1228,6 +1232,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
  *  silence/turn-uuid decision, so it is intentionally NOT routed through here. */
 function releaseTurnGate(session: Session): void {
   const openNext = session.turnGate;
+  if (session.turnGate !== null) session.turnEndedAt = Date.now(); // #747: a held gate released = a turn ended
   session.turnGate = null;
   session.gateTurnUuid = null;
   if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId); // closes the window the trap shields (round-3 F3i)
@@ -1754,6 +1759,8 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
     firstMessageSeen: false,
     gateTurnUuid: null,
     gateTurnHuman: false,
+    turnStartedAt: null,
+    turnEndedAt: null,
     pending: new Map(),
     pendingAsks: new Map(),
     liveAnswerables: new Map(),
@@ -3120,6 +3127,12 @@ function dequeueUnstartedTurn(wsId: string, uuid: string): void {
  *  prove the SAME turn was silent across both. A single sample cannot
  *  distinguish "wedged" from "between messages", which is why the decision
  *  function demands a matching turn uuid. */
+/** #747 — the live session's own turn clock (epoch ms; null = no live session / none yet): what the Boucle reads beside the spool-fed `lastTurnStartAt` and idle clock (shared/turn-clock.ts). */
+export function sdkTurnClock(wsId: string): { startedAt: number | null; endedAt: number | null } | null {
+  const session = sessions.get(wsId);
+  return session ? { startedAt: session.turnStartedAt, endedAt: session.turnEndedAt } : null;
+}
+
 export function sdkGateProbe(
   wsId: string,
 ): {
@@ -3229,6 +3242,7 @@ export function sdkReleaseStrandedGate(wsId: string, observedTurnUuid: string | 
       `${session.queue.length} turn(s) queued) — issue #90`,
   );
   const openNext = session.turnGate;
+  session.turnEndedAt = Date.now(); // #747: a stranded gate released = that turn is over
   session.turnGate = null;
   session.gateTurnUuid = null;
   if (session.gateTurnHuman) markPauseHumanTurnEnd(session.wsId);

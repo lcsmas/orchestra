@@ -66,7 +66,7 @@ test('A4 record event: findings with severity/action, the rule-3 downgrade, the 
 });
 
 // ── B. the enumeration ───────────────────────────────────────────────────────────────────────────────────────────
-const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
+const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-deliver.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
 const sourceOf = (f: string): ts.SourceFile => ts.createSourceFile(f, fs.readFileSync(path.join(here, f), 'utf8'), ts.ScriptTarget.Latest, true);
 const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', settledPointEvents: 'point-settle', outcomeEvent: 'wake-outcome', owedAgent: 'wake|replace' };
 const kindsOfExpr = (e: ts.Expression): string[] | null => {
@@ -166,6 +166,7 @@ const EFFECTS: Record<string, string[]> = {
 };
 /** effect sites whose event is written by their CALLER / by the step that runs first — each with who journals it. */
 const JOURNALED_ELSEWHERE: Record<string, string> = {
+  'fanout-loop-deliver.ts#wrapFleet:fleet.wake': '#747: the wrapper IS the delivery journal — it writes the `deliver` event of every wake the steps above send (and their own order / wake events say why)',
   'fanout-loop.ts#releaseImplementer:fleet.replace': 'orderImplementer (replace orders-without-new-head) and owedAgent (replace idle-owing) journal the release',
   'fanout-loop-corrections.ts#runCorrections:fleet.spawnReviewer': 'the host op is a no-op on a head stepReview (which runs first) already briefed: the brief is journaled there',
 };
@@ -194,6 +195,7 @@ test('B4 ENUMERATION of the effect sites — every order / wake / replace / star
   assert.deepEqual(found, EFFECT_SITES);
 });
 const EFFECT_SITES: Record<string, number> = {
+  'fanout-loop-deliver.ts#wrapFleet:fleet.wake': 1,
   'fanout-loop.ts#stepStart:fleet.start': 1,
   'fanout-loop.ts#stepMail:fleet.send': 1,
   'fanout-loop.ts#stepNominations:fleet.send': 1,

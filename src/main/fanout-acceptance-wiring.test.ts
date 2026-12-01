@@ -39,3 +39,20 @@ test('#682 wiring: the plan agent\'s target repos are checked out by `gh repo cl
   assert.match(src, /'gh', \['repo', 'clone', repo, dir, '--', '--depth', '1'/);
   assert.match(src, /`origin\/\$\{target\}`/);
 });
+
+test('#747 wiring: the loop\'s order is a TURN of the member (the Réveil\'s own delivery behind Admission), the host reads the SDK session\'s own turn clock beside the spool\'s, and a member with a live job / container is reported working', () => {
+  const src = read('fanout-acceptance-wiring.ts');
+  assert.match(src, /async function deliverOrderNow\(id: string, text: string\)[\s\S]{0,400}wakeHeldForMemory\(ws, \(\) => deliverOrderNow\(id, text\), \{ site: 'fanout-order' \}\)[\s\S]{0,200}sdkStartAndDeliver\(id, text\)/);
+  assert.match(src, /deliverOrder: deliverOrderNow,/);
+  assert.match(src, /turnStartMs: \(id\) => mergedTurnStart\(store\.getWorkspace\(id\)\?\.lastTurnStartAt, sdkTurnClock\(id\)\)/);
+  assert.match(src, /idleSince: idleSinceOf\(idleClockOf\(w\), sdkTurnClock\(id\)\)/);
+  assert.match(src, /workingBy: workingByNow,/);
+  assert.match(src, /async function workingByNow[\s\S]{0,1200}sdkHasBackgroundTasks\(id\)[\s\S]{0,300}getContainerAccounting\(\)\.countByWorkspace\.get\(id\)[\s\S]{0,500}planToolTrees\(realKillDeps\(\)\.readTable\(\), cli\)\.members\.length > 0/);
+});
+
+test('#747 agent-sdk: the session stamps the turn it hands to the CLI (the line before the yield) and the turn whose gate it releases — the host\'s own turn clock, independent of the hook spool', () => {
+  const src = read('agent-sdk.ts');
+  assert.match(src, /session\.turnStartedAt = Date\.now\(\);[^\n]*\n\s*yield msg;/);
+  assert.match(src, /function releaseTurnGate\(session: Session\): void \{\n\s*const openNext = session\.turnGate;\n\s*if \(session\.turnGate !== null\) session\.turnEndedAt = Date\.now\(\);/);
+  assert.match(src, /export function sdkTurnClock\(wsId: string\)[\s\S]{0,300}startedAt: session\.turnStartedAt, endedAt: session\.turnEndedAt/);
+});
