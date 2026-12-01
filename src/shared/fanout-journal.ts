@@ -2,8 +2,11 @@
 // Each is appended to the run's events.jsonl (best effort: the verb never fails on the journal). No text of a finding, a point or a brief: ids, severities, actions, counts.
 import { head12, journalFromVerb, type EventInput } from './fanout-loop-events.ts';
 import { countsThrough, unfoundedFixes, type RecordInput } from './fanout-record.ts';
+import { testsCounts } from './fanout-criteria-tests.ts';
+import { criteriaLines } from './fanout-criteria.ts';
+import { criteriaTestsOn, effectiveSpec } from './fanout-state.ts';
 import { openPointsOf } from './fanout-open-point.ts';
-import type { FanoutState } from './fanout-state.ts';
+import type { FanoutState, ReviewEntry } from './fanout-state.ts';
 
 const answers = (o: Record<string, string> | undefined): string[] | undefined => (o && Object.keys(o).length ? Object.entries(o).map(([k, v]) => `${k}=${v}`) : undefined);
 
@@ -24,6 +27,24 @@ export function recordEvent(next: FanoutState, ticket: string, input: RecordInpu
   };
 }
 
+/** #749 (criteriaTests=on) — the verdict's tests as two typed events: `criteria-map` (what each criterion's test is: `<n>=<path>::<name>` / `<n>=none`, the counts, the verdict) and `criteria-run` (what the reviewer's run on the head said: `<n>=green|red`, no run for a criterion with no test). Nothing when the switch is off or the ticket has no numbered criterion. */
+function criteriaTestBase(next: FanoutState, ticket: string): { rv: ReviewEntry; n: number; c: ReturnType<typeof testsCounts>; ks: string[]; base: Pick<EventInput, 'ticket' | 'head' | 'verdict' | 'actor' | 'review'> } | null {
+  const t = next.tickets[ticket];
+  const rv = t.reviews?.[t.reviews.length - 1];
+  if (!rv || !criteriaTestsOn(next)) return null;
+  const n = criteriaLines(effectiveSpec(next, t).specText).length;
+  if (!n) return null;
+  return { rv, n, c: testsCounts(rv.tests, n), ks: Array.from({ length: n }, (_, k) => String(k + 1)), base: { ticket, head: head12(rv.head), verdict: rv.verdict, actor: rv.reviewer, review: rv.n } };
+}
+export function criteriaMapEvent(next: FanoutState, ticket: string): EventInput[] {
+  const x = criteriaTestBase(next, ticket);
+  return x ? [{ kind: 'criteria-map', ...x.base, reason: 'mapped', criteriaCount: x.n, withTest: x.c.withTest, none: x.c.none, tests: x.ks.map((k) => `${k}=${x.rv.tests?.[k]?.test ?? 'none'}`) }] : [];
+}
+export function criteriaRunEvent(next: FanoutState, ticket: string): EventInput[] {
+  const x = criteriaTestBase(next, ticket);
+  return x ? [{ kind: 'criteria-run', ...x.base, reason: 'run', green: x.c.green, red: x.c.red, runs: x.ks.filter((k) => x.rv.tests?.[k]?.test).map((k) => `${k}=${x.rv.tests![k].result}`) }] : [];
+}
+
 /** The points that were open before and are settled after (a `record --addressed` on an approved head): one `point-settle` each. */
 export function settledPointEvents(prev: FanoutState, next: FanoutState, actor: string): EventInput[] {
   const was = new Set(openPointsOf(prev).filter((p) => p.status === 'open').map((p) => p.id));
@@ -34,6 +55,8 @@ export function settledPointEvents(prev: FanoutState, next: FanoutState, actor: 
 export function journalRecord(home: string, run: string, prev: FanoutState, next: FanoutState, ticket: string, input: RecordInput, now: string, step = 'cli:record'): void {
   const rv = next.tickets[ticket].reviews!.slice(-1)[0];
   journalFromVerb(home, run, step, recordEvent(next, ticket, input), now);
+  for (const e of criteriaMapEvent(next, ticket)) journalFromVerb(home, run, step, e, now);
+  for (const e of criteriaRunEvent(next, ticket)) journalFromVerb(home, run, step, e, now);
   for (const e of settledPointEvents(prev, next, rv.reviewer)) journalFromVerb(home, run, step, e, now);
 }
 

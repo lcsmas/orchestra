@@ -6,6 +6,7 @@
  */
 import { renderSwitchBlocks } from './fanout-switch-render.ts';
 import { DEFAULT_SWITCHES, type Switches } from './fanout-state.ts';
+import { LOOP_IMPLEMENTER_TESTS_RULE, LOOP_REVIEWER_TESTS_RULE } from './fanout-criteria-tests.ts';
 
 export const FANOUT_LOOP_IMPLEMENTER_TEMPLATE = `<!-- orchestra-generated: loop role text — implementer (#724) -->
 # Implementer of a run led by the loop — your rules
@@ -29,6 +30,9 @@ The loop is your ONLY correspondent. You use ¤orchestra fanout …¤ verbs; any
 - If the target moved, merge it into your branch with a MERGE COMMIT (never rebase, never squash).
 <!--sw preNominationChecks=on-->
 - Run the repo's fast checks from a clean worktree at the candidate head: ¤orchestra fanout check <ticket> --run <run named in your brief>¤. A nomination is refused without a passing record for that head's tree.
+<!--/sw-->
+<!--sw criteriaTests=on-->
+${LOOP_IMPLEMENTER_TESTS_RULE}
 <!--/sw-->
 - Say what you did NOT verify in the PR body.
 
@@ -59,6 +63,9 @@ Try to BREAK the change with a fresh mind: read the diff and the ticket text, in
 <!--/sw-->
 <!--sw minorPolicy=demonstrated-->
 - A finding about product behaviour carries ¤demonstration¤: ¤input¤ (the concrete situation), ¤observed¤ (what the code does, with a product ¤file:line¤) and ¤expected¤ — or say plainly that you cannot; never invent an input.
+<!--/sw-->
+<!--sw criteriaTests=on-->
+${LOOP_REVIEWER_TESTS_RULE}
 <!--/sw-->
 
 ## Record your verdict — the only way it counts

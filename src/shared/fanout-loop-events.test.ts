@@ -68,7 +68,7 @@ test('A4 record event: findings with severity/action, the rule-3 downgrade, the 
 // ── B. the enumeration ───────────────────────────────────────────────────────────────────────────────────────────
 const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-deliver.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
 const sourceOf = (f: string): ts.SourceFile => ts.createSourceFile(f, fs.readFileSync(path.join(here, f), 'utf8'), ts.ScriptTarget.Latest, true);
-const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', settledPointEvents: 'point-settle', outcomeEvent: 'wake-outcome', owedAgent: 'wake|replace' };
+const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', criteriaMapEvent: 'criteria-map', criteriaRunEvent: 'criteria-run', settledPointEvents: 'point-settle', outcomeEvent: 'wake-outcome', owedAgent: 'wake|replace' };
 const kindsOfExpr = (e: ts.Expression): string[] | null => {
   if (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isAsExpression(e)) return kindsOfExpr(e.expression);
   if (ts.isIdentifier(e) && e.text === 'DUP') return ['DUP'];

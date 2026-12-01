@@ -31,6 +31,8 @@ export interface AuditSummary {
   records: { total: number; approve: number; changesRequested: number; findings: Record<string, number>; actions: Record<string, number> };
   downgrades: { total: number; items: string[] };
   asToday: { answers: number; met: number; unmet: number };
+  /** #749 (criteriaTests=on) — present ONLY when the journal holds a `criteria-map`: the numbered criteria asked a test, those that had one, the reviewer's runs (green / red), and the approvals recorded with a criterion lacking its test (the rule makes it 0: anything else is a break) */
+  criteriaTests?: { reviews: number; criteria: number; withTest: number; green: number; red: number; approvalsMissingTest: number };
   /** #733 — the answers to the plan's contracts (`met-equivalent` = the intent met another way) and the contract points: how many were asked / amended / confirmed / escalated (the ticket parked) */
   contracts: { answers: number; met: number; metEquivalent: number; unmet: number; points: { opened: number; asked: number; amended: number; confirmed: number; escalated: number; mergedParties: number } };
   choices: { total: number; answeredByLoop: number };
@@ -94,6 +96,13 @@ export function summarize(i: AuditInput): AuditSummary {
         for (const a of list(e.ownerCriteria)) { s.asToday.answers++; if (a.endsWith('=met')) s.asToday.met++; else if (a.endsWith('=unmet')) s.asToday.unmet++; }
         break;
       }
+      case 'criteria-map': {
+        const c = (s.criteriaTests ??= { reviews: 0, criteria: 0, withTest: 0, green: 0, red: 0, approvalsMissingTest: 0 });
+        c.reviews++; c.criteria += Number(e.criteriaCount) || 0; c.withTest += Number(e.withTest) || 0;
+        if (e.verdict === 'approve' && (Number(e.none) || 0) > 0) c.approvalsMissingTest++;
+        break;
+      }
+      case 'criteria-run': { const c = (s.criteriaTests ??= { reviews: 0, criteria: 0, withTest: 0, green: 0, red: 0, approvalsMissingTest: 0 }); c.green += Number(e.green) || 0; c.red += Number(e.red) || 0; break; }
       case 'contract-point': { const r = str(e.reason); if (r === 'opened') s.contracts.points.opened++; else if (r === 'asked') s.contracts.points.asked++; else if (r === 'amended') s.contracts.points.amended++; else if (r === 'confirmed') s.contracts.points.confirmed++; else if (r === 'merged-party-point') s.contracts.points.mergedParties++; break; }
       case 'choice': s.choices.total++; if (e.reason === 'listed-from-ask') s.choices.answeredByLoop++; break;
       case 'point-open': s.points.opened++; break;
@@ -157,6 +166,8 @@ export function describe(e: LoopEvent): string {
     case 'replace': return `REPLACE ${str(e.role)}${e.was ? ` ${str(e.was)}` : ''}${e.actor ? ` → ${str(e.actor)}` : ''} — ${str(e.reason)}${e.because ? ` (${str(e.because)})` : ''}${e.orders ? ` (${str(e.orders)} orders)` : ''}`;
     case 'review-brief': return `${str(e.reason)}${who} ${head}`.trim();
     case 'record': return `RECORD ${str(e.verdict)} by ${str(e.actor)} ${head} #${str(e.review)} — ${list(e.findings).join(' ') || 'no finding'}${e.downgraded ? ` | DOWNGRADED ${list(e.downgraded).join(' ')}` : ''}${e.ownerCriteria ? ` | as-today ${list(e.ownerCriteria).join(' ')}` : ''}${e.choices ? ` | choices ${list(e.choices).join(' ')}` : ''}${e.addressed ? ` | addressed points ${list(e.addressed).join(',')}` : ''} — open ${str(e.blocking)}B/${str(e.major)}M/${str(e.minor)}m`;
+    case 'criteria-map': return `criteria tests mapped ${head} review ${str(e.review)} (${str(e.verdict)}): ${list(e.tests).join(' ')}`;
+    case 'criteria-run': return `criteria tests run on ${head} review ${str(e.review)}: ${list(e.runs).join(' ') || 'none run'}`;
     case 'criteria': return `as-today answered ${head} review ${str(e.review)}: ${list(e.answers).join(' ')}`;
     case 'approval-held': return `approval held ${head} — ${str(e.reason)}${e.point ? ` (point ${str(e.point)})` : ''}`;
     case 'point-open': return `POINT ${str(e.point)} opened by ${str(e.from)} about ${str(e.ticket)}`;
@@ -232,6 +243,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  reviews       ${s.records.total} recorded (approve ${s.records.approve}, changes ${s.records.changesRequested}); findings ${fmtCounts(s.records.findings)}; actions ${fmtCounts(s.records.actions)}`);
   L.push(`  downgrades    ${s.downgrades.total}${s.downgrades.items.length ? `: ${s.downgrades.items.join(' ')}` : ''}   (rule 3: an argued fix with no file:line recorded as a MINOR later)`);
   L.push(`  as-today      ${s.asToday.answers} answers: met ${s.asToday.met}, unmet ${s.asToday.unmet}`);
+  if (s.criteriaTests) L.push(`  criteria tests ${s.criteriaTests.withTest}/${s.criteriaTests.criteria} criteria with a test over ${s.criteriaTests.reviews} review(s); runs green ${s.criteriaTests.green}, red ${s.criteriaTests.red}; approvals with a missing test ${s.criteriaTests.approvalsMissingTest} (must be 0)`);
   if (s.contracts.answers || s.contracts.points.opened) L.push(`  contracts     ${s.contracts.answers} answers: met ${s.contracts.met}, met-equivalent ${s.contracts.metEquivalent}, unmet ${s.contracts.unmet}; contract points opened ${s.contracts.points.opened}, plan step asked ${s.contracts.points.asked}, amended ${s.contracts.points.amended}, confirmed ${s.contracts.points.confirmed}, escalated (ticket parked) ${s.contracts.points.escalated}, points for merged parties ${s.contracts.points.mergedParties}`);
   L.push(`  choices       ${s.choices.total} (listed from an agent's question by the loop: ${s.choices.answeredByLoop})`);
   L.push(`  open points   opened ${s.points.opened}, settled ${s.points.settled}, decided ${s.points.decided}, follow-up tickets ${s.points.followUps}`);

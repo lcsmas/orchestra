@@ -114,7 +114,11 @@ export interface ReviewEntry { n: number; reviewer: string; head: string; tree: 
   /** #708 — the reviewer's verdict per `narrows` choice of the ticket (`fanout record --json choices`): `met`, or the id of the finding of this record that says the choice cuts the sentence. */
   choices?: Record<string, string>;
   /** #708 (R-A) — the answer per "preserved behaviour" criterion of an OWNER ticket the ticket consumes (`fanout record --json ownerCriteria`, key `<owner>#<n>`), judged on the integrated head. */
-  ownerCriteria?: Record<string, 'met' | 'unmet'> }
+  ownerCriteria?: Record<string, 'met' | 'unmet'>;
+  /** #749 (criteriaTests=on) — per numbered criterion of the ticket text, the test the reviewer found for it and what its run on THIS head said (`fanout record --json tests`). Absent = the switch was off. */
+  tests?: Record<string, CriterionTest> }
+/** #749 — one criterion's test: `test` = `<path>::<name>` (null = the ticket brought none), `result` = what the reviewer's run on the reviewed head said (absent when there is no test). */
+export interface CriterionTest { test: string | null; result?: 'green' | 'red' }
 
 export interface TicketState {
   /** Work branch (the nominated ref NAME is frozen once nominated). */
@@ -311,18 +315,19 @@ export interface FanoutState {
 
 
 // ── #554: one switch per feature, frozen for the run ──────────────────────────────────────────────────────────
-export const SWITCH_VALUES = { earlyGate: ['on', 'off'], acceptance: ['on', 'off'], minorPolicy: ['legacy', 'refuse', 'spec', 'demonstrated'], verifier: ['on', 'off'], preNominationChecks: ['on', 'off'], seatRecords: ['on', 'off'] } as const;
+export const SWITCH_VALUES = { criteriaTests: ['on', 'off'], earlyGate: ['on', 'off'], acceptance: ['on', 'off'], minorPolicy: ['legacy', 'refuse', 'spec', 'demonstrated'], verifier: ['on', 'off'], preNominationChecks: ['on', 'off'], seatRecords: ['on', 'off'] } as const;
 export type SwitchName = keyof typeof SWITCH_VALUES;
 export const SWITCH_NAMES = Object.keys(SWITCH_VALUES) as SwitchName[];
-export interface Switches { earlyGate: 'on' | 'off'; acceptance: 'on' | 'off'; minorPolicy: 'legacy' | 'refuse' | 'spec' | 'demonstrated'; verifier: 'on' | 'off'; preNominationChecks: 'on' | 'off'; seatRecords: 'on' | 'off' }
+export interface Switches { criteriaTests: 'on' | 'off'; earlyGate: 'on' | 'off'; acceptance: 'on' | 'off'; minorPolicy: 'legacy' | 'refuse' | 'spec' | 'demonstrated'; verifier: 'on' | 'off'; preNominationChecks: 'on' | 'off'; seatRecords: 'on' | 'off' }
 /** earlyGate (#506): off = a dependent waits for its upstream's MERGE · acceptance (#510/#515): off = no writer spawned, no frozen test asked ·
  *  minorPolicy: legacy = follow-ups unrestricted (before #514) · refuse = #514 (a MINOR-only follow-up is refused) · spec = #552 · demonstrated = #572 (a finding of ANY severity with an accepted demonstration blocks like a MAJOR; follow-ups unrestricted as under legacy) ·
  *  verifier (#563): off = no verifier seat; deliver on the reviewer's verdict + a green CI on the head (`--no-review-gate` refused, `state set --verifier` refused) ·
  *  preNominationChecks (#564): on = a nomination needs a passing `orchestra fanout check` record for the head's tree; off = none asked ·
- *  seatRecords (#585/#587): on = the plan (every ticket + its dependencies) and the interface of each depended-on ticket are declared before the first spawn; off = none of it (every render and verb as before). */
-export const DEFAULT_SWITCHES: Readonly<Switches> = { earlyGate: 'on', acceptance: 'off', minorPolicy: 'legacy', verifier: 'on', preNominationChecks: 'off', seatRecords: 'off' }; // #559: the v0.5.375 profile; #564 (ledger #565 D3): off in both profiles
+ *  seatRecords (#585/#587): on = the plan (every ticket + its dependencies) and the interface of each depended-on ticket are declared before the first spawn; off = none of it (every render and verb as before) ·
+ *  criteriaTests (#749): on = the implementer brings one executable test per acceptance criterion, the reviewer runs them on the head it reviews and records the criterion→test mapping (a criterion with no test, or a red test, is BLOCKING); off = none of it (every brief, verb and output as before). */
+export const DEFAULT_SWITCHES: Readonly<Switches> = { criteriaTests: 'off', earlyGate: 'on', acceptance: 'off', minorPolicy: 'legacy', verifier: 'on', preNominationChecks: 'off', seatRecords: 'off' }; // #559: the v0.5.375 profile; #564 (ledger #565 D3): off in both profiles
 /** #559 — the defaults of v0.5.378 (#554): kept for a run that had already spawned when the defaults changed (never re-read with other defaults mid-run). */
-export const V378_DEFAULT_SWITCHES: Readonly<Switches> = { earlyGate: 'on', acceptance: 'on', minorPolicy: 'spec', verifier: 'on', preNominationChecks: 'off', seatRecords: 'off' };
+export const V378_DEFAULT_SWITCHES: Readonly<Switches> = { criteriaTests: 'off', earlyGate: 'on', acceptance: 'on', minorPolicy: 'spec', verifier: 'on', preNominationChecks: 'off', seatRecords: 'off' };
 export type DefaultsProfile = 'v0.5.375' | 'v0.5.378';
 export const DEFAULTS_PROFILES: Readonly<Record<DefaultsProfile, Readonly<Switches>>> = { 'v0.5.375': DEFAULT_SWITCHES, 'v0.5.378': V378_DEFAULT_SWITCHES };
 type SwitchHolder = { switches?: Partial<Switches>; switchDefaults?: DefaultsProfile; switchesFrozen?: unknown; tickets?: FanoutState['tickets'] };
@@ -341,6 +346,8 @@ export function switchesOf(state: SwitchHolder | null | undefined): Switches {
 }
 /** #587 (I1) — is the `seatRecords` switch on for this run (plan + interfaces declared before the first spawn, #585)? */
 export const seatRecordsOn = (s: SwitchHolder | null | undefined): boolean => switchesOf(s).seatRecords === 'on';
+/** #749 — is the `criteriaTests` switch on for this run (a test per acceptance criterion, run by the reviewer)? Off = every brief, verb and output as before. */
+export const criteriaTestsOn = (s: SwitchHolder | null | undefined): boolean => switchesOf(s).criteriaTests === 'on';
 /** #559 (ledger D2) — where `name`'s value comes from: `explicit` (stored, and — for a v0.5.378 run — different from that profile's default), `default`, or `default-kept-v0.5.378` (a run that had spawned when the defaults changed). */
 export function switchSourceOf(state: SwitchHolder, name: SwitchName): 'explicit' | 'default' | 'default-kept-v0.5.378' {
   const profile = defaultsProfileOf(state);
@@ -654,7 +661,8 @@ export function switchesLine(state: FanoutState): string {
   const locked = switchesLockedWhy(state);
   const label = (n: SwitchName): string => { const src = switchSourceOf(state, n); return src === 'default-kept-v0.5.378' ? 'default kept from v0.5.378 (run started before the defaults change)' : src; };
   const shown = SWITCH_NAMES.filter((n) => n !== 'seatRecords' || sw[n] !== 'off' || switchSourceOf(state, n) !== 'default'); // #587: seatRecords is listed once it is on or chosen — a default run's line stays byte-identical to master
-  return `switches (#554, #559, #563): ${shown.map((n) => `${n}=${sw[n]} (${label(n)})`).join(' · ')} — ${locked ? locked : 'not frozen yet: changeable until the first spawn (state set --switch <name>=<value>)'}`;
+  const shownNames = shown.filter((n) => n !== 'criteriaTests' || sw[n] !== 'off'); // #749: criteriaTests the same way
+  return `switches (#554, #559, #563): ${shownNames.map((n) => `${n}=${sw[n]} (${label(n)})`).join(' · ')} — ${locked ? locked : 'not frozen yet: changeable until the first spawn (state set --switch <name>=<value>)'}`;
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {
@@ -900,16 +908,29 @@ function criteriaOf(v: unknown, where: string, keyRe: RegExp = /^[1-9][0-9]{0,3}
   }
   return out;
 }
+/** #749 — the stored `tests` of a review: `{"<n>":{"test":"<path>::<name>"|null,"result"?:"green"|"red"}}`; a null test carries no result, a test carries one. */
+function criterionTestsOf(v: unknown, where: string): Record<string, CriterionTest> {
+  if (!isObj(v)) throw new FanoutStateError(`${where} must be {"<n>":{"test":…,"result":…}}`);
+  const out: Record<string, CriterionTest> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (!/^[1-9][0-9]{0,3}$/.test(k) || !isObj(x)) throw new FanoutStateError(`${where}: entry ${JSON.stringify(k)} must be a criterion number holding {"test","result"}`);
+    refuseUnknown(x, new Set(['test', 'result']), `${where}[${k}]`);
+    if (x.test === null) { if (x.result !== undefined) throw new FanoutStateError(`${where}[${k}]: a criterion with no test has no result`); out[k] = { test: null }; continue; }
+    if (typeof x.test !== 'string' || !x.test.trim() || x.test.length > 300 || (x.result !== 'green' && x.result !== 'red')) throw new FanoutStateError(`${where}[${k}] must be {"test":"<path>::<name>","result":"green|red"} or {"test":null}`);
+    out[k] = { test: x.test, result: x.result };
+  }
+  return out;
+}
 function reviewsOf(v: unknown, where: string): ReviewEntry[] {
   if (!Array.isArray(v)) throw new FanoutStateError(`${where}: reviews must be an array`);
   return v.map((e, i) => {
     const at = `${where}: reviews[${i}]`;
     if (!isObj(e)) throw new FanoutStateError(`${at} must be an object`);
-    refuseUnknown(e, new Set(['n', 'reviewer', 'head', 'tree', 'verdict', 'findings', 'closed', 'at', 'criteria', 'contracts', 'contractEvidence', 'contractNotMet', 'contractVersions', 'choices', 'ownerCriteria']), at);
+    refuseUnknown(e, new Set(['n', 'reviewer', 'head', 'tree', 'verdict', 'findings', 'closed', 'at', 'criteria', 'contracts', 'contractEvidence', 'contractNotMet', 'contractVersions', 'choices', 'ownerCriteria', 'tests']), at);
     if (!Number.isInteger(e.n) || (e.n as number) !== i + 1) throw new FanoutStateError(`${at}.n must be ${i + 1} (reviews are numbered 1.. in order)`);
     if (typeof e.head !== 'string' || !HEX_SHA.test(e.head)) throw new FanoutStateError(`${at}.head must be a 7-40 lowercase hex sha`);
     const ids = (x: unknown, k: string): string[] => { if (!Array.isArray(x) || x.some((d) => typeof d !== 'string' || !FINDING_ID.test(d))) throw new FanoutStateError(`${at}.${k} must be an array of finding ids`); return x as string[]; };
-    return { n: e.n as number, reviewer: lineOf(e.reviewer, `${at}.reviewer`, 200), head: e.head, tree: treeOrNull(e.tree, `${at}.tree`), verdict: enumOf(e.verdict, ['approve', 'changes-requested'] as const, `${at}.verdict`), findings: ids(e.findings, 'findings'), closed: ids(e.closed, 'closed'), at: isoOf(e.at, `${at}.at`), ...(e.criteria !== undefined ? { criteria: criteriaOf(e.criteria, `${at}.criteria`) } : {}), ...(e.contracts !== undefined ? { contracts: contractAnswersOf(e.contracts, `${at}.contracts`) } : {}), ...(e.contractEvidence !== undefined ? { contractEvidence: contractEvidenceOf(e.contractEvidence, `${at}.contractEvidence`) } : {}), ...(e.contractNotMet !== undefined ? { contractNotMet: contractEvidenceOf(e.contractNotMet, `${at}.contractNotMet`) } : {}), ...(e.contractVersions !== undefined ? { contractVersions: contractVersionsOf(e.contractVersions, `${at}.contractVersions`) } : {}), ...(e.choices !== undefined ? { choices: choiceVerdictsOf(e.choices, `${at}.choices`) } : {}), ...(e.ownerCriteria !== undefined ? { ownerCriteria: criteriaOf(e.ownerCriteria, `${at}.ownerCriteria`, OWNER_CRITERION_KEY) } : {}) };
+    return { n: e.n as number, reviewer: lineOf(e.reviewer, `${at}.reviewer`, 200), head: e.head, tree: treeOrNull(e.tree, `${at}.tree`), verdict: enumOf(e.verdict, ['approve', 'changes-requested'] as const, `${at}.verdict`), findings: ids(e.findings, 'findings'), closed: ids(e.closed, 'closed'), at: isoOf(e.at, `${at}.at`), ...(e.criteria !== undefined ? { criteria: criteriaOf(e.criteria, `${at}.criteria`) } : {}), ...(e.contracts !== undefined ? { contracts: contractAnswersOf(e.contracts, `${at}.contracts`) } : {}), ...(e.contractEvidence !== undefined ? { contractEvidence: contractEvidenceOf(e.contractEvidence, `${at}.contractEvidence`) } : {}), ...(e.contractNotMet !== undefined ? { contractNotMet: contractEvidenceOf(e.contractNotMet, `${at}.contractNotMet`) } : {}), ...(e.contractVersions !== undefined ? { contractVersions: contractVersionsOf(e.contractVersions, `${at}.contractVersions`) } : {}), ...(e.choices !== undefined ? { choices: choiceVerdictsOf(e.choices, `${at}.choices`) } : {}), ...(e.ownerCriteria !== undefined ? { ownerCriteria: criteriaOf(e.ownerCriteria, `${at}.ownerCriteria`, OWNER_CRITERION_KEY) } : {}), ...(e.tests !== undefined ? { tests: criterionTestsOf(e.tests, `${at}.tests`) } : {}) };
   });
 }
 function findingsOf(v: unknown): Record<string, FindingRecord> {

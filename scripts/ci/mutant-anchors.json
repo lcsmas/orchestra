@@ -224,6 +224,9 @@
   },
   "scripts/top-level-run-mutants.mjs": {
    "check": "own"
+  },
+  "scripts/fanout-criteria-tests-mutants.mjs": {
+   "check": "own"
   }
  },
  "exempt": {

@@ -31,7 +31,7 @@ export const OPEN_POINT_LINE = 'A point your ticket leaves open ABOUT ANOTHER ti
 /** The switches in force (all of them, with their value) on ONE line. */
 export function renderSwitchesLine(state: FanoutState): string {
   const sw = switchesOf(state);
-  return `Switches of this run: ${SWITCH_NAMES.map((n) => `${n}=${sw[n]}`).join(' · ')}.`;
+  return `Switches of this run: ${SWITCH_NAMES.filter((n) => n !== 'criteriaTests' || sw[n] !== 'off').map((n) => `${n}=${sw[n]}`).join(' · ')}.`; // #749: criteriaTests is listed once it is on — an off run's line stays byte-identical
 }
 
 /** The frozen interfaces of `ids`, each with its CURRENT version and text and, after a change, the reasons of the changes; an id with no interface says so. */
