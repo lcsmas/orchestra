@@ -4,7 +4,9 @@ import { OPEN_POINT_LINE, renderDecisions, renderInterfaces, renderRunChoices, r
 import { renderInterfaceEntries } from './fanout-plan-schema.ts';
 import { ownerCriteriaOf, renderContracts } from './fanout-contracts.ts';
 import { renderTicketBranchSection } from './fanout-ticket-branch.ts';
-import type { FanoutState } from './fanout-state.ts';
+import { renderImplementerTestsSection } from './fanout-criteria-tests.ts';
+import { criteriaLines } from './fanout-criteria.ts';
+import { criteriaTestsOn, effectiveSpec, type FanoutState } from './fanout-state.ts';
 import { FANOUT_IMPLEMENTER_SKILL_PATH } from './fanout-implementer-skill.ts';
 
 /** The implementer's rules (#590, I5): ONE file per role (`fanout-implementer-skill.ts`, installed at `FANOUT_IMPLEMENTER_SKILL_PATH`) — own worktree, the frozen names, the self-gate, the nomination with its `follows` versions, the final report. The brief carries the pointer, never a second copy. */
@@ -71,6 +73,7 @@ export function renderImplementerBrief(input: ImplementerBriefInput): string {
     renderInterfaces(state, t.dependsOn),
     ...(renderContracts(state, ticket) ? ['', '## Contracts of the run', renderContracts(state, ticket)] : []),
     ...(ownerCriteriaOf(state, ticket).length ? ['', '## Behaviour an owner ticket keeps (your reviewer checks each on the integrated head: do not change it)', ...ownerCriteriaOf(state, ticket).map((c) => `- ${c.key}. ${c.text}`)] : []),
+    ...(criteriaTestsOn(state) ? (() => { const sec = renderImplementerTestsSection(criteriaLines(effectiveSpec(state, t).specText)); return sec.length ? ['', ...sec] : []; })() : []), // #749: only when the switch is on and the ticket text has numbered criteria
     '',
     renderDecisions(state),
     ...(renderRunChoices(state) ? ['', '## Choices of the run', renderRunChoices(state)] : []),

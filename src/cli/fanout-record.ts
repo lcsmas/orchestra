@@ -64,6 +64,7 @@ function record(args: string[], deps: FanoutDeps): RunResult {
   }
   const texts = new Map<string, string | null>(); // #708 (R-B): the files a contract's evidence cites, read before the lock
   if (/^[0-9a-f]{7,40}$/.test(head)) for (const ev of Object.values(input.contractEvidence ?? {})) { const c = evidenceCitation(ev); if (c && !texts.has(c.path)) texts.set(c.path, fileTextOnHead(deps.runner, head, c.path, deps.cwd)); }
+  if (/^[0-9a-f]{7,40}$/.test(head)) for (const t of Object.values(input.tests ?? {})) { const f = t.test?.split('::')[0]; if (f && !texts.has(f)) texts.set(f, fileTextOnHead(deps.runner, head, f, deps.cwd)); } // #749: the test files a verdict names, read on the head it ran them on
   const caller = resolveCaller(cur, deps.env, deps.identity); // #588: the host's answer for THIS call, never the env alone
   const onChoice = parseOnChoice(p.vals['--on-choice']);
   let prevState: FanoutState | null = null;

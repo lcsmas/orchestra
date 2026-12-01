@@ -42,6 +42,8 @@ export interface LoopOptions {
   /** #723 — `--no-tree-check`: the plan is checked WITHOUT a base tree, on purpose (said in the log and the journal). A plan file (`--plan`) has no tree: it needs this flag. */
   noTreeCheck?: boolean;
   minorPolicy: 'legacy' | 'refuse' | 'spec' | 'demonstrated';
+  /** #749 — `--criteria-tests`: the run starts with the `criteriaTests` switch ON (a test per acceptance criterion, run by the reviewer). Absent / false = the run's switches are exactly what they were. Read only when the loop creates the run's state. */
+  criteriaTests?: boolean;
   pollMs: number;
   /** No progress for this long ⇒ every unfinished ticket is parked (cause `situation`) and the run ends: the loop never waits for a person (decision 11). */
   stallMs: number;
@@ -263,7 +265,7 @@ export async function stepPlan(ctx: LoopCtx): Promise<void> {
   const o = deps.options;
   let s = readLoopState(deps.home, deps.run);
   if (!s) {
-    s = updateLoopState(deps.home, deps.run, (cur) => cur ?? withLoop(newState(deps.run, { target: o.target, repo: o.repo, switches: { seatRecords: 'on', minorPolicy: o.minorPolicy, verifier: 'off' }, now: deps.now() })));
+    s = updateLoopState(deps.home, deps.run, (cur) => cur ?? withLoop(newState(deps.run, { target: o.target, repo: o.repo, switches: { seatRecords: 'on', minorPolicy: o.minorPolicy, verifier: 'off', ...(o.criteriaTests ? { criteriaTests: 'on' as const } : {}) }, now: deps.now() })));
     ctx.did('state initialised (seatRecords=on)', { kind: 'plan', reason: 'state-initialised' });
   }
   if (s.plan && planMissing(s).length === 0) return;

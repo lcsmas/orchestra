@@ -17,7 +17,7 @@ import { LOOP_BRIEF } from './fanout-implementer-brief.ts';
 import { implementerName, startRun, type StartResult } from './fanout-start.ts';
 import { applyPlan, type PlanContract } from './fanout-plan.ts';
 import { addressablePoints, answerRecheck, recordOpenPoint } from './fanout-open-point.ts';
-import { applyTicketPatch, effectiveSpec, FanoutStateError, newState, SeatRefusal, stateFile } from './fanout-state.ts';
+import { applyTicketPatch, criteriaTestsOn, effectiveSpec, FanoutStateError, newState, SeatRefusal, stateFile } from './fanout-state.ts';
 import { judgeRun, type Ev, type Violation } from './fanout-loop-judge.ts';
 import { recordNomination } from './fanout-nominate.ts';
 import type { ContractPlanRequest } from './fanout-contract-point.ts';
@@ -44,6 +44,8 @@ export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof ST
   equivalent?: string[];
   /** `point` step (#691): the ticket the open point is about and its text; `approve` step: the open point numbers this approval lists as addressed */
   about?: string; text?: string; addressed?: number[];
+  /** `approve` / `changes` step (#749, criteriaTests=on): what this reviewer finds for a numbered criterion — `none` (the ticket brought no test), `red` (its run on the head is red); every other criterion has a test that runs green */
+  tests?: Record<string, 'none' | 'red' | 'green'>;
   /** `recheck` step (#744): waits for the loop's RECHECK POINT order, re-runs on the merged head and answers `gone` (the point is withdrawn) or `still` (default) */
   answer?: 'still' | 'gone';
   /** `point` step (#744): `current` = it states the head of the other ticket it tested as that ticket's CURRENT head (`open-point --at`), as an agent that re-verified does */
@@ -525,9 +527,10 @@ export class DummyWorld {
     if (step.do === 'die') { this.revs.delete(r.ws); this.ev('review-died', r.ticket, { ws: r.ws }); return; }
     if (step.do === 'silent') { this.ev('review-silent', r.ticket, { ws: r.ws }); return; }
     const open = Object.entries(t.findings).filter(([, f]) => !f.settled && !f.decision && f.onChoice === undefined).map(([id]) => id);
-    const findings = step.do === 'changes' || (step.do === 'approve' && step.findings?.length) ? Object.fromEntries((step.findings ?? (step.unmet ? [] : ['F1'])).map((id) => [id, { severity: step.severity ?? (step.do === 'approve' ? 'MINOR' : 'BLOCKING'), evidence: 'argued', action: step.action ?? 'fix', ...(step.sentence !== undefined ? { text: 'src/x.ts:1 the scripted challenge of a choice', specSentence: step.sentence } : { text: 'src/x.ts:1 the scripted finding' }) /* #708 rank 5: a `fix` cites a file:line */, ...(step.severity === undefined || step.severity === 'BLOCKING' || step.severity === 'MAJOR' ? { report: { input: 'the scripted input', happens: 'the scripted failure', where: 'src/x.ts:1', proof: 'scripted' } } : {}) }])) : {};
+    const findings = step.do === 'changes' || (step.do === 'approve' && step.findings?.length) ? Object.fromEntries((step.findings ?? (step.unmet || step.tests ? [] : ['F1'])).map((id) => [id, { severity: step.severity ?? (step.do === 'approve' ? 'MINOR' : 'BLOCKING'), evidence: 'argued', action: step.action ?? 'fix', ...(step.sentence !== undefined ? { text: 'src/x.ts:1 the scripted challenge of a choice', specSentence: step.sentence } : { text: 'src/x.ts:1 the scripted finding' }) /* #708 rank 5: a `fix` cites a file:line */, ...(step.severity === undefined || step.severity === 'BLOCKING' || step.severity === 'MAJOR' ? { report: { input: 'the scripted input', happens: 'the scripted failure', where: 'src/x.ts:1', proof: 'scripted' } } : {}) }])) : {};
     const nCriteria = criteriaLines(effectiveSpec(s, t).specText).length;
     const criteria = nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => [String(k + 1), 'met' as const])) : undefined; // the dummy reviewer finds every numbered criterion met (a scenario that needs `unmet` scripts findings instead)
+    const tests = criteriaTestsOn(s) && nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => { const w = step.tests?.[String(k + 1)]; return [String(k + 1), w === 'none' ? { test: null } : { test: `src/${r.ticket}.test.ts::${dummyTestName(r.ticket, k + 1)}`, result: w === 'red' ? 'red' as const : 'green' as const }]; })) : undefined; // #749: a dummy reviewer runs the test of every criterion (green unless its script says none / red)
     const mine = contractsOf(s, r.ticket); // #680: a dummy reviewer answers every contract of its ticket (met, unless its script says unmet; a consumer's met carries an evidence line)
     const contracts = mine.length ? Object.fromEntries(mine.map((x) => [x.c.id, step.do === 'changes' && step.unmet?.includes(x.c.id) ? 'unmet' as const : step.equivalent?.includes(x.c.id) ? 'met-equivalent' as const : 'met' as const])) : undefined;
     const contractEvidence = mine.length ? Object.fromEntries(mine.filter((x) => (x.role === 'consumer' && contracts![x.c.id] === 'met') || contracts![x.c.id] === 'met-equivalent').map((x) => [x.c.id, `src/${r.ticket}.ts:1`])) : undefined;
@@ -540,9 +543,9 @@ export class DummyWorld {
     const tree = this.commits.get(head)?.tree ?? null;
     const autoAddressed = t.followUpOf ? addressablePoints(s, r.ticket).map((x) => x.id) : []; // a follow-up's reviewer lists the points its brief gave it (the brief says to) — #733: the point of a merged party
     try {
-      const recInput = { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && (step.addressed?.length || autoAddressed.length) ? { addressed: step.addressed?.length ? step.addressed : autoAddressed } : {}), ...(criteria ? { criteria } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(contractNotMet && Object.keys(contractNotMet).length ? { contractNotMet } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) } as never as RecordInput;
+      const recInput = { findings: findings as never, fixed: step.do === 'approve' ? open : [], ...(step.do === 'approve' && (step.addressed?.length || autoAddressed.length) ? { addressed: step.addressed?.length ? step.addressed : autoAddressed } : {}), ...(criteria ? { criteria } : {}), ...(tests ? { tests } : {}), ...(contracts ? { contracts } : {}), ...(contractEvidence && Object.keys(contractEvidence).length ? { contractEvidence } : {}), ...(contractNotMet && Object.keys(contractNotMet).length ? { contractNotMet } : {}), ...(choices ? { choices } : {}), ...(ownerCriteria ? { ownerCriteria } : {}) } as never as RecordInput;
       let prevS: LoopState | null = null;
-      const nextS = updateLoopState(this.home, this.run, (cur) => { prevS = cur; return withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: recInput, callerId: r.ws, callerVouched: true, tree, now: this.iso(), textOnHead: () => [...mine.flatMap((x) => x.c.trigger?.read ?? []), '// the consumer\'s code'].join('\n'), ...(onChoice ? { onChoice } : {}) }), cur!.loop); });
+      const nextS = updateLoopState(this.home, this.run, (cur) => { prevS = cur; return withLoop(recordReview(cur!, r.ticket, { head, verdict: step.do === 'changes' ? 'changes-requested' : 'approve', input: recInput, callerId: r.ws, callerVouched: true, tree, now: this.iso(), textOnHead: () => [...mine.flatMap((x) => x.c.trigger?.read ?? []), '// the consumer\'s code', ...Array.from({ length: nCriteria }, (_, k) => dummyTestName(r.ticket, k + 1))].join('\n'), ...(onChoice ? { onChoice } : {}) }), cur!.loop); });
       journalRecord(this.home, this.run, prevS!, nextS, r.ticket, recInput, this.iso(), 'dummy:record'); // what `fanout record` journals on the live path
       this.ev('review-record', r.ticket, { ws: r.ws, head, tree, verdict: step.do === 'changes' ? 'changes-requested' : 'approve' });
       this.post('worker_done', r.ws, r.ticket, `recorded ${step.do} on ${head}`);
@@ -682,6 +685,9 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
   };
   return { world: w, fleet, forge, git, now: () => w.iso(), plan, async sleep(ms) { w.tickHolds(); w.advance(ms); } };
 }
+
+/** #749 — the name of the test a dummy implementer wrote for a criterion (the dummy reviewer finds it in the file on the head). */
+export const dummyTestName = (ticket: string, n: number): string => `${ticket} criterion ${n} drives the real flow`;
 
 export interface DummyRun { result: LoopResult; violations: Violation[]; world: DummyWorld; log: string[] }
 /** The whole seam in one call: seed, run the loop on the dummy fleet, judge the event log, dump it. The CLI (`fanout run --scenario`) and the tests both go through here. */

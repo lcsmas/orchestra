@@ -132,6 +132,7 @@
     "test:fanout-contract-intent-mutants": "node scripts/fanout-contract-intent-mutants.mjs",
     "test:fanout-delivery-mutants": "node scripts/fanout-delivery-mutants.mjs",
     "test:fanout-empty-carrier-mutants": "node scripts/fanout-empty-carrier-mutants.mjs",
+    "test:fanout-criteria-tests-mutants": "node scripts/fanout-criteria-tests-mutants.mjs",
     "test:old-channel-closed": "pnpm run build:cli && node --experimental-strip-types --import ./scripts/.r2-register.mjs scripts/e2e-old-channel-closed.mjs",
     "test:old-channel-closed-mutants": "node scripts/old-channel-closed-mutants.mjs",
     "test:run-close-mutants": "node scripts/run-close-mutants.mjs",

@@ -1,6 +1,7 @@
 // #588 (I3) — the reviewer's brief, rendered by CODE from the run state: no free text from the coordinator (the coordinator's words reach it only as the run's decisions, `state set --run-decision`).
 // Pure and deterministic: the same BriefInput renders the same text (no clock, no random); `briefHash` is its sha256. Rules = the pointer REVIEWER_RULES + the role file (#590).
 import { SWITCH_NAMES, type Switches } from './fanout-state.ts';
+import { renderReviewerTestsSection } from './fanout-criteria-tests.ts';
 import { OPEN_POINT_LINE, briefHash } from './fanout-brief-common.ts'; // the pieces shared with the implementer's brief (#587 PR A): decisions / switches line / interfaces are rendered by `briefInputOf` through them
 
 export { briefHash };
@@ -82,6 +83,7 @@ export const SWITCH_SENTENCES: Readonly<Record<string, string>> = {
   'minorPolicy=refuse': 'minorPolicy=refuse: a MINOR-only follow-up is refused — report a MINOR only when it breaks the ticket.',
   'minorPolicy=spec': 'minorPolicy=spec: a MINOR that breaks a sentence of the ticket carries `specSentence` — a LITERAL substring of the ticket text (no trim, no case-fold); a process sentence ("write the list in the PR") is `kind: process`.',
   'minorPolicy=demonstrated': 'minorPolicy=demonstrated: for every finding about product behaviour give `input` (the concrete situation), `observed` (what the code does, with a product `file:line`) and `expected` (what the ticket asks, or why the result is wrong for the user) — or say plainly that you cannot; never invent an input you did not trace.',
+  'criteriaTests=on': 'criteriaTests=on: every numbered acceptance criterion has an executable test from the implementer; you run each on the head you review and record the criterion → test mapping (section "Tests of the acceptance criteria").',
   'preNominationChecks=on': 'preNominationChecks=on: the candidate carries a passing `orchestra fanout check` record for its tree; do not repeat what it covers, attack what it cannot.',
 };
 
@@ -118,6 +120,7 @@ export function renderReviewerBrief(i: BriefInput): string {
   out.push('## Ticket text', i.ticketText ? briefIndent(i.ticketText) : i.ticketRef ? `(no text captured; spec reference: ${i.ticketRef})` : '(no spec recorded for this ticket)', '');
   const criteria = i.criteria ?? [];
   if (criteria.length) out.push('## Acceptance criteria', ...criteria.map((c, k) => `${k + 1}. ${c}`), '', `Your verdict MUST answer each one: \`"criteria":{${criteria.map((_, k) => `"${k + 1}":"met|unmet"`).join(',')}}\` in your record. \`unmet\` = the head does not do it, for the input you traced: it becomes a BLOCKING finding. A criterion a recorded choice narrows is judged against the TICKET's sentence, not the choice.`, '');
+  if (i.switches.criteriaTests === 'on') out.push(...renderReviewerTestsSection(criteria, i.head), ...(criteria.length ? [''] : [])); // #749: the criteria's tests (nothing printed when the switch is off or the ticket has no numbered criterion)
   const kept = i.ownerCriteria ?? [];
   if (kept.length) out.push('## Owner criteria this ticket must not break (behaviour the owner KEEPS)', ...kept.map((c) => `- ${c.key}. ${c.text}`), '', `Your approve MUST answer each one: \`"ownerCriteria":{${kept.map((c) => `"${c.key}":"met|unmet"`).join(',')}}\`, judged on THIS head — the integrated one, with the owner's code in it — for the input you traced. \`unmet\` = the head changes that behaviour: it becomes a BLOCKING finding.`, '');
   const narrowing = i.narrowing ?? [];
@@ -144,7 +147,7 @@ export function renderReviewerBrief(i: BriefInput): string {
   out.push('## How to end',
     `Record your verdict and EVERY finding with ONE command — gate and deliver read nothing else (a verdict written in prose or typed by anyone else is not read):`,
     `  orchestra fanout record ${i.ticket} --run ${i.run} --head ${i.head} --verdict approve|changes-requested --json <file|->`,
-    `  json = {"findings":{"<id>":{"severity":"BLOCKING|MAJOR|MINOR","evidence":"measured|argued","text":"<the finding>","action":"fix|later","specSentence"?:"<verbatim spec text>","kind"?:"code|process","report"?:{…},"demonstration"?:{…}}},"fixed":["<id of an open finding you raised on an earlier head and have now read FIXED on this head>"]${criteria.length ? ',"criteria":{"1":"met|unmet",…}' : ''}${contractIds.length ? ',"contracts":{"<id>":"met|unmet",…},"contractEvidence"?:{"<id>":"<file:line>"}' : ''}${kept.length ? ',"ownerCriteria":{"<owner>#<n>":"met|unmet",…}' : ''}${narrowing.length ? ',"choices":{"<n>":"met|<finding id>",…}' : ''}}`,
+    `  json = {"findings":{"<id>":{"severity":"BLOCKING|MAJOR|MINOR","evidence":"measured|argued","text":"<the finding>","action":"fix|later","specSentence"?:"<verbatim spec text>","kind"?:"code|process","report"?:{…},"demonstration"?:{…}}},"fixed":["<id of an open finding you raised on an earlier head and have now read FIXED on this head>"]${criteria.length ? ',"criteria":{"1":"met|unmet",…}' : ''}${criteria.length && i.switches.criteriaTests === 'on' ? ',"tests":{"1":{"test":"<path>::<name>","result":"green|red"},…}' : ''}${contractIds.length ? ',"contracts":{"<id>":"met|unmet",…},"contractEvidence"?:{"<id>":"<file:line>"}' : ''}${kept.length ? ',"ownerCriteria":{"<owner>#<n>":"met|unmet",…}' : ''}${narrowing.length ? ',"choices":{"<n>":"met|<finding id>",…}' : ''}}`,
     'Every finding says what it asks for: `"action":"fix"` = the ticket goes back to its implementer (any severity, a MINOR too — it blocks your approve), `"action":"later"` = a follow-up; a finding with no action is refused.',
     'Counts are derived from the findings you list; approve is refused while a BLOCKING / MAJOR finding is open, changes-requested needs one. A finding you do not list does not exist for the merge.',
     `Then end with: orchestra fanout status ${i.ticket} done --run ${i.run} "<one line>" (it sends your worker_done to ${i.loop ? 'the loop' : i.coordinator}) — it is refused until your verdict for ${briefShort(i.head)} is recorded. The loop is your only correspondent: no raw bus message (refused in a fanout run: [fanout-member-send]).`,
