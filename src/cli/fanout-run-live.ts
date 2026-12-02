@@ -127,7 +127,7 @@ export async function runLive(i: LiveRunInput): Promise<LoopResult> {
   const forge = createLiveForge({ gh: (args) => exec('gh', args, { cwd: i.cwd }), branchHead: (b) => git.head(b), ...(existing?.repo ? { repo: existing.repo } : {}), deliver: mergeThroughDeliver({ home: i.home, run: i.run, log: i.log }) });
   const key = i.env.ORCHESTRA_SESSION_KEY?.trim() || undefined;
   const fleet = await createLiveFleet({
-    run: i.run, caller: i.caller, cli, host: i.host, readState: readNow, key,
+    run: i.run, caller: i.caller, cli, host: i.host, readState: readNow, key, promptOrders: i.options.promptOrders === true, // #774 rule 5: the prompt path is a switch, default OFF
     costOf: liveCostOf({ run: i.run, caller: i.caller, key, host: i.host, readState: readNow }),
   });
   const result = await runLoop({

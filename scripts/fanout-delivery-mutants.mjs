@@ -19,7 +19,7 @@ const LF = 'src/shared/fanout-loop-live-fleet.ts', HO = 'src/shared/fanout-accep
 export const MUTANTS = [
   // case 1 — the order goes IN THE MEMBER'S PROMPT through the host; the bus is only the fallback
   ['M01-order-never-in-the-prompt', LF, [["if (d === 'sent' || d === 'held') return { path: 'prompt'", "if (false as boolean) return { path: 'prompt'"]]],
-  ['M02-no-bus-fallback', LF, [["      await say(ws, text);\n      return { path: 'bus', ok: true, why };", "      return { path: 'bus', ok: true, why };"]]],
+  ['M02-no-bus-fallback', LF, [["      const seq = await say(ws, text);\n      if (seq !== undefined) lastSeq.set(ws, seq);\n      return { path: 'bus', ok: true, why, ...(seq !== undefined ? { seq } : {}) };", "      return { path: 'bus', ok: true, why };"]]],
   ['M03-dead-member-started', HO, [["!ofRun.has(id) ? 'refused' : !live(id) ? 'dead' :", "!ofRun.has(id) ? 'refused' :"]]],
   ['M04-stranger-gets-an-order', HO, [["delivered[id] = !ofRun.has(id) ? 'refused' : !live(id)", "delivered[id] = !live(id)"]]],
   ['M05-order-without-the-not-mail-header', HO, [["deps.deliverOrder(id, `${ORDER_PROMPT_HEADER}\\n${text}`)", "deps.deliverOrder(id, text)"]]],
@@ -53,7 +53,7 @@ export const MUTANTS = [
   ['M31-held-order-reads-no-turn', DE, [["(d.path !== 'bus' && !d.held)", "(d.path !== 'bus')"]]],
   ['M30-audit-counts-no-delivery', AU, [["case 'deliver': s.deliveries.total++;", "case 'deliver': /* not counted */ ({} as { total: number }).total++;"]]],
   // equivalent: the dedupe key of the once-per-send wait line (the separator is not read anywhere)
-  ['E01-wait-dedupe-key-separator', DE, [["const key = `${ws}|${m.sent.get(ws)?.ms ?? 0}`;", "const key = `${ws}#${m.sent.get(ws)?.ms ?? 0}`;"]], 'equivalent'],
+  ['E01-wait-dedupe-key-separator', DE, [["const key = `${ws}|${sent?.ms ?? 0}`;", "const key = `${ws}#${sent?.ms ?? 0}`;"]], 'equivalent'],
 ];
 
 function copyTree(from, to) {

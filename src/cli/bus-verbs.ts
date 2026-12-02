@@ -690,7 +690,11 @@ export interface CheckOutput {
   from: number;
   to: number;
   count: number;
+  /** #774 rule 1 — how many of `messages` are NEW (first shown by this call); the rest are a replay of what an earlier `check` already showed. */
+  newCount: number;
   messages: Array<{
+    /** #774 rule 1 — true = first shown by this call, false = replayed from the outstanding lot. */
+    new: boolean;
     sequence: number;
     kind: string;
     sender: string;
@@ -731,7 +735,9 @@ export function lotToOutput(
     from: lot.delivery ? lot.delivery.from_seq : 0,
     to: lot.delivery ? lot.delivery.to_seq : 0,
     count: messages.length,
+    newCount: messages.filter((m) => m.sequence > lot.freshAbove).length,
     messages: messages.map((m: BusMessage) => ({
+      new: m.sequence > lot.freshAbove,
       sequence: m.sequence,
       kind: m.kind,
       sender: m.sender,
@@ -768,11 +774,12 @@ export function renderLotMarkdown(o: CheckOutput): string {
     // arrives with no lot messages, so "no messages" must still print the gate.
     return `No pending messages for ${o.reader} in run ${o.run}.\n${gatesMd}`;
   }
-  const head = `## Lot ${o.lot}${o.replay ? ' (REPLAY — this lot was already outstanding)' : ''} — ${o.count} message(s), seq ${o.from + 1}..${o.to}\n`;
+  const replayed = o.count - o.newCount;
+  const head = `## Lot ${o.lot}${o.replay ? ` (REPLAY — this lot was already outstanding: ${replayed} message(s) shown before, ${o.newCount} NEW since${o.newCount > 0 ? ' — read the NEW ones, they are not a repeat' : ''})` : ''} — ${o.count} message(s), seq ${o.from + 1}..${o.to}\n`;
   const body = o.messages
     .map(
       (m) =>
-        `\n### ${m.sequence} · ${m.kind} · from ${m.sender}${m.recipient ? ` → ${m.recipient}` : ''}${m.thread_id ? ` · thread ${m.thread_id}` : ''}\n${m.body}\n`,
+        `\n### ${m.sequence}${o.replay ? (m.new ? ' · NEW' : ' · replay') : ''} · ${m.kind} · from ${m.sender}${m.recipient ? ` → ${m.recipient}` : ''}${m.thread_id ? ` · thread ${m.thread_id}` : ''}\n${m.body}\n`,
     )
     .join('');
   return `${head}${body}\nAck it when you have acted on it: orchestra ack ${o.lot}\n${gatesMd}`;
@@ -806,16 +813,13 @@ export function verbCheck(ctx: BusVerbCtx, a: CheckArgs): void {
   const related = ctx.bus.getRelatedRunIds(ctx.db, ctx.id.runId);
   const gates = ctx.bus.openGatesForRecipientInRuns(ctx.db, related.ids, ctx.id.handle);
   if (a.ackPrevious) {
-    const outstanding = ctx.bus.check(ctx.db, ctx.id.runId, ctx.id.handle, a.limit);
-    if (outstanding.delivery && outstanding.replay) {
-      ctx.bus.ack(ctx.db, ctx.id.runId, ctx.id.handle, outstanding.delivery.id);
-    } else if (outstanding.delivery && !outstanding.replay) {
-      // No lot was outstanding, so `check` just took a FRESH one. Acking it now
-      // would ack messages the caller has not seen — the caller asked to close
-      // the PREVIOUS lot, and there was none. Hand this one back unacked.
-      ctx.out(emit(ctx, a, lotToOutput(ctx.id, outstanding, gates, ctx.inboxAdmits)));
-      return;
-    }
+    // The PREVIOUS lot = the one already outstanding, read WITHOUT calling `check` (#774: `check` now
+    // extends an outstanding lot with newer mail, which the caller has not seen — acking that would
+    // close messages never shown). No outstanding lot: nothing to close, the take below is fresh and unacked.
+    const out = ctx.db
+      .prepare('SELECT id FROM deliveries WHERE run_id=? AND reader=? AND acked_at IS NULL')
+      .get(ctx.id.runId, ctx.id.handle) as { id: number } | undefined;
+    if (out) ctx.bus.ack(ctx.db, ctx.id.runId, ctx.id.handle, out.id);
   }
   const lot = ctx.bus.check(ctx.db, ctx.id.runId, ctx.id.handle, a.limit);
   ctx.out(emit(ctx, a, lotToOutput(ctx.id, lot, gates, ctx.inboxAdmits)));

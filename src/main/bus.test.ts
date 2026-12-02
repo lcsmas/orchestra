@@ -300,16 +300,12 @@ test('every migration SQL string parses — no stray backtick terminates it earl
 
 // ─── clause 2: ONE OUTSTANDING LOT PER READER ───────────────────────────────
 
-test('a second check before ack returns the SAME lot, byte-identical, folding in NOTHING', (t) => {
-  // COVERS: the `if (out) return { …, replay: true, messages: rowsInRange(...) }`
-  //   branch of check(), which reads the FROZEN from_seq/to_seq of the
-  //   outstanding delivery row.
+test('a second check before ack replays the lot byte-identical AND shows every newer message (#774 rule 1)', (t) => {
+  // COVERS: the `if (out)` branch of check(): the FROZEN rows of the outstanding delivery, then `rowsAfter(to_seq)`.
   // MUTANT A: delete the `if (out)` early-return so check() always takes a new lot.
-  // MUTANT B: keep the branch but widen the replay to `rowsAfter(from_seq)` —
-  //   i.e. fold in messages that arrived since. This is the subtle one, and it is
-  //   why the test inserts DURING the outstanding window.
-  // WHY IT MATTERS: a reader that crashed mid-lot must get back exactly what it
-  // was handed. Redelivery is only safe if it is identical (spike #109 arm 2).
+  // MUTANT R1 (#774): return `shown` only — the replayed lot alone hides every newer message (v410 OFF-2).
+  // WHY IT MATTERS: a reader that crashed mid-lot still gets back exactly what it was handed (spike #109 arm 2),
+  // and a reader that never acked it still SEES the orders that arrived since.
   const db = tmpBus(t);
   seed(db, ['m1', 'm2', 'm3']);
 
@@ -319,8 +315,9 @@ test('a second check before ack returns the SAME lot, byte-identical, folding in
     first.messages.map((m) => m.sequence),
     [1, 2, 3],
   );
+  assert.equal(first.freshAbove, 0, 'a fresh take: everything is new');
 
-  // Messages arrive while the lot is outstanding. MUTANT B folds these in.
+  // Messages arrive while the lot is outstanding.
   seed(db, ['m4', 'm5']);
 
   const second = check(db, RUN, 'worker-1');
@@ -328,12 +325,17 @@ test('a second check before ack returns the SAME lot, byte-identical, folding in
   assert.equal(second.delivery?.id, first.delivery?.id, 'it must be the SAME delivery row');
   assert.deepEqual(
     second.messages.map((m) => m.sequence),
-    [1, 2, 3],
-    'the replayed lot must NOT fold in messages that arrived while it was outstanding',
+    [1, 2, 3, 4, 5],
+    'the replayed lot must carry the messages that arrived while it was outstanding',
   );
-  // Byte-identical, not merely same-ids: the whole row content is what a reader
-  // would act on.
-  assert.deepEqual(second.messages, first.messages, 'the replayed lot must be byte-identical');
+  assert.equal(second.freshAbove, 3, 'm1..m3 are a replay, m4 and m5 are new');
+  assert.equal(second.delivery?.to_seq, 5, 'the lot now covers exactly what was shown');
+  // Byte-identical for what was already shown: the whole row content is what a reader would act on.
+  assert.deepEqual(second.messages.slice(0, 3), first.messages, 'the replayed part must be byte-identical');
+  // a third check with nothing new is the same view, nothing new
+  const third = check(db, RUN, 'worker-1');
+  assert.deepEqual(third.messages, second.messages);
+  assert.equal(third.freshAbove, 5);
 
   // And the invariant that makes it true: exactly ONE outstanding row exists.
   const outstanding = (
@@ -344,6 +346,23 @@ test('a second check before ack returns the SAME lot, byte-identical, folding in
   assert.equal(outstanding, 1, 'exactly one lot may be outstanding per (run, reader)');
 });
 
+
+test('ack closes exactly the messages check showed; one that arrives after the check stays pending (#774 rule 2)', (t) => {
+  // COVERS: `extendDelivery` in check() + the `bump.run(…, row.to_seq)` of ack().
+  // MUTANT R2: drop `extendDelivery` — ack(lot) then leaves the newer messages the check SHOWED pending (the agent
+  // read them, the bus says it did not), or, with the cursor bumped to the max, closes a message that was never shown.
+  const db = tmpBus(t);
+  seed(db, ['m1']);
+  const first = check(db, RUN, 'worker-1');
+  seed(db, ['m2', 'm3']);
+  const shown = check(db, RUN, 'worker-1');
+  assert.deepEqual(shown.messages.map((m) => m.sequence), [1, 2, 3]);
+  seed(db, ['m4']); // arrives AFTER the check: not shown, so not closed by its ack
+  assert.equal(ack(db, RUN, 'worker-1', first.delivery!.id), true);
+  const next = check(db, RUN, 'worker-1');
+  assert.equal(next.replay, false, 'the old lot is closed, this is a fresh take');
+  assert.deepEqual(next.messages.map((m) => m.sequence), [4], 'm4 was never shown: it is still pending');
+});
 test('the unique partial index — not application logic — is what refuses a second outstanding lot', (t) => {
   // COVERS: `CREATE UNIQUE INDEX … idx_deliveries_outstanding … WHERE acked_at IS NULL`.
   // MUTANT: drop the WHERE clause (making it a plain unique index), or drop the

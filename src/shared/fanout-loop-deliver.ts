@@ -1,6 +1,7 @@
 // #747 — HOW a loop order reached its member, and what the loop may conclude from the silence that follows. Three things, one module:
 //  1. every `fleet.wake` is journaled as a typed `deliver` event (path `prompt` | `bus`, ok / why / held) — the audit counts them (`wrapFleet`);
 //  2. an order that went by the BUS is only delivered by the host's own wake, at most once per REWAKE_BOUND_MS (`already-woken`): until that window has run out the loop does NOT read "no turn" (case 4: `busWakePending`, journaled `delivery-wait`);
+//  4. #774 — the RECEIPT: an order sent by the bus counts as delivered only when the member ACKED the lot that holds it (`orderUnread`, the port's `acked`); until then no `no-turn`, no `ended without the owed action`, no replacement — the host re-wakes it (bus-wake, every REWAKE_BOUND_MS, naming what waits) and the loop waits (`delivery-wait` `order-unacked`, past UNACKED_ESCALATE_MS one `order-unacked-escalated`), the ack is journaled `receipt`.
 //  3. a member whose session is idle but that the host counts as WORKING (a background shell job; #756: NOT a container it started) is not idle (case 3: `idleNow` in fanout-loop-idle.ts reads `workingOf`, journaled `working`).
 import type { Delivery, FleetPort } from './fanout-loop-ports.ts';
 import type { LoopCtx } from './fanout-loop.ts';
@@ -11,10 +12,10 @@ import type { LoopState } from './fanout-loop-side.ts';
 /** The host wakes a member again at most once per REWAKE_BOUND_MS (+ a sweep): an order sent by the bus is owed no turn before then. */
 export const BUS_WAKE_GRACE_MS = REWAKE_BOUND_MS + 30_000;
 
-interface Sent { path: Delivery['path']; ok: boolean; held: boolean; ms: number }
-interface Memo { sent: Map<string, Sent>; waiting: Set<string>; working: Map<string, string>; reads: Map<string, string> }
+interface Sent { path: Delivery['path']; ok: boolean; held: boolean; ms: number; seq?: number }
+interface Memo { sent: Map<string, Sent>; waiting: Set<string>; working: Map<string, string>; reads: Map<string, string>; receipts: Set<string>; escalated: Set<string> }
 const MEMO = new WeakMap<object, Memo>();
-const memoOf = (fleet: object): Memo => { let m = MEMO.get(fleet); if (!m) { m = { sent: new Map(), waiting: new Set(), working: new Map(), reads: new Map() }; MEMO.set(fleet, m); } return m; };
+const memoOf = (fleet: object): Memo => { let m = MEMO.get(fleet); if (!m) { m = { sent: new Map(), waiting: new Set(), working: new Map(), reads: new Map(), receipts: new Set(), escalated: new Set() }; MEMO.set(fleet, m); } return m; };
 
 /** The ticket and role a workspace id belongs to in the state (an implementer, or a ticket's recorded reviewer). */
 export function memberOf(s: LoopState, ws: string): { ticket: string; role: 'implementer' | 'reviewer' } | null {
@@ -31,7 +32,7 @@ export function wrapFleet(fleet: FleetPort, i: { home: string; run: string; now:
   const wake: FleetPort['wake'] = async (ws, text) => {
     const d = await fleet.wake(ws, text);
     if (!d) return d;
-    memo.sent.set(ws, { path: d.path, ok: d.ok, held: d.held === true, ms: Date.parse(i.now()) });
+    memo.sent.set(ws, { path: d.path, ok: d.ok, held: d.held === true, ms: Date.parse(i.now()), ...(d.seq !== undefined ? { seq: d.seq } : {}) });
     const who = (() => { try { const s = i.state(); return s ? memberOf(s, ws) : null; } catch { return null; } })();
     const order = /^(CONNECT|SYNC|FIX|NOMINATE|EMPTY HEAD|RECHECK POINT|OPEN POINT|CONTRACT|RE-ORDER|RE-READ) /.exec(text)?.[1];
     try { appendEvent(eventsFile(i.home, i.run), { kind: 'deliver', ...(who ? { ticket: who.ticket, role: who.role } : {}), actor: ws, reason: d.ok ? (d.held ? 'held' : d.why ? `fallback: ${d.why}`.slice(0, 120) : 'delivered') : (d.why ?? 'refused').slice(0, 120), path: d.path, ok: d.ok, ...(d.held ? { held: true } : {}), ...(order ? { order: order.toLowerCase() } : {}), ts: i.now(), pass: i.pass(), step: 'deliver' }); } catch { /* the journal is evidence, not a gate */ }
@@ -47,18 +48,50 @@ export function busWakePending(ctx: LoopCtx, ws: string, sinceIso?: string): boo
   const d = memoOf(ctx.deps.fleet).sent.get(ws);
   const since = sinceIso ? Date.parse(sinceIso) : -Infinity;
   if (!d || !d.ok || Number.isNaN(since) || d.ms < since || (d.path !== 'bus' && !d.held)) return false;
+  const receipt = receiptOf(ctx, ws, sinceIso); // #774 rule 4: the member's own ack settles it, whatever the time window says
+  if (receipt) return receipt === 'unread';
   if (ctx.deps.fleet.turnStartedAfter?.(ws, d.ms) === true) return false; // a turn started after the send: it was read — what it produced is judged by the outcome rule, not waited on
   return Date.parse(ctx.deps.now()) - d.ms < (d.held ? ctx.deps.options.holdMs ?? 12 * 3_600_000 : BUS_WAKE_GRACE_MS);
 }
+/** #774 rule 4 — a member that has not acked the lot holding its last bus order has not read it, whatever turns ran since (v410 OFF-2: two idle implementers, each with a turn that replayed an old lot, were counted « ended without the owed action » twice and replaced, the order never seen).
+ *  Past this long unacked the loop says so once (`order-unacked-escalated`) — it still never replaces on it (the deadline ladder, #771, owns what comes next). */
+export const UNACKED_ESCALATE_MS = 20 * 60_000;
+/** The receipt of the last bus order to `ws` at / after `sinceIso`: `unread` (not acked), `read` (acked: journaled `receipt` once), null = no such order, or a port that cannot tell (the pre-#774 time window applies). */
+export function receiptOf(ctx: LoopCtx, ws: string, sinceIso?: string): 'unread' | 'read' | null {
+  const m = memoOf(ctx.deps.fleet);
+  const d = m.sent.get(ws);
+  const since = sinceIso ? Date.parse(sinceIso) : -Infinity;
+  if (!d || !d.ok || d.path !== 'bus' || d.seq === undefined || Number.isNaN(since) || d.ms < since) return null;
+  const a = ctx.deps.fleet.acked?.(ws, d.seq);
+  if (a === true) {
+    const key = `${ws}|${d.seq}`;
+    if (!m.receipts.has(key)) {
+      m.receipts.add(key);
+      const who = memberOf(ctx.st(), ws);
+      ctx.event({ kind: 'receipt', ...(who ? { ticket: who.ticket, role: who.role } : {}), actor: ws, reason: 'acked', seq: d.seq, afterMin: Math.round(Math.max(0, Date.parse(ctx.deps.now()) - d.ms) / 60_000) });
+    }
+    return 'read';
+  }
+  return a === false ? 'unread' : null;
+}
+/** True while the member has not acked its last order sent at / after `sinceIso` — the loop counts nothing against it. */
+export const orderUnread = (ctx: LoopCtx, ws: string, sinceIso?: string): boolean => receiptOf(ctx, ws, sinceIso) === 'unread';
+
 /** The decision, journaled once per send: the loop waits for the host's wake instead of counting "no turn". */
 export function noteDeliveryWait(ctx: LoopCtx, ws: string, what: string): void {
   const m = memoOf(ctx.deps.fleet);
-  const key = `${ws}|${m.sent.get(ws)?.ms ?? 0}`;
+  const sent = m.sent.get(ws);
+  const key = `${ws}|${sent?.ms ?? 0}`;
+  const who = memberOf(ctx.st(), ws);
+  const unread = orderUnread(ctx, ws); // #774 rule 4: waiting for the member's ACK, not for a window
+  if (unread && sent && !m.escalated.has(key) && Date.parse(ctx.deps.now()) - sent.ms >= UNACKED_ESCALATE_MS) {
+    m.escalated.add(key);
+    ctx.event({ ...(who ? { ticket: who.ticket, role: who.role } : {}), kind: 'delivery-wait', actor: ws, reason: 'order-unacked-escalated', what, seq: sent.seq ?? 0, graceMin: Math.round(UNACKED_ESCALATE_MS / 60_000) });
+  }
   if (m.waiting.has(key)) return;
   m.waiting.add(key);
-  const who = memberOf(ctx.st(), ws);
-  const held = m.sent.get(ws)?.held === true;
-  ctx.event({ kind: 'delivery-wait', ...(who ? { ticket: who.ticket, role: who.role } : {}), actor: ws, reason: held ? 'admission-held' : 'host-wake-throttle', what, graceMin: held ? Math.round((ctx.deps.options.holdMs ?? 12 * 3_600_000) / 60_000) : Math.round(BUS_WAKE_GRACE_MS / 60_000) });
+  const held = sent?.held === true;
+  ctx.event({ kind: 'delivery-wait', ...(who ? { ticket: who.ticket, role: who.role } : {}), actor: ws, reason: unread ? 'order-unacked' : held ? 'admission-held' : 'host-wake-throttle', what, ...(unread ? { seq: sent?.seq ?? 0 } : {}), graceMin: unread ? 0 : held ? Math.round((ctx.deps.options.holdMs ?? 12 * 3_600_000) / 60_000) : Math.round(BUS_WAKE_GRACE_MS / 60_000) });
 }
 
 /** Case 3 — why the host counts `ws` as working though its session is idle: a live PROCESS (a background job, a tool tree); journaled when it begins (and again after it ended and began anew).

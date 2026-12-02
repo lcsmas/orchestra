@@ -131,7 +131,7 @@ test('fanout audit counts each delivery path, each wait for the host and each wo
 // ── the live fleet: the order goes through the host, the bus is the fallback ───────────────────────────────────
 function liveFleet(host: (b: Record<string, unknown>) => Promise<Record<string, unknown>>) {
   const sent: string[][] = [], hostCalls: Array<Record<string, unknown>> = [];
-  return { sent, hostCalls, make: () => createLiveFleet({ run: 'r', caller: 'c', key: 'k', cli: async (a) => { sent.push(a); return { code: 0, stdout: '{}', stderr: '' }; }, host: async (b) => { hostCalls.push(b); return host(b); }, readState: () => ({ tickets: { T: { implementer: 'w1' } } }) as never }) };
+  return { sent, hostCalls, make: () => createLiveFleet({ run: 'r', caller: 'c', key: 'k', promptOrders: true, /* #774: the prompt path is a switch, default OFF — these are its ON cases */ cli: async (a) => { sent.push(a); return { code: 0, stdout: '{}', stderr: '' }; }, host: async (b) => { hostCalls.push(b); return host(b); }, readState: () => ({ tickets: { T: { implementer: 'w1' } } }) as never }) };
 }
 test('case 1 — the live fleet hands the order to the HOST (op `order`, the full text) and sends NO bus message when the host takes it', async () => {
   const h = liveFleet(async (b) => (b.op === 'order' ? { ok: true, op: 'order', delivered: { w1: 'sent' } } : { ok: true, op: 'live', live: ['w1'], idle: { w1: 1000 } }));

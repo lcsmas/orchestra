@@ -149,6 +149,8 @@ function rig(t: { after: (fn: () => void) => void }): Rig {
   return r;
 }
 
+/** a check message minus #774's additive `new` flag — what the pre-#774 contract carried */
+const oldShape = ({ new: _n, ...rest }: { new: boolean }): Record<string, unknown> => rest;
 const lastJson = (r: Rig): ReturnType<typeof lotToOutput> =>
   JSON.parse(r.out[r.out.length - 1]);
 
@@ -257,30 +259,45 @@ test('check does NOT ack: a second check replays the byte-identical lot', (t) =>
   assert.equal(one.lot, 1);
   assert.equal(one.replay, false);
   assert.equal(two.replay, true);
-  assert.deepEqual(two.messages, one.messages);
+  assert.deepEqual(two.messages.map(oldShape), one.messages.map(oldShape));
   assert.equal(two.lot, one.lot);
+  // #774: the replay says so per message — nothing in it is new
+  assert.deepEqual(one.messages.map((m) => m.new), [true, true]);
+  assert.deepEqual(two.messages.map((m) => m.new), [false, false]);
 });
 
-test('a new message arriving mid-lot is NOT folded into the replay', (t) => {
-  // COVERS: check()'s outstanding-lot branch, from the CLI's side. A reader that
-  // crashed gets back exactly what it was handed — if the replay grew, "the same
-  // lot" would be a claim no consumer could rely on.
+test('a message arriving mid-lot is folded into the next check as NEW, and ack closes exactly what was shown (#774 rules 1+2)', (t) => {
+  // COVERS: check()'s outstanding-lot branch, from the CLI's side. The replayed lot is never the whole
+  // answer while newer mail waits (v410 OFF-2: two orders hid behind an unacked lot read as « nothing new »).
+  // MUTANT R1: the replay branch returns `shown` only (the pre-#774 rule). MUTANT R2: `extendDelivery` is dropped
+  // (ack then closes only the first lot and leaves the shown newer message pending, or closes one never shown).
   const r = rig(t);
   verbSend(r.ctx('ops'), { kind: 'dispatch', to: 'w1', thread: null, body: 'a' });
   verbCheck(r.ctx('w1'), { ackPrevious: false, markdown: false, limit: 100 });
   const before = lastJson(r);
   verbSend(r.ctx('ops'), { kind: 'dispatch', to: 'w1', thread: null, body: 'b' });
+  verbSend(r.ctx('ops'), { kind: 'dispatch', to: 'w1', thread: null, body: 'c' });
   verbCheck(r.ctx('w1'), { ackPrevious: false, markdown: false, limit: 100 });
   const after = lastJson(r);
   assert.equal(before.count, 1);
-  assert.deepEqual(after.messages, before.messages);
-  // …and the new message is genuinely THERE, waiting — the positive control
-  // proving `after.count === 1` means "not folded in", not "the send failed".
-  verbAck(r.ctx('w1'), String(before.lot));
+  assert.equal(after.replay, true);
+  assert.equal(after.lot, before.lot);
+  assert.deepEqual(after.messages.map((m) => [m.body, m.new]), [['a', false], ['b', true], ['c', true]]);
+  assert.equal(after.newCount, 2);
+  // a message that arrives AFTER this check is not in what was shown …
+  verbSend(r.ctx('ops'), { kind: 'dispatch', to: 'w1', thread: null, body: 'd' });
+  // … so ack(lot) closes a, b, c and leaves d pending
+  verbAck(r.ctx('w1'), String(after.lot));
   verbCheck(r.ctx('w1'), { ackPrevious: false, markdown: false, limit: 100 });
   const next = lastJson(r);
   assert.equal(next.count, 1);
-  assert.equal(next.messages[0].body, 'b');
+  assert.equal(next.messages[0].body, 'd');
+  assert.equal(next.replay, false);
+  // the markdown view names what is new
+  verbSend(r.ctx('ops'), { kind: 'dispatch', to: 'w1', thread: null, body: 'e' });
+  verbCheck(r.ctx('w1'), { ackPrevious: false, markdown: true, limit: 100 });
+  assert.match(r.out.at(-1)!, /REPLAY — .*1 message\(s\) shown before, 1 NEW since/);
+  assert.match(r.out.at(-1)!, /### \d+ · NEW · dispatch/);
 });
 
 test('check on an empty bus prints an empty lot, not a refusal', (t) => {
@@ -298,6 +315,7 @@ test('check on an empty bus prints an empty lot, not a refusal', (t) => {
     from: 0,
     to: 0,
     count: 0,
+    newCount: 0,
     messages: [],
     gates: [], // #119: check always carries the (here empty) gate surface
   });
@@ -336,7 +354,7 @@ test('--ack-previous with NO outstanding lot hands the fresh lot over UNACKED', 
   verbCheck(r.ctx('w1'), { ackPrevious: false, markdown: false, limit: 100 });
   const again = lastJson(r);
   assert.equal(again.replay, true);
-  assert.deepEqual(again.messages, o.messages);
+  assert.deepEqual(again.messages.map(oldShape), o.messages.map(oldShape));
 });
 
 test('check --limit bounds the lot and the remainder survives to the next lot', (t) => {

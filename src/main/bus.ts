@@ -115,6 +115,8 @@ export interface BusLot {
   delivery: BusDelivery | null;
   replay: boolean;
   messages: BusMessage[];
+  /** #774 rule 1 — the sequence this lot had already shown before THIS call: a message above it is NEW (first shown now), one at or below it is a REPLAY. A fresh take = the cursor it started from (everything is new). */
+  freshAbove: number;
 }
 
 export interface BusDecisionGate {
@@ -710,11 +712,16 @@ export function relatedRunRecipientSql(alias = ''): string {
 /**
  * Relève: hand `reader` its pending lot for `runId`.
  *
- * If a lot is already outstanding it is REPLAYED — the same `from_seq`/`to_seq`,
- * so the same messages, byte for byte. Messages that arrived while the lot was
- * outstanding are deliberately NOT folded in: a reader that crashed mid-lot gets
- * back exactly what it was handed, which is what makes redelivery safe (spike
- * #109 arm 2).
+ * If a lot is already outstanding it is REPLAYED — the same `from_seq`, and every
+ * message it already showed, byte for byte (a reader that crashed mid-lot gets back
+ * what it was handed: redelivery stays safe, spike #109 arm 2) — AND every message
+ * that arrived after it (#774 rule 1: ONE cumulative view of all unacked messages;
+ * a replayed lot alone is never the whole answer while newer mail waits, the
+ * v410 OFF-2 shape: two CONNECT orders hid behind an unacked lot the agent read as
+ * « nothing new »). The lot's `to_seq` is EXTENDED to the last message shown, so
+ * `ack <lot>` closes exactly what `check` showed (rule 2): a message that arrives
+ * after this call is above `to_seq` and stays pending. `freshAbove` marks which
+ * messages are replay and which are new.
  *
  * RECIPIENT-SCOPED (#144). Every message query below is filtered by
  * `ownRunRecipientSql` — the lot carries ONLY mail addressed to this reader in
@@ -752,22 +759,25 @@ export function check(db: BusDb, runId: string, reader: string, limit = 100): Bu
     'INSERT INTO deliveries (run_id, reader, from_seq, to_seq, taken_at) VALUES (?,?,?,?,?)',
   );
 
+  const extendDelivery = db.prepare('UPDATE deliveries SET to_seq=? WHERE id=? AND acked_at IS NULL');
+
   const tx = db.transaction((): BusLot => {
     const out = getOutstanding.get(runId, reader) as BusDelivery | undefined;
     if (out) {
-      return {
-        delivery: out,
-        replay: true,
-        // Recipient-scoped replay: the frozen from/to bound the range, the shared
-        // predicate re-selects THIS reader's rows in it — byte-identical to the
-        // original take (which used the same predicate), so redelivery stays safe.
-        messages: rowsInRange.all(runId, out.from_seq, out.to_seq, reader, reader) as BusMessage[],
-      };
+      // Recipient-scoped replay: the from/to bound the range, the shared predicate
+      // re-selects THIS reader's rows in it — byte-identical to what was shown.
+      const shown = rowsInRange.all(runId, out.from_seq, out.to_seq, reader, reader) as BusMessage[];
+      // #774 rule 1: everything that arrived after what the lot showed, in the same view.
+      const newer = rowsAfter.all(runId, out.to_seq, reader, reader, limit) as BusMessage[];
+      if (newer.length === 0) return { delivery: out, replay: true, messages: shown, freshAbove: out.to_seq };
+      const to = newer[newer.length - 1].sequence;
+      extendDelivery.run(to, out.id);
+      return { delivery: { ...out, to_seq: to }, replay: true, messages: [...shown, ...newer], freshAbove: out.to_seq };
     }
     const cur = getCursor.get(runId, reader) as { acked_seq: number } | undefined;
     const from = cur ? cur.acked_seq : 0;
     const messages = rowsAfter.all(runId, from, reader, reader, limit) as BusMessage[];
-    if (messages.length === 0) return { delivery: null, replay: false, messages: [] };
+    if (messages.length === 0) return { delivery: null, replay: false, messages: [], freshAbove: from };
     const to = messages[messages.length - 1].sequence;
     const taken_at = Date.now();
     const id = Number(insertDelivery.run(runId, reader, from, to, taken_at).lastInsertRowid);
@@ -775,9 +785,21 @@ export function check(db: BusDb, runId: string, reader: string, limit = 100): Bu
       delivery: { id, run_id: runId, reader, from_seq: from, to_seq: to, taken_at, acked_at: null },
       replay: false,
       messages,
+      freshAbove: from,
     };
   });
   return tx.immediate();
+}
+
+/**
+ * #774 rule 4 — the RECEIPT of one message: has `reader` acked the lot that holds message `seq`? Its cursor in the message's own run reaching `seq` is exactly that (an ack advances the
+ * cursor to the lot's `to_seq`). null = no such message. Read-only.
+ */
+export function ackedThrough(db: BusDb, reader: string, seq: number): boolean | null {
+  const m = db.prepare('SELECT run_id FROM messages WHERE sequence=?').get(seq) as { run_id: string } | undefined;
+  if (!m) return null;
+  const c = db.prepare('SELECT acked_seq FROM cursors WHERE run_id=? AND reader=?').get(m.run_id, reader) as { acked_seq: number } | undefined;
+  return (c?.acked_seq ?? 0) >= seq;
 }
 
 /**

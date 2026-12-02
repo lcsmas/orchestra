@@ -37,6 +37,8 @@ export interface ReaderPendingState {
    * and the whole shared suite behaves identically without edits.
    */
   unackedThroughSeq?: number;
+  /** #774 rule 3 — the counts the wake text carries (new / not acked / oldest), across the pending runs. Absent = a caller that does not count (the pure suite). */
+  wakeSummary?: WakeSummary;
   /**
    * True when an OPEN decision gate is addressed to this reader (#119). Carried
    * SEPARATELY from `pending` because it is gated on a DIFFERENT switch —
@@ -668,10 +670,25 @@ export const WAKE_ORDER_HEADER = 'lot pending — run the check command(s) below
  * Runs are sorted for a stable, testable string. At least one run is always
  * present when this is called (the sweep only wakes a reader that is pending).
  */
-export function buildWakeOrder(runIds: readonly string[]): string {
+export function buildWakeOrder(runIds: readonly string[], summary?: WakeSummary | string | null): string {
   const runs = [...new Set(runIds)].sort();
   const lines = runs.map((r) => `orchestra check --run ${r}`);
-  return [WAKE_ORDER_HEADER, ...lines].join('\n');
+  const line = summary == null ? null : typeof summary === 'string' ? summary : renderWakeSummary(summary);
+  return [WAKE_ORDER_HEADER, ...(line ? [line] : []), ...lines].join('\n');
+}
+
+/** #774 rule 3 — what waits for the reader, in numbers: `newCount` = never shown by a `check` yet, `unackedCount` = every message above the cursor (a replayed lot's included), `oldestAt` = the oldest unacked one (epoch ms). */
+export interface WakeSummary { newCount: number; unackedCount: number; oldestAt: number | null }
+const WAKE_SUMMARY_RE = /^\d+ new message\(s\), \d+ not acked, oldest at \S+$/;
+/** « N new message(s), M not acked, oldest at <time> » — the line the wake carries so an agent never reads « replay » as « nothing new ». */
+export function renderWakeSummary(s: WakeSummary): string {
+  return `${s.newCount} new message(s), ${s.unackedCount} not acked, oldest at ${s.oldestAt === null ? 'n/a' : new Date(s.oldestAt).toISOString()}`;
+}
+/** The summary line of a wake order, or null (an order from before #774, or a gate-only wake). */
+export function wakeOrderSummary(text: string): string | null {
+  if (!isWakeOrder(text)) return null;
+  const l = text.trim().split('\n')[1]?.trim();
+  return l && WAKE_SUMMARY_RE.test(l) ? l : null;
 }
 
 /** The legacy single-run constant, kept for the shape the older gate arms assert
@@ -688,8 +705,10 @@ export const WAKE_ORDER = WAKE_ORDER_HEADER;
 export function isWakeOrder(text: string): boolean {
   const lines = text.trim().split('\n');
   if (lines[0] !== WAKE_ORDER_HEADER) return false;
-  if (lines.length < 2) return false; // must name at least one run
-  return lines.slice(1).every((l) => /^orchestra check --run \S+$/.test(l.trim()));
+  const rest = lines.slice(1);
+  if (rest.length > 0 && WAKE_SUMMARY_RE.test(rest[0].trim())) rest.shift(); // #774: the optional « N new, M not acked, oldest at » line
+  if (rest.length < 1) return false; // must name at least one run
+  return rest.every((l) => /^orchestra check --run \S+$/.test(l.trim()));
 }
 
 /** The run ids a wake order names (#134 D2) — what the reader checks. Empty for a
@@ -700,6 +719,7 @@ export function wakeOrderRuns(text: string): string[] {
     .trim()
     .split('\n')
     .slice(1)
+    .filter((l) => !WAKE_SUMMARY_RE.test(l.trim()))
     .map((l) => l.trim().replace(/^orchestra check --run /, ''));
 }
 
@@ -736,9 +756,9 @@ export function coalesceWakeOrderInto(
   if (!isWakeOrder(incomingText)) return null;
   const mergeIndex = queuedTexts.findIndex((t) => isWakeOrder(t));
   if (mergeIndex < 0) return null;
-  const mergedText = buildWakeOrder([
-    ...wakeOrderRuns(queuedTexts[mergeIndex]),
-    ...wakeOrderRuns(incomingText),
-  ]);
+  const mergedText = buildWakeOrder(
+    [...wakeOrderRuns(queuedTexts[mergeIndex]), ...wakeOrderRuns(incomingText)],
+    wakeOrderSummary(incomingText) ?? wakeOrderSummary(queuedTexts[mergeIndex]), // the newest count wins: it was read last
+  );
   return { mergeIndex, mergedText };
 }
