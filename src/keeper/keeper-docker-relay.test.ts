@@ -195,7 +195,7 @@ test('relay ON: the CLI gets DOCKER_HOST at the relay and a create through it re
   assert.equal(env.DOCKER_HOST, `unix://${ctx.relaySock}`);
   c.send(line({ create: 1 }));
   await c.waitLine((l) => l.created === 201);
-  assert.deepEqual(lastBody(ctx).Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7' });
+  assert.deepEqual(lastBody(ctx).Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7', 'orchestra.cpu-reserve': '500000000' });
 });
 
 test('control: a create that goes AROUND the relay (straight to the daemon) is unlabelled', async () => {
@@ -259,7 +259,7 @@ test('F4: dockerd absent at spawn — the relay still comes up (502 until the da
     c.send(line({ create: 2 }));
     assert.equal((await c.waitLine((l) => l.n === 2)).created, 201);
     const sent = JSON.parse(daemon.seen[daemon.seen.length - 1].body.toString()) as { Labels?: Record<string, string> };
-    assert.deepEqual(sent.Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7' });
+    assert.deepEqual(sent.Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7', 'orchestra.cpu-reserve': '500000000' });
   } finally {
     await daemon.close();
   }
@@ -273,7 +273,7 @@ test('F1: the member\'s OWN unix DOCKER_HOST is the upstream, and the relay — 
   assert.equal(env.DOCKER_HOST, `unix://${ctx.relaySock}`);
   c.send(line({ create: 1 }));
   await c.waitLine((l) => l.created === 201);
-  assert.deepEqual(lastBody(ctx).Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7' }); // reached THAT daemon, stamped
+  assert.deepEqual(lastBody(ctx).Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7', 'orchestra.cpu-reserve': '500000000' }); // reached THAT daemon, stamped
 });
 
 test('F1b: an inherited RELAY-shaped DOCKER_HOST (launched from another relay-ON member) is not the upstream — the context lookup answers instead (and never sees it)', async () => {
@@ -350,7 +350,7 @@ test('relay killed mid-session (SIGUSR2): the keeper restarts it and the next cr
   }
   assert.ok(c.lines().some((l) => l.created === 201 && Number(l.n) >= 2), `no create succeeded after the kill: ${JSON.stringify(c.lines())}`);
   assert.notEqual(fs.statSync(ctx.relaySock).ino, before, 'the socket must be a NEW listener');
-  assert.deepEqual(lastBody(ctx).Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7' });
+  assert.deepEqual(lastBody(ctx).Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7', 'orchestra.cpu-reserve': '500000000' });
   assert.match(fs.readFileSync(ctx.logFile, 'utf8'), /docker relay: restarted/);
 });
 
@@ -441,7 +441,7 @@ test('#321 hold: a create waits while the state says held (the daemon sees nothi
   fs.writeFileSync(state, admission(false));
   await c.waitLine((l) => l.created === 201);
   assert.equal(createsSeen(ctx), 1);
-  assert.deepEqual(lastBody(ctx).Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7' }, 'stamped like any other');
+  assert.deepEqual(lastBody(ctx).Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7', 'orchestra.cpu-reserve': '500000000' }, 'stamped like any other');
   for (let i = 0; i < 100 && fs.existsSync(holdFile); i++) await sleep(30);
   assert.equal(fs.existsSync(holdFile), false, 'nothing waits any more: no hold published');
 });

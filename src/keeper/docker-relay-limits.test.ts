@@ -16,7 +16,7 @@ import { memBusBody, memNoticeText, formatMemKillLine } from '../shared/memory-s
 import { memCapRowOf } from '../shared/mem-notice.ts';
 import { parseMemNotice } from '../shared/mem-notice-file.ts';
 
-const LIMITS: DockerLimits = { memoryCeilingBytes: 6 * GIB, memoryDefaultBytes: 1.5 * GIB, budgetBytes: 6 * GIB, pidsLimit: 1024, nanoCpus: 4e9, nanoCpusDefault: 1e9, memberCpuBudget: 4e9, cpuShares: 256, hostMemBudgetBytes: 18 * GIB, hostCpuBudget: 16e9 };
+const LIMITS: DockerLimits = { memoryCeilingBytes: 6 * GIB, memoryDefaultBytes: 1.5 * GIB, budgetBytes: 6 * GIB, pidsLimit: 1024, nanoCpus: 4e9, nanoCpusDefault: 1e9, cpuReserveDefault: 5e8, memberCpuBudget: 4e9, cpuShares: 256, hostMemBudgetBytes: 18 * GIB, hostCpuBudget: 16e9, profile: 'shared' };
 const SMALL = 1e8; // a scripted container's NanoCpus: small, so only the budget under test can trip
 
 interface Env {
@@ -284,9 +284,37 @@ test('the container-kill record reads as a Plafond-style escalation (row, coordi
   assert.deepEqual(parseMemNotice(JSON.parse(JSON.stringify(rec))), rec, 'the keeper\'s notice file keeps the container');
 });
 
+// ── #772: the cap a container runs under vs what it counts for ──
+
+test('#772 R3 through the relay: default test services cap at 2 CPU but count 0.5 — seven fit a 4-CPU host budget (3.5), an explicit 1-CPU one is then refused (it counts in full)', () =>
+  withEnv(async (e) => {
+    const host: DockerLimits = { ...LIMITS, nanoCpus: 4e9, memberCpuBudget: 40e9, hostCpuBudget: 4e9, nanoCpusDefault: 2e9, cpuReserveDefault: 5e8, hostMemBudgetBytes: 100 * GIB, budgetBytes: 100 * GIB };
+    const r = await e.relay('ws-db', host);
+    for (let i = 0; i < 7; i++) assert.equal((await e.call(r, '/containers/create', '{"Image":"postgres"}')).status, 201, `default #${i} counts 0.5: 7 × 0.5 ≤ 4`);
+    const sent = e.sentHostConfig('ws-db');
+    assert.equal(sent.NanoCpus, 2e9, 'the daemon still gets the 2-CPU cap');
+    assert.equal((JSON.parse(e.creates('ws-db').at(-1)!.body.toString()) as { Labels: Record<string, string> }).Labels['orchestra.cpu-reserve'], '500000000');
+    const full = await e.call(r, '/containers/create', '{"HostConfig":{"NanoCpus":1000000000}}');
+    assert.equal(full.status, 403, '3.5 + 1 = 4.5 > 4');
+    assert.match(full.body, /3\.5 CPU is already reserved/);
+    assert.equal((await e.call(r, '/containers/create', '{"HostConfig":{"NanoCpus":500000000}}')).status, 201, '3.5 + 0.5 = 4');
+  }));
+
+test('#772 R3 through the relay: the same default containers WITHOUT the reservation split fill the budget (the series-15 refusal)', () =>
+  withEnv(async (e) => {
+    const host: DockerLimits = { ...LIMITS, nanoCpus: 4e9, memberCpuBudget: 40e9, hostCpuBudget: 4e9, nanoCpusDefault: 2e9, cpuReserveDefault: 2e9, hostMemBudgetBytes: 100 * GIB, budgetBytes: 100 * GIB };
+    const r = await e.relay('ws-db', host);
+    assert.equal((await e.call(r, '/containers/create', '{"Image":"postgres"}')).status, 201);
+    assert.equal((await e.call(r, '/containers/create', '{"Image":"valkey"}')).status, 201);
+    const res = await e.call(r, '/containers/create', '{"Image":"app"}');
+    assert.equal(res.status, 403);
+    assert.match(res.body, /host-wide budget/);
+  }));
+
 test('the keeper wires the limits, the lock, the member cap and the oom watch (static wiring)', () => {
   const w = fs.readFileSync(path.join(import.meta.dirname, 'index.ts'), 'utf8');
   assert.match(w, /dockerLimitsFor\(\{ capHardBytes, hostTotalBytes: os\.totalmem\(\)/, 'limits derive from the member cap + the host');
+  assert.match(w, /klog\(dockerLimitsLine\(limits\)\)/, '#772 R4: the start line prints the profile and the budgets');
   assert.match(w, /createDockerRelay\(\{[^}]*\.\.\.\(gate \? \{ hold: gate \} : \{\}\), limits, budgetLockDir: [^}]*\}\)/, 'the relay gets the limits and the cross-keeper lock');
   assert.match(w, /withDockerRelay\(f\.dockerRelay\.runId, capEnv, f\.dockerRelay\.holdState, f\.memoryCap\?\.hardBytes, f\.dockerRelay\.limits\)/, 'the frame\'s memoryCap.hardBytes + the settings reach it');
   assert.match(w, /watchDockerOoms\(\{[\s\S]*send\(\{ t: 'memKill', rec \}\)/, 'an oom event is sent to the host as a kill record');

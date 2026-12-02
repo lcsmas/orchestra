@@ -6,6 +6,8 @@
 export const DOCKER_LABEL_WS = 'orchestra.ws';
 /** The member's own run id at create time. */
 export const DOCKER_LABEL_RUN = 'orchestra.run';
+/** #772 — the NanoCpus the CPU budgets COUNT for this container (docker has no CPU reservation outside swarm; `NanoCpus` itself is the hard cap). Stamped by the relay on every create it limits. */
+export const DOCKER_LABEL_CPU_RESERVE = 'orchestra.cpu-reserve';
 
 /** The workspace id a container is attributed to: the `orchestra.ws` value when it is a non-empty string with NO surrounding whitespace (what the relay stamps is an exact id; a
  *  hand-padded value is not one — Pause matches the label by exact equality, so accounting must not call it ws-b's while Pause would not stop it for ws-b). null = not attributed. */
