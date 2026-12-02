@@ -15,8 +15,10 @@ import {
   parseUsageResponse,
   resolveWorkspaceAccountId,
   type AccountUsageStatus,
+  type PoolUsage,
   type RawUsageResponse,
 } from '../shared/accounts';
+import { readDarioPool } from '../shared/dario-pool';
 import { probeStatus, readUsageProbe } from '../shared/usage-gateway';
 import { getAccountApiCredentials } from './secrets';
 import { accountKeyMissingMessage } from '../shared/secrets-state';
@@ -221,6 +223,20 @@ async function fetchUsage(accountId: string, token: string, fetchedAt: number): 
   }
 }
 
+/** #766 part 2: the pool behind a Dario gateway, `GET <base>/accounts` with the account's key. Display-only, best effort: a gateway that is not a Dario (404 / not a pool body) or any failure → null (the « via gateway » line stays). */
+async function fetchDarioPool(apiKey: string, baseUrl: string | undefined, routing: string | null, signal: AbortSignal): Promise<PoolUsage | null> {
+  try {
+    const res = await fetch(new URL('/accounts', baseUrl?.trim() || 'https://api.anthropic.com'), {
+      headers: { 'x-api-key': apiKey, 'User-Agent': userAgent() },
+      signal,
+    });
+    if (!res.ok) return null;
+    return readDarioPool(await res.json(), routing);
+  } catch {
+    return null;
+  }
+}
+
 /** Usage for an API-KEY account. `/api/oauth/usage` requires an OAuth token
  *  (403 otherwise), so the only channel here is the `anthropic-ratelimit-unified-*`
  *  headers Anthropic attaches to a real API call. We make the smallest possible
@@ -257,7 +273,11 @@ async function fetchApiKeyUsage(
     });
     // Headers carry the windows on success AND on a 429, so read them before the status. #766: behind a gateway they are one upstream's, not this account's.
     const reading = readUsageProbe(res.status, (name) => res.headers.get(name), baseUrl, fetchedAt);
-    if (reading) return probeStatus(accountId, reading, fetchedAt);
+    if (reading) {
+      const status = probeStatus(accountId, reading, fetchedAt);
+      const pool = reading.gateway ? await fetchDarioPool(apiKey, baseUrl, reading.gateway.routing, ctrl.signal) : null;
+      return pool ? { ...status, pool } : status;
+    }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
       const { kind, message } = classifyHttpError(res.status, body);

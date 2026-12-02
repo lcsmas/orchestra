@@ -2,6 +2,7 @@
 //  1. an HTTP 2xx proves the account serves: `served`, and {@link gatingWindows} never gates on the unified headers of it;
 //  2. a custom base URL forwards ONE upstream subscription's headers: no bars (`data` null), the routing headers shown instead;
 //  3. only a real refusal gates: a 429 (probe), or a usage-limit error of a real turn (activity.ts, untouched).
+import { poolText } from './dario-pool.ts';
 import { parseUsageHeaders, type AccountUsageStatus, type GatewayInfo, type UsageData, type UsageWindows } from './accounts.ts';
 
 const DIRECT_HOST = 'api.anthropic.com';
@@ -68,9 +69,10 @@ export function probeStatus(accountId: string, r: ProbeReading, fetchedAt: numbe
 }
 
 /** « via gateway · gcn-01 · paid » — what the UI shows INSTEAD of the upstream's bars; a probe refusal adds « refused (429) ». */
-export function gatewayText(status: Pick<AccountUsageStatus, 'gateway' | 'refusal'>): string {
+export function gatewayText(status: Pick<AccountUsageStatus, 'gateway' | 'refusal' | 'pool'>): string {
   const g = status.gateway;
-  return ['via gateway', g?.account, g?.routing].filter(Boolean).join(' · ') + (status.refusal ? ' — refused (429)' : '');
+  const head = status.pool ? poolText(status.pool) : ['via gateway', g?.account, g?.routing].filter(Boolean).join(' · '); // #766 pt 2: a Dario pool replaces the single route
+  return head + (status.refusal ? ' — refused (429)' : '');
 }
 
 const NONE = { utilization: 0, resetsAt: '' };

@@ -875,6 +875,7 @@ export type {
   Account,
   AccountInherit,
   AccountUsageStatus,
+  PoolUsage,
   UsageData,
   UsageWindowDetail,
   UsageErrorKind,

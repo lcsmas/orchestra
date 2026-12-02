@@ -703,8 +703,8 @@ export function ResourcesView() {
     cards.push({
       key: a.id,
       label: a.label,
-      fiveHour: u?.data?.fiveHour ?? null,
-      sevenDay: u?.data?.sevenDay ?? null,
+      fiveHour: u?.data?.fiveHour ?? u?.pool?.best?.fiveHour ?? null,
+      sevenDay: u?.data?.sevenDay ?? u?.pool?.best?.sevenDay ?? null,
       fable: u?.data?.fable ?? null,
       extraUtilization: u?.data?.extraUtilization ?? null,
       gateway: u?.gateway ? gatewayText(u) : null,

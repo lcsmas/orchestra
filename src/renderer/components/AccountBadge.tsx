@@ -410,7 +410,7 @@ function AccountUsageBadge({ accountId }: { accountId: string | null }) {
   if (usage.gateway) {
     return (
       <span
-        className={`account-badge inline ${usage.refusal ? 'err rate-limited' : 'pending'}`}
+        className={`account-badge inline ${usage.refusal ? 'err rate-limited' : usage.pool?.paid ? 'err' : 'pending'}`}
         style={{ color: loginColor(label) }}
         title={`${label} — ${gatewayText(usage)}\nthe quota is the gateway's, not shown\nas of ${ageText(usage.fetchedAt)}`}
       >
