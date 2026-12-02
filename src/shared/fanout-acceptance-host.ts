@@ -40,9 +40,11 @@ export interface AcceptanceHostDeps {
   isLive?: (id: string) => boolean;
   /** idle-rule — ms since this workspace went idle (its status is idle; the host's idle clock); null = running / waiting / unknown. Absent = the `live` op reports no idle times and the loop's idle rule never fires. */
   idleMs?: (id: string) => number | null;
+  /** #756 rule 3 — HOW the last `idleMs` reading was reached: `ended-running` = the row says `running` but the SDK session's own turn ended, no turn is in flight and the stream has been silent (a stale dot). null = the plain `idle` status. Absent = never reported. */
+  idleVia?: (id: string) => 'ended-running' | null;
   /** #731 — epoch ms the workspace's last turn STARTED (the host's `lastTurnStartAt`), null = never / unknown. Absent = the `live` op reports no turn starts and the loop reads "unknown" (the pre-#731 rule). */
   turnStartMs?: (id: string) => number | null;
-  /** #747 case 3 — why this workspace counts as WORKING though its session reads idle: `process` (a background shell job / a tool process tree of its CLI, or a background task the SDK session owns) or `container` (an attributed container it started); null = nothing running or unknown. Absent = the `live` op reports no `working`. */
+  /** #747 case 3 — why this workspace counts as WORKING though its session reads idle: `process` (a background shell job / a tool process tree of its CLI, or a background task the SDK session owns); null = nothing running or unknown. #756 rule 2: a container is NOT work — the host no longer says `container` (a port that still does is read as nothing running). Absent = the `live` op reports no `working`. */
   workingBy?: (id: string) => Promise<'process' | 'container' | null> | 'process' | 'container' | null;
   /** #747 cases 1 + 4 — start a turn of this member's session with `text` AT ONCE: no lot, no ack, no wake throttle (the bus's wake is once per 5 min and its message sits behind an unacked lot). `held` = accepted, behind the Admission hold, delivered on release. Absent = op `order` is not wired (the loop falls back to the bus). */
   deliverOrder?: (id: string, text: string) => Promise<'sent' | 'held' | 'failed'>;
@@ -77,7 +79,7 @@ export type AcceptanceHostResult =
   | { ok: true; op: 'children'; children: string[] }
   | Extract<ReviewHostResult, { ok: true }> // #588: `fanout review`
   | { ok: true; op: 'start'; result: StartResult }
-  | { ok: true; op: 'live'; live: string[]; idle?: Record<string, number>; turns?: Record<string, number>; working?: Record<string, string> } // #614: which of the asked workspaces are alive (exist, not archived); idle-rule / #731 / #747: their idle ms, last turn start, and why the host counts one as working
+  | { ok: true; op: 'live'; live: string[]; idle?: Record<string, number>; turns?: Record<string, number>; working?: Record<string, string>; via?: Record<string, string> } // #614: which of the asked workspaces are alive (exist, not archived); idle-rule / #731 / #747: their idle ms, last turn start, and why the host counts one as working
   | { ok: true; op: 'transcripts'; dirs: Record<string, string | null> } // #614: where each asked workspace's transcripts are
   | { ok: true; op: 'last-answer'; answers: Record<string, string | null> } // #731: what each asked workspace last said (the loop's one explicit re-order quotes it)
   | { ok: true; op: 'order'; delivered: Record<string, string> } // #747: per asked workspace — `sent` | `held` | `failed` | `dead` (not live) | `refused` (not a member of the run)
@@ -140,11 +142,12 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
         const alive = ids.filter((id) => live(id));
         const idle = deps.idleMs ? Object.fromEntries(alive.flatMap((id) => { const ms = deps.idleMs!(id); return ms === null || !Number.isFinite(ms) ? [] : [[id, Math.max(0, Math.round(ms))]]; })) : null; // idle-rule
         const turns = deps.turnStartMs ? Object.fromEntries(alive.flatMap((id) => { const ms = deps.turnStartMs!(id); return ms === null || !Number.isFinite(ms) ? [] : [[id, Math.round(ms)]]; })) : null; // #731
-        // #747 case 3: of the members the idle clock reads idle, the ones the host sees working (a background job, a container it started) — asked only for those: it is a probe of the member's process table
+        // #747 case 3: of the members the idle clock reads idle, the ones the host sees working (a background job; #756: a container is not work) — asked only for those: it is a probe of the member's process table
         const working: Record<string, string> = {};
         if (deps.workingBy && idle) for (const id of alive) { if (idle[id] === undefined) continue; try { const w = await deps.workingBy(id); if (w) working[id] = w; } catch { /* unknown is never "working" */ } }
         const containers = deps.containersOf ? Object.fromEntries(alive.flatMap((id) => { const n = deps.containersOf!(id); return n === null || !Number.isFinite(n) ? [] : [[id, n]]; })) : null; // #753 rule 2
-        return { ok: true, op: 'live', live: alive, ...(idle ? { idle } : {}), ...(turns ? { turns } : {}), ...(deps.workingBy ? { working } : {}), ...(containers ? { containers } : {}) };
+        const via = deps.idleVia && idle ? Object.fromEntries(alive.flatMap((id) => (idle[id] !== undefined && deps.idleVia!(id) === 'ended-running' ? [[id, 'ended-running']] : []))) : null; // #756 rule 3
+        return { ok: true, op: 'live', live: alive, ...(idle ? { idle } : {}), ...(via && Object.keys(via).length ? { via } : {}), ...(turns ? { turns } : {}), ...(deps.workingBy ? { working } : {}), ...(containers ? { containers } : {}) };
       }
       if (input.op === 'order') { // #747: the loop's order, in the member's PROMPT. Only a LIVE member of this run's state; the text is the loop's own rendered order (never read from a file or the mail).
         if (!deps.deliverOrder) return { ok: false, error: 'this host does not deliver orders in a prompt (order is not wired)' };

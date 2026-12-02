@@ -43,12 +43,13 @@ RUN EVENTS
      1  00:00:00  plan            state-initialised
      1  00:00:00  plan            applied (T1, T2)
     25  00:24:00  pause           PAUSE by host (host:usage_limit) — host-pause
+     -  01:03:30  pause-record    HOST PAUSE (usage_limit, hard) since 2026-01-01T00:23:30.000Z lasted 40 min — 0 member(s), 0 interrupted
     65  01:04:00  lift            LIFT by host after 40 min
     75  01:14:00  end             settled — every-ticket-settled (exit 0)
     75  01:14:00  end             exit — all-settled (exit 0)
 
 RUN SUMMARY — pause-order
-  journal       67 events (+4 said again, not counted) · 75 passes · 2026-01-01T00:00:00.000Z → 2026-01-01T01:14:00.000Z
+  journal       68 events (+4 said again, not counted) · 75 passes · 2026-01-01T00:00:00.000Z → 2026-01-01T01:14:00.000Z
   journal-write-failed  0
   end           exit 0 — all-settled
   tickets       2: merged 2, parked 0, other 0
@@ -72,6 +73,8 @@ RUN SUMMARY — pause-order
   open points   opened 0, settled 0, decided 0, follow-up tickets 0
   ci            re-runs 0, flaky 0
   pauses        1: host 1
+  host pauses   1: usage_limit 1 — 40 min in all, 0 member(s) covered, 0 turn(s) interrupted; resume turns 0
+                usage_limit: since 2026-01-01T00:23:30.000Z = 40 min (0 member(s), 0 interrupted)
                 host (host:usage_limit): 2026-01-01T00:24:00.000Z → 2026-01-01T01:04:00.000Z = 40 min
   parks         0
   waits         started 7, ended 7, expired (no longer counted as progress) 0

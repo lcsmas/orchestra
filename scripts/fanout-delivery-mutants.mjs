@@ -32,13 +32,13 @@ export const MUTANTS = [
   ['M11-session-never-stamps-a-turn-start', SD, [["session.turnStartedAt = Date.now(); // #747", "void 0; // #747"]]],
   ['M12-session-never-stamps-a-turn-end', SD, [["if (session.turnGate !== null) session.turnEndedAt = Date.now(); // #747", "// #747"]]],
   ['M13-host-reads-the-spool-stamp-only', WI, [["mergedTurnStart(store.getWorkspace(id)?.lastTurnStartAt, sdkTurnClock(id))", "(store.getWorkspace(id)?.lastTurnStartAt ?? null)"]]],
-  ['M14-host-idle-since-the-last-spooled-event', WI, [["idleSince: idleSinceOf(idleClockOf(w), sdkTurnClock(id))", "idleSince: idleClockOf(w)"]]],
+  ['M14-host-idle-since-the-last-spooled-event', WI, [["idleSince: idleSinceOf(idleClockOf(w), clock)", "idleSince: idleClockOf(w)"]]],
   // case 3 — a member with a live child process counts as working
   ['M15-idle-ignores-working', ID, [["return workingOf(ctx, ws, idle) ? null : idle;", "return idle;"]]],
   ['M16-live-fleet-drops-the-hosts-working', LF, [["workingBy: (ws) => (liveSet.has(ws) ? workingOf.get(ws) ?? null : null),", "workingBy: () => null,"]]],
   ['M17-host-live-omits-working', HO, [["if (w) working[id] = w;", "void w;"]]],
   ['M18-a-failed-probe-reads-working', HO, [["catch { /* unknown is never \"working\" */ }", "catch { working[id] = 'process'; }"]]],
-  ['M19-no-container-probe', WI, [["if ((getContainerAccounting().countByWorkspace.get(id) ?? 0) > 0) return 'container';", ""]]],
+  // M19 (the host's container probe) retired by #756 rule 2: a container is not work — its own mutants are scripts/fanout-reprise-mutants.mjs M18-M20
   ['M20-no-background-task-probe', WI, [["if (sdkHasBackgroundTasks(id)) return 'process';", ""]]],
   ['M21-working-not-journaled', DE, [["ctx.event({ kind: 'working',", "void ({ kind: 'working',"]]],
   // case 4 — no "no turn" (and no second copy) inside the host's wake window

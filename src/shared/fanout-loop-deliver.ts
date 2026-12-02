@@ -1,7 +1,7 @@
 // #747 — HOW a loop order reached its member, and what the loop may conclude from the silence that follows. Three things, one module:
 //  1. every `fleet.wake` is journaled as a typed `deliver` event (path `prompt` | `bus`, ok / why / held) — the audit counts them (`wrapFleet`);
 //  2. an order that went by the BUS is only delivered by the host's own wake, at most once per REWAKE_BOUND_MS (`already-woken`): until that window has run out the loop does NOT read "no turn" (case 4: `busWakePending`, journaled `delivery-wait`);
-//  3. a member whose session is idle but that the host counts as WORKING (a background shell job, a container it started) is not idle (case 3: `idleNow` in fanout-loop-idle.ts reads `workingOf`, journaled `working`).
+//  3. a member whose session is idle but that the host counts as WORKING (a background shell job; #756: NOT a container it started) is not idle (case 3: `idleNow` in fanout-loop-idle.ts reads `workingOf`, journaled `working`).
 import type { Delivery, FleetPort } from './fanout-loop-ports.ts';
 import type { LoopCtx } from './fanout-loop.ts';
 import { appendEvent, eventsFile } from './fanout-loop-events.ts';
@@ -12,9 +12,9 @@ import type { LoopState } from './fanout-loop-side.ts';
 export const BUS_WAKE_GRACE_MS = REWAKE_BOUND_MS + 30_000;
 
 interface Sent { path: Delivery['path']; ok: boolean; held: boolean; ms: number }
-interface Memo { sent: Map<string, Sent>; waiting: Set<string>; working: Map<string, string> }
+interface Memo { sent: Map<string, Sent>; waiting: Set<string>; working: Map<string, string>; reads: Map<string, string> }
 const MEMO = new WeakMap<object, Memo>();
-const memoOf = (fleet: object): Memo => { let m = MEMO.get(fleet); if (!m) { m = { sent: new Map(), waiting: new Set(), working: new Map() }; MEMO.set(fleet, m); } return m; };
+const memoOf = (fleet: object): Memo => { let m = MEMO.get(fleet); if (!m) { m = { sent: new Map(), waiting: new Set(), working: new Map(), reads: new Map() }; MEMO.set(fleet, m); } return m; };
 
 /** The ticket and role a workspace id belongs to in the state (an implementer, or a ticket's recorded reviewer). */
 export function memberOf(s: LoopState, ws: string): { ticket: string; role: 'implementer' | 'reviewer' } | null {
@@ -61,15 +61,25 @@ export function noteDeliveryWait(ctx: LoopCtx, ws: string, what: string): void {
   ctx.event({ kind: 'delivery-wait', ...(who ? { ticket: who.ticket, role: who.role } : {}), actor: ws, reason: held ? 'admission-held' : 'host-wake-throttle', what, graceMin: held ? Math.round((ctx.deps.options.holdMs ?? 12 * 3_600_000) / 60_000) : Math.round(BUS_WAKE_GRACE_MS / 60_000) });
 }
 
-/** Case 3 — why the host counts `ws` as working though its session is idle; journaled when it begins (and again after it ended and began anew). */
-export function workingOf(ctx: LoopCtx, ws: string, idleMs: number | null): 'process' | 'container' | null {
+/** Case 3 — why the host counts `ws` as working though its session is idle: a live PROCESS (a background job, a tool tree); journaled when it begins (and again after it ended and began anew).
+ *  #756 rule 2: a live CONTAINER is not work — the member is idle owing its move and the watch wakes it; the reading is journaled `idle-read` (once per episode). Rule 3: the host read it idle through a stale `running` row — journaled the same way. */
+export function workingOf(ctx: LoopCtx, ws: string, idleMs: number | null): 'process' | null {
   const m = memoOf(ctx.deps.fleet);
   const why = ctx.deps.fleet.workingBy?.(ws) ?? null;
-  if (!why || idleMs === null) { if (!why) m.working.delete(ws); return null; } // running anyway: nothing to say
-  if (m.working.get(ws) !== why) {
-    m.working.set(ws, why);
+  const proc = why === 'process' ? why : null; // a port that still says `container` says nothing the loop counts as work
+  if (!proc) m.working.delete(ws);
+  if (proc && idleMs !== null && m.working.get(ws) !== proc) {
+    m.working.set(ws, proc);
     const who = memberOf(ctx.st(), ws);
-    ctx.event({ kind: 'working', ...(who ? { ticket: who.ticket, role: who.role } : {}), actor: ws, reason: why === 'container' ? 'live-container' : 'live-process', by: why, idleMin: Math.round(idleMs / 60_000) });
+    ctx.event({ kind: 'working', ...(who ? { ticket: who.ticket, role: who.role } : {}), actor: ws, reason: 'live-process', by: proc, idleMin: Math.round(idleMs / 60_000) });
   }
-  return why;
+  const held = why === 'container' ? Math.max(1, ctx.deps.fleet.containersOf?.(ws) ?? 1) : ctx.deps.fleet.containersOf?.(ws) ?? 0;
+  const read = !proc && idleMs !== null ? (ctx.deps.fleet.idleVia?.(ws) === 'ended-running' ? 'ended-running' : held > 0 ? 'container-not-work' : null) : null; // the idle reading's own cause, when it is one of #756's
+  if (!read) m.reads.delete(ws);
+  else if (m.reads.get(ws) !== read) {
+    m.reads.set(ws, read);
+    const who = memberOf(ctx.st(), ws);
+    ctx.event({ kind: 'idle-read', ...(who ? { ticket: who.ticket, role: who.role } : {}), actor: ws, reason: read, idleMin: Math.round(idleMs! / 60_000), ...(held > 0 ? { containers: held } : {}) });
+  }
+  return proc;
 }

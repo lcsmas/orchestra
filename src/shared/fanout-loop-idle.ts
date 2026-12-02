@@ -28,12 +28,21 @@ export function idleDecision(i: { idle: number | null; woken: boolean; reordered
 /** The host's reading of ONE session (production: `fanout-acceptance-wiring.ts`; pure so the clause list is tested): ms since it went idle, or null when it is not idle OR something is queued / in dispatch for it —
  *  a turn in flight (`gateHeld`), a turn queued on the session, an opening prompt still owed, a prompt on the banner queue, a message parked in its inbox. Bus mail it has not acked is NOT a clause: an agent that read a
  *  message and never acted on it is exactly the one this rule exists for. */
-export function idleReading(i: { status: string; archived?: boolean; gateHeld?: boolean; queuedCount?: number; pendingPromptCount?: number; queuedPrompts?: number; parkedInboxCount?: number; idleSince: number; now: number }): number | null {
-  if (i.archived || i.status !== 'idle' || i.gateHeld) return null;
+export function idleReading(i: { status: string; archived?: boolean; gateHeld?: boolean; queuedCount?: number; pendingPromptCount?: number; queuedPrompts?: number; parkedInboxCount?: number; idleSince: number; now: number; /** #756 rule 3: `endedRunning`'s answer — a `running` row over a turn the session itself says is over */ endedRunningMs?: number | null }): number | null {
+  const stale = i.status === 'running' && typeof i.endedRunningMs === 'number';
+  if (i.archived || (i.status !== 'idle' && !stale) || i.gateHeld) return null;
   if ((i.queuedCount ?? 0) + (i.pendingPromptCount ?? 0) + (i.queuedPrompts ?? 0) + (i.parkedInboxCount ?? 0) > 0) return null;
-  return Math.max(0, i.now - i.idleSince);
+  return stale ? Math.max(0, i.endedRunningMs!) : Math.max(0, i.now - i.idleSince);
 }
-/** #747 case 3 — a session that reads idle but that the host counts as WORKING (a background job, a container it started) is not idle: null, as for a running one. */
+/** #756 rule 3 — how long ago a turn that the row still calls `running` really ended, or null. The SDK session's own clock says the last turn ended (end ≥ start), no turn is in flight (`gateHeld` false) and its stream has been silent for STALE_RUNNING_MS:
+ *  « waiting for the reviewer running in the background » with no job behind it leaves the dot on running for ever. A turn the CLI starts by itself streams, a live job is `workingBy` — neither reads as ended. */
+export const STALE_RUNNING_MS = 5 * 60_000;
+export function endedRunning(i: { status: string; gateHeld?: boolean; turnStartedAt: number | null; turnEndedAt: number | null; lastStreamMessageAt?: number | null; now: number }): number | null {
+  if (i.status !== 'running' || i.gateHeld !== false || i.turnStartedAt === null || i.turnEndedAt === null || i.turnEndedAt < i.turnStartedAt) return null;
+  const since = Math.max(i.turnEndedAt, i.lastStreamMessageAt ?? 0);
+  return i.now - since >= STALE_RUNNING_MS ? i.now - since : null;
+}
+/** #747 case 3 — a session that reads idle but that the host counts as WORKING (a background job; #756: not a container) is not idle: null, as for a running one. */
 export const idleNow = (ctx: LoopCtx, ws: string): number | null => {
   if (ctx.deps.options.idleRule === false) return null;
   const idle = ctx.deps.fleet.idleFor?.(ws) ?? null;

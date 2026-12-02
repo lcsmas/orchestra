@@ -19,8 +19,10 @@ export interface FleetPort {
   turnStartedAfter?(ws: string, sinceMs: number): boolean | null;
   /** #731 — the text of the agent's last answer (its last assistant message), quoted in the one explicit re-order; null = none / unreadable. */
   lastAnswer?(ws: string): Promise<string | null>;
-  /** #747 — why the host counts `ws` as WORKING though its session is idle: `process` (a background shell job / a tool process tree of its CLI) or `container` (a container it started). null / absent = nothing running: the idle reading stands. */
+  /** #747 — why the host counts `ws` as WORKING though its session is idle: `process` (a background shell job / a tool process tree of its CLI). #756 rule 2: `container` is NOT work (a live container of an idle member is a resource, never a turn) — a port that still answers it is read as nothing running. null / absent = nothing running: the idle reading stands. */
   workingBy?(ws: string): 'process' | 'container' | null;
+  /** #756 rule 3 — how the host reached `idleFor(ws)`: `ended-running` = the row still says running but the session's own turn ended and nothing is in flight or running (a turn that ended « waiting for a background job » no job backs). null / absent = the plain idle status. */
+  idleVia?(ws: string): 'ended-running' | null;
   /** #753 rule 2 — how many attributed containers (the Docker relay's `orchestra.ws` label) the host counts for `ws` right now; null / absent = unknown (never read as « holds none »: the rule is not in force for a port that cannot count). */
   containersOf?(ws: string): number | null;
   /** Start a turn of an agent with `text` (the loop's ask to connect to an upstream). #747: a port that can says HOW it got there (`Delivery`); void = unsaid (read as delivered, no grace). */
