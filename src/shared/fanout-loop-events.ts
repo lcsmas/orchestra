@@ -5,7 +5,7 @@ import path from 'node:path';
 import { stateFile } from './fanout-state.ts';
 
 export const EVENT_KINDS = [
-  'plan', 'start', 'order', 'wake', 'wake-outcome', 'reorder', 'escalate', 'reread', 'replace', 'review-brief', 'record', 'criteria', 'criteria-map', 'criteria-run', 'criteria-ci', 'containers', 'approval-held',
+  'plan', 'start', 'order', 'wake', 'wake-outcome', 'reorder', 'escalate', 'ladder', 'reread', 'replace', 'review-brief', 'record', 'criteria', 'criteria-map', 'criteria-run', 'criteria-ci', 'containers', 'approval-held',
   'point-open', 'point-settle', 'point-decide', 'contract-point', 'follow-up', 'recheck', 'drop', 'hold', 'release-hold', 'deadlock-break',
   'deliver-refused', 'merge', 'adopt', 'pause', 'lift', 'park', 'unpark', 'reopen', 'pr-open', 'head', 'nominate',
   'mail', 'answer', 'choice', 'idle', 'idle-read', 'deliver', 'working', 'delivery-wait', 'receipt', 'refusal', 'subagent-model-refused', 'ci-rerun', 'ci-missing', 'flaky', 'start-check', 'stall-wait-start', 'stall-wait-end', 'skip', 'error', 'diverge', 'state', 'end', 'command',

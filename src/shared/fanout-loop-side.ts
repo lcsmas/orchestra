@@ -38,8 +38,10 @@ export interface LoopSide {
   /** #744 — ticket → the head its implementer signalled that is ALREADY in the target (no commit of its own): never nominated, never a PR (the forge refuses `No commits between`). `n` orders sent to push work, `at` the last. Absent = none. */
   /** #751 — ticket → the « fixed » its implementer reported (mail read, the head it stood on, the note): consumed by a new head (the ordinary re-review) or by a re-read of the SAME head (`fanout-loop-reread.ts`). Absent = none. */
   fixed?: Record<string, { at: string; head: string; note: string }>;
-  /** #751 — ticket → the no-state-change clock: the fingerprint of its state, since when it has not changed, and whether its one escalation went out. Absent = not watched yet. */
-  watch?: Record<string, { fp: string; since: string; escalated?: true }>;
+  /** #771 — ticket → its clock (`fanout-loop-ladder.ts`): the fingerprint of its state, the turn state, since when nothing changed, the rungs of the ladder climbed in this state (`rung`) and when the last went out, the last sign of life of its actor. Absent = not watched yet. (Replaces #751's `watch`.) */
+  ladder?: Record<string, { fp: string; state: string; since: string; rung: number; rungAt?: string; lifeAt?: string }>;
+  /** #771 — ticket → the last sign of life that is not a running turn (a bus message, a CI check that moved): what it was (`key`, so it counts once) and when. */
+  life?: Record<string, { key: string; at: string }>;
   /** #753 rule 3 — ticket → its implementer's LAST statement (status / worker_done mail, clipped): quoted with the reviewer's in a `disagreement` park. Absent = it said nothing. */
   said?: Record<string, { at: string; head: string; body: string }>;
   /** #753 rule 2 — ticket → the wait its implementer is in while it may hold containers: the wait class, since when, the containers counted at the last ask, the asks sent (≤ 2), when the first / last went out, when the journal said « still held », when they were seen gone. Absent = no wait episode. */

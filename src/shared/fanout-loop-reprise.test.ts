@@ -19,9 +19,9 @@ const load = (name: string): Scenario => parseScenario(JSON.parse(fs.readFileSyn
 const made: string[] = [];
 const tmp = (): string => { const d = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'fanout-reprise-')); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-async function go(scenario: Scenario, wrap?: (d: Dummy) => Dummy) {
+async function go(scenario: Scenario, wrap?: (d: Dummy) => Dummy, extra: { watchMs?: number } = {}) {
   const home = tmp();
-  const r = await runDummyLoop({ home, scenario, options: { stallMs: 4 * 3_600_000, maxPasses: 3000 }, ...(wrap ? { wrap } : {}) });
+  const r = await runDummyLoop({ home, scenario, options: { stallMs: 4 * 3_600_000, maxPasses: 3000, ...extra }, ...(wrap ? { wrap } : {}) });
   const journal: LoopEvent[] = readEvents(eventsFile(home, scenario.run ?? 'dummy-run')).events.filter((e) => e.repeat === undefined);
   const ev = (kind: string, f: (e: LoopEvent) => boolean = () => true): LoopEvent[] => journal.filter((e) => e.kind === kind && f(e));
   const world = (name: string): Array<Record<string, unknown>> => (r.world.events as unknown as Array<Record<string, unknown>>).filter((e) => e.ev === name);
@@ -42,7 +42,7 @@ test('rule 1 — a 16 s memory Pause interrupts both implementers mid-step; the 
   assert.deepEqual(r.violations, []);
 });
 test('rule 1, CONTROL — a Reprise that only opens the gate (the pre-#756 host): the interrupted members stay idle with no turn, nothing in the journal, the run parks (exit 3)', async () => {
-  const { r, ev, world } = await go(load('pause-reprise-gate'));
+  const { r, ev, world } = await go(load('pause-reprise-gate'), undefined, { watchMs: 0 }); // #771: with the ladder ON the silent members would be asked and finish — the control proves what the host's resume turn does, so the ladder is OFF here
   assert.equal(world('resume-turn').length + ev('resume-turn').length, 0);
   assert.equal(ev('pause-record').length, 1, 'the host still records the Pause it lifted');
   assert.notEqual(r.result.exit, 0, 'members that were interrupted and never restarted do not finish by themselves');

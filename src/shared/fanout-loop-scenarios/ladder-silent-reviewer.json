@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "run": "ladder-silent-reviewer",
+  "repo": {
+    "tickets": [
+      {
+        "id": "T1",
+        "dependsOn": [],
+        "spec": "spec/T1.md"
+      }
+    ]
+  },
+  "agents": {
+    "T1": {
+      "reviewer": [
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        },
+        {
+          "do": "silent"
+        }
+      ]
+    }
+  }
+}

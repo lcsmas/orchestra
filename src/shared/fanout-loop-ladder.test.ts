@@ -1,0 +1,335 @@
+// #771 — every non-terminal ticket state has a named actor and a deadline, checked each pass, one ladder (ask → replace → park). (A) the machine is enumerated: a state without an actor or a deadline cannot merge; (B) the pure rules;
+// (C) the clock on a seeded state with a stub harness — one arm per rule (deadline, sign of life, ladder, loop / delegated actors, config, pause); (D) the dummy fleet end to end (scenarios ladder-*, watch-silent-turn) and the audit counts.
+// Mutants: scripts/fanout-ladder-mutants.mjs.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import ts from 'typescript';
+import { parseScenario, runDummyLoop, type Scenario } from './fanout-loop-dummy.ts';
+import { eventsFile, readEvents, type LoopEvent } from './fanout-loop-events.ts';
+import { DEFAULT_OPTIONS, newCtx, stepMail, type LoopDeps, type LoopOptions } from './fanout-loop.ts';
+import { readLoopState, updateLoopState, withLoop } from './fanout-loop-side.ts';
+import { STATE_RULES, STATUS_TURN_STATES, TURN_STATES, deadlineMsOf, holdClocks, nextRung, noteLife, parseDeadlines, stepLadder, type LadderHarness, type TurnState } from './fanout-loop-ladder.ts';
+import type { FleetPort } from './fanout-loop-ports.ts';
+import { renderSummary, summarize } from './fanout-audit.ts';
+import { TICKET_STATUSES, applyTicketPatch, newState, setPlan } from './fanout-state.ts';
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+const load = (name: string): Scenario => parseScenario(JSON.parse(fs.readFileSync(path.join(here, 'fanout-loop-scenarios', `${name}.json`), 'utf8')));
+const made: string[] = [];
+const tmp = (): string => { const d = fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), 'fanout-ladder-')); made.push(d); return d; };
+after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
+const journal = (home: string, run: string): LoopEvent[] => readEvents(eventsFile(home, run)).events;
+const acts = (ev: LoopEvent[]): string[] => ev.filter((e) => e.kind === 'ladder').map((e) => String(e.act));
+
+// ── A. the machine ────────────────────────────────────────────────────────────────────────────────────────────────
+test('A1 every state of the machine has a named actor, a deadline and a way to climb the ladder — a state added without them is a red test (and does not compile)', () => {
+  assert.deepEqual(Object.keys(STATE_RULES).sort(), [...TURN_STATES].sort(), 'the table is exhaustive over the machine');
+  for (const st of TURN_STATES) {
+    const r = STATE_RULES[st];
+    assert.ok(r.actor, `${st}: no actor`);
+    assert.ok(r.weight > 0 && Number.isFinite(r.weight), `${st}: no deadline (weight ${r.weight})`);
+    assert.ok(['agent', 'loop', 'delegate'].includes(r.rungs), `${st}: no ladder`);
+    assert.ok(r.owes.length > 10, `${st}: the ask must say what the actor owes`);
+    assert.ok(deadlineMsOf(st, {}) > 0, `${st}: the default deadline is positive`);
+    assert.equal(r.rungs === 'agent', r.actor === 'implementer' || r.actor === 'reviewer', `${st}: only an agent is asked / replaced`);
+  }
+});
+
+test('A2 `turnClassify` can answer exactly the states of the table — read from its source, not from a list that could drift', () => {
+  const sf = ts.createSourceFile('l.ts', fs.readFileSync(path.join(here, 'fanout-loop.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
+  const used = new Set<string>();
+  const visit = (n: ts.Node): void => {
+    if (ts.isFunctionDeclaration(n) && n.name?.text === 'turnClassify') {
+      const inner = (m: ts.Node): void => { if (ts.isCallExpression(m) && ts.isIdentifier(m.expression) && m.expression.text === 'at' && m.arguments[0] && ts.isStringLiteral(m.arguments[0])) used.add(m.arguments[0].text); ts.forEachChild(m, inner); };
+      inner(n);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  assert.deepEqual([...used].sort(), [...TURN_STATES].sort());
+});
+
+test('A3 every non-terminal TICKET STATUS maps to states of the machine, and every state belongs to one status', () => {
+  const open = TICKET_STATUSES.filter((s) => !['merged', 'dropped', 'parked'].includes(s));
+  assert.deepEqual(Object.keys(STATUS_TURN_STATES).sort(), [...open].sort());
+  const covered = new Set(Object.values(STATUS_TURN_STATES).flat());
+  for (const st of TURN_STATES) assert.ok(covered.has(st), `${st} is in no status`);
+  for (const st of covered) assert.ok((TURN_STATES as readonly string[]).includes(st));
+});
+
+// ── B. the pure rules ─────────────────────────────────────────────────────────────────────────────────────────────
+test('B1 deadlines: the base × the state\'s weight; one state overridden in minutes; the heavy steps wait longer', () => {
+  assert.equal(deadlineMsOf('corrections', {}), 20 * 60_000);
+  assert.equal(deadlineMsOf('implementing', {}), 30 * 60_000);
+  assert.equal(deadlineMsOf('ci', {}), 60 * 60_000);
+  assert.equal(deadlineMsOf('review', { watchMs: 10 * 60_000 }), 10 * 60_000);
+  assert.equal(deadlineMsOf('ci', { watchMs: 10 * 60_000, deadlinesMin: { ci: 90 } }), 90 * 60_000);
+  assert.ok(deadlineMsOf('ci', {}) > deadlineMsOf('review', {}) && deadlineMsOf('connect', {}) > deadlineMsOf('review', {}));
+  assert.deepEqual(parseDeadlines('ci=90, connect=45'), { ci: 90, connect: 45 });
+  assert.throws(() => parseDeadlines('nope=3'), /--deadline wants/);
+  assert.throws(() => parseDeadlines('ci=0'), /--deadline wants/);
+});
+
+test('B2 the next rung: ask → replace → park for an agent; straight to the park for the loop / CI; never for a delegated wait; nothing before the deadline', () => {
+  const base = { quietMs: 60_000, deadlineMs: 60_000, canReplace: true, replacementsLeft: true };
+  assert.deepEqual([0, 1, 2, 3].map((rung) => nextRung({ ...base, rungs: 'agent', rung })), ['ask', 'replace', 'park', 'park']);
+  assert.equal(nextRung({ ...base, rungs: 'agent', rung: 0, quietMs: 59_999 }), null);
+  assert.equal(nextRung({ ...base, rungs: 'loop', rung: 0 }), 'park');
+  assert.equal(nextRung({ ...base, rungs: 'delegate', rung: 0, quietMs: 10 ** 12 }), null);
+  assert.equal(nextRung({ ...base, rungs: 'agent', rung: 1, canReplace: false }), 'park', 'no way to replace: the park');
+  assert.equal(nextRung({ ...base, rungs: 'agent', rung: 1, replacementsLeft: false }), 'park', 'replaced enough: the park');
+});
+
+// ── C. the clock ──────────────────────────────────────────────────────────────────────────────────────────────────
+const T0 = '2026-12-02T10:00:00.000Z';
+const A = 'a'.repeat(40);
+interface Rig { home: string; run: string; calls: { wakes: Array<[string, string]>; released: string[]; replacedReviewer: string[] }; pass(advanceMin?: number): Promise<void>; setState(s: TurnState): void; idle: { ms: number | null }; ev(): LoopEvent[]; st(): ReturnType<typeof readLoopState> & object; ctx(): ReturnType<typeof newCtx>; clock: { t: number } }
+function rig(opts: Partial<LoopOptions> = {}, fleet: Partial<FleetPort> = {}): Rig {
+  const home = tmp(), run = 'r1';
+  updateLoopState(home, run, () => {
+    let s = newState(run, { now: T0, switches: { seatRecords: 'on' } as never });
+    s = setPlan(s, ['T1'], 'declare', T0);
+    s = applyTicketPatch(s, 'T1', { dependsOn: [], status: 'started', branch: 't1', head: A, implementer: 'impl1' }, T0);
+    return s;
+  });
+  const clock = { t: Date.parse(T0) };
+  const calls: Rig['calls'] = { wakes: [], released: [], replacedReviewer: [] };
+  const idle = { ms: 3_600_000 as number | null };
+  const fl = { live: () => true, idleFor: () => idle.ms, async wake(ws: string, text: string) { calls.wakes.push([ws, text]); }, async replaceReviewer(t: string) { calls.replacedReviewer.push(t); }, ...fleet } as unknown as FleetPort;
+  const deps: LoopDeps = { home, run, caller: 'x', fleet: fl, forge: {} as never, git: {} as never, now: () => new Date(clock.t).toISOString(), sleep: async () => {}, log: () => {}, options: { ...DEFAULT_OPTIONS, ...opts } };
+  let state: TurnState = 'implementing';
+  const h: LadderHarness = { classify: () => ({ state, turn: `the implementer impl1 (${state})` }), release: async (_c, id) => { calls.released.push(id); } };
+  let n = 0;
+  return {
+    home, run, calls, idle, clock,
+    async pass(advanceMin = 1) { clock.t += advanceMin * 60_000; await stepLadder(newCtx(deps, ++n, new Map()), h); },
+    setState(s) { state = s; },
+    ev: () => journal(home, run),
+    st: () => readLoopState(home, run)!,
+    ctx: () => newCtx(deps, ++n, new Map()),
+  };
+}
+const passes = async (r: Rig, minutes: number): Promise<void> => { for (let i = 0; i < minutes; i++) await r.pass(1); };
+
+test('C1 the deadline: a state\'s actor that has shown nothing for the state\'s deadline is asked — not before, and ONCE', async () => {
+  const r = rig(); // `implementing` = weight 1.5 → 30 min
+  await passes(r, 29);
+  assert.equal(r.calls.wakes.length, 0, 'before the deadline: nothing');
+  await passes(r, 2);
+  assert.equal(r.calls.wakes.length, 1, 'at the deadline: the ask');
+  assert.match(r.calls.wakes[0][1], /^WHERE ARE YOU — the loop has seen nothing from you on T1 for 3\d min\. The state is « implementing »/);
+  assert.match(r.calls.wakes[0][1], /push its code and nominate the head/);
+  await passes(r, 10);
+  assert.equal(r.calls.wakes.length, 1, 'one rung per deadline, not one per pass');
+  assert.deepEqual(acts(r.ev()), ['ask'], 'the next rung is a whole deadline of silence away');
+  const l = r.ev().filter((e) => e.kind === 'ladder');
+  assert.deepEqual([l[0].act, l[0].role, l[0].state, l[0].actor, l[0].reason, l[0].deadlineMin, l[0].rung], ['ask', 'implementer', 'implementing', 'impl1', 'silence', 30, 1]);
+});
+
+test('C2 the whole ladder, for every state with an agent actor: ask → replace → park, one rung per deadline of silence, each a typed event; the park names the state, the actor and its last statement', async () => {
+  for (const state of TURN_STATES.filter((x) => STATE_RULES[x].rungs === 'agent')) {
+    const r = rig();
+    r.setState(state);
+    updateLoopState(r.home, r.run, (cur) => withLoop(cur!, { ...cur!.loop, said: { T1: { at: T0, head: A, body: 'pushed, waiting for CI' } } }));
+    const asked = STATE_RULES[state].actor === 'reviewer';
+    if (asked) updateLoopState(r.home, r.run, (cur) => ({ ...cur!, tickets: { ...cur!.tickets, T1: { ...cur!.tickets.T1, review: { reviewer: { id: 'rev1', name: 'r', at: T0 }, head: A, base: null, briefs: [] } as never } } }));
+    await passes(r, 4 * deadlineMsOf(state, {}) / 60_000);
+    const ev = r.ev();
+    assert.deepEqual(acts(ev), ['ask', 'replace', 'park'], state);
+    assert.deepEqual(ev.filter((e) => e.kind === 'ladder').map((e) => e.rung), [1, 2, 3], state);
+    const park = ev.find((e) => e.kind === 'park')!;
+    assert.deepEqual([park.reason, park.cause, park.state], ['deadline', 'situation', state]);
+    const t = r.st().tickets.T1;
+    assert.equal(t.status, 'parked');
+    assert.match(t.parked!.reason, new RegExp(`silent \\d+ min in state « ${state} »`), 'the state');
+    assert.match(t.parked!.reason, new RegExp(`${STATE_RULES[state].actor}${asked ? ' rev1' : ' impl1'} owes it`), 'the actor');
+    if (!asked) assert.match(t.parked!.reason, /last statement: implementer said « pushed, waiting for CI »/, 'its last statement');
+    assert.equal(ev.filter((e) => e.kind === 'replace' && e.reason === 'deadline').length, 1, `${state}: the replacement is journaled as one`);
+    assert.deepEqual(asked ? r.calls.replacedReviewer : r.calls.released, ['T1'], `${state}: the right actor was replaced`);
+  }
+});
+
+test('C3 any sign of life extends the deadline: a running / queued turn, a test process, a bus message, an Admission hold — only FULL silence fires', async () => {
+  const run = rig();
+  run.idle.ms = null; // a turn is running (or queued)
+  await passes(run, 300);
+  assert.equal(run.calls.wakes.length, 0, 'a running turn is never asked where it is');
+  run.idle.ms = 3_600_000; // …and the moment it falls silent the deadline runs from there, not from the state change 5 h ago
+  await passes(run, 29);
+  assert.equal(run.calls.wakes.length, 0);
+  await passes(run, 3);
+  assert.equal(run.calls.wakes.length, 1);
+
+  const proc = rig({}, { workingBy: () => 'process' }); // a background test run: the session reads idle, the host sees work
+  await passes(proc, 300);
+  assert.equal(proc.calls.wakes.length, 0, 'a live test process is a sign of life');
+
+  const msg = rig(); // a bus message from its agent at minute 25 and again at 50: the clock restarts at each
+  await passes(msg, 25);
+  noteLife(msg.ctx(), 'T1', 'mail:1');
+  await passes(msg, 29);
+  noteLife(msg.ctx(), 'T1', 'mail:2');
+  await passes(msg, 29);
+  assert.equal(msg.calls.wakes.length, 0, 'silent 29 min since its last message');
+  await passes(msg, 3);
+  assert.equal(msg.calls.wakes.length, 1);
+  noteLife(msg.ctx(), 'T1', 'mail:2'); // the same sign twice is one sign
+  assert.equal(msg.st().loop.life!.T1.key, 'mail:2');
+
+  const held = rig(); // an Admission hold: the actor cannot be at work, and is not at fault
+  updateLoopState(held.home, held.run, (cur) => withLoop(cur!, { ...cur!.loop, held: { T1: { since: T0 } as never } }));
+  await passes(held, 300);
+  assert.equal(held.calls.wakes.length, 0);
+});
+
+test('C10 the loop reads an agent\'s mail as a sign of life: a status from the ticket\'s implementer restarts its deadline (`stepMail` → `noteLife`)', async () => {
+  const r = rig({}, { async mail() { return [{ seq: 7, kind: 'status', sender: 'impl1', ticket: 'T1', body: 'still on it' }]; }, async ack() {} });
+  await stepMail(r.ctx());
+  assert.equal(r.st().loop.life!.T1.key, 'mail:7');
+  assert.equal(r.st().loop.life!.T1.at, new Date(r.clock.t).toISOString());
+});
+
+test('C4 a state change starts the ladder again: a rung climbed in one state is not carried into the next', async () => {
+  const r = rig();
+  await passes(r, 32); // asked (rung 1)
+  assert.equal(r.calls.wakes.length, 1);
+  updateLoopState(r.home, r.run, (cur) => applyTicketPatch(cur!, 'T1', { head: 'b'.repeat(40) }, T0)); // a new head: the implementer moved
+  await passes(r, 1);
+  assert.equal(r.st().loop.ladder!.T1.rung, 0, 'a new state, a new ladder');
+  await passes(r, 29);
+  assert.equal(r.calls.wakes.length, 1, 'no second ask yet: the clock restarted at the change');
+  await passes(r, 3);
+  assert.equal(r.calls.wakes.length, 2);
+  assert.deepEqual(acts(r.ev()), ['ask', 'ask']);
+});
+
+test('C5 the loop\'s and CI\'s own states go straight to the park (an ask has nobody to go to); the heavy CI step waits three times longer', async () => {
+  const ci = rig();
+  ci.setState('ci');
+  await passes(ci, 59);
+  assert.equal(ci.st().tickets.T1.status, 'started', 'CI is heavy: 60 min, not 20');
+  await passes(ci, 3);
+  assert.deepEqual(acts(ci.ev()), ['park']);
+  assert.equal(ci.calls.wakes.length, 0, 'nobody was woken');
+  assert.match(ci.st().tickets.T1.parked!.reason, /silent \d+ min in state « ci »: ci owes it — finish its checks green/);
+  const lp = rig();
+  lp.setState('review-spawn');
+  await passes(lp, 32);
+  assert.deepEqual(acts(lp.ev()), ['park']);
+  assert.deepEqual(lp.ev().filter((e) => e.kind === 'ladder').map((e) => e.role), ['loop']);
+  const moved = rig(); // a CI check that moved (noteLife) is the CI's sign of life
+  moved.setState('ci');
+  await passes(moved, 55);
+  noteLife(moved.ctx(), 'T1', 'ci:abc:build=pending:');
+  await passes(moved, 55);
+  assert.equal(moved.st().tickets.T1.status, 'started');
+  await passes(moved, 10);
+  assert.equal(moved.st().tickets.T1.status, 'parked');
+});
+
+test('C6 a wait on another ticket (an upstream, a CONNECT behind an unreviewed upstream, an open point) is that ticket\'s clock: this one is never asked, replaced or parked for it', async () => {
+  for (const state of TURN_STATES.filter((x) => STATE_RULES[x].rungs === 'delegate')) {
+    const r = rig();
+    r.setState(state);
+    await passes(r, 600);
+    assert.deepEqual(acts(r.ev()), [], state);
+    assert.equal(r.calls.wakes.length, 0, state);
+    assert.equal(r.st().tickets.T1.status, 'started', state);
+  }
+});
+
+test('C7 config: `deadlinesMin` moves one state, `watchMs` the base, `watchMs: 0` switches the clock off; the replacement cap sends a ladder that cannot replace to the park', async () => {
+  const over = rig({ deadlinesMin: { implementing: 5 } });
+  await passes(over, 7);
+  assert.equal(over.calls.wakes.length, 1, 'the implementing deadline is 5 min here');
+  const off = rig({ watchMs: 0 });
+  await passes(off, 600);
+  assert.deepEqual([off.calls.wakes.length, off.ev().length], [0, 0]);
+  const base = rig({ watchMs: 10 * 60_000 });
+  base.setState('corrections');
+  await passes(base, 11);
+  assert.equal(base.calls.wakes.length, 1);
+  const cap = rig({ maxReplacements: 0 });
+  await passes(cap, 100);
+  assert.deepEqual(acts(cap.ev()), ['ask', 'park'], 'replaced 0 times allowed: ask, then the park');
+  assert.deepEqual(cap.calls.released, []);
+  const noRep = rig({}, { replaceReviewer: undefined });
+  noRep.setState('review');
+  updateLoopState(noRep.home, noRep.run, (cur) => ({ ...cur!, tickets: { ...cur!.tickets, T1: { ...cur!.tickets.T1, review: { reviewer: { id: 'rev1', name: 'r', at: T0 }, head: A, base: null, briefs: [] } as never } } }));
+  await passes(noRep, 100);
+  assert.deepEqual(acts(noRep.ev()), ['ask', 'park'], 'a port that cannot replace a reviewer: ask, then the park');
+});
+
+test('C8 the host\'s Pause freezes every clock: nothing runs while it lasts, and the deadline restarts when it lifts', async () => {
+  const r = rig();
+  await passes(r, 25);
+  for (let i = 0; i < 300; i++) { r.clock.t += 60_000; holdClocks(r.ctx()); } // 5 h of Pause
+  await passes(r, 1);
+  assert.equal(r.calls.wakes.length, 0, 'the Pause is not silence');
+  await passes(r, 28);
+  assert.equal(r.calls.wakes.length, 0, 'the 30 min run from the lift, not from the state change');
+  await passes(r, 3);
+  assert.equal(r.calls.wakes.length, 1);
+});
+
+test('C9 an actor that is dead is the loop\'s own replacement path: the ladder does not ask a corpse', async () => {
+  const r = rig({}, { live: () => false });
+  await passes(r, 300);
+  assert.equal(r.calls.wakes.length, 0);
+  assert.deepEqual(acts(r.ev()), []);
+});
+
+// ── D. end to end on the dummy fleet ──────────────────────────────────────────────────────────────────────────────
+test('D1 a silent actor that cannot be replaced: the reviewer of ladder-silent-reviewer is asked, replaced, then the ticket is parked with the state and the actor — and the audit counts each rung', async () => {
+  const home = tmp();
+  const wrap = (d: ReturnType<typeof import('./fanout-loop-dummy.ts').buildDummy>) => ({ ...d, fleet: { ...d.fleet, async replaceReviewer(): Promise<void> { /* the release does not take */ } } });
+  const r = await runDummyLoop({ home, scenario: load('ladder-silent-reviewer'), options: { stallMs: 4 * 3_600_000, maxPasses: 3000 }, wrap });
+  assert.equal(r.result.exit, 3, r.result.reason);
+  const ev = journal(home, 'ladder-silent-reviewer');
+  assert.deepEqual(acts(ev), ['ask', 'replace', 'park']);
+  assert.ok(ev.filter((e) => e.kind === 'ladder').every((e) => e.state === 'review' && e.role === 'reviewer'));
+  assert.match(r.result.report.parked[0].reason, /silent \d+ min in state « review »: reviewer \S+ owes it — record its review of the head/);
+  const s = summarize({ run: 'ladder-silent-reviewer', file: eventsFile(home, 'ladder-silent-reviewer'), events: ev, bad: 0, tickets: [{ id: 'T1', title: null, status: 'parked' }] });
+  assert.deepEqual(s.ladder, { total: 3, byStep: { ask: 1, park: 1, replace: 1 }, byState: { review: 3 }, byActor: { reviewer: 3 } });
+  assert.match(renderSummary(s).join('\n'), /deadline ladder 3: .*ask 1.*park 1.*replace 1/);
+});
+
+test('D2 a CI that moves is work (50 min, under its 60 min deadline: merged, no rung); a CI with no sign of life past the deadline parks its ticket; the deadline is the config\'s to move', async () => {
+  const ok = tmp();
+  const a = await runDummyLoop({ home: ok, scenario: load('ladder-slow-ci'), options: { stallMs: 4 * 3_600_000, maxPasses: 3000 } });
+  assert.equal(a.result.exit, 0, a.result.reason);
+  assert.deepEqual(acts(journal(ok, 'ladder-slow-ci')), []);
+  const sc = { ...load('ladder-slow-ci'), run: 'ladder-stuck-ci', timing: { ciMs: 5 * 3_600_000 } };
+  const stuck = tmp();
+  const b = await runDummyLoop({ home: stuck, scenario: sc, options: { stallMs: 8 * 3_600_000, maxPasses: 3000 } });
+  assert.equal(b.result.exit, 3);
+  const ev = journal(stuck, 'ladder-stuck-ci');
+  assert.deepEqual(acts(ev), ['park']);
+  assert.deepEqual([ev.find((e) => e.kind === 'ladder')!.state, ev.find((e) => e.kind === 'ladder')!.role], ['ci', 'ci']);
+  const late = { ...load('ladder-slow-ci'), run: 'ladder-late-checks', timing: { ciMs: 100 * 60_000 }, faults: { lateCheck: { A: 50 * 60_000, B: 50 * 60_000 } } }; // the checks register 50 min in, the run ends at 100: the set that MOVED at minute 50 is a sign of life — silent only 50 min at its longest
+  const lateHome = tmp();
+  const l = await runDummyLoop({ home: lateHome, scenario: late, options: { stallMs: 8 * 3_600_000, maxPasses: 3000, requiredChecks: ['build'] } }); // `build` is required: the loop WAITS (lint alone is not enough) until the run registers it
+  assert.equal(l.result.exit, 0, l.result.reason);
+  assert.deepEqual(acts(journal(lateHome, 'ladder-late-checks')), [], 'a CI whose checks moved is not silent');
+  const moved = tmp();
+  const c = await runDummyLoop({ home: moved, scenario: { ...sc, run: 'ladder-moved-ci' }, options: { stallMs: 8 * 3_600_000, maxPasses: 3000, deadlinesMin: { ci: 400 } } });
+  assert.equal(c.result.exit, 0, 'the CI deadline moved to 400 min: the 5 h CI is waited for');
+});
+
+test('D3 the ladder is the #751 watch generalized: the silent corrections turn is asked ONCE with its batch (the first rung), and a state with a long RUNNING upstream behind it is left alone', async () => {
+  const home = tmp();
+  const r = await runDummyLoop({ home, scenario: load('watch-silent-turn'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });
+  assert.equal(r.result.exit, 0);
+  const ev = journal(home, 'watch-silent-turn');
+  assert.deepEqual(acts(ev), ['ask']);
+  assert.equal(ev.filter((e) => e.kind === 'escalate').length, 1);
+  const q = tmp();
+  const sc = { ...load('reread-fixed-no-commit'), run: 'ladder-delegated' };
+  sc.agents!.T1.implementer = [{ do: 'code', afterMs: 90 * 60_000 }, { do: 'nominate' }, { do: 'fixnc', onOrder: true }];
+  const d = await runDummyLoop({ home: q, scenario: sc, options: { stallMs: 4 * 3_600_000, maxPasses: 3000 } });
+  assert.equal(d.result.exit, 0);
+  assert.deepEqual(journal(q, 'ladder-delegated').filter((e) => e.kind === 'ladder' && e.ticket === 'T2'), [], 'T2 waits 90 min for T1: that is T1\'s clock');
+});

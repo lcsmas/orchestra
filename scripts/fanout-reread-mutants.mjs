@@ -12,7 +12,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
 const TESTS = ['src/shared/fanout-loop-reread.test.ts'];
-const LP = 'src/shared/fanout-loop.ts', RR = 'src/shared/fanout-loop-reread.ts', RC = 'src/shared/fanout-record.ts', AU = 'src/shared/fanout-audit.ts';
+const LP = 'src/shared/fanout-loop.ts', RR = 'src/shared/fanout-loop-reread.ts', RC = 'src/shared/fanout-record.ts', AU = 'src/shared/fanout-audit.ts', LD = 'src/shared/fanout-loop-ladder.ts'; // #771: the watch (rule 2) is the first rung of the deadline ladder — its mutants edit LD
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
@@ -28,18 +28,17 @@ export const MUTANTS = [
   ['M09-reread-not-journaled', RR, [["{ kind: 'reread', ticket: id, actor: rv, reason: 'fixed-no-new-head'", "{ kind: 'skip', ticket: id, actor: rv, reason: 'fixed-no-new-head'"]]],
   ['M10-reread-not-counted-by-the-audit', AU, [["      case 'reread': s.stalls.rereads++; break;", "      case 'reread': break;"]]],
   ['M11-reread-of-an-approved-head', RR, [["if (cur.verdict !== 'changes-requested') { drop(); return; }", ""]]],
-  // rule 2 — no state change for N minutes while the implementer owes the move: one escalation, one re-dispatch
-  ['W01-watch-never-runs', LP, [["await stepWatch(c, {", "await Promise.resolve({"]]],
-  ['W02-no-clock', RR, [["if (w.escalated || waited < watchMs) return;", "if (w.escalated) return;"]]],
-  ['W03-escalation-repeats', RR, [["{ ...x.loop.watch![id], escalated: true as const }", "{ ...x.loop.watch![id] }"]]],
-  ['W04-a-running-agent-is-touched', RR, [["if (idle === null || busWakePending(ctx, tg.ws)) return;", "if (false as boolean) return;"]]],
-  ['W05-escalation-not-typed', RR, [["ctx.event({ kind: 'escalate', role: tg.role,", "ctx.event({ kind: 'skip', role: tg.role,"]]],
-  ['W06-no-re-dispatch', RR, [["        await deps.fleet.wake(tg.ws, b.text);", "        void (tg.ws, b.text);"]]],
-  ['W07-a-ticket-without-a-review-is-redispatched', RR, [["  if (!last) return null;\n", "  if (!last) return { role: 'implementer', ws: t.implementer, redo: 'reminder' };\n"]]],
-  ['W08-watch-off-switch-ignored', RR, [["if (watchMs <= 0) return;", ""]]],
+  // rule 2 — no state change for N minutes while the implementer owes the move: one escalation, one re-dispatch (now the ladder's first rung, #771)
+  ['W01-watch-never-runs', LP, [["await stepLadder(c, {", "await Promise.resolve({"]]],
+  ['W02-no-clock', LD, [["if (i.rungs === 'delegate' || i.quietMs < i.deadlineMs) return null;", "if (i.rungs === 'delegate') return null;"]]],
+  ['W03-escalation-repeats', LD, [["to: b || reminder ? 'redispatch' : 'ask', waitedMin: mins(waited), state: cls.state });\n      climbed();", "to: b || reminder ? 'redispatch' : 'ask', waitedMin: mins(waited), state: cls.state });"]]],
+  ['W04-a-running-agent-is-touched', LD, [["const alive = id in s.loop.held || (!!ws && live && (idleNow(ctx, ws) === null || busWakePending(ctx, ws)));", "const alive = false as boolean;"]]],
+  ['W05-escalation-not-typed', LD, [["ctx.event({ kind: 'escalate', role: rule.actor,", "ctx.event({ kind: 'skip', role: rule.actor,"]]],
+  ['W06-no-re-dispatch', LD, [["const b = rule.actor === 'implementer' && cls.state === 'corrections' ? batchTextOf(s, id) : null;", "const b = null as ReturnType<typeof batchTextOf>;"]]],
+  ['W08-watch-off-switch-ignored', LD, [["if (watchMs <= 0) return;", ""]]],
   ['W09-escalation-not-counted-by-the-audit', AU, [["if (e.reason === 'no-state-change') { s.stalls.escalations++;", "if (false as boolean) { s.stalls.escalations++;"]]],
-  // equivalent: the wording of the watch's own log line (the journal's `escalate` is what is read)
-  ['E01-watch-line-wording', RR, [["const lead = `${id}: no state change for ${mins(waited)} min — ${turn}`;", "const lead = `${id}: unchanged for ${mins(waited)} min — ${turn}`;"]], 'equivalent'],
+  // equivalent: the wording of the ladder's ask log line (the journal's `escalate` is what is read)
+  ['E01-watch-line-wording', LD, [["asked where it is${b ?", "asked WHERE it is${b ?"]], 'equivalent'],
 ];
 
 function copyTree(from, to) {
