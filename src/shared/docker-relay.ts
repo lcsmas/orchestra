@@ -4,6 +4,7 @@
 // docker-labels.ts (the frozen contract #292/#293 import).
 
 import type { DockerLimitOverrides, DockerLimits } from './docker-limits.ts';
+import { DOCKER_LABEL_CPU_RESERVE } from './docker-labels.ts';
 
 
 /** `POST /containers/create`, with or without the `/v1.NN` version prefix (docker CLI, compose and client libs all
@@ -134,6 +135,8 @@ export interface CreateRewrite {
   memoryBytes: bigint | null;
   /** The `HostConfig.NanoCpus` the daemon will get; 0n = none (the client set CpuQuota/CpuPeriod/CpuCount, which the relay leaves alone). */
   nanoCpus: bigint | null;
+  /** #772 — what the CPU budgets COUNT for this create: the default reserve when the client left `NanoCpus` unset, else `NanoCpus` itself; 0n = none (CpuQuota/CpuPeriod/CpuCount). Also stamped as the `orchestra.cpu-reserve` label. */
+  cpuReserve: bigint | null;
   changes: LimitChange[];
 }
 
@@ -155,20 +158,28 @@ export function rewriteContainerCreate(text: string, labels: Record<string, stri
   const changes: LimitChange[] = [];
   let memoryBytes: bigint | null = null;
   let nanoCpus: bigint | null = null;
+  let cpuReserve: bigint | null = null;
 
+  // the `orchestra.cpu-reserve` entry is known only after the limits block: `setReserveLabel` patches the Labels edit built here
+  let setReserveLabel: (entry: string) => void = () => {};
   const labelsAt = lastOf(top.members, 'Labels');
   const entries = Object.entries(labels)
     .map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`)
     .join(',');
   if (!labelsAt) {
-    prepend.push(`"Labels":{${entries}}`);
+    const at = prepend.push(`"Labels":{${entries}}`) - 1;
+    setReserveLabel = (x) => (prepend[at] = `"Labels":{${entries}${x}}`);
   } else {
     const value = text.slice(labelsAt.start, labelsAt.end);
     if (value === 'null') {
-      edits.push({ start: labelsAt.start, end: labelsAt.end, text: `{${entries}}` });
+      const e: Edit = { start: labelsAt.start, end: labelsAt.end, text: `{${entries}}` };
+      edits.push(e);
+      setReserveLabel = (x) => (e.text = `{${entries}${x}}`);
     } else if (value.startsWith('{') && value.endsWith('}')) {
       const inner = value.slice(1, -1);
-      edits.push({ start: labelsAt.start, end: labelsAt.end, text: `{${inner}${inner.trim() === '' ? '' : ','}${entries}}` });
+      const e: Edit = { start: labelsAt.start, end: labelsAt.end, text: `{${inner}${inner.trim() === '' ? '' : ','}${entries}}` };
+      edits.push(e);
+      setReserveLabel = (x) => (e.text = `{${inner}${inner.trim() === '' ? '' : ','}${entries}${x}}`);
     } else {
       return null;
     }
@@ -217,6 +228,14 @@ export function rewriteContainerCreate(text: string, labels: Record<string, stri
     bound('PidsLimit', intToken(text, lastOf(hcMembers, 'PidsLimit')), BigInt(limits.pidsLimit));
     const cpuMix = ['CpuQuota', 'CpuPeriod', 'CpuCount'].some((k) => (intToken(text, lastOf(hcMembers, k)) ?? 0n) > 0n);
     nanoCpus = cpuMix ? 0n : bound('NanoCpus', intToken(text, lastOf(hcMembers, 'NanoCpus')), BigInt(limits.nanoCpus), BigInt(limits.nanoCpusDefault));
+    // #772: an unset NanoCpus is capped at `nanoCpusDefault` but COUNTS only `cpuReserveDefault`; an explicit one counts in full. Stamped LAST (a client-supplied label of that name loses).
+    cpuReserve = nanoCpus;
+    if (!cpuMix) {
+      const defaulted = changes.some((c) => c.field === 'NanoCpus' && c.kind === 'set');
+      const r = defaulted ? BigInt(limits.cpuReserveDefault) : nanoCpus;
+      cpuReserve = r < nanoCpus ? r : nanoCpus;
+      setReserveLabel(`,${JSON.stringify(DOCKER_LABEL_CPU_RESERVE)}:${JSON.stringify(String(cpuReserve))}`);
+    }
     // low CPU priority under contention: unset (0) or above the cap → the cap
     bound('CpuShares', intToken(text, lastOf(hcMembers, 'CpuShares')), BigInt(limits.cpuShares));
 
@@ -227,7 +246,7 @@ export function rewriteContainerCreate(text: string, labels: Record<string, stri
     }
   }
   if (prepend.length) edits.push({ start: open + 1, end: open + 1, text: prepend.join(',') + (top.members.length ? ',' : '') });
-  return { text: applyEdits(text, edits), memoryBytes, nanoCpus, changes };
+  return { text: applyEdits(text, edits), memoryBytes, nanoCpus, cpuReserve, changes };
 }
 
 /** Add `labels` to a container-create body, byte-identical everywhere else (the #291 half of `rewriteContainerCreate`). */
@@ -246,7 +265,7 @@ export function rewriteCreateBodyBytes(body: Buffer, labels: Record<string, stri
   const text = body.toString('utf8');
   if (!Buffer.from(text, 'utf8').equals(body)) return null;
   const r = rewriteContainerCreate(text, labels, limits);
-  return r === null ? null : { body: Buffer.from(r.text, 'utf8'), memoryBytes: r.memoryBytes, nanoCpus: r.nanoCpus, changes: r.changes };
+  return r === null ? null : { body: Buffer.from(r.text, 'utf8'), memoryBytes: r.memoryBytes, nanoCpus: r.nanoCpus, cpuReserve: r.cpuReserve, changes: r.changes };
 }
 
 export function stampCreateBodyBytes(body: Buffer, labels: Record<string, string>): Buffer | null {

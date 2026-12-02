@@ -17,6 +17,15 @@ export const HOST_BUDGET_MAX_BYTES = 8 * GIB;
 export const HOST_MEMORY_SHARE = 0.6;
 /** A create that leaves `Memory` / `NanoCpus` unset gets this fraction of the ceiling, so a stack (db + app + …) fits the budget; an explicit ask may go up to the ceiling. */
 export const DEFAULT_SHARE = 0.25;
+/** #772 — the host profile: `shared` (a laptop: the containers get half the CPUs, 60 % of the RAM) or `dedicated` (a bench host that runs nothing else: all CPUs but one, all RAM but a fixed reserve). */
+export type DockerHostProfile = 'shared' | 'dedicated';
+export const DEDICATED_RESERVED_CPUS = 1;
+/** `dedicated`: what the keepers and the agent sessions keep (the containers get the rest of the RAM). */
+export const DEDICATED_RESERVE_BYTES = 6 * GIB;
+/** #772 — the cap an unset-`NanoCpus` container runs under (a hard CFS quota: what it may use WHEN it runs). */
+export const DEFAULT_CPU_CAP = 2_000_000_000;
+/** #772 — what an unset-`NanoCpus` container COUNTS for in the budgets (docker has no CPU reservation outside swarm: this is the relay's own accounting, stamped as a label). */
+export const DEFAULT_CPU_RESERVE = 500_000_000;
 
 export interface DockerLimits {
   /** The largest `HostConfig.Memory` a client may ask for (= the member budget by default: one big container stays possible); `MemorySwap` is held to it too (no swap). */
@@ -28,16 +37,21 @@ export interface DockerLimits {
   pidsLimit: number;
   /** The largest `HostConfig.NanoCpus` (half the host cores). */
   nanoCpus: number;
-  /** `NanoCpus` when the client left it unset: a quarter of the ceiling, at least one core. */
+  /** `NanoCpus` (the CAP when it runs) when the client left it unset: a quarter of the ceiling, at least one core, at most 2 (#772). */
   nanoCpusDefault: number;
+  /** #772 — what such a container COUNTS for against the CPU budgets (0.5 CPU, never above its cap); an explicit `NanoCpus` counts in full. */
+  cpuReserveDefault: number;
   /** The sum of `NanoCpus` over the member's containers may not pass this (half the host cores). */
   memberCpuBudget: number;
   cpuShares: number;
   /** ALL members' containers together (every `orchestra.ws`-labelled container): memory (60 % of RAM) and CPU (half the cores). */
   hostMemBudgetBytes: number;
   hostCpuBudget: number;
+  /** #772 — which host profile the host-wide figures were derived under. */
+  profile: DockerHostProfile;
 }
 
+export const ENV_DOCKER_HOST_PROFILE = 'ORCHESTRA_DOCKER_HOST_PROFILE';
 export const ENV_DOCKER_MEM_BUDGET = 'ORCHESTRA_DOCKER_MEM_BUDGET_BYTES';
 export const ENV_DOCKER_MEM_CEILING = 'ORCHESTRA_DOCKER_MEM_CEILING_BYTES';
 export const ENV_DOCKER_PIDS_LIMIT = 'ORCHESTRA_DOCKER_PIDS_LIMIT';
@@ -52,6 +66,14 @@ export interface DockerLimitOverrides {
   nanoCpus?: number;
   hostMemBudgetBytes?: number;
   hostNanoCpus?: number;
+  profile?: DockerHostProfile;
+}
+
+/** `shared` / `dedicated` (any case, trimmed); anything else = null (the next source decides). */
+export function parseHostProfile(v: unknown): DockerHostProfile | null {
+  if (typeof v !== 'string') return null;
+  const t = v.trim().toLowerCase();
+  return t === 'shared' || t === 'dedicated' ? t : null;
 }
 
 function posInt(v: string | number | undefined): number | null {
@@ -65,6 +87,8 @@ function posInt(v: string | number | undefined): number | null {
  * The member's limits: budget = its memory_cap HARD level (`capHardBytes`, the figure its tool commands are held to), else the host fallback; ceiling = budget;
  * PidsLimit 1024; NanoCpus ceiling = half the host's cores (at least one); host budgets 60 % of RAM / half the cores. Precedence per figure:
  * the ORCHESTRA_DOCKER_* env, then the app's settings (`overrides`), then the derived default.
+ * #772: under the `dedicated` profile (env `ORCHESTRA_DOCKER_HOST_PROFILE`, then `dockerHostProfile` of the settings file, default `shared`) the CPU ceiling + host CPU budget are all cores but one
+ * and the host memory budget is the RAM minus `DEDICATED_RESERVE_BYTES`; a figure set explicitly still wins.
  */
 export function dockerLimitsFor(i: { capHardBytes?: number | null; hostTotalBytes: number; cpus: number; env?: Record<string, string | undefined>; overrides?: DockerLimitOverrides | null }): DockerLimits {
   const env = i.env ?? {};
@@ -74,23 +98,38 @@ export function dockerLimitsFor(i: { capHardBytes?: number | null; hostTotalByte
   const budgetBytes = posInt(env[ENV_DOCKER_MEM_BUDGET]) ?? posInt(ov.memBudgetBytes) ?? cap ?? hostFallback;
   const memoryCeilingBytes = posInt(env[ENV_DOCKER_MEM_CEILING]) ?? posInt(ov.memCeilingBytes) ?? budgetBytes;
   const cpus = Number.isFinite(i.cpus) && i.cpus >= 1 ? Math.floor(i.cpus) : 1;
-  const halfCores = Math.max(1, Math.floor(cpus / 2)) * 1_000_000_000;
-  const nanoCpus = posInt(env[ENV_DOCKER_NANO_CPUS]) ?? posInt(ov.nanoCpus) ?? halfCores;
+  const profile = parseHostProfile(env[ENV_DOCKER_HOST_PROFILE]) ?? parseHostProfile(ov.profile) ?? 'shared';
+  const dedicated = profile === 'dedicated';
+  const budgetCores = (dedicated ? Math.max(1, cpus - DEDICATED_RESERVED_CPUS) : Math.max(1, Math.floor(cpus / 2))) * 1_000_000_000;
+  const hostMemShare = dedicated ? Math.max(HOST_BUDGET_MIN_BYTES, Math.floor(i.hostTotalBytes - DEDICATED_RESERVE_BYTES)) : Math.floor(i.hostTotalBytes * HOST_MEMORY_SHARE);
+  const nanoCpus = posInt(env[ENV_DOCKER_NANO_CPUS]) ?? posInt(ov.nanoCpus) ?? budgetCores;
+  const nanoCpusDefault = Math.min(nanoCpus, DEFAULT_CPU_CAP, Math.max(1_000_000_000, Math.floor(nanoCpus * DEFAULT_SHARE)));
   return {
     memoryCeilingBytes,
     memoryDefaultBytes: Math.max(1, Math.floor(memoryCeilingBytes * DEFAULT_SHARE)),
     budgetBytes,
     pidsLimit: posInt(env[ENV_DOCKER_PIDS_LIMIT]) ?? DEFAULT_PIDS_LIMIT,
     nanoCpus,
-    nanoCpusDefault: Math.min(nanoCpus, Math.max(1_000_000_000, Math.floor(nanoCpus * DEFAULT_SHARE))),
+    nanoCpusDefault,
+    cpuReserveDefault: Math.min(nanoCpusDefault, DEFAULT_CPU_RESERVE),
     memberCpuBudget: nanoCpus,
     cpuShares: DEFAULT_CPU_SHARES,
-    hostMemBudgetBytes: posInt(env[ENV_DOCKER_HOST_MEM_BUDGET]) ?? posInt(ov.hostMemBudgetBytes) ?? Math.floor(i.hostTotalBytes * HOST_MEMORY_SHARE),
-    hostCpuBudget: posInt(env[ENV_DOCKER_HOST_NANO_CPUS]) ?? posInt(ov.hostNanoCpus) ?? halfCores,
+    hostMemBudgetBytes: posInt(env[ENV_DOCKER_HOST_MEM_BUDGET]) ?? posInt(ov.hostMemBudgetBytes) ?? hostMemShare,
+    hostCpuBudget: posInt(env[ENV_DOCKER_HOST_NANO_CPUS]) ?? posInt(ov.hostNanoCpus) ?? budgetCores,
+    profile,
   };
 }
 
-/** `<ORCHESTRA_HOME>/docker-limits.json`: `{ "memBudgetGb": 12, "memCeilingGb": 12, "cpus": 6, "hostMemBudgetGb": 20, "hostCpus": 8, "workspaces": { "<wsId>": { "memBudgetGb": 16, "memCeilingGb": 16, "cpus": 4 } } }` — every key optional; a workspace entry beats the host-wide one. Anything malformed is ignored (the derived default stands). */
+/** #772 — the keeper's start line: the host profile and every budget it derived (the one place an operator reads why a create was or was not refused). */
+export function dockerLimitsLine(l: DockerLimits): string {
+  const cpu = (n: number): number => +(n / 1e9).toFixed(2);
+  return (
+    `docker relay: container limits — profile ${l.profile}, memory ceiling ${gib(l.memoryCeilingBytes)} (default ${gib(l.memoryDefaultBytes)}), member budget ${gib(l.budgetBytes)}, host budget ${gib(l.hostMemBudgetBytes)}, ` +
+    `pids ${l.pidsLimit}, cpus ${cpu(l.nanoCpus)} (default cap ${cpu(l.nanoCpusDefault)}, counted ${cpu(l.cpuReserveDefault)}), host cpus ${cpu(l.hostCpuBudget)}, cpu shares ${l.cpuShares}`
+  );
+}
+
+/** `<ORCHESTRA_HOME>/docker-limits.json`: `{ "memBudgetGb": 12, "memCeilingGb": 12, "cpus": 6, "hostMemBudgetGb": 20, "hostCpus": 8, "workspaces": { "<wsId>": { "memBudgetGb": 16, "memCeilingGb": 16, "cpus": 4 } } }` — every key optional; a workspace entry beats the host-wide one; `"dockerHostProfile": "shared" | "dedicated"` (#772) is host-wide only. Anything malformed is ignored (the derived default stands). */
 export function parseDockerLimitSettings(text: string | null, wsId: string): DockerLimitOverrides {
   if (!text) return {};
   let j: unknown;
@@ -120,6 +159,8 @@ export function parseDockerLimitSettings(text: string | null, wsId: string): Doc
   if (hm) out.hostMemBudgetBytes = Math.round(hm * GIB);
   const hc = typeof top.hostCpus === 'number' && top.hostCpus > 0 ? top.hostCpus : null;
   if (hc) out.hostNanoCpus = Math.round(hc * 1_000_000_000);
+  const profile = parseHostProfile(top.dockerHostProfile);
+  if (profile) out.profile = profile;
   return out;
 }
 
@@ -135,6 +176,8 @@ export interface BudgetContainer {
   ws: string;
   memoryBytes: number;
   nanoCpus: number;
+  /** #772 — the `orchestra.cpu-reserve` label the relay stamped (what it COUNTS for, under its `nanoCpus` cap); absent / 0 / above the cap = the cap counts. */
+  cpuReserveNano?: number;
 }
 
 /** The states that hold (or are about to hold) resources: a `created` container is counted so a compose that creates five before it starts them cannot slip past. */
@@ -150,7 +193,7 @@ export interface BudgetRefusal {
 
 const cpuStr = (nano: number): string => `${+(nano / 1e9).toFixed(2)} CPU`;
 const memOf = (c: BudgetContainer, l: DockerLimits): number => (c.memoryBytes > 0 ? c.memoryBytes : l.memoryCeilingBytes);
-const cpuOf = (c: BudgetContainer, l: DockerLimits): number => (c.nanoCpus > 0 ? c.nanoCpus : l.nanoCpus);
+const cpuOf = (c: BudgetContainer, l: DockerLimits): number => (c.nanoCpus > 0 ? (c.cpuReserveNano && c.cpuReserveNano > 0 && c.cpuReserveNano < c.nanoCpus ? c.cpuReserveNano : c.nanoCpus) : l.nanoCpus);
 
 const FREE = 'Free it first: `docker rm -f <name>` (or `docker stop` / `docker compose down`) on the containers above, or create this one with a smaller';
 

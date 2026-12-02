@@ -15,7 +15,7 @@ import net from 'node:net';
 import fs from 'node:fs';
 import { isContainerCreate, rewriteCreateBodyBytes, createUrlPrefix, MAX_CREATE_BODY_BYTES, maxSocketPathBytes } from '../shared/docker-relay.ts';
 import { BUDGET_STATES, budgetRefusal, gib, type BudgetContainer, type DockerLimits } from '../shared/docker-limits.ts';
-import { DOCKER_LABEL_RUN, DOCKER_LABEL_WS } from '../shared/docker-labels.ts';
+import { DOCKER_LABEL_CPU_RESERVE, DOCKER_LABEL_RUN, DOCKER_LABEL_WS } from '../shared/docker-labels.ts';
 import { heldOpOf, heldWarning, startIsHoldable, type HeldOp } from '../shared/docker-hold.ts';
 import type { HoldGate } from './docker-hold.ts';
 
@@ -240,7 +240,7 @@ export function createDockerRelay(opts: DockerRelayOptions): DockerRelay {
     for (const id of ids.slice(0, 500)) {
       const j = (await upstreamJson(`${prefix}/containers/${encodeURIComponent(id)}/json`)) as { Name?: string; Config?: { Labels?: Record<string, string> | null }; HostConfig?: { Memory?: number; NanoCpus?: number } } | null;
       if (!j) return null; // a half-read budget is no budget: fail open for this create
-      out.push({ name: (j.Name ?? id).replace(/^\//, '') || id.slice(0, 12), ws: j.Config?.Labels?.[DOCKER_LABEL_WS] ?? '?', memoryBytes: Number(j.HostConfig?.Memory ?? 0), nanoCpus: Number(j.HostConfig?.NanoCpus ?? 0) });
+      out.push({ name: (j.Name ?? id).replace(/^\//, '') || id.slice(0, 12), ws: j.Config?.Labels?.[DOCKER_LABEL_WS] ?? '?', memoryBytes: Number(j.HostConfig?.Memory ?? 0), nanoCpus: Number(j.HostConfig?.NanoCpus ?? 0), cpuReserveNano: Number(j.Config?.Labels?.[DOCKER_LABEL_CPU_RESERVE] ?? 0) || 0 });
     }
     return out;
   }
@@ -287,12 +287,14 @@ export function createDockerRelay(opts: DockerRelayOptions): DockerRelay {
     let body: Buffer = original;
     let memoryBytes: bigint | null = null;
     let nanoCpus: bigint | null = null;
+    let cpuReserve: bigint | null = null;
     try {
       const r = rewriteCreateBodyBytes(original, labels, opts.limits ?? null);
       if (r) {
         body = r.body;
         memoryBytes = r.memoryBytes;
         nanoCpus = r.nanoCpus;
+        cpuReserve = r.cpuReserve;
         if (r.changes.length) log(`docker relay: ${opts.ws} create limits — ${r.changes.map((c) => `${c.field} ${c.from ?? 'unset'} → ${c.to} (${c.kind === 'clamped' ? 'clamped to the ceiling' : 'default'})`).join('; ')}`);
       } else log(`docker relay: create body not stampable (${original.length} bytes) — forwarded unlabelled${opts.limits ? ' and UNLIMITED' : ''}`);
     } catch (e) {
@@ -320,7 +322,7 @@ export function createDockerRelay(opts: DockerRelayOptions): DockerRelay {
       const inUse = await labelledContainers(createUrlPrefix(req.url));
       if (res.destroyed) return done(); // the client left while we counted: nothing is sent
       if (inUse === null) log(`docker relay: ${opts.ws} budget not checked — could not read the labelled containers from the daemon`);
-      const refusal = inUse === null ? null : budgetRefusal(limits, opts.ws, { memoryBytes, nanoCpus: nanoCpus ?? 0n }, inUse);
+      const refusal = inUse === null ? null : budgetRefusal(limits, opts.ws, { memoryBytes, nanoCpus: cpuReserve ?? nanoCpus ?? 0n }, inUse);
       if (refusal) {
         log(`docker relay: ${opts.ws} create REFUSED — ${refusal.scope} ${refusal.resource} budget, in use ${refusal.resource === 'memory' ? gib(refusal.inUse) : `${+(refusal.inUse / 1e9).toFixed(2)} CPU`} (${inUse!.length} labelled container(s)); ${refusal.message}`);
         refuse(res, 403, refusal.message);

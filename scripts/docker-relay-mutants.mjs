@@ -40,7 +40,7 @@ const T = {
 // [id, file, [[find, replace]...], tests that must go red, note]
 const MUTANTS = [
   ['M1', 'src/shared/docker-relay.ts', [['(?:v\\d+(?:\\.\\d+)*\\/)?containers\\/create', 'containers\\/create']], [T.shared], 'create regex drops the /vNN prefix (docker CLI always sends one)'],
-  ['M2', 'src/shared/docker-relay.ts', [["text: `{${inner}${inner.trim() === '' ? '' : ','}${entries}}` });", "text: `{${entries}${inner.trim() === '' ? '' : ','}${inner}}` });"]], [T.shared, T.relay], 'our labels FIRST: a forged client orchestra.ws wins; rig: user_labels'],
+  ['M2', 'src/shared/docker-relay.ts', [["text: `{${inner}${inner.trim() === '' ? '' : ','}${entries}}` };", "text: `{${entries}${inner.trim() === '' ? '' : ','}${inner}}` };"]], [T.shared, T.relay], 'our labels FIRST: a forged client orchestra.ws wins; rig: user_labels'],
   ['M3', 'src/shared/docker-relay.ts', [['export function stampContainerCreateBody(text: string, labels: Record<string, string>): string | null {', 'export function stampContainerCreateBody(text: string, labels: Record<string, string>): string | null {\n  { const o = JSON.parse(text) as Record<string, unknown>; return JSON.stringify({ ...o, Labels: { ...((o.Labels as object) ?? {}), ...labels } }); }']], [T.shared, T.relay], 'parse/stringify round trip corrupts int64s'],
   ['M4', 'src/shared/docker-relay.ts', [["    if (s[j] === '\\\\') j++;\n    else if (s[j] === '\"') return j + 1;", "    if (s[j] === '\"') return j + 1;"]], [T.shared], 'string scan ignores escapes'],
   ['M5', 'src/shared/docker-relay.ts', [["if (!p) return { ok: false, reason: `DOCKER_HOST=${inherited} is not a unix socket` };", "if (!p) return { ok: true, socketPath: '/var/run/docker.sock', via: 'default' };"]], [T.shared, T.keeper], 'a tcp DOCKER_HOST is silently swapped for the local daemon'],
@@ -206,6 +206,28 @@ const MUTANTS = [
   ['LM32', 'src/shared/memory-scope.ts', [["if (!isSoftRecord(rec) && rec.container) return `Plafond mémoire", "if (false as boolean) return `Plafond mémoire"]], [T.rlim], 'the coordinator\'s message does not name the container'],
   ['LM33', 'src/shared/mem-notice-file.ts', [["...(typeof r.container === 'object'", "...(false && typeof r.container === 'object'"]], [T.rlim], 'the notice file loses the container on its way to the host'],
   ['LM34', 'src/main/docker-relay-switch.ts', [['limits: readDockerLimitOverrides(ws?.id), ', '']], [T.sw], 'the app never reads the raise-the-limits setting'],
+  // #772 — the dedicated host: profile (R1), its budgets (R2), cap vs reservation (R3), the start line (R4): one mutant per rule
+  ['LM35', 'src/shared/docker-limits.ts', [['parseHostProfile(env[ENV_DOCKER_HOST_PROFILE]) ?? parseHostProfile(ov.profile)', 'parseHostProfile(ov.profile)']], [T.lim], 'R1: the ORCHESTRA_DOCKER_HOST_PROFILE env is ignored'],
+  ['LM36', 'src/shared/docker-limits.ts', [['parseHostProfile(env[ENV_DOCKER_HOST_PROFILE]) ?? parseHostProfile(ov.profile)', 'parseHostProfile(ov.profile) ?? parseHostProfile(env[ENV_DOCKER_HOST_PROFILE])']], [T.lim], 'R1: the settings file beats the env'],
+  ['LM37', 'src/shared/docker-limits.ts', [['const profile = parseHostProfile(top.dockerHostProfile);', 'const profile = null;']], [T.lim], 'R1: `dockerHostProfile` of docker-limits.json is never read'],
+  ['LM38', 'src/shared/docker-limits.ts', [['Math.max(1, cpus - DEDICATED_RESERVED_CPUS)', 'Math.max(1, cpus)']], [T.lim], 'R2: dedicated leaves no CPU to the keepers and the sessions'],
+  ['LM39', 'src/shared/docker-limits.ts', [['const budgetCores = (dedicated ?', 'const budgetCores = (false ?']], [T.lim], 'R2: dedicated still gets half the CPUs'],
+  ['LM40', 'src/shared/docker-limits.ts', [['Math.floor(i.hostTotalBytes - DEDICATED_RESERVE_BYTES)', 'Math.floor(i.hostTotalBytes)']], [T.lim], 'R2: dedicated gives the containers ALL the RAM (no reserve for the sessions)'],
+  ['LM41', 'src/shared/docker-limits.ts', [['Math.max(HOST_BUDGET_MIN_BYTES, Math.floor(i.hostTotalBytes - DEDICATED_RESERVE_BYTES))', 'Math.floor(i.hostTotalBytes - DEDICATED_RESERVE_BYTES)']], [T.lim], 'R2: a small dedicated host gets a negative memory budget'],
+  ['LM42', 'src/shared/docker-limits.ts', [['?? posInt(ov.hostNanoCpus) ?? budgetCores', '?? budgetCores']], [T.lim], 'R2: an explicit host CPU setting loses to the profile'],
+  ['LM43', 'src/shared/docker-limits.ts', [['Math.min(nanoCpus, DEFAULT_CPU_CAP, ', 'Math.min(nanoCpus, ']], [T.lim], 'R3: the default cap grows with the ceiling (3.75 CPU per idle database on a dedicated host)'],
+  ['LM44', 'src/shared/docker-limits.ts', [['cpuReserveDefault: Math.min(nanoCpusDefault, DEFAULT_CPU_RESERVE),', 'cpuReserveDefault: nanoCpusDefault,']], [T.lim, T.rlim], 'R3: the default reservation is the whole cap again (idle databases count as full CPUs)'],
+  ['LM45', 'src/shared/docker-relay.ts', [['const r = defaulted ? BigInt(limits.cpuReserveDefault) : nanoCpus;', 'const r = nanoCpus;']], [T.lim, T.rlim], 'R3: a defaulted container counts its cap, not its reserve'],
+  ['LM46', 'src/shared/docker-relay.ts', [['const r = defaulted ? BigInt(limits.cpuReserveDefault) : nanoCpus;', 'const r = BigInt(limits.cpuReserveDefault);']], [T.lim], 'R3: an EXPLICIT --cpus ask counts only the default reserve'],
+  ['LM47', 'src/shared/docker-relay.ts', [['      setReserveLabel(`,${JSON.stringify(DOCKER_LABEL_CPU_RESERVE)}', '      void (`,${JSON.stringify(DOCKER_LABEL_CPU_RESERVE)}']], [T.lim, T.rlim], 'R3: the reservation label is never stamped (every container counts its cap)'],
+  ['LM48', 'src/shared/docker-relay.ts', [["setReserveLabel = (x) => (e.text = `{${inner}${inner.trim() === '' ? '' : ','}${entries}${x}}`);", "setReserveLabel = (x) => (e.text = `{${x.slice(1)}${inner.trim() === '' ? '' : ','}${inner}${inner.trim() === '' ? '' : ','}${entries}}`);"]], [T.lim], 'R3: a client-supplied reserve label wins over the relay\'s (forged zero reservation)'],
+  ['LM49', 'src/keeper/docker-relay.ts', [['cpuReserveNano: Number(j.Config?.Labels?.[DOCKER_LABEL_CPU_RESERVE] ?? 0) || 0', 'cpuReserveNano: 0']], [T.rlim], 'R3: the budget read never looks at the reservation label (a created container counts its cap)'],
+  ['LM50', 'src/keeper/docker-relay.ts', [['nanoCpus: cpuReserve ?? nanoCpus ?? 0n }', 'nanoCpus: nanoCpus ?? 0n }']], [T.rlim], 'R3: the create being checked asks its cap, not its reservation'],
+  ['LM51', 'src/shared/docker-limits.ts', [['(c.cpuReserveNano && c.cpuReserveNano > 0 && c.cpuReserveNano < c.nanoCpus ? c.cpuReserveNano : c.nanoCpus)', 'c.nanoCpus']], [T.lim], 'R3: the budget sum ignores the reservation'],
+  ['LM52', 'src/shared/docker-limits.ts', [[' && c.cpuReserveNano < c.nanoCpus ? c.cpuReserveNano', ' ? c.cpuReserveNano']], [T.lim], 'R3: a reservation above the cap is believed'],
+  ['LM53', 'src/shared/docker-limits.ts', [['container limits — profile ${l.profile}, memory ceiling', 'container limits — memory ceiling']], [T.lim], 'R4: the start line does not name the profile'],
+  ['LM54', 'src/keeper/index.ts', [['    klog(dockerLimitsLine(limits));\n', '']], [T.rlim], 'R4: the keeper never prints the profile and the budgets'],
+  ['LM55', 'src/shared/docker-relay.ts', [['cpuReserve = r < nanoCpus ? r : nanoCpus;', 'cpuReserve = r;']], [T.lim], 'R3: a reservation can exceed its own cap'],
 ];
 
 // #321: the Docker HOLD mutants (scripts/docker-hold-mutants.list.mjs), one per clause; their rig arms are merged into RIG_ARM below.

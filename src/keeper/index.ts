@@ -50,7 +50,7 @@ import { parseMemAvailableBytes } from '../shared/memory-guard.ts';
 import { realUpstreamDeps } from '../shared/docker-endpoint.ts';
 import { watchDockerOoms, type DockerOomWatch } from './docker-oom.ts';
 import { dockerOomRecord } from '../shared/docker-oom.ts';
-import { dockerLimitsFor, gib, type DockerLimitOverrides } from '../shared/docker-limits.ts';
+import { dockerLimitsFor, dockerLimitsLine, type DockerLimitOverrides } from '../shared/docker-limits.ts';
 import { createDockerRelay, superviseDockerRelay, type DockerRelay, type RelaySupervisor } from './docker-relay.ts';
 import { createHoldGate, type HoldGate } from './docker-hold.ts';
 import { createFleetLine, createReleaseLease, type LeaseIo } from './release-lease.ts';
@@ -587,7 +587,7 @@ async function withDockerRelay(runId: string, env: Record<string, string | undef
     }
     const gate = holdState ? createKeeperHoldGate(holdState) : null;
     const limits = dockerLimitsFor({ capHardBytes, hostTotalBytes: os.totalmem(), cpus: os.availableParallelism(), env: process.env, overrides: limitOverrides });
-    klog(`docker relay: container limits — memory ceiling ${gib(limits.memoryCeilingBytes)} (default ${gib(limits.memoryDefaultBytes)}), member budget ${gib(limits.budgetBytes)}, host budget ${gib(limits.hostMemBudgetBytes)}, pids ${limits.pidsLimit}, cpus ${limits.nanoCpus / 1e9} (default ${limits.nanoCpusDefault / 1e9}), host cpus ${limits.hostCpuBudget / 1e9}, cpu shares ${limits.cpuShares}`);
+    klog(dockerLimitsLine(limits));
     const r = createDockerRelay({ sockPath: relaySock, upstream: up.socketPath, ws: wsId, run: runId, log: klog, ...(gate ? { hold: gate } : {}), limits, budgetLockDir: path.join(path.dirname(relaySock), 'docker-budget.lock') });
     if (!(await r.start())) {
       r.stop();
