@@ -77,7 +77,7 @@ if (!anchorsOk()) process.exit(2);
 function runTests(dir) {
   const r = spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', ...TESTS], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const nn = (k) => Number(new RegExp(`^# ${k} (\\d+)`, 'm').exec(r.stdout)?.[1] ?? NaN);
-  return { rc: r.status, pass: nn('pass'), fail: nn('fail'), skipped: nn('skipped'), tests: nn('tests'), tail: (r.stderr || '').slice(-300) };
+  return { rc: r.status, pass: nn('pass'), fail: nn('fail'), skipped: nn('skipped'), tests: nn('tests'), tail: (r.stderr || '').slice(-300), report: () => failureReport(r.stdout || '', r.stderr || '') };
 }
 const work = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'reprise-mutants-'));
 const fresh = (id) => {
@@ -86,14 +86,28 @@ const fresh = (id) => {
   copyTree(path.join(REPO, 'src', 'cli'), path.join(dir, 'src', 'cli'));
   copyTree(path.join(REPO, 'src', 'main'), path.join(dir, 'src', 'main'));
   fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dir, 'node_modules'));
+  // bus-binding.ts finds the ABI-127 better-sqlite3 in <root>/build/bus-abi; CI's node_modules holds the Electron one (#756 CI: 8 bus tests red on a copy without it).
+  if (fs.existsSync(path.join(REPO, 'build'))) fs.symlinkSync(path.join(REPO, 'build'), path.join(dir, 'build'));
   return dir;
 };
+/** The `not ok` blocks of a TAP run: name + the first lines of its error — a dirty control must never be nameless. */
+function failureReport(stdout, stderr = '') {
+  const out = [];
+  const lines = stdout.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*not ok /.test(lines[i])) continue;
+    out.push(lines[i].trim());
+    for (let j = i + 1; j < lines.length && j < i + 40 && !/^\s*\.\.\.$/.test(lines[j]); j++) if (/^\s*error:/.test(lines[j])) { out.push(...lines.slice(j, j + 4).map((l) => '    ' + l.trim())); break; }
+  }
+  if (!out.length) out.push(`(no \`not ok\` line in the TAP output; exit status above) stderr tail: ${stderr.slice(-600)}`);
+  return out.join('\n');
+}
 let bad = 0;
 try {
   const base = runTests(fresh('control'));
   const baseOk = base.fail === 0 && base.skipped === 0 && base.pass > 0 && base.pass === base.tests;
   console.log(`CONTROL unmutated: pass=${base.pass} fail=${base.fail} skipped=${base.skipped} -> ${baseOk ? 'CLEAN' : 'DIRTY'}`);
-  if (!baseOk) { console.log(base.tail); process.exit(2); }
+  if (!baseOk) { console.log(`CONTROL failures (rc=${base.rc}, tests=${base.tests}):\n${base.report()}\n${base.tail}`); process.exit(2); }
   for (const [id, file, edits, kind] of MUTANTS) {
     if (only && !only.has(id.split('-')[0])) continue;
     const dir = fresh(id);
