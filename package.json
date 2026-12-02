@@ -115,6 +115,7 @@
     "test:artifact-env-mutants": "node scripts/artifact-env-mutants.mjs",
     "test:accounts-admin": "pnpm run build:cli && node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-accounts-admin.mjs",
     "test:accounts-admin-mutants": "node scripts/accounts-admin-mutants.mjs",
+    "test:usage-gateway-mutants": "node scripts/usage-gateway-mutants.mjs",
     "test:migrate-transcripts-mutants": "node scripts/migrate-transcripts-mutants.mjs",
     "test:pause-trap": "node scripts/pause-trap/run.mjs",
     "test:pause-reliquats": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/.r2-register.mjs scripts/pause-trap/reliquat-rig.mjs all",

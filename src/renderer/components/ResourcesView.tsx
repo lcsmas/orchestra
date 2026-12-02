@@ -1,3 +1,4 @@
+import { gatewayText } from '../../shared/usage-gateway';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { loginColor } from './AccountBadge';
@@ -688,6 +689,8 @@ export function ResourcesView() {
     sevenDay: UsageWindow | null;
     fable: UsageWindow | null;
     extraUtilization: number | null;
+    /** #766: « via gateway · … » instead of a gateway's upstream bars. */
+    gateway: string | null;
     fetchedAt: number;
     expired: boolean;
     error: UsageErrorKind | null | 'pending';
@@ -704,6 +707,7 @@ export function ResourcesView() {
       sevenDay: u?.data?.sevenDay ?? null,
       fable: u?.data?.fable ?? null,
       extraUtilization: u?.data?.extraUtilization ?? null,
+      gateway: u?.gateway ? gatewayText(u) : null,
       fetchedAt: u?.fetchedAt ?? 0,
       expired: !!u?.expired,
       error: u ? (u.data ? null : u.errorKind) : 'pending',
@@ -724,6 +728,7 @@ export function ResourcesView() {
     sevenDay: globalUsage?.sevenDay ?? null,
     fable: globalUsage?.fable ?? null,
     extraUtilization: globalUsage?.extraUtilization ?? null,
+    gateway: null,
     fetchedAt: globalUsage?.fetchedAt ?? 0,
     expired: false,
     error: globalUsage ? null : 'pending',
@@ -869,6 +874,7 @@ export function ResourcesView() {
                   {c.error && c.error !== 'pending' && (
                     <span className="res-account-note err">{usageErrorText(c.error)}</span>
                   )}
+                  {c.gateway && <span className="res-account-note">{c.gateway}</span>}
                   {!c.error && c.expired && <span className="res-account-note err">token expired</span>}
                   {!c.error && c.fetchedAt > 0 && (
                     <span className="res-account-note">{formatUpdatedAgo(c.fetchedAt, now)}</span>

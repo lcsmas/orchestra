@@ -241,6 +241,11 @@
   },
   "scripts/fanout-reprise-mutants.mjs": {
    "check": "own"
+  },
+  "scripts/usage-gateway-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
   }
  },
  "exempt": {

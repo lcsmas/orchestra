@@ -12,12 +12,12 @@ import {
   isApiKeyAccount,
   isExpired,
   parseCredentials,
-  parseUsageHeaders,
   parseUsageResponse,
   resolveWorkspaceAccountId,
   type AccountUsageStatus,
   type RawUsageResponse,
 } from '../shared/accounts';
+import { probeStatus, readUsageProbe } from '../shared/usage-gateway';
 import { getAccountApiCredentials } from './secrets';
 import { accountKeyMissingMessage } from '../shared/secrets-state';
 import type { Account, WorkspaceAccount } from '../shared/types';
@@ -255,9 +255,9 @@ async function fetchApiKeyUsage(
       }),
       signal: ctrl.signal,
     });
-    // Headers carry the windows on success AND on a 429, so parse before status.
-    const data = parseUsageHeaders((name) => res.headers.get(name));
-    if (data) return { accountId, ok: true, data, errorKind: null, errorMessage: null, fetchedAt };
+    // Headers carry the windows on success AND on a 429, so read them before the status. #766: behind a gateway they are one upstream's, not this account's.
+    const reading = readUsageProbe(res.status, (name) => res.headers.get(name), baseUrl, fetchedAt);
+    if (reading) return probeStatus(accountId, reading, fetchedAt);
     if (!res.ok) {
       const body = await res.text().catch(() => '');
       const { kind, message } = classifyHttpError(res.status, body);
