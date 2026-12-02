@@ -23,13 +23,13 @@ import { recordNomination } from './fanout-nominate.ts';
 import type { ContractPlanRequest } from './fanout-contract-point.ts';
 import { DEFAULT_OPTIONS, runLoop, type LoopOptions, type LoopResult } from './fanout-loop.ts';
 
-export const STEP_KINDS_IMPLEMENTER = ['code', 'nominate', 'fix', 'connect', 'sync', 'retree', 'wait', 'die', 'choice', 'point', 'address', 'repush', 'push', 'recheck'] as const; // push (#744) = waits for the loop's EMPTY HEAD order, then pushes a commit of its own; die = the implementer's workspace ends (its branch stays); choice = `fanout choice` (#675: with `narrows` when the option cuts a ticket sentence)
+export const STEP_KINDS_IMPLEMENTER = ['code', 'nominate', 'fix', 'connect', 'sync', 'retree', 'wait', 'die', 'choice', 'point', 'address', 'repush', 'push', 'recheck', 'fixnc'] as const; // fixnc (#751) = reports « fixed » with NO new commit (the PR body was edited); fix with `onOrder` waits for the loop's corrections batch; push (#744) = waits for the loop's EMPTY HEAD order, then pushes a commit of its own; die = the implementer's workspace ends (its branch stays); choice = `fanout choice` (#675: with `narrows` when the option cuts a ticket sentence)
 export const STEP_KINDS_REVIEWER = ['approve', 'changes', 'die', 'silent'] as const; // die = the reviewer's workspace ends with no record; silent = alive, never records
 export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof STEP_KINDS_REVIEWER)[number]; afterMs?: number;
   /** #731: a step started by a MESSAGE (an ask / an order) takes this long to run: the agent is in a running turn meanwhile (default 1 s) */
   turnMs?: number; findings?: string[]; head?: string;
   /** `nominate` step (#724): the agent believes nomination waits for its upstream's CONNECT — it nominates only when the loop's NOMINATE order reaches it (the run-1 behaviour) */
-  onOrder?: boolean;
+  onOrder?: boolean; // #751: also on a `fix` / `fixnc` step — it waits for the loop's corrections batch (an author that read nothing yet does nothing)
   /** `nominate` step (#724): nominate through `fanout nominate` (writes the loop's nomination record, a signal of its own) — absent = the legacy ping only (a `status` mail), which every older scenario pins */
   viaVerb?: boolean;
   /** `choice` step (#675): the recorded question / option / narrowed ticket sentence */
@@ -130,7 +130,7 @@ const dummySameSha = (a: string, b: string): boolean => a.startsWith(b) || b.sta
 
 interface Commit { parents: string[]; tree: string; at: number }
 interface Pr { n: number; ticket: string; branch: string; state: 'open' | 'merged' | 'closed'; mergedHead?: string; openedAt: number; runs: Array<{ head: string; startedAt: number; doneAt: number; result: string }>; created: number }
-interface Impl { ws: string; ticket: string; branch: string; steps: Step[]; idx: number; mode: 'held' | 'running' | 'asking' | 'connect' | 'stuck' | 'done'; asks: Array<{ up: string; head: string }>; syncs: number; points: number; /** #724: NOMINATE orders received, not yet acted on */ nominateOrders: number; /** #733: CONTRACT orders received, not yet acted on */ contractOrders?: number; /** #744: EMPTY HEAD orders received, not yet acted on */ pushOrders?: number; /** #744: RECHECK POINT orders received, not yet acted on */ rechecks?: number; fired: Set<string>; heldTicks: number; /** #731: this session takes no turn on a message */ deaf: boolean; /** #731: messages still to read and not act on */ ignore: number; /** idle-rule: the last time the agent did anything (a step, a wake it read) — its idle clock when no step is pending */ lastActive: number; /** #747: a background job runs until this virtual time (the host sees the member working) */ workUntil: number; /** #747: bus reads of a replayed lot still to go (they act on nothing) */ lotHides: number; /** #747: a kick is scheduled for when the job ends */ kicked?: boolean }
+interface Impl { ws: string; ticket: string; branch: string; steps: Step[]; idx: number; mode: 'held' | 'running' | 'asking' | 'connect' | 'stuck' | 'done'; asks: Array<{ up: string; head: string }>; syncs: number; points: number; /** #724: NOMINATE orders received, not yet acted on */ nominateOrders: number; /** #733: CONTRACT orders received, not yet acted on */ contractOrders?: number; /** #744: EMPTY HEAD orders received, not yet acted on */ pushOrders?: number; /** #751: corrections batches received, not yet acted on (a `fix` step with `onOrder`) */ fixOrders?: number; /** #744: RECHECK POINT orders received, not yet acted on */ rechecks?: number; fired: Set<string>; heldTicks: number; /** #731: this session takes no turn on a message */ deaf: boolean; /** #731: messages still to read and not act on */ ignore: number; /** idle-rule: the last time the agent did anything (a step, a wake it read) — its idle clock when no step is pending */ lastActive: number; /** #747: a background job runs until this virtual time (the host sees the member working) */ workUntil: number; /** #747: bus reads of a replayed lot still to go (they act on nothing) */ lotHides: number; /** #747: a kick is scheduled for when the job ends */ kicked?: boolean }
 interface Rev { ws: string; ticket: string; steps: Step[]; idx: number; armed: boolean; lastActive: number }
 
 export class DummyWorld {
@@ -245,7 +245,7 @@ export class DummyWorld {
   private arm(a: Impl): void {
     const step = a.steps[a.idx];
     if (!step) { a.mode = 'done'; return; }
-    const dflt = step.do === 'code' || step.do === 'fix' || step.do === 'address' || step.do === 'push' ? this.timing.codeMs : step.do === 'connect' || step.do === 'sync' ? this.timing.connectMs : this.timing.nominateMs;
+    const dflt = step.do === 'code' || step.do === 'fix' || step.do === 'fixnc' || step.do === 'address' || step.do === 'push' ? this.timing.codeMs : step.do === 'connect' || step.do === 'sync' ? this.timing.connectMs : this.timing.nominateMs;
     this.after(step.afterMs ?? dflt, () => this.runStep(a));
   }
   private commitOn(a: Impl, label: string): string {
@@ -280,7 +280,8 @@ export class DummyWorld {
         break;
       }
       case 'code': { const c = this.commitOn(a, `code${a.idx}`); this.ev('code', a.ticket, { head: c }); break; }
-      case 'fix': { const c = this.commitOn(a, `fix${a.idx}`); this.ev('fix', a.ticket, { head: c }); this.post('status', a.ws, a.ticket, `fixed — head ${c}`); break; }
+      case 'fixnc': { if (step.onOrder) { if ((a.fixOrders ?? 0) <= 0) { a.mode = 'connect'; return; } a.fixOrders = (a.fixOrders ?? 0) - 1; } this.ev('fix-no-code', a.ticket, { head: this.branches.get(a.branch) }); this.post('status', a.ws, a.ticket, `${a.ticket}: fixed — no code change (PR body edited)`); break; } // #751: what a real implementer says after editing only the PR body: the head stays
+      case 'fix': { if (step.onOrder) { if ((a.fixOrders ?? 0) <= 0) { a.mode = 'connect'; return; } a.fixOrders = (a.fixOrders ?? 0) - 1; } const c = this.commitOn(a, `fix${a.idx}`); this.ev('fix', a.ticket, { head: c }); this.post('status', a.ws, a.ticket, `fixed — head ${c}`); break; }
       case 'nominate': {
         if (step.onOrder) { if (a.nominateOrders <= 0) { a.mode = 'connect'; return; } a.nominateOrders--; } // #724: it waits for the loop's order, as the run-1 agents did
         if (step.onOrder || step.viaVerb) try { updateLoopState(this.home, this.run, (cur) => recordNomination(cur!, a.ticket, { head: this.branches.get(a.branch)!, callerId: a.ws, callerVouched: true, now: this.iso() })); } catch (e) { if (!(e instanceof SeatRefusal)) throw e; this.ev('nominate-refused', a.ticket, { error: e.message.slice(0, 80) }); } // what `fanout nominate` writes (the loop reads it as a signal); a ticket the loop already set aside refuses it, as the real verb does
@@ -381,7 +382,7 @@ export class DummyWorld {
       if (this.workingBy(ws)) return this.t - a.lastActive; // #747: the turn ended waiting on a background job: the session reads idle (an order queued for it does not make it busy until the job ends)
       if ((a.mode === 'running' && !this.paused) || a.mode === 'held') return null; // a paused member's turn was interrupted: it reads idle (the bug this rig pins is the loop acting on that)
       const rest = a.steps.slice(a.idx).map((x) => x.do);
-      if ((a.nominateOrders > 0 && rest.includes('nominate')) || (a.syncs > 0 && rest.includes('sync')) || (a.points > 0 && rest.includes('address')) || ((a.contractOrders ?? 0) > 0 && rest.includes('repush')) || ((a.pushOrders ?? 0) > 0 && rest.includes('push')) || ((a.rechecks ?? 0) > 0 && rest.includes('recheck')) || (a.asks.length > 0 && rest.includes('connect'))) return null; // an order its script will act on is QUEUED for it, as a real host reads it (idleReading)
+      if ((a.nominateOrders > 0 && rest.includes('nominate')) || (a.syncs > 0 && rest.includes('sync')) || (a.points > 0 && rest.includes('address')) || ((a.contractOrders ?? 0) > 0 && rest.includes('repush')) || ((a.pushOrders ?? 0) > 0 && rest.includes('push')) || ((a.fixOrders ?? 0) > 0 && (a.steps[a.idx]?.do === 'fix' || a.steps[a.idx]?.do === 'fixnc')) || ((a.rechecks ?? 0) > 0 && rest.includes('recheck')) || (a.asks.length > 0 && rest.includes('connect'))) return null; // an order its script will act on is QUEUED for it, as a real host reads it (idleReading)
       return this.t - a.lastActive;
     }
     const r = this.revs.get(ws);
@@ -434,7 +435,7 @@ export class DummyWorld {
     if (!a) return;
     a.lastActive = this.t;
     if (a.ignore > 0) { a.ignore--; this.ev('message-ignored', a.ticket, { ws, text: text.split('\n')[0] }); return; } // #731: the turn read it and ended having done nothing
-    if (/^Corrections for /.test(text)) { this.ev('corrections-batch', a.ticket, { ws, text }); return; } // #606: ONE batch to the author (the dummy author's script says what it does next)
+    if (/^Corrections for /.test(text)) { this.ev('corrections-batch', a.ticket, { ws, text }); if ((a.steps[a.idx]?.do === 'fix' || a.steps[a.idx]?.do === 'fixnc') && a.steps[a.idx].onOrder) { a.fixOrders = (a.fixOrders ?? 0) + 1; this.kick(a, a.steps[a.idx].turnMs ?? 1_000); } return; } // #606: ONE batch to the author (the dummy author's script says what it does next)
     if (/^CI is red on your pull request/.test(text)) { this.ev('ci-told', a.ticket, { ws, text }); return; } // #607: the author is told which check is red (the dummy author does not react: its script says what it does next)
     if (/^NOMINATE /.test(text)) { // #724: the loop's order to nominate now — the agent acts on it only when its script has a `nominate` step left
       this.ev('nominate-order', a.ticket, { ws, text: text.split('\n')[0] });

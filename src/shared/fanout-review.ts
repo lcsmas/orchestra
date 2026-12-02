@@ -145,10 +145,16 @@ export function recordWake(state: FanoutState, ticket: string, o: { head: string
   const brief: ReviewBrief = { n: r.briefs.length + 1, kind: 'wake', head: o.head, base: o.base, hash: briefHash(o.text), text: o.text, reviewer: r.reviewer?.id ?? null, at: o.now };
   return withReview(state, ticket, { ...r, head: o.head, base: o.base, briefs: [...r.briefs, brief] }, o.now);
 }
+/** #751 — a re-read: the SAME reviewer, the SAME head, a brief of its own (kind `reread`): what it fixed is not in the code. It lets the reviewer record again on this head (`rereadOpen`, fanout-record.ts). */
+export function recordReread(state: FanoutState, ticket: string, o: { head: string; text: string; now: string }): FanoutState {
+  const r = reviewOf(state.tickets[ticket]);
+  const brief: ReviewBrief = { n: r.briefs.length + 1, kind: 'reread', head: o.head, base: r.base, hash: briefHash(o.text), text: o.text, reviewer: r.reviewer?.id ?? null, at: o.now };
+  return withReview(state, ticket, { ...r, head: o.head, briefs: [...r.briefs, brief] }, o.now);
+}
 /** Undo {@link recordWake} (the wake message could not be delivered): the brief and the head go back to what they were. */
 export function undoWake(state: FanoutState, ticket: string, prev: ReviewRecord | undefined, now: string): FanoutState {
   if (!prev) return state;
   return withReview(state, ticket, prev, now);
 }
 /** The ordinal of the NEXT reviewer of the ticket: spawned ones (a brief that reached a reviewer, not a wake) + 1. */
-export const nthReviewer = (t: TicketState): number => (t.review?.briefs.filter((b) => b.kind !== 'wake' && b.reviewer !== null).length ?? 0) + 1;
+export const nthReviewer = (t: TicketState): number => (t.review?.briefs.filter((b) => b.kind !== 'wake' && b.kind !== 'reread' && b.reviewer !== null).length ?? 0) + 1;

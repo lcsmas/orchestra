@@ -33,7 +33,7 @@ export function wrapFleet(fleet: FleetPort, i: { home: string; run: string; now:
     if (!d) return d;
     memo.sent.set(ws, { path: d.path, ok: d.ok, held: d.held === true, ms: Date.parse(i.now()) });
     const who = (() => { try { const s = i.state(); return s ? memberOf(s, ws) : null; } catch { return null; } })();
-    const order = /^(CONNECT|SYNC|FIX|NOMINATE|EMPTY HEAD|RECHECK POINT|OPEN POINT|CONTRACT|RE-ORDER) /.exec(text)?.[1];
+    const order = /^(CONNECT|SYNC|FIX|NOMINATE|EMPTY HEAD|RECHECK POINT|OPEN POINT|CONTRACT|RE-ORDER|RE-READ) /.exec(text)?.[1];
     try { appendEvent(eventsFile(i.home, i.run), { kind: 'deliver', ...(who ? { ticket: who.ticket, role: who.role } : {}), actor: ws, reason: d.ok ? (d.held ? 'held' : d.why ? `fallback: ${d.why}`.slice(0, 120) : 'delivered') : (d.why ?? 'refused').slice(0, 120), path: d.path, ok: d.ok, ...(d.held ? { held: true } : {}), ...(order ? { order: order.toLowerCase() } : {}), ts: i.now(), pass: i.pass(), step: 'deliver' }); } catch { /* the journal is evidence, not a gate */ }
     return d;
   };

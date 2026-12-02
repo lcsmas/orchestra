@@ -11,6 +11,7 @@ import { runCorrections } from './fanout-loop-corrections.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
 import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type EventOrDup } from './fanout-loop-events.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
+import { isFixedStatus, stepRereads, stepWatch } from './fanout-loop-reread.ts';
 import { stepEmptyHeads } from './fanout-loop-empty.ts';
 import { busWakePending, noteDeliveryWait, wrapFleet } from './fanout-loop-deliver.ts';
 import { idleEvent, idleNote, idleNow, lastAnswerOf, outcomeEvent, owedAgent, renderReorder, startedAfter, wakeOutcome, withPreface } from './fanout-loop-idle.ts';
@@ -22,7 +23,7 @@ import { emptyClaimPoints, openPointBlocked, openPointHolds, openPointsOpen, poi
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile } from './fanout-relaunch.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
 import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
-import { countsThrough, recordedVerdictOf, reviewOn } from './fanout-record.ts';
+import { countsThrough, recordedVerdictOf, rereadOpen, reviewOn } from './fanout-record.ts';
 
 export const LOOP_STEPS = ['reconcile', 'plan', 'start', 'mail', 'nominations', 'open', 'review', 'approvals', 'connect', 'ci', 'corrections', 'deliver', 'end'] as const;
 export type LoopStep = (typeof LOOP_STEPS)[number];
@@ -66,6 +67,8 @@ export interface LoopOptions {
   idleRule?: boolean;
   /** #701 — every this many passes the log carries one state line per active ticket (default 10; 0 = none) */
   stateEvery?: number;
+  /** #751 — a ticket whose state has not changed for this long while an AGENT owes the next move gets one `escalate` event and one re-dispatch (default 20 min; 0 = off) */
+  watchMs?: number;
 }
 export const DEFAULT_OPTIONS: LoopOptions = { plan: null, tickets: null, target: 'main', repo: null, startCheck: false, minorPolicy: 'demonstrated', pollMs: 60_000, stallMs: 4 * 3_600_000, maxPasses: 100_000 };
 
@@ -256,6 +259,7 @@ export async function stepCorrections(ctx: LoopCtx): Promise<void> {
     else if (o.action === 'contract-point') ctx.did(`${o.ticket}: contract ${o.contract} held on the same tree twice — contract point ${o.point} opened (${o.findings.join(', ')})`, DUP); // journaled by runCorrections (contract-point)
     else if (o.action === 'blocked') ctx.note(`${o.ticket}: corrections blocked — ${o.why}`, DUP); // journaled by sendBatch (skip / error)
   }
+  await stepRereads(ctx); // #751: « fixed » on an unchanged head = a new review round of the same head
   await runOpenPoints(ctx); // #676: the open points of the tickets: an order to the `about` implementer, a follow-up ticket when it is merged, the fixed rule when nobody addresses it
 }
 
@@ -361,7 +365,8 @@ export async function stepMail(ctx: LoopCtx): Promise<void> {
         ctx.did(`answered ${ticket ?? m.sender}'s question with the fixed answer`, { kind: 'answer', ticket: ticket ?? m.sender, rule: 'reversible-default', reason: 'fixed-answer', actor: m.sender, seq: m.seq });
       } else if ((m.kind === 'status' || m.kind === 'worker_done') && ticket && s.tickets[ticket]?.implementer === m.sender) {
         ctx.signals.add(ticket);
-        ctx.update((x) => ({ ...x, loop: { ...x.loop, signalled: { ...x.loop.signalled, [ticket]: true as const }, handled: { ...x.loop.handled, [m.seq]: 'done' as const } } })); // durable before the ack: the mail is gone once acked
+        const fixed = m.kind === 'status' && isFixedStatus(m.body); // #751: « fixed » — read by `stepRereads` (a new head consumes it; an unchanged one is a re-read of the same head)
+        ctx.update((x) => ({ ...x, loop: { ...x.loop, signalled: { ...x.loop.signalled, [ticket]: true as const }, ...(fixed ? { fixed: { ...x.loop.fixed, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', note: loopClip(m.body.replace(/^(?:[^\s:]+:\s*)?fixed\s*[—-]?\s*/i, ''), 200) } } } : {}), handled: { ...x.loop.handled, [m.seq]: 'done' as const } } })); // durable before the ack: the mail is gone once acked
       } else markDone(m.seq);
     });
     if (!ok) failed.push(m.seq);
@@ -818,7 +823,7 @@ export async function stepEnd(ctx: LoopCtx): Promise<void> {
 
 const LOOP_STEP_FNS: Record<LoopStep, (ctx: LoopCtx) => Promise<void>> = {
   reconcile: stepReconcile, plan: stepPlan, start: stepStart, mail: stepMail, nominations: async (c) => { await stepNominations(c); await stepNominateOrders(c); await stepEmptyHeads(c); }, open: stepOpen, review: stepReview,
-  approvals: stepApprovals, connect: stepConnect, ci: stepCi, corrections: stepCorrections, deliver: stepDeliver, end: stepEnd,
+  approvals: stepApprovals, connect: stepConnect, ci: stepCi, corrections: stepCorrections, deliver: stepDeliver, end: async (c) => { await stepWatch(c, { turnOf: (st, id) => turnOf(st, id, (ws) => c.deps.fleet.live(ws)) }); await stepEnd(c); }, // #751: the no-state-change clock of every ticket runs before the run can end
 };
 
 /** #717 — a pass that starts after journal writes failed says so IN the journal (once the file can be written again): `lost` events are missing between the last line before the gap and this one. */
@@ -902,6 +907,7 @@ function stuckWhy(s: LoopState, id: string): string {
   if (!t.head) return 'has no candidate (no head recorded)';
   if (!t.pr) return 'is not nominated (no PR)';
   const lastRev = (t.reviews ?? [])[(t.reviews ?? []).length - 1];
+  if (lastRev?.verdict === 'changes-requested' && rereadOpen(t, t.head)) return `has changes requested by its reviewer (open: ${countsThrough(t, lastRev.n).open.join(', ') || 'none recorded'}); its implementer reports them fixed with no new head — the same head is read again`;
   if (lastRev?.verdict === 'changes-requested' && (loopSameSha(lastRev.head, t.head) || (!!lastRev.tree && lastRev.tree === t.tree))) return `has changes requested by its reviewer (open: ${countsThrough(t, lastRev.n).open.join(', ') || 'none recorded'}) and no fix yet`;
   if (!reviewOn(t, t.head, t.tree)) return 'has no recorded review on its head';
   const open = t.dependsOn.filter((u) => !ticketMerged(s, u));
@@ -938,7 +944,7 @@ export function turnOf(s: LoopState, id: string, live: (ws: string) => boolean):
   const rv = t.review?.reviewer?.id;
   const last = reviewOn(t, t.head, t.tree);
   if (!last) return rv ? `the reviewer ${rv}` : 'the loop (spawns the reviewer)';
-  if (last.verdict === 'changes-requested') return `the implementer ${t.implementer} (corrections)`;
+  if (last.verdict === 'changes-requested') return rereadOpen(t, t.head) && rv ? `the reviewer ${rv} (re-reads the unchanged head — new verdict owed)` : `the implementer ${t.implementer} (corrections)`;
   if (openPointBlocked(s, id)) return 'the implementer / reviewer named by the open point';
   if (t.dependsOn.some((u) => !ticketMerged(s, u))) return 'the upstream ticket';
   const ord = orderOwed(s, id);

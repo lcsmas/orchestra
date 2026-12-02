@@ -177,6 +177,9 @@
   "scripts/fanout-empty-carrier-mutants.mjs": {
    "check": "own"
   },
+  "scripts/fanout-reread-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/migrate-transcripts-mutants.mjs": {
    "lists": [
     "MUTANTS"

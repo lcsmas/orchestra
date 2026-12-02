@@ -257,7 +257,8 @@ export interface CiRecord {
 }
 
 /** #588 (I3) — one brief sent to the ticket's reviewer: `kind` = first spawn / delta to the SAME live reviewer / a new reviewer after the old one died. `hash` = sha256 of `text`. */
-export interface ReviewBrief { n: number; kind: 'spawn' | 'wake' | 'replace'; head: string; base: string | null; hash: string; text: string; reviewer: string | null; at: string }
+/** #751 — `reread` = the SAME reviewer told to read an UNCHANGED head again (the implementer fixed something that is not in the code: the PR body, its title…). */
+export interface ReviewBrief { n: number; kind: 'spawn' | 'wake' | 'replace' | 'reread'; head: string; base: string | null; hash: string; text: string; reviewer: string | null; at: string }
 export interface ReviewRecord {
   /** The recorded reviewer (`id` null = the spawn is in flight, or failed — `error`). null = none yet. */
   reviewer: { id: string | null; name: string; at: string; error?: string } | null;
@@ -1032,7 +1033,7 @@ function reviewOf(v: unknown, where: string): ReviewRecord {
     if (!isObj(b)) throw new FanoutStateError(`${where}: review.briefs[${i}] must be an object`);
     refuseUnknown(b, new Set(['n', 'kind', 'head', 'base', 'hash', 'text', 'reviewer', 'at']), `${where} review.briefs[${i}]`);
     if (b.n !== i + 1) throw new FanoutStateError(`${where}: review.briefs[${i}].n must be ${i + 1}`);
-    const kind = enumOf(b.kind, ['spawn', 'wake', 'replace'] as const, `review.briefs[${i}].kind`);
+    const kind = enumOf(b.kind, ['spawn', 'wake', 'replace', 'reread'] as const, `review.briefs[${i}].kind`);
     const head = sha(b.head, 'review.briefs.head');
     if (!head) throw new FanoutStateError(`${where}: review.briefs[${i}].head missing`);
     if (typeof b.hash !== 'string' || !/^[0-9a-f]{64}$/.test(b.hash)) throw new FanoutStateError(`${where}: review.briefs[${i}].hash must be a sha256 hex`);
