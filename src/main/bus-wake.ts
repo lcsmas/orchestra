@@ -53,6 +53,7 @@ import {
   buildWakeOrder,
   isWakeOrder,
   type ReaderPendingState,
+  type WakeSummary,
   type WakeLedgerEntry,
   type SkipReason,
 } from '../shared/bus-wake.ts';
@@ -420,6 +421,14 @@ export function readPendingReaders(
     )
   `);
 
+  // #774 rule 3 — what waits, in numbers: per pending run, the messages above the cursor (not acked), those above what an outstanding lot already showed (new), the oldest one.
+  const waitingCount = (own: boolean) => db.prepare(
+    `SELECT COUNT(*) AS n, MIN(created_at) AS oldest, COALESCE(SUM(CASE WHEN sequence > ? THEN 1 ELSE 0 END), 0) AS fresh
+       FROM messages WHERE run_id = ? AND sequence > ? AND ${own ? ownRunRecipientSql() : relatedRunRecipientSql()} AND (? IS NULL OR sender = ?)`,
+  );
+  const waitingOwn = waitingCount(true);
+  const waitingRelated = waitingCount(false);
+  const shownThrough = db.prepare('SELECT COALESCE(MAX(to_seq), 0) AS t FROM deliveries WHERE run_id = ? AND reader = ? AND acked_at IS NULL');
   const out: ReaderPendingState[] = [];
   const closedRuns = closedRunIds(db); // #437
   for (const { reader, runId, onlySender } of readers) {
@@ -470,6 +479,17 @@ export function readPendingReaders(
             run_id: string;
           }[]).map((r) => r.run_id)
         : [];
+    const wakeSummary: WakeSummary = { newCount: 0, unackedCount: 0, oldestAt: null };
+    for (const r of pendingRunIds) {
+      const cur = Number(((cursorOf.get(r, reader) as { c: number } | undefined)?.c) ?? 0);
+      const shown = Math.max(cur, Number((shownThrough.get(r, reader) as { t: number }).t));
+      const row = (r === runId
+        ? waitingOwn.get(shown, r, cur, reader, reader, only, only)
+        : waitingRelated.get(shown, r, cur, reader, only, only)) as { n: number; oldest: number | null; fresh: number };
+      wakeSummary.unackedCount += Number(row.n);
+      wakeSummary.newCount += Number(row.fresh);
+      if (row.oldest !== null && (wakeSummary.oldestAt === null || Number(row.oldest) < wakeSummary.oldestAt)) wakeSummary.oldestAt = Number(row.oldest);
+    }
     // Per-run cursors for the #150 re-arm (review-150 F1): the reader's cursor in
     // EVERY RELATED run — not just the currently-pending ones. `messages.sequence`
     // is global but cursors are PER-RUN, so the re-arm must read the cursor of the
@@ -509,6 +529,7 @@ export function readPendingReaders(
       // re-fire must NOT re-fire. A co-pending un-acked lot keeps `hi > 0`, so it
       // keeps the #183 backstop even behind an already-obeyed newer ask.
       unackedThroughSeq: hi,
+      wakeSummary,
       gatePending: gates.length > 0,
       gateThroughSeq,
       gateRunIds: gates.length > 0 ? gateRunIds : undefined,
@@ -906,7 +927,7 @@ export async function sweepBusWake(): Promise<void> {
       ];
       const orderRuns =
         namedRuns.length > 0 ? namedRuns : [entry?.runId ?? p.reader];
-      const order = buildWakeOrder(orderRuns);
+      const order = buildWakeOrder(orderRuns, p.wakeSummary && p.wakeSummary.unackedCount > 0 ? p.wakeSummary : null); // #774 rule 3
       let delivered = false;
       try {
         delivered = await deliverWake(action.reader, order);

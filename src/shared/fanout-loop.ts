@@ -15,7 +15,7 @@ import { isFixedStatus, stepRereads, stepWatch } from './fanout-loop-reread.ts';
 import { stepContainers } from './fanout-loop-containers.ts';
 import { gateCiClaims } from './fanout-loop-ci-claims.ts';
 import { stepEmptyHeads } from './fanout-loop-empty.ts';
-import { busWakePending, noteDeliveryWait, wrapFleet } from './fanout-loop-deliver.ts';
+import { busWakePending, noteDeliveryWait, orderUnread, wrapFleet } from './fanout-loop-deliver.ts';
 import { idleEvent, idleNote, idleNow, lastAnswerOf, outcomeEvent, owedAgent, renderReorder, startedAfter, wakeOutcome, withPreface } from './fanout-loop-idle.ts';
 import type { ContractPlanRequest } from './fanout-contract-point.ts';
 import { renderNominateOrder } from './fanout-nominate.ts';
@@ -47,6 +47,8 @@ export interface LoopOptions {
   minorPolicy: 'legacy' | 'refuse' | 'spec' | 'demonstrated';
   /** #749 — `--criteria-tests`: the run starts with the `criteriaTests` switch ON (a test per acceptance criterion, run by the reviewer). Absent / false = the run's switches are exactly what they were. Read only when the loop creates the run's state. */
   criteriaTests?: boolean;
+  /** #774 rule 5 — `--prompt-orders` (default OFF): the live fleet tries the host's prompt path (#747's op `order`) before the bus. OFF = every order is a bus message the member acks, and the loop reads the receipt. */
+  promptOrders?: boolean;
   pollMs: number;
   /** No progress for this long ⇒ every unfinished ticket is parked (cause `situation`) and the run ends: the loop never waits for a person (decision 11). */
   stallMs: number;
@@ -683,6 +685,7 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
   const waited = loopMs(now) - loopMs(o.at);
   const idle = idleNow(ctx, ws);
   const outcome = wakeOutcome({ idle, started: startedAfter(ctx, ws, o.sentAt ?? o.at) }); // #731: what the last order PRODUCED, not how long the session has been idle
+  if (orderUnread(ctx, ws, o.sentAt ?? o.at)) { noteDeliveryWait(ctx, ws, what); ctx.busy = true; return; } // #774 rule 4: the member has not acked the lot holding the order: no turn it took counts, nothing is replaced — the host re-wakes it
   if (outcome !== 'pending' && o.outcomeSeen !== outcome) {
     ctx.event(outcomeEvent({ role: 'implementer', ticket: id, ws, outcome, after: o.n >= 2 ? 're-order' : 'order', what }));
     ctx.update((x) => ({ ...x, loop: { ...x.loop, orders: { ...x.loop.orders, [id]: { ...x.loop.orders[id], outcomeSeen: outcome } } } }));

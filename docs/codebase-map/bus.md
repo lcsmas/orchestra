@@ -72,9 +72,24 @@ CREATE UNIQUE INDEX idx_deliveries_outstanding
 ```
 
 At most **one outstanding lot per (run, reader)**. `check()` (`:312`) replays an
-outstanding lot from its **frozen** `from_seq`/`to_seq`, so a redelivered lot is
-byte-identical and does *not* fold in messages that arrived meanwhile — that is
-what makes redelivery safe (spike arm 2).
+outstanding lot's `from_seq`..`to_seq` byte-identical (spike arm 2) **and, since #774,
+shows every message that arrived after it in the same view**, extending the lot's
+`to_seq` to the last one shown (`BusLot.freshAbove` = what it had shown before: a
+message above it is `new`, at or below it `replay` — `check` prints `new` per message
++ `newCount`, the markdown names `NEW`). So a replayed lot alone is never the whole
+answer, and `ack <lot>` closes **exactly what `check` showed**: a message that arrives
+after the `check` is above `to_seq` and stays pending (v410 OFF-2: two CONNECT orders
+hid behind an unacked lot the agent read as « nothing new »). `--ack-previous` reads
+the outstanding lot straight from `deliveries` (never through `check`, which would
+extend it). Tests `bus.test.ts` (rules 1+2), `bus-verbs.test.ts`.
+
+**The wake names what waits (#774 rule 3).** `readPendingReaders` computes `wakeSummary`
+per reader (messages above the cursor = *not acked*, above what an outstanding lot
+showed = *new*, oldest `created_at`); `buildWakeOrder(runs, summary)` puts
+`N new message(s), M not acked, oldest at <ISO>` between the header and the
+`orchestra check --run` lines (`isWakeOrder` / `wakeOrderRuns` / coalescing accept it;
+a wake without it is unchanged). Tests `bus-wake-summary.test.ts`. `ackedThrough(db,
+reader, seq)` = the receipt of one message (the cursor in its run reached it).
 
 `check()` writes **no cursor**. Advancing at take time is the naive design the
 spike's must-FAIL control used, and it permanently loses a SIGKILLed reader's
@@ -394,8 +409,8 @@ All five take `--run` (`$ORCHESTRA_RUN_ID`, else `default`) and `--as`
 `--ack-previous`. Nothing acks on a reader's behalf: that is the ADR's rule and
 it is what makes redelivery safe, because a consumer SIGKILLed between `check`
 and `ack` gets the **byte-identical** lot back (same `deliveries.id`, same
-`from_seq`/`to_seq`, so the same rows — new arrivals are deliberately not folded
-in).
+`from_seq`/`to_seq`, so the same rows — since #774 the new arrivals ride along as
+`new` in the same view, the replayed rows are unchanged).
 
 The subtle branch is `--ack-previous` **with no outstanding lot**
 (`bus-verbs.ts:262`): `check` has just taken a *fresh* lot, and acking it would

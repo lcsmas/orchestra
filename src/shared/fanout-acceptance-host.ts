@@ -48,6 +48,8 @@ export interface AcceptanceHostDeps {
   workingBy?: (id: string) => Promise<'process' | 'container' | null> | 'process' | 'container' | null;
   /** #747 cases 1 + 4 — start a turn of this member's session with `text` AT ONCE: no lot, no ack, no wake throttle (the bus's wake is once per 5 min and its message sits behind an unacked lot). `held` = accepted, behind the Admission hold, delivered on release. Absent = op `order` is not wired (the loop falls back to the bus). */
   deliverOrder?: (id: string, text: string) => Promise<'sent' | 'held' | 'failed'>;
+  /** #774 rule 4 — has `id` ACKED the lot holding bus message `seq` (its cursor in that message's run reached it)? null = unknown. Absent = the `live` op reports no `acked` and the loop keeps the pre-#774 time window. */
+  ackedSeq?: (id: string, seq: number) => boolean | null;
   /** #753 rule 2 — how many attributed containers (the relay's `orchestra.ws` label) this workspace holds; null = unknown. Absent = the `live` op reports no `containers`. */
   containersOf?: (id: string) => number | null;
   /** #731 — the text of the workspace's last answer (read from its transcript), null = none / unreadable. Absent = op `last-answer` answers null. */
@@ -79,7 +81,7 @@ export type AcceptanceHostResult =
   | { ok: true; op: 'children'; children: string[] }
   | Extract<ReviewHostResult, { ok: true }> // #588: `fanout review`
   | { ok: true; op: 'start'; result: StartResult }
-  | { ok: true; op: 'live'; live: string[]; idle?: Record<string, number>; turns?: Record<string, number>; working?: Record<string, string>; via?: Record<string, string> } // #614: which of the asked workspaces are alive (exist, not archived); idle-rule / #731 / #747: their idle ms, last turn start, and why the host counts one as working
+  | { ok: true; op: 'live'; live: string[]; idle?: Record<string, number>; turns?: Record<string, number>; working?: Record<string, string>; via?: Record<string, string>; containers?: Record<string, number>; acked?: Record<string, boolean> } // #774: `acked` = per asked `seqs` entry, did the member ack the lot holding that order; #614: which of the asked workspaces are alive (exist, not archived); idle-rule / #731 / #747: their idle ms, last turn start, and why the host counts one as working
   | { ok: true; op: 'transcripts'; dirs: Record<string, string | null> } // #614: where each asked workspace's transcripts are
   | { ok: true; op: 'last-answer'; answers: Record<string, string | null> } // #731: what each asked workspace last said (the loop's one explicit re-order quotes it)
   | { ok: true; op: 'order'; delivered: Record<string, string> } // #747: per asked workspace — `sent` | `held` | `failed` | `dead` (not live) | `refused` (not a member of the run)
@@ -147,7 +149,9 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
         if (deps.workingBy && idle) for (const id of alive) { if (idle[id] === undefined) continue; try { const w = await deps.workingBy(id); if (w) working[id] = w; } catch { /* unknown is never "working" */ } }
         const containers = deps.containersOf ? Object.fromEntries(alive.flatMap((id) => { const n = deps.containersOf!(id); return n === null || !Number.isFinite(n) ? [] : [[id, n]]; })) : null; // #753 rule 2
         const via = deps.idleVia && idle ? Object.fromEntries(alive.flatMap((id) => (idle[id] !== undefined && deps.idleVia!(id) === 'ended-running' ? [[id, 'ended-running']] : []))) : null; // #756 rule 3
-        return { ok: true, op: 'live', live: alive, ...(idle ? { idle } : {}), ...(via && Object.keys(via).length ? { via } : {}), ...(turns ? { turns } : {}), ...(deps.workingBy ? { working } : {}), ...(containers ? { containers } : {}) };
+        const seqs = typeof input.seqs === 'object' && input.seqs !== null && !Array.isArray(input.seqs) ? (input.seqs as Record<string, unknown>) : {};
+        const acked = deps.ackedSeq ? Object.fromEntries(alive.flatMap((id) => { const q = seqs[id]; if (typeof q !== 'number' || !Number.isInteger(q) || q <= 0) return []; try { const a = deps.ackedSeq!(id, q); return a === null ? [] : [[id, a]]; } catch { return []; } })) : null; // #774 rule 4: the receipt, read from the bus
+        return { ok: true, op: 'live', live: alive, ...(acked && Object.keys(acked).length ? { acked } : {}), ...(idle ? { idle } : {}), ...(via && Object.keys(via).length ? { via } : {}), ...(turns ? { turns } : {}), ...(deps.workingBy ? { working } : {}), ...(containers ? { containers } : {}) };
       }
       if (input.op === 'order') { // #747: the loop's order, in the member's PROMPT. Only a LIVE member of this run's state; the text is the loop's own rendered order (never read from a file or the mail).
         if (!deps.deliverOrder) return { ok: false, error: 'this host does not deliver orders in a prompt (order is not wired)' };

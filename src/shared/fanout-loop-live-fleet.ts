@@ -27,6 +27,8 @@ export interface LiveFleetDeps {
   lotLimit?: number;
   /** Pauses between retries of a transient CLI failure (default: real timers). */
   sleep?: (ms: number) => Promise<void>;
+  /** #774 rule 5 — `fanout run --prompt-orders` (default OFF): try the host's prompt path (#747's op `order`) before the bus. OFF = every loop order is a bus message the member acks (`check` / `ack`), the one mechanism that proves the read. */
+  promptOrders?: boolean;
 }
 
 export type LiveFleet = FleetPort & {
@@ -64,13 +66,17 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
   let containersOf: Map<string, number> | null = null; // #753 rule 2: the attributed containers the host counts per live workspace (null = the host does not say)
   let viaOf = new Map<string, 'ended-running'>(); // #756 rule 3: the members the host read idle through a stale `running` row
   let idleOf = new Map<string, number>(); // idle-rule: ms idle per live workspace the host reported (running / unknown = absent)
+  const lastSeq = new Map<string, number>(); // #774 rule 4: the bus sequence of the last order sent to each member — the host is asked whether its lot was acked
+  let ackedOf: Map<string, boolean> | null = null; // the host's answer for those (null = the host does not say)
+  let askedAt = new Map<string, number>(); // …and which sequence each answer is about
   let skip = 0; // seqs ≤ skip were acked PARTIALLY (the loop is past them, a later message of the same lot is not): they are not handed out again
   let held: { lot: number; last: number } | null = null; // the lot `mail()` handed out: acked by `ack(upToSeq)` once the loop has handled every message of it (a kill, or a failed message, before that replays it — at-least-once, never lost)
 
   const refresh = async (): Promise<void> => {
     const ids = workspacesOfRun(deps.readState());
     if (!ids.length) { liveSet = new Set(); idleOf = new Map(); viaOf = new Map(); workingOf = new Map(); startOf = null; containersOf = null; return; }
-    const r = await deps.host({ op: 'live', run: deps.run, from: deps.caller, key: deps.key, ids });
+    askedAt = new Map(lastSeq);
+    const r = await deps.host({ op: 'live', run: deps.run, from: deps.caller, key: deps.key, ids, ...(lastSeq.size ? { seqs: Object.fromEntries(lastSeq) } : {}) });
     if (!r.ok || !Array.isArray(r.live)) throw new FanoutStateError(`the host could not tell which workspaces are alive: ${String(r.error ?? 'no answer')}`);
     liveSet = new Set((r.live as unknown[]).filter((x): x is string => typeof x === 'string'));
     const idle = typeof r.idle === 'object' && r.idle !== null ? (r.idle as Record<string, unknown>) : {};
@@ -80,6 +86,7 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     const working = typeof r.working === 'object' && r.working !== null ? (r.working as Record<string, unknown>) : {};
     viaOf = new Map(Object.entries(typeof r.via === 'object' && r.via !== null ? (r.via as Record<string, unknown>) : {}).filter(([id, v]) => liveSet.has(id) && v === 'ended-running').map(([id]) => [id, 'ended-running' as const]));
     containersOf = typeof r.containers === 'object' && r.containers !== null ? new Map(Object.entries(r.containers as Record<string, unknown>).filter(([id, n]) => liveSet.has(id) && typeof n === 'number' && Number.isFinite(n)).map(([id, n]) => [id, n as number])) : null;
+    ackedOf = typeof r.acked === 'object' && r.acked !== null ? new Map(Object.entries(r.acked as Record<string, unknown>).filter(([id, a]) => liveSet.has(id) && typeof a === 'boolean').map(([id, a]) => [id, a as boolean])) : null;
     workingOf = new Map(Object.entries(working).filter(([id, w]) => liveSet.has(id) && (w === 'process' || w === 'container')).map(([id, w]) => [id, w as 'process' | 'container']));
   };
   /** A transient failure of a shipped verb (exit 1: the host busy, the bus locked) is retried twice; a refusal (exit 2, `[name]`) never is. */
@@ -89,9 +96,11 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     for (const wait of [1_000, 3_000]) { if (r.code === 0 || r.code === 2) break; await sleep(wait); r = await deps.cli(args); }
     return r;
   };
-  const say = async (to: string, text: string): Promise<void> => {
+  const say = async (to: string, text: string): Promise<number | undefined> => {
     const r = await deps.cli(['send', '--type', 'status', '--to', to, '--', text]);
     if (r.code !== 0) throw verbError('send', r);
+    const seq = Number(r.stdout.trim().split('\n')[0]); // `send` prints the message's sequence first
+    return Number.isInteger(seq) && seq > 0 ? seq : undefined;
   };
 
   const fleet: LiveFleet = {
@@ -116,17 +125,24 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     containersOf: (ws) => (liveSet.has(ws) && containersOf ? containersOf.get(ws) ?? 0 : null), // #753: a host that reports containers and has none for `ws` = it holds none; a host that does not report = unknown
     /** #747 cases 1 + 4: the order goes IN THE MEMBER'S PROMPT through the host (no lot to read behind, no 5-min wake throttle); only when the host does not take it (not wired, refused, failed) does it go by the bus, as before, and the loop is told which path it took */
     async wake(ws, text): Promise<Delivery> {
-      let why: string;
+      let why: string | undefined;
+      if (deps.promptOrders !== true) { // #774 rule 5: the bus only — the member checks and acks it, and the loop reads the receipt
+        const seq = await say(ws, text);
+        if (seq !== undefined) lastSeq.set(ws, seq);
+        return { path: 'bus', ok: true, ...(seq !== undefined ? { seq } : {}) };
+      }
       try {
         const r = await deps.host({ op: 'order', run: deps.run, from: deps.caller, key: deps.key, ids: [ws], text });
         const d = r.ok && typeof r.delivered === 'object' && r.delivered !== null ? (r.delivered as Record<string, unknown>)[ws] : null;
         if (d === 'sent' || d === 'held') return { path: 'prompt', ok: true, ...(d === 'held' ? { held: true } : {}) };
         why = typeof d === 'string' ? `host: ${d}` : `host: ${String(r.error ?? 'no answer')}`.slice(0, 120);
       } catch (e) { why = `host: ${e instanceof Error ? e.message : String(e)}`.slice(0, 120); }
-      await say(ws, text);
-      return { path: 'bus', ok: true, why };
+      const seq = await say(ws, text);
+      if (seq !== undefined) lastSeq.set(ws, seq);
+      return { path: 'bus', ok: true, why, ...(seq !== undefined ? { seq } : {}) };
     },
-    send: (to, text, _kind) => say(to, text), // the bus has no `answer` kind: the fixed answer is an ordinary status the agent reads on its next turn
+    acked: (ws, seq) => (!liveSet.has(ws) || !ackedOf ? null : askedAt.get(ws) !== seq ? false : ackedOf.get(ws) ?? false), // #774 rule 4: an order newer than the host's last answer is not acked yet; the next refresh says
+    send: async (to, text, _kind) => { await say(to, text); }, // the bus has no `answer` kind: the fixed answer is an ordinary status the agent reads on its next turn
     async mail() { // never acks (FleetPort.ack does): until it is acked, the same lot comes back — `check` replays an outstanding lot
       await refresh();
       const r = await retried(['check', '--limit', String(deps.lotLimit ?? 200)]); // a plain check NEVER acks (#115)

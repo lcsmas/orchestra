@@ -7,7 +7,7 @@ export interface LoopMail { seq: number; kind: string; sender: string; ticket: s
 
 /** #747 — how an order reached its member: `prompt` = the host started a turn of the member with the order text itself (no lot, no ack, no wake throttle); `bus` = a bus message (the host wakes the member with "lot pending", once per 5 min, and the order is only
  *  read when the member checks and acks the lot before it). `ok: false` = not delivered (`why` says); `held` = the host accepted it and holds it behind Admission (low memory), delivered on release. */
-export interface Delivery { path: 'prompt' | 'bus'; ok: boolean; why?: string; held?: boolean }
+export interface Delivery { path: 'prompt' | 'bus'; ok: boolean; why?: string; held?: boolean; /** #774 rule 4 — the bus sequence of the order message (path `bus`): what `FleetPort.acked` is asked about */ seq?: number }
 
 export interface FleetPort {
   /** The shipped `startRun` WITH `loop: true` (the briefs carry the loop section whether or not the plan came from #604): one implementer per ticket that has none live. A start held by Admission comes back in `waiting` — a wait, never a fault. */
@@ -25,6 +25,8 @@ export interface FleetPort {
   idleVia?(ws: string): 'ended-running' | null;
   /** #753 rule 2 — how many attributed containers (the Docker relay's `orchestra.ws` label) the host counts for `ws` right now; null / absent = unknown (never read as « holds none »: the rule is not in force for a port that cannot count). */
   containersOf?(ws: string): number | null;
+  /** #774 rule 4 — the RECEIPT of an order sent by the bus: did `ws` ack the lot that holds message `seq`? false = not yet (the order is still unread, whatever turns ran), true = read, null / absent = the port cannot tell (the pre-#774 time window applies). */
+  acked?(ws: string, seq: number): boolean | null;
   /** Start a turn of an agent with `text` (the loop's ask to connect to an upstream). #747: a port that can says HOW it got there (`Delivery`); void = unsaid (read as delivered, no grace). */
   wake(ws: string, text: string): Promise<Delivery | void>;
   /** Mail to an agent (`answer` = the fixed answer to a question). */

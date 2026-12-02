@@ -4,7 +4,7 @@
 import type { LoopCtx } from './fanout-loop.ts';
 import { head12, type EventInput } from './fanout-loop-events.ts';
 import { withLoop } from './fanout-loop-side.ts';
-import { busWakePending, noteDeliveryWait, workingOf } from './fanout-loop-deliver.ts';
+import { busWakePending, noteDeliveryWait, orderUnread, workingOf } from './fanout-loop-deliver.ts';
 
 export type IdleAction = 'none' | 'wake' | 'replace' | 'reorder' | 'escalate';
 /** #731 — what the last message to an agent PRODUCED, read from the host's session state (a turn started after the send time? is it running or idle now?).
@@ -91,6 +91,7 @@ export async function owedAgent(ctx: LoopCtx, o: { key: string; ws: string; tick
   const outcome = since ? wakeOutcome({ idle, started }) : 'pending';
   const after = e?.reorderedAt ? 're-order' : 'wake';
   const ids = { ...(o.upstream ? { upstream: o.upstream } : {}), ...(o.head ? { head: head12(o.head) } : {}) };
+  if (orderUnread(ctx, o.ws, since)) { noteDeliveryWait(ctx, o.ws, o.what); ctx.busy = true; return 'active'; } // #774 rule 4: the member has not ACKED the lot holding the order — nothing it did since counts (no outcome, no wake, no re-order, no replacement): the host re-wakes it
   if (outcome !== 'pending' && e?.outcomeSeen !== outcome) { // the wake's outcome, journaled once (a `running` turn that later ends is a second outcome)
     ctx.event(outcomeEvent({ role: o.role, ticket: o.ticket, ws: o.ws, outcome, after, what: o.what }));
     ctx.update((x) => withLoop(x, { ...x.loop, idle: { ...x.loop.idle, [o.key]: { ...x.loop.idle[o.key], outcomeSeen: outcome } } }));

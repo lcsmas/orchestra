@@ -176,6 +176,9 @@
   "scripts/fanout-contract-intent-mutants.mjs": {
    "check": "own"
   },
+  "scripts/fanout-bus-orders-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/fanout-delivery-mutants.mjs": {
    "check": "own"
   },

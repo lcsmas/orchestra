@@ -134,6 +134,7 @@
     "test:subagent-model-mutants": "node scripts/subagent-model-mutants.mjs",
     "test:fanout-contract-intent-mutants": "node scripts/fanout-contract-intent-mutants.mjs",
     "test:fanout-delivery-mutants": "node scripts/fanout-delivery-mutants.mjs",
+    "test:fanout-bus-orders-mutants": "node scripts/fanout-bus-orders-mutants.mjs",
     "test:fanout-empty-carrier-mutants": "node scripts/fanout-empty-carrier-mutants.mjs",
     "test:fanout-reread-mutants": "node scripts/fanout-reread-mutants.mjs",
     "test:fanout-criteria-tests-mutants": "node scripts/fanout-criteria-tests-mutants.mjs",

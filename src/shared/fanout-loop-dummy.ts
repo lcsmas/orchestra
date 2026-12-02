@@ -70,7 +70,7 @@ export interface Scenario {
   prePlanned?: boolean;
   faults?: { stealMail?: boolean; /** tickets whose agent never records `--follows` before it nominates */ noFollows?: string[]; /** ticket → ms after its CI starts before the `build`/`test` checks register (only `lint` exists before) */ noChecks?: string[]; lateCheck?: Record<string, number>; /** tickets whose green checks report 0 steps */ zeroStepCi?: string[]; /** #628: tickets whose merge the forge refuses with `merge-conflict` while their branch lacks the target's tip (until their `sync` step merges it in) */ conflictOnStale?: string[]; /** #689: tickets whose PR READS `mergeable: CONFLICTING` while their branch lacks the target's tip — and, as on GitHub, no Actions run starts on it (only an external check shows) */ conflictVisible?: string[]; /** #715: someone closes a ticket's PR (without merging) `afterMs` into the run (retried every 30 s until the PR exists and is open) */ closePr?: Array<{ ticket: string; afterMs: number }>; /** #715: tickets whose PR the forge refuses to reopen */ reopenRefused?: string[]; /** #625: the plan is NOT handed to the loop — the planner port (the plan agent) writes it */ viaPlanner?: boolean; /** the HOST's hard pause of the run (a 429 on the pool, a human): from `afterMs` every agent is frozen (steps and reviews wait, a message to it is parked) until `afterMs + forMs` (the auto-resume); `forMs` null = never lifted */ pause?: Array<{ afterMs: number; forMs: number | null; by?: string; /** #756: the host's trap INTERRUPTS the turn of every member that is mid-step (its pending work dies) */ interrupts?: boolean; /** #756 rule 1: what the Reprise does for the interrupted members — `turn` (default; the fix) starts ONE resume turn each, `gate` only opens the gate (the pre-#756 host: they stay idle, no turn) */ reprise?: 'turn' | 'gate' }> };
   /** #747 — how the loop's orders reach a member. `prompt` (default, the fix) = a turn starts at once with the order text; `bus` = mail behind the host's wake: the member reads it `lagMs` after it was sent (the host wakes once per 5 min: `already-woken`), and while a stale unacked lot hides it (`lotHides[ticket]` = how many such reads of the FIRST implementer replay an old lot and act on nothing) */
-  orders?: { path?: 'prompt' | 'bus'; lagMs?: number; /** prompt path: Admission holds every order this long (the host takes it, delivers on release) */ heldMs?: number; lotHides?: Record<string, number> };
+  orders?: { path?: 'prompt' | 'bus'; lagMs?: number; /** prompt path: Admission holds every order this long (the host takes it, delivers on release) */ heldMs?: number; lotHides?: Record<string, number>; /** #774 — the host reports RECEIPTS: a bus order is acked when the member reads it, a hidden read leaves it unacked and the host re-wakes the member every `rewakeMs` (default 300 000, the host's REWAKE_BOUND_MS); absent / false = a port that cannot tell (the pre-#774 time window) */ receipt?: boolean; rewakeMs?: number };
   timing?: { codeMs?: number; nominateMs?: number; connectMs?: number; reviewMs?: number; ciMs?: number };
 }
 
@@ -114,7 +114,7 @@ export function parseScenario(raw: unknown): Scenario {
   }
   if (raw.orders !== undefined) {
     const o = raw.orders;
-    if (!dummyIsObj(o) || (o.path !== undefined && o.path !== 'prompt' && o.path !== 'bus') || (o.lagMs !== undefined && !(typeof o.lagMs === 'number' && o.lagMs >= 0)) || (o.heldMs !== undefined && !(typeof o.heldMs === 'number' && o.heldMs >= 0))) return bad('orders is {path?: prompt|bus, lagMs?, heldMs?, lotHides?}');
+    if (!dummyIsObj(o) || (o.path !== undefined && o.path !== 'prompt' && o.path !== 'bus') || (o.lagMs !== undefined && !(typeof o.lagMs === 'number' && o.lagMs >= 0)) || (o.heldMs !== undefined && !(typeof o.heldMs === 'number' && o.heldMs >= 0)) || (o.receipt !== undefined && typeof o.receipt !== 'boolean') || (o.rewakeMs !== undefined && !(typeof o.rewakeMs === 'number' && o.rewakeMs > 0))) return bad('orders is {path?: prompt|bus, lagMs?, heldMs?, lotHides?, receipt?, rewakeMs?}');
   }
   return raw as unknown as Scenario;
 }
@@ -396,6 +396,10 @@ export class DummyWorld {
   }
   /** #731 — the host's reading of a session: when a turn of `ws` last STARTED (a message it read, a step it ran) and what it last said. */
   private turnStarts = new Map<string, number>();
+  private busSeq = 0; /** #774: the bus sequence of each bus order, and the highest one each member acked */
+  private ackedSeqs = new Map<string, number>();
+  nextBusSeq(): number { return ++this.busSeq; }
+  ackedSeq(ws: string, seq: number): boolean { return (this.ackedSeqs.get(ws) ?? 0) >= seq; }
   private answers = new Map<string, string>();
   private startTurn(ws: string, said: string): void { this.turnStarts.set(ws, this.t); this.answers.set(ws, said); }
   turnStartMs(ws: string): number | null { return this.turnStarts.get(ws) ?? null; }
@@ -434,15 +438,21 @@ export class DummyWorld {
     this.after(turnMs, this.stepper(a));
   }
   /** #747: the host's wake of a BUS order — read `lagMs` after it was sent; a stale unacked lot may hide it (a turn that replays an old lot and acts on nothing). */
-  busOrder(ws: string, text: string): void {
+  busOrder(ws: string, text: string, seq?: number): void {
     const lag = this.sc.orders?.lagMs ?? 240_000;
-    this.after(lag, () => {
+    const attempt = (wait: number): void => this.after(wait, () => {
       const a = this.impls.get(ws);
       if (!a && !this.revs.has(ws)) return;
-      if (a && a.lotHides > 0) { a.lotHides--; this.startTurn(ws, 'Lot replay: nothing new for me.'); a.lastActive = this.t; this.ev('message-hidden', a.ticket, { ws, text: text.split('\n')[0] }); return; }
+      if (a && a.lotHides > 0) {
+        a.lotHides--; this.startTurn(ws, 'Lot replay: nothing new for me.'); a.lastActive = this.t; this.ev('message-hidden', a.ticket, { ws, text: text.split('\n')[0] });
+        if (seq !== undefined) attempt(this.sc.orders?.rewakeMs ?? 300_000); // #774: with receipts the order is still pending behind the unacked lot — the host re-wakes the member
+        return;
+      }
       this.ev('bus-read', (a ?? this.revs.get(ws))?.ticket, { ws, text: text.split('\n')[0] });
+      if (seq !== undefined) this.ackedSeqs.set(ws, Math.max(this.ackedSeqs.get(ws) ?? 0, seq)); // #774: the member read the lot holding the order and acked it
       this.wakeImpl(ws, text);
     });
+    attempt(lag);
   }
   /** The loop's ask to connect (a wake) reaches the agent. */
   wakeImpl(ws: string, text: string): void {
@@ -689,8 +699,13 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     workingBy: (ws) => w.workingBy(ws),
     idleVia: (ws) => w.idleVia(ws),
     ...(Object.values(i.scenario.agents ?? {}).some((a) => a.containers !== undefined) ? { containersOf: (ws: string) => w.impls.get(ws)?.containers ?? 0 } : {}), // #753: only a scenario that declares containers has a host that counts them (every other scenario is as it was)
+    ...(i.scenario.orders?.receipt ? { acked: (ws: string, seq: number) => w.ackedSeq(ws, seq) } : {}), // #774 rule 4: only a scenario whose host reports receipts
     async wake(ws, text): Promise<Delivery> { // #747: the order's PATH — in the member's prompt (a turn at once), or by the bus (read when the host wakes it)
-      if ((i.scenario.orders?.path ?? 'prompt') === 'bus') { w.busOrder(ws, text); return { path: 'bus', ok: true }; }
+      if ((i.scenario.orders?.path ?? 'prompt') === 'bus') {
+        const seq = i.scenario.orders?.receipt ? w.nextBusSeq() : undefined; // #774: only a world whose host reports receipts numbers its bus orders
+        w.busOrder(ws, text, seq);
+        return { path: 'bus', ok: true, ...(seq !== undefined ? { seq } : {}) };
+      }
       const held = i.scenario.orders?.heldMs;
       if (held) { w.after(held, () => w.wakeImpl(ws, text)); return { path: 'prompt', ok: true, held: true }; } // Admission holds it: the host took it, the turn starts on release
       w.wakeImpl(ws, text);

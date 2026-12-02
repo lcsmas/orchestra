@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hookBodyCap } from '../shared/hook-body-cap.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (f: string): string => fs.readFileSync(path.join(here, f), 'utf8');
@@ -57,7 +58,9 @@ test('the bound = env > the workspace role (#478), read at each turn end; the li
 
 test('the route body cap admits a full-size summary (the default 4096 B cap would 413 a normal one)', () => {
   const hooks = read('hooks-server.ts');
-  assert.match(hooks, /route === '\/handoff' \? 1_048_576 : 4096/);
+  assert.match(hooks, /const maxBytes = hookBodyCap\(route\);/); // #774: the cap table moved to shared/hook-body-cap.ts
+  assert.equal(hookBodyCap('/handoff'), 1_048_576, '/handoff keeps its 1 MiB');
+  assert.equal(hookBodyCap('/activity'), 4096, 'a small route stays small');
 });
 
 test('a held opening is kept while OWED, not while asleep: stillOwed reads the owed set, not admission\'s default', () => {

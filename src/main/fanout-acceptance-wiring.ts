@@ -1,7 +1,7 @@
 // #515 — production wiring of the `/fanoutAcceptance` route: the app's agent-spawn route and the bus behind the pure host half (shared/fanout-acceptance-host.ts).
 // Not importable under plain node --test (store / platform seam); fanout-acceptance-wiring.test.ts pins it by source, the rig drives the shared half.
 import { dispatchFanoutAcceptance, type AcceptanceHostDeps, type AcceptanceHostResult } from '../shared/fanout-acceptance-host.ts';
-import { send, getBus } from './bus.ts';
+import { ackedThrough, send, getBus } from './bus.ts';
 import { orchestraHome } from './platform/index.ts';
 import { store } from './store';
 import { detectRemoteUrl, refResolves } from './git';
@@ -74,6 +74,7 @@ const productionDeps: AcceptanceHostDeps = {
   workingBy: workingByNow,
   containersOf: (id) => getContainerAccounting().countByWorkspace.get(id) ?? 0, // #753 rule 2: the monitor's cached accounting of the relay-labelled containers
   deliverOrder: deliverOrderNow,
+  ackedSeq: (id, seq) => { const db = getBus(); return db ? ackedThrough(db, id, seq) : null; }, // #774 rule 4: the member's receipt, read from the bus cursor
   lastAnswerOf: (id) => { // #731: the tail of the session's transcript (the last 256 KiB), its last assistant text — quoted in the one explicit re-order
     const w = store.getWorkspace(id);
     const dir = w ? transcriptDirOfWorkspace(w) : null;

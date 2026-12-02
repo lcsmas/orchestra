@@ -1,3 +1,4 @@
+import { hookBodyCap } from '../shared/hook-body-cap.ts';
 import http from 'node:http';
 import path from 'node:path';
 import os from 'node:os';
@@ -189,7 +190,7 @@ export async function startHooksServer(): Promise<void> {
     // caller saw an empty reply and had to guess that the payload was the
     // culprit — so /spawn gets a generous ceiling while other routes stay
     // locked down, and an over-cap request now answers with a clear 413.
-    const maxBytes = route === '/spawn' || route === '/message' || route === '/handoff' ? 1_048_576 : 4096;
+    const maxBytes = hookBodyCap(route); // #774: /fanoutAcceptance carries the loop's orders (≤ 20 000 chars), not a 4 KB JSON
     let body = '';
     let tooLarge = false;
     req.setEncoding('utf8');
