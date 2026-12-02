@@ -37,6 +37,8 @@ export class FakeForge {
   readonly conflictsAtMerge = new Set<number>();
   /** #689 — pull request → how many `mergeable` reads still answer UNKNOWN (GitHub computes it lazily). */
   readonly unknownReads = new Map<number, number>();
+  /** #775 — heads whose webhook was lost: GitHub dispatched NO run for them, until the PR is closed and reopened (`reopened`). */
+  readonly lost = new Set<string>();
   /** The name of a job that is SKIPPED (an `if:` that evaluated false) on every run. */
   skipped: string | null = null;
   /** The steps `gh run view --json jobs` reports for a job (default: setup + ONE user step that succeeded + complete). */
@@ -64,7 +66,7 @@ export class FakeForge {
   private runOf(pr: Pr): Run | undefined {
     const head = this.heads.get(pr.branch);
     const have = [...this.runs].reverse().find((r) => r.n === pr.n && r.head === head);
-    if (have || !head) return have;
+    if (have || !head || this.lost.has(head)) return have;
     const r: Run = { id: this.ids++, n: pr.n, head, startedAt: this.clock, doneAt: this.clock + this.ciMs, result: this.nextResult(pr.branch), attempt: 1, jobs: Object.fromEntries(CHECKS.map((c) => [c, String(this.ids++)])) };
     this.runs.push(r);
     return r;
@@ -135,6 +137,8 @@ export class FakeForge {
       if (!pr || pr.state !== 'CLOSED') return this.no('pull request is not closed');
       if (!this.heads.get(pr.branch)) return this.no('Could not open the pull request: the head branch was deleted');
       pr.state = 'OPEN';
+      this.lost.delete(this.heads.get(pr.branch)!); // the `reopened` event dispatches the workflows of the head
+      this.runOf(pr);
       return this.ok('');
     }
     if (a === 'pr' && b === 'merge') {
@@ -156,6 +160,10 @@ export class FakeForge {
       if (cmp && this.opts.contains) return this.ok(JSON.stringify({ status: cmp[1] === cmp[2] ? 'identical' : this.opts.contains(cmp[1], cmp[2]) ? 'ahead' : 'diverged' }));
       const m = /\/commits\/([0-9a-f]{7,40})$/.exec(args[1] ?? '');
       return m ? this.ok(JSON.stringify({ commit: { tree: { sha: this.treeOf(m[1]) } } })) : this.no(`fake gh: unsupported api call ${args[1]}`);
+    }
+    if (a === 'run' && b === 'list') { // #775: `--commit <sha>` = the runs whose head is that sha
+      const commit = this.flag(args, '--commit');
+      return this.ok(JSON.stringify(this.runs.filter((r) => !commit || r.head === commit).map((r) => ({ databaseId: r.id }))));
     }
     if (a === 'run' && b === 'view') {
       const run = this.runs.find((r) => String(r.id) === args[2]);

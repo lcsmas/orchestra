@@ -173,5 +173,22 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
       if (v.state !== 'CLOSED') return; // open / merged: nothing to reopen
       await gh(['pr', 'reopen', String(n), ...repoArgs]);
     },
+
+    /** #775 — the Actions runs GitHub holds for this head (any workflow, any state): `gh run list --commit`. A head the PR has moved off is not the one asked about: unknown. */
+    async actionsRuns(n, head) {
+      const v = await view(n);
+      if (!(v.headRefOid.startsWith(head) || head.startsWith(v.headRefOid))) return null;
+      return (await json<unknown[]>(['run', 'list', '--commit', v.headRefOid, '--json', 'databaseId', '--limit', '5', ...repoArgs])).length;
+    },
+
+    /** #775 — dispatch the head's workflows again with NO new sha: close + reopen the PR (the workflow's `pull_request` listens to `reopened`). A reopen that fails is tried once more at once — a PR left closed is the next pass's `reopenClosed`, never the end of the ticket. */
+    async redeliver(n, head) {
+      const v = await view(n);
+      if (v.state !== 'OPEN') throw new ForgeGhError(`#${n} is ${v.state.toLowerCase()}: nothing to re-deliver`);
+      if (!(v.headRefOid.startsWith(head) || head.startsWith(v.headRefOid))) throw new ForgeGhError(`#${n} moved off ${head.slice(0, 12)}: nothing to re-deliver`);
+      await gh(['pr', 'close', String(n), ...repoArgs]);
+      try { await gh(['pr', 'reopen', String(n), ...repoArgs]); } catch { await gh(['pr', 'reopen', String(n), ...repoArgs]); }
+      return { via: 'reopen' as const };
+    },
   };
 }

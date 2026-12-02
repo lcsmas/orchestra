@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "run": "ci-missing-useless",
+  "repo": {
+    "tickets": [
+      {
+        "id": "A",
+        "dependsOn": [],
+        "spec": "spec/A.md"
+      }
+    ]
+  },
+  "faults": {
+    "ciNeverDispatched": [
+      "A"
+    ],
+    "redeliverUseless": [
+      "A"
+    ]
+  }
+}

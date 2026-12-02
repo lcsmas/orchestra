@@ -188,6 +188,9 @@
   "scripts/fanout-reread-mutants.mjs": {
    "check": "own"
   },
+  "scripts/fanout-ci-missing-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/migrate-transcripts-mutants.mjs": {
    "lists": [
     "MUTANTS"

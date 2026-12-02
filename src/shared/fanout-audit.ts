@@ -54,6 +54,8 @@ export interface AuditSummary {
   resumeTurns?: { total: number; byOutcome: Record<string, number> };
   /** #756 rules 2 + 3 — idle readings whose cause is not the plain status: `container-not-work` (a live container of an idle member read as NOT working) and `ended-running` (a `running` row over a turn the session says ended). Present ONLY when the journal holds one. */
   idleReads?: { total: number; byReason: Record<string, number> };
+  /** #775 — heads whose CI never dispatched (zero Actions runs while MERGEABLE for the window): `detected`, the re-deliveries (`redeliveries`, by how: close + reopen / dispatch; `failed` = the forge refused), what came of them (`recovered` by the `redelivery` or `itself`) and the heads left `unrecovered`. The forge's own outages are the `external` entry of `pauses`. Present ONLY when the journal holds a `ci-missing`. */
+  ciMissing?: { detected: number; redeliveries: number; byVia: Record<string, number>; failed: number; recovered: number; recoveredBy: Record<string, number>; unrecovered: number; tickets: string[] };
   parks: Array<{ ticket: string; reason: string; cause: string | null; actor: string | null }>;
   merges: number; reopens: number; adopts: number; ciReruns: number; flaky: number;
   humanCommands: Array<{ at: string; kind: string; ticket: string | null; what: string }>;
@@ -147,6 +149,7 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'reopen': if (e.reason === 'reopened') s.reopens++; break;
       case 'adopt': s.adopts++; break;
       case 'ci-rerun': s.ciReruns++; break;
+      case 'ci-missing': { const c = (s.ciMissing ??= { detected: 0, redeliveries: 0, byVia: {}, failed: 0, recovered: 0, recoveredBy: {}, unrecovered: 0, tickets: [] }); const r = str(e.reason); if (r === 'detected') { c.detected++; if (!c.tickets.includes(str(e.ticket))) c.tickets.push(str(e.ticket)); } else if (r === 'redeliver') { c.redeliveries++; inc(c.byVia, str(e.via) || '?'); } else if (r === 'redeliver-failed') c.failed++; else if (r === 'recovered') { c.recovered++; inc(c.recoveredBy, str(e.by) || '?'); } else if (r === 'unrecovered') c.unrecovered++; break; }
       case 'flaky': s.flaky++; break;
       case 'stall-wait-start': s.waits.started++; break;
       case 'stall-wait-end': s.waits.ended++; break;
@@ -199,6 +202,7 @@ export function describe(e: LoopEvent): string {
     case 'criteria-map': return `criteria tests mapped ${head} review ${str(e.review)} (${str(e.verdict)}): ${list(e.tests).join(' ')}`;
     case 'criteria-run': return `criteria tests run on ${head} review ${str(e.review)}: ${list(e.runs).join(' ') || 'none run'}`;
     case 'criteria-ci': return `criteria tests: the loop checked the CI claim on ${head} review ${str(e.review)} — ${str(e.reason)}${e.jobs ? ` (${list(e.jobs).join(', ')})` : ''}`;
+    case 'ci-missing': return `CI-MISSING ${str(e.reason)}${who} ${head}${e.via ? ` by ${str(e.via)}` : ''}${e.n ? ` (attempt ${str(e.n)})` : ''}${e.waitedMin !== undefined ? ` — no run for ${str(e.waitedMin)} min` : ''}${e.by ? ` — ${str(e.by)}` : ''}${e.afterMin !== undefined ? `, ${str(e.afterMin)} min after the re-delivery` : ''}${e.cause ? ` — ${str(e.cause)}` : ''}${e.error ? ` — ${str(e.error)}` : ''}`.trim();
     case 'containers': return `CONTAINERS ${str(e.reason)}${who} — waiting (${str(e.wait)}) holding ${str(e.held)}${e.afterMin !== undefined ? `, ${str(e.afterMin)} min after the ask` : ''}`;
     case 'criteria': return `as-today answered ${head} review ${str(e.review)}: ${list(e.answers).join(' ')}`;
     case 'approval-held': return `approval held ${head} — ${str(e.reason)}${e.point ? ` (point ${str(e.point)})` : ''}`;
@@ -287,6 +291,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  choices       ${s.choices.total} (listed from an agent's question by the loop: ${s.choices.answeredByLoop})`);
   L.push(`  open points   opened ${s.points.opened}, settled ${s.points.settled}, decided ${s.points.decided}, follow-up tickets ${s.points.followUps}`);
   L.push(`  ci            re-runs ${s.ciReruns}, flaky ${s.flaky}`);
+  if (s.ciMissing) L.push(`  ci-missing    ${s.ciMissing.detected} head(s) with no Actions run${s.ciMissing.tickets.length ? ` (${s.ciMissing.tickets.join(', ')})` : ''}; re-deliveries ${s.ciMissing.redeliveries}${Object.keys(s.ciMissing.byVia).length ? ` (${fmtCounts(s.ciMissing.byVia)})` : ''}, refused by the forge ${s.ciMissing.failed}; recovered ${s.ciMissing.recovered}${Object.keys(s.ciMissing.recoveredBy).length ? ` (${fmtCounts(s.ciMissing.recoveredBy)})` : ''}, unrecovered ${s.ciMissing.unrecovered}   (external pauses: see pauses)`);
   L.push(`  pauses        ${s.pauses.total}: ${fmtCounts(s.pauses.byWho)}`);
   if (s.hostPauses) {
     L.push(`  host pauses   ${s.hostPauses.total}: ${fmtCounts(s.hostPauses.byMotive)} — ${mins(s.hostPauses.ms)} in all, ${s.hostPauses.members} member(s) covered, ${s.hostPauses.interrupted} turn(s) interrupted${s.resumeTurns ? `; resume turns ${s.resumeTurns.total}: ${fmtCounts(s.resumeTurns.byOutcome)}` : '; resume turns 0'}`);

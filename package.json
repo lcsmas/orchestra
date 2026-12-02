@@ -137,6 +137,7 @@
     "test:fanout-bus-orders-mutants": "node scripts/fanout-bus-orders-mutants.mjs",
     "test:fanout-empty-carrier-mutants": "node scripts/fanout-empty-carrier-mutants.mjs",
     "test:fanout-reread-mutants": "node scripts/fanout-reread-mutants.mjs",
+    "test:fanout-ci-missing-mutants": "node scripts/fanout-ci-missing-mutants.mjs",
     "test:fanout-criteria-tests-mutants": "node scripts/fanout-criteria-tests-mutants.mjs",
     "test:fanout-preuve-ci-mutants": "node scripts/fanout-preuve-ci-mutants.mjs",
     "test:fanout-ci-first-mutants": "node scripts/fanout-ci-first-mutants.mjs",

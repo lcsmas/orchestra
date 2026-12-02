@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "run": "ci-missing-unknown",
+  "repo": {
+    "tickets": [
+      {
+        "id": "A",
+        "dependsOn": [],
+        "spec": "spec/A.md"
+      }
+    ]
+  },
+  "faults": {
+    "ciNeverDispatched": [
+      "A"
+    ],
+    "ciRunsUnknown": [
+      "A"
+    ]
+  }
+}

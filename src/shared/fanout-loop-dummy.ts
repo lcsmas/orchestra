@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Delivery, FleetPort, ForgeCheck, ForgePort, GitPort, LoopMail } from './fanout-loop-ports.ts';
+import type { Delivery, FleetPort, ForgeCheck, ForgePort, ForgeStatus, GitPort, LoopMail } from './fanout-loop-ports.ts';
 import { readLoopState, updateLoopState, withLoop, type LoopState } from './fanout-loop-side.ts';
 import type { Plan } from './fanout-plan.ts';
 import { decideReview, claimReviewer, recordWake, reviewerName, nthReviewer, settleReviewer } from './fanout-review.ts';
@@ -68,7 +68,7 @@ export interface Scenario {
   events?: Record<string, Array<{ at: string; kind: 'question' | 'no-safe-option'; /** the ask's exact body (default: a well-formed one) */ body?: string }>>;
   /** the state already holds a COMPLETE plan written by hand (no `loopPlan` marker) when the loop starts: `stepPlan` adopts it and starts */
   prePlanned?: boolean;
-  faults?: { stealMail?: boolean; /** tickets whose agent never records `--follows` before it nominates */ noFollows?: string[]; /** ticket → ms after its CI starts before the `build`/`test` checks register (only `lint` exists before) */ noChecks?: string[]; lateCheck?: Record<string, number>; /** tickets whose green checks report 0 steps */ zeroStepCi?: string[]; /** #628: tickets whose merge the forge refuses with `merge-conflict` while their branch lacks the target's tip (until their `sync` step merges it in) */ conflictOnStale?: string[]; /** #689: tickets whose PR READS `mergeable: CONFLICTING` while their branch lacks the target's tip — and, as on GitHub, no Actions run starts on it (only an external check shows) */ conflictVisible?: string[]; /** #715: someone closes a ticket's PR (without merging) `afterMs` into the run (retried every 30 s until the PR exists and is open) */ closePr?: Array<{ ticket: string; afterMs: number }>; /** #715: tickets whose PR the forge refuses to reopen */ reopenRefused?: string[]; /** #625: the plan is NOT handed to the loop — the planner port (the plan agent) writes it */ viaPlanner?: boolean; /** the HOST's hard pause of the run (a 429 on the pool, a human): from `afterMs` every agent is frozen (steps and reviews wait, a message to it is parked) until `afterMs + forMs` (the auto-resume); `forMs` null = never lifted */ pause?: Array<{ afterMs: number; forMs: number | null; by?: string; /** #756: the host's trap INTERRUPTS the turn of every member that is mid-step (its pending work dies) */ interrupts?: boolean; /** #756 rule 1: what the Reprise does for the interrupted members — `turn` (default; the fix) starts ONE resume turn each, `gate` only opens the gate (the pre-#756 host: they stay idle, no turn) */ reprise?: 'turn' | 'gate' }> };
+  faults?: { stealMail?: boolean; /** tickets whose agent never records `--follows` before it nominates */ noFollows?: string[]; /** ticket → ms after its CI starts before the `build`/`test` checks register (only `lint` exists before) */ noChecks?: string[]; lateCheck?: Record<string, number>; /** tickets whose green checks report 0 steps */ zeroStepCi?: string[]; /** #628: tickets whose merge the forge refuses with `merge-conflict` while their branch lacks the target's tip (until their `sync` step merges it in) */ conflictOnStale?: string[]; /** #689: tickets whose PR READS `mergeable: CONFLICTING` while their branch lacks the target's tip — and, as on GitHub, no Actions run starts on it (only an external check shows) */ conflictVisible?: string[]; /** #715: someone closes a ticket's PR (without merging) `afterMs` into the run (retried every 30 s until the PR exists and is open) */ closePr?: Array<{ ticket: string; afterMs: number }>; /** #715: tickets whose PR the forge refuses to reopen */ reopenRefused?: string[]; /** #775: tickets whose FIRST head never gets an Actions run (a lost webhook) — only the external Vercel status shows — until the loop re-delivers it (close + reopen); a later push dispatches normally */ ciNeverDispatched?: string[]; /** #775: GitHub Actions is down from `afterMs` for `forMs`: githubstatus says so, and no head first seen in the window (nor a re-delivery made in it) gets a run — nothing replays when it comes back */ githubOutage?: { afterMs: number; forMs: number; /** the status read THROWS for this long after the outage ends (githubstatus unreachable) */ unreadableMs?: number }; /** #775: tickets whose PR READS `mergeable: UNKNOWN` (GitHub still computing) */ mergeableUnknown?: string[]; /** #775: tickets whose forge cannot count the runs of their head (the port answers unknown, never none) */ ciRunsUnknown?: string[]; /** #775: tickets whose re-delivery (close + reopen) does NOT start a run (the workflow's filters do not match / the trigger lacks `reopened`) */ redeliverUseless?: string[]; /** #625: the plan is NOT handed to the loop — the planner port (the plan agent) writes it */ viaPlanner?: boolean; /** the HOST's hard pause of the run (a 429 on the pool, a human): from `afterMs` every agent is frozen (steps and reviews wait, a message to it is parked) until `afterMs + forMs` (the auto-resume); `forMs` null = never lifted */ pause?: Array<{ afterMs: number; forMs: number | null; by?: string; /** #756: the host's trap INTERRUPTS the turn of every member that is mid-step (its pending work dies) */ interrupts?: boolean; /** #756 rule 1: what the Reprise does for the interrupted members — `turn` (default; the fix) starts ONE resume turn each, `gate` only opens the gate (the pre-#756 host: they stay idle, no turn) */ reprise?: 'turn' | 'gate' }> };
   /** #747 — how the loop's orders reach a member. `prompt` (default, the fix) = a turn starts at once with the order text; `bus` = mail behind the host's wake: the member reads it `lagMs` after it was sent (the host wakes once per 5 min: `already-woken`), and while a stale unacked lot hides it (`lotHides[ticket]` = how many such reads of the FIRST implementer replay an old lot and act on nothing) */
   orders?: { path?: 'prompt' | 'bus'; lagMs?: number; /** prompt path: Admission holds every order this long (the host takes it, delivers on release) */ heldMs?: number; lotHides?: Record<string, number>; /** #774 — the host reports RECEIPTS: a bus order is acked when the member reads it, a hidden read leaves it unacked and the host re-wakes the member every `rewakeMs` (default 300 000, the host's REWAKE_BOUND_MS); absent / false = a port that cannot tell (the pre-#774 time window) */ receipt?: boolean; rewakeMs?: number };
   timing?: { codeMs?: number; nominateMs?: number; connectMs?: number; reviewMs?: number; ciMs?: number };
@@ -136,7 +136,7 @@ const dummySha = (label: string): string => crypto.createHash('sha1').update(lab
 const dummySameSha = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
 
 interface Commit { parents: string[]; tree: string; at: number }
-interface Pr { n: number; ticket: string; branch: string; state: 'open' | 'merged' | 'closed'; mergedHead?: string; openedAt: number; runs: Array<{ head: string; startedAt: number; doneAt: number; result: string }>; created: number }
+interface Pr { n: number; ticket: string; branch: string; state: 'open' | 'merged' | 'closed'; mergedHead?: string; openedAt: number; runs: Array<{ head: string; startedAt: number; doneAt: number; result: string }>; created: number; /** #775: heads that never got a run (a lost webhook) and the re-deliveries made */ lost?: Set<string>; seen?: Set<string>; redelivered?: number }
 interface Impl { ws: string; /** #756: bumped when a Pause interrupts the member — every step timer armed before it dies */ gen: number; /** #756: its turn was interrupted by the host's trap and no turn has started since */ interrupted?: boolean; hostCountsContainers?: boolean; endedRunning?: boolean; ticket: string; branch: string; steps: Step[]; idx: number; mode: 'held' | 'running' | 'asking' | 'connect' | 'stuck' | 'done'; asks: Array<{ up: string; head: string }>; syncs: number; points: number; /** #724: NOMINATE orders received, not yet acted on */ nominateOrders: number; /** #733: CONTRACT orders received, not yet acted on */ contractOrders?: number; /** #744: EMPTY HEAD orders received, not yet acted on */ pushOrders?: number; /** #751: corrections batches received, not yet acted on (a `fix` step with `onOrder`) */ fixOrders?: number; /** #744: RECHECK POINT orders received, not yet acted on */ rechecks?: number; fired: Set<string>; heldTicks: number; /** #731: this session takes no turn on a message */ deaf: boolean; /** #731: messages still to read and not act on */ ignore: number; /** idle-rule: the last time the agent did anything (a step, a wake it read) — its idle clock when no step is pending */ lastActive: number; /** #747: a background job runs until this virtual time (the host sees the member working) */ workUntil: number; /** #747: bus reads of a replayed lot still to go (they act on nothing) */ lotHides: number; /** #747: a kick is scheduled for when the job ends */ kicked?: boolean; /** #753 rule 2: attributed containers this member holds; `keeps` = it never stops them when asked */ containers: number; keeps: boolean }
 interface Rev { ws: string; ticket: string; steps: Step[]; idx: number; armed: boolean; lastActive: number }
 
@@ -624,9 +624,38 @@ export class DummyWorld {
   mergeableOf(p: Pr): 'MERGEABLE' | 'CONFLICTING' {
     return p.state === 'open' && !!this.sc.faults?.conflictVisible?.includes(p.ticket) && !this.contains(this.branches.get(this.target)!, this.branches.get(p.branch)!) ? 'CONFLICTING' : 'MERGEABLE';
   }
+  /** #775: is GitHub Actions down right now (the scenario's outage window)? */
+  outageNow(): boolean { const o = this.sc.faults?.githubOutage; return !!o && this.t >= DUMMY_EPOCH + o.afterMs && this.t < DUMMY_EPOCH + o.afterMs + o.forMs; }
+  /** #775: the first time a head is read it is dispatched — or LOST (a `ciNeverDispatched` ticket's first head, any head first seen during the outage): no run, only the external status, until a re-delivery */
+  private dispatchOf(p: Pr, head: string): boolean {
+    p.seen ??= new Set(); p.lost ??= new Set();
+    if (!p.seen.has(head)) {
+      p.seen.add(head);
+      if (this.outageNow() || (this.sc.faults?.ciNeverDispatched?.includes(p.ticket) && p.seen.size === 1)) { p.lost.add(head); this.ev('ci-lost', p.ticket, { n: p.n, head, why: this.outageNow() ? 'outage' : 'webhook' }); }
+    }
+    return !p.lost.has(head);
+  }
+  /** #775: how many Actions runs the forge holds for this head */
+  actionsRuns(n: number, head: string): number | null {
+    const p = this.prs.get(n)!;
+    if (this.sc.faults?.ciRunsUnknown?.includes(p.ticket)) return null;
+    if (this.mergeableOf(p) === 'CONFLICTING') return 0;
+    if (!this.dispatchOf(p, head)) return p.runs.filter((r) => r.head === head).length;
+    return Math.max(1, p.runs.filter((r) => r.head === head).length);
+  }
+  /** #775: close + reopen (the PR stays the same open one — the world's ledger says `ci-redeliver`, not a `pr-reopen` of a PR someone closed): the `reopened` event dispatches the workflows of the head again — unless Actions is down or the scenario says the re-delivery is useless */
+  redeliver(n: number, head: string): { via: 'reopen' } {
+    const p = this.prs.get(n)!;
+    if (p.state !== 'open') throw new Error(`#${n} is ${p.state}`);
+    p.redelivered = (p.redelivered ?? 0) + 1;
+    this.ev('ci-redeliver', p.ticket, { n, head, outage: this.outageNow() });
+    if (!this.outageNow() && !this.sc.faults?.redeliverUseless?.includes(p.ticket)) { p.lost?.delete(head); this.runFor(p, head, true); }
+    return { via: 'reopen' };
+  }
   checks(n: number, head: string): ForgeCheck[] {
     const p = this.prs.get(n)!;
     if (this.mergeableOf(p) === 'CONFLICTING') return [{ name: 'vercel', status: 'green' }]; // no merge ref → no Actions run, only an external status (steps unknown)
+    if (!this.dispatchOf(p, head)) return [{ name: 'vercel', status: 'green' }]; // #775: the webhook was lost — only the external app check exists (steps unknown)
     const run = this.runFor(p, head);
     const steps = this.sc.faults?.zeroStepCi?.includes(p.ticket) ? 0 : 3;
     if (this.sc.faults?.noChecks?.includes(p.ticket) || (p.branch.startsWith('orchestra-start-check-') && this.sc.startCheck === 'missing')) return []; // the forge shows no check at all
@@ -670,7 +699,7 @@ export class DummyWorld {
   }
 }
 
-export interface Dummy { world: DummyWorld; fleet: FleetPort; forge: ForgePort; git: GitPort; now(): string; sleep(ms: number): Promise<void>; plan: Plan }
+export interface Dummy { world: DummyWorld; fleet: FleetPort; forge: ForgePort; git: GitPort; /** #775: present only for a scenario with an outage */ githubStatus?: () => Promise<ForgeStatus>; now(): string; sleep(ms: number): Promise<void>; plan: Plan }
 
 /** Wire the world to the three ports. `caller` = the run id (the shipped `startRun` accepts only the run's own coordinator). */
 export function buildDummy(i: { home: string; run: string; scenario: Scenario; target?: string }): Dummy {
@@ -721,12 +750,16 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
   };
   const forge: ForgePort = {
     async openPr({ branch, title }) { const t = ticketOfBranch(branch) ?? title.split(':')[0]; return { n: w.openPr(branch, t) }; },
-    async prState(n) { const p = w.prs.get(n)!; return { state: p.state, head: p.mergedHead ?? w.branches.get(p.branch)!, mergeable: w.mergeableOf(p) }; },
+    async prState(n) { const p = w.prs.get(n)!; return { state: p.state, head: p.mergedHead ?? w.branches.get(p.branch)!, mergeable: w.sc.faults?.mergeableUnknown?.includes(p.ticket) && p.state === 'open' ? 'UNKNOWN' : w.mergeableOf(p) }; },
     async checks(n, head) { return w.checks(n, head); },
     async rerun(n) { w.rerun(n); },
     async merge(n, matchHead, method) { return w.merge(n, matchHead, method); },
     async close(n) { w.closePr(n); },
     async reopen(n) { w.reopenPr(n); },
+    ...(w.sc.faults?.ciNeverDispatched || w.sc.faults?.githubOutage ? { // #775: only a scenario that declares a lost CI has a forge that counts runs and re-delivers (every other scenario is as it was)
+      async actionsRuns(n: number, head: string) { return w.actionsRuns(n, head); },
+      async redeliver(n: number, head: string) { return w.redeliver(n, head); },
+    } : {}),
   };
   const git: GitPort = {
     async head(branch) { return w.branches.get(branch) ?? null; },
@@ -735,7 +768,7 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     async emptyBranch(branch, base) { const h = w.resolve(base)!; const had = w.branches.get(branch); if (had && w.commits.get(had)?.tree === w.commits.get(h)?.tree && w.contains(h, had)) return { head: had }; const c = w.commit([h], `${branch}:empty`, 'start-check'); w.commits.get(c)!.tree = w.commits.get(h)!.tree; w.branches.set(branch, c); return { head: c }; }, // as the live port: ONE empty commit over the base (same tree) — a PR can open on it, unlike on the base itself (#744)
     async deleteBranch(branch) { w.branches.delete(branch); w.ev('branch-delete', undefined, { branch }); },
   };
-  return { world: w, fleet, forge, git, now: () => w.iso(), plan, async sleep(ms) { w.tickHolds(); w.advance(ms); } };
+  return { world: w, fleet, forge, git, ...(w.sc.faults?.githubOutage ? { githubStatus: async () => { const o = w.sc.faults!.githubOutage!; if (o.unreadableMs && w.t >= DUMMY_EPOCH + o.afterMs + o.forMs && w.t < DUMMY_EPOCH + o.afterMs + o.forMs + o.unreadableMs) throw new Error('githubstatus unreachable'); return { down: w.outageNow(), detail: w.outageNow() ? 'Actions: major_outage' : 'Actions: operational' }; } } : {}), now: () => w.iso(), plan, async sleep(ms) { w.tickHolds(); w.advance(ms); } };
 }
 
 /** #749 — the name of the test a dummy implementer wrote for a criterion (the dummy reviewer finds it in the file on the head). */
@@ -772,7 +805,7 @@ export async function runDummyLoop(i: { home: string; run?: string; scenario: Sc
       ? { decision: 'amend', reason: a.reason ?? 'the consumer meets the intent another way; the sentence fixed an order the intent does not need', contract: { must: a.must ?? `${req.contract.must}, in whatever order`, trigger: req.contract.trigger ?? { kind: 'state', name: `${req.owner}.${req.contract.id}`, read: [`${req.owner}.${req.contract.id}`] } } }
       : { decision: 'confirm', reason: a.reason ?? 'the sentence states behaviour the consumer lacks' };
   } : undefined;
-  const result = await runLoop({ home: i.home, run, caller: run, fleet: d.fleet, forge: d.forge, git: d.git, now: d.now, sleep: d.sleep, log: (l) => log.push(l), options, ...(planner ? { planner } : {}), ...(contractPlanner ? { contractPlanner } : {}) });
+  const result = await runLoop({ home: i.home, run, caller: run, fleet: d.fleet, forge: d.forge, git: d.git, now: d.now, sleep: d.sleep, log: (l) => log.push(l), options, ...(d.githubStatus ? { githubStatus: d.githubStatus } : {}), ...(planner ? { planner } : {}), ...(contractPlanner ? { contractPlanner } : {}) });
   d.world.dump();
   const s = readLoopState(i.home, run);
   const startAt: Record<string, number | null> = {};
