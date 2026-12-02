@@ -128,6 +128,7 @@ export async function stepLadder(ctx: LoopCtx, h: LadderHarness): Promise<void> 
   const { deps } = ctx;
   const watchMs = deps.options.watchMs ?? DEFAULT_WATCH_MS;
   if (watchMs <= 0) return;
+  if (ctx.st().loop.external) { holdClocks(ctx); return; } // #775: a declared forge outage is an external pause — no deadline runs inside it
   const was = ctx.step;
   ctx.step = 'ladder';
   for (const id of (ctx.st().plan?.tickets ?? []).filter((x) => isOpen(ctx.st(), x))) await ctx.guard(`${id} ladder`, async () => {

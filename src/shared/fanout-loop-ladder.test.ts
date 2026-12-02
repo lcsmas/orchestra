@@ -320,6 +320,12 @@ test('D2 a CI that moves is work (50 min, under its 60 min deadline: merged, no 
   assert.equal(c.result.exit, 0, 'the CI deadline moved to 400 min: the 5 h CI is waited for');
 });
 
+test('D4 a declared forge outage (#775) is an external pause: no ladder deadline runs inside it — an outage as long as the ci deadline fires no rung and the ticket merges after the lift', async () => {
+  const home = tmp();
+  const r = await runDummyLoop({ home, scenario: load('ci-missing-status-unreadable'), options: { stallMs: 30 * 60_000, maxPasses: 1500, watchMs: 20 * 60_000 } });
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+  assert.deepEqual(acts(journal(home, 'ci-missing-status-unreadable')), [], 'the 60-min outage (the ci deadline) fired no rung');
+});
 test('D3 the ladder is the #751 watch generalized: the silent corrections turn is asked ONCE with its batch (the first rung), and a state with a long RUNNING upstream behind it is left alone', async () => {
   const home = tmp();
   const r = await runDummyLoop({ home, scenario: load('watch-silent-turn'), options: { stallMs: 30 * 60_000, maxPasses: 1500 } });

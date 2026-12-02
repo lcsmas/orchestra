@@ -2,7 +2,7 @@
 // MEASURED: with only the Vercel checks on the head the verdict is `zero-steps` (or `no-checks` with none) — both are RULED refusals (`RULED_REFUSALS`: no order to the author, nothing the author could do), `stepCi` skips a head with 0 checks as « pending »,
 // and `ci-rerun` only re-runs RED jobs: nothing in the loop ever acted, the run would have parked at the stall bound.
 // The rule: an open, MERGEABLE PR whose head has ZERO Actions runs (`ForgePort.actionsRuns`) for `ciMissingMs` (default 10 min, `--ci-missing-min`) is `ci-missing`; the loop re-delivers the head WITHOUT a new sha (`ForgePort.redeliver`: close + reopen,
-// never an empty commit), once per head per window, at most `CI_REDELIVER_MAX` times, then says `unrecovered` (the ladder of #771 is not on master yet: the typed event stands in for it). A CONFLICTING head gets no merge ref, so no run can start on it:
+// never an empty commit), once per head per window, at most `CI_REDELIVER_MAX` times, then says `unrecovered` (then the ladder's `ci` state parks it at its deadline; a declared outage freezes every ladder clock, #771). A CONFLICTING head gets no merge ref, so no run can start on it:
 // that is the SYNC order of the delivery, never a re-delivery. A declared Actions outage (`LoopDeps.githubStatus`, read by the host) is an EXTERNAL pause in the journal (`pause`/`lift` by `external`): the clocks stop, the run is not stalled, no agent is counted.
 // Unknown (`actionsRuns` null / absent, status unreadable) is never « missing » and never « outage ».
 import type { LoopCtx } from './fanout-loop.ts';

@@ -48,6 +48,8 @@ export const MUTANTS = [
   ['L25-the-escalation-of-the-first-rung-not-typed', LD, [["ctx.event({ kind: 'escalate', role: rule.actor,", "ctx.event({ kind: 'skip', role: rule.actor,"]]],
   // the audit counts every rung
   ['L26-the-audit-does-not-count-the-ladder', AU, [["case 'ladder': s.ladder.total++; inc(", "case 'ladder': inc("]]],
+  // composition with #775 — a declared forge outage freezes every clock
+  ['L27-a-forge-outage-does-not-freeze-the-clocks', LD, [["if (ctx.st().loop.external) { holdClocks(ctx); return; }", ""]]],
   // equivalent: the wording of the ask's own log line (the typed `ladder` event is what is read)
   ['E01-ask-line-wording', LD, [["asked where it is${b ?", "asked WHERE it is${b ?"]], 'equivalent'],
 ];
