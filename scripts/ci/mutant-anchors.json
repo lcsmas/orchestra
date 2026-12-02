@@ -233,6 +233,9 @@
   },
   "scripts/fanout-preuve-ci-mutants.mjs": {
    "check": "own"
+  },
+  "scripts/fanout-reprise-mutants.mjs": {
+   "check": "own"
   }
  },
  "exempt": {

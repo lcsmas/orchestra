@@ -62,13 +62,14 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
   let startOf: Map<string, number> | null = null; // #731: when each live workspace's last turn started (null = the host does not say)
   let workingOf = new Map<string, 'process' | 'container'>(); // #747 case 3: the host sees these working (a background job, a container) though their session reads idle
   let containersOf: Map<string, number> | null = null; // #753 rule 2: the attributed containers the host counts per live workspace (null = the host does not say)
+  let viaOf = new Map<string, 'ended-running'>(); // #756 rule 3: the members the host read idle through a stale `running` row
   let idleOf = new Map<string, number>(); // idle-rule: ms idle per live workspace the host reported (running / unknown = absent)
   let skip = 0; // seqs ≤ skip were acked PARTIALLY (the loop is past them, a later message of the same lot is not): they are not handed out again
   let held: { lot: number; last: number } | null = null; // the lot `mail()` handed out: acked by `ack(upToSeq)` once the loop has handled every message of it (a kill, or a failed message, before that replays it — at-least-once, never lost)
 
   const refresh = async (): Promise<void> => {
     const ids = workspacesOfRun(deps.readState());
-    if (!ids.length) { liveSet = new Set(); idleOf = new Map(); workingOf = new Map(); startOf = null; containersOf = null; return; }
+    if (!ids.length) { liveSet = new Set(); idleOf = new Map(); viaOf = new Map(); workingOf = new Map(); startOf = null; containersOf = null; return; }
     const r = await deps.host({ op: 'live', run: deps.run, from: deps.caller, key: deps.key, ids });
     if (!r.ok || !Array.isArray(r.live)) throw new FanoutStateError(`the host could not tell which workspaces are alive: ${String(r.error ?? 'no answer')}`);
     liveSet = new Set((r.live as unknown[]).filter((x): x is string => typeof x === 'string'));
@@ -77,6 +78,7 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     startOf = turns ? new Map(Object.entries(turns).filter(([id, ms]) => liveSet.has(id) && typeof ms === 'number' && Number.isFinite(ms)).map(([id, ms]) => [id, ms as number])) : null;
     idleOf = new Map(Object.entries(idle).filter(([id, ms]) => liveSet.has(id) && typeof ms === 'number' && Number.isFinite(ms)).map(([id, ms]) => [id, ms as number]));
     const working = typeof r.working === 'object' && r.working !== null ? (r.working as Record<string, unknown>) : {};
+    viaOf = new Map(Object.entries(typeof r.via === 'object' && r.via !== null ? (r.via as Record<string, unknown>) : {}).filter(([id, v]) => liveSet.has(id) && v === 'ended-running').map(([id]) => [id, 'ended-running' as const]));
     containersOf = typeof r.containers === 'object' && r.containers !== null ? new Map(Object.entries(r.containers as Record<string, unknown>).filter(([id, n]) => liveSet.has(id) && typeof n === 'number' && Number.isFinite(n)).map(([id, n]) => [id, n as number])) : null;
     workingOf = new Map(Object.entries(working).filter(([id, w]) => liveSet.has(id) && (w === 'process' || w === 'container')).map(([id, w]) => [id, w as 'process' | 'container']));
   };
@@ -103,6 +105,7 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     },
     live: (ws) => liveSet.has(ws),
     idleFor: (ws) => (liveSet.has(ws) ? idleOf.get(ws) ?? null : null),
+    idleVia: (ws) => (liveSet.has(ws) ? viaOf.get(ws) ?? null : null),
     turnStartedAfter: (ws, sinceMs) => (!liveSet.has(ws) || !startOf ? null : (startOf.get(ws) ?? -1) >= sinceMs), // #731: a host that reports turns and has none for `ws` = it never took one
     async lastAnswer(ws) {
       const r = await deps.host({ op: 'last-answer', run: deps.run, from: deps.caller, key: deps.key, ids: [ws] });

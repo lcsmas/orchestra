@@ -104,6 +104,8 @@ export interface TrapDeps {
   storeReady?(): boolean;
   /** #710: a no-agent workspace (a fanout coordinator) — the Reprise sweep releases the members of its run itself, nobody there can run `orchestra run release`. Omitted ⇒ never. */
   isNoAgent?(wsId: string): boolean;
+  /** #756 rule 1: start ONE turn of a member the Reprise released whose turn the Pause interrupted (see `RepriseSweepDeps.resumeTurn`). Omitted ⇒ none. */
+  resumeTurn?(i: { run: string; wsId: string; text: string }): Promise<'sent' | 'held' | 'failed'>;
   /** How long a recent pause waits for the CLI to record the pausing call's process chain (ms, default 3000). */
   originWaitMs?: number;
   /** Deadline for `arm` (ms, default 15000): a hung attach must not stall the member with no retry — it is an error, the trap stays open. */
@@ -912,7 +914,7 @@ export async function sweepPauseTrap(deps: TrapDeps): Promise<TrapSummary[]> {
   }
   // #255: complete the roster of every RESUMING carrier from the live tree and close a finished Reprise. Idempotent; a switch-OFF run is never resuming.
   try {
-    sweepReprise({ getBus: deps.getBus, members: (ids, carrier) => deps.members(ids, carrier), subtree: runSubtreeIds, storeReady: deps.storeReady, ...(deps.isNoAgent ? { isNoAgent: (id: string) => deps.isNoAgent!(id) } : {}), info: (m) => log.info(m), warn: (m, e) => log.warn(m, e) });
+    sweepReprise({ getBus: deps.getBus, members: (ids, carrier) => deps.members(ids, carrier), subtree: runSubtreeIds, storeReady: deps.storeReady, ...(deps.isNoAgent ? { isNoAgent: (id: string) => deps.isNoAgent!(id) } : {}), ...(deps.resumeTurn ? { resumeTurn: (i) => deps.resumeTurn!(i) } : {}), info: (m) => log.info(m), warn: (m, e) => log.warn(m, e) });
   } catch (e) {
     log.warn('pause-trap: reprise sweep failed', e);
   }

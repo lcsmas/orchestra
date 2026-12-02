@@ -7,7 +7,11 @@ import { store } from './store';
 import { runIdOf } from '../shared/run-position';
 import { getBus } from './bus';
 import { pausedCarrierForWorkspace } from './bus-pause';
-import { setLiveTreeSource } from './pause-reprise';
+import { setLiveTreeSource, setRepriseEndedSink } from './pause-reprise';
+import { journalPauseEnded, journalResumeTurn } from './pause-journal.ts';
+import { orchestraHome } from './platform/index.ts';
+import { wakeHeldForMemory } from './admission-wake';
+import { sdkStartAndDeliver } from './sdk-delivery';
 import { sdkAttachIfDetached, sdkHumanTurnInFlight, sdkInterruptForPause, sdkPauseActivity, sdkStopTaskForPause } from './agent-sdk';
 import { keeperPidState, keeperSocketPath, probeKeeper, readTrackedKeeperPid } from './keeper-client';
 import { getInFlightTools } from './hibernation-activity';
@@ -99,6 +103,7 @@ export function buildPauseTrapDeps(): TrapDeps {
   const kill = realKillDeps();
   const appDocker = createDockerApi();
   // #255 (review M3): the Reprise's coordinators / member runs / release authority come from the SAME live workspace tree the gate and the trap walk — not the write-once `runs.parent_run_id`.
+  setRepriseEndedSink((p) => journalPauseEnded(orchestraHome(), p)); // #756 rule 4: every Pause the host lifts is recorded in its loop's journal, however short
   setLiveTreeSource(() => ({ get: (id) => store.getWorkspace(id), ids: () => store.workspaces.filter((w) => !w.archived).map((w) => w.id) }));
   return {
     getBus,
@@ -174,6 +179,16 @@ export function buildPauseTrapDeps(): TrapDeps {
     stopTask: (m, taskId) => stopWithin(STOP_TASK_TIMEOUT_MS, sdkStopTaskForPause(m.wsId, taskId)),
     storeReady: () => store.loadedFromDisk,
     isNoAgent: (id) => store.getWorkspace(id)?.noAgent === true, // #710
+    resumeTurn: async ({ run, wsId, text }) => { // #756 rule 1: the Reprise's gate opening starts no turn — the host starts ONE for each member whose turn the Pause interrupted, behind the same Admission gate as a loop order
+      const deliver = async (): Promise<'sent' | 'failed'> => ((await sdkStartAndDeliver(wsId, text)) ? 'sent' : 'failed');
+      let out: 'sent' | 'held' | 'failed';
+      try {
+        const ws = store.getWorkspace(wsId);
+        out = !ws ? 'failed' : (await wakeHeldForMemory(ws, deliver, { site: 'pause-resume', reenters: false })) ? 'held' : await deliver();
+      } catch (e) { log.warn(`pause-resume: turn of ${wsId} failed`, e); out = 'failed'; }
+      journalResumeTurn(orchestraHome(), run, wsId, out);
+      return out;
+    },
   };
 }
 

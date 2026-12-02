@@ -46,6 +46,12 @@ export interface AuditSummary {
   choices: { total: number; answeredByLoop: number };
   points: { opened: number; settled: number; decided: number; followUps: number };
   pauses: { total: number; byWho: Record<string, number>; spans: PauseSpan[]; ms: Record<string, number> };
+  /** #756 rule 4 — the Pauses the HOST lifted (`pause-record`, written by the Reprise, so a Pause shorter than a loop pass is counted too): by motive (`memory` / `usage_limit` / `human`…), their length, the members they covered and the ones whose turn they interrupted. Present ONLY when the journal holds one. */
+  hostPauses?: { total: number; byMotive: Record<string, number>; ms: number; members: number; interrupted: number; spans: Array<{ since: string; motive: string; ms: number; members: number; interrupted: number }> };
+  /** #756 rule 1 — the turns the host started after a Reprise for the members a Pause interrupted (`resume-turn`), by outcome (`sent` / `held` behind Admission / `failed`). Present ONLY when the journal holds one. */
+  resumeTurns?: { total: number; byOutcome: Record<string, number> };
+  /** #756 rules 2 + 3 — idle readings whose cause is not the plain status: `container-not-work` (a live container of an idle member read as NOT working) and `ended-running` (a `running` row over a turn the session says ended). Present ONLY when the journal holds one. */
+  idleReads?: { total: number; byReason: Record<string, number> };
   parks: Array<{ ticket: string; reason: string; cause: string | null; actor: string | null }>;
   merges: number; reopens: number; adopts: number; ciReruns: number; flaky: number;
   humanCommands: Array<{ at: string; kind: string; ticket: string | null; what: string }>;
@@ -123,6 +129,9 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'recheck': if (e.reason === 'gone') s.points.decided++; break; // #744: a point its raiser withdrew after the re-check is a decision the report lists
       case 'point-decide': s.points.decided++; break;
       case 'follow-up': s.points.followUps++; break;
+      case 'pause-record': { const h = (s.hostPauses ??= { total: 0, byMotive: {}, ms: 0, members: 0, interrupted: 0, spans: [] }); const ms = Number(e.durationMs) || 0; h.total++; inc(h.byMotive, str(e.motive) || '?'); h.ms += ms; h.members += Number(e.members) || 0; h.interrupted += Number(e.interrupted) || 0; h.spans.push({ since: str(e.since), motive: str(e.motive) || '?', ms, members: Number(e.members) || 0, interrupted: Number(e.interrupted) || 0 }); break; }
+      case 'resume-turn': { const r = (s.resumeTurns ??= { total: 0, byOutcome: {} }); r.total++; inc(r.byOutcome, str(e.outcome) || '?'); break; }
+      case 'idle-read': { const r = (s.idleReads ??= { total: 0, byReason: {} }); r.total++; inc(r.byReason, str(e.reason) || '?'); break; }
       case 'pause': { s.pauses.total++; const by = str(e.by) || '?'; inc(s.pauses.byWho, by); open.set(by, e); break; }
       case 'lift': {
         const by = str(e.by) || '?';
@@ -151,6 +160,9 @@ export function summarize(i: AuditInput): AuditSummary {
   s.pauses.byWho = sortedObj(s.pauses.byWho); s.orders.byType = sortedObj(s.orders.byType); s.wakes.byRole = sortedObj(s.wakes.byRole); s.idle.byAction = sortedObj(s.idle.byAction); s.wakeOutcomes.byOutcome = sortedObj(s.wakeOutcomes.byOutcome); s.reorders.byRole = sortedObj(s.reorders.byRole); s.reorders.byOrder = sortedObj(s.reorders.byOrder); s.escalations.byRole = sortedObj(s.escalations.byRole); s.deliveries.byPath = sortedObj(s.deliveries.byPath); s.deliveryWaits.byRole = sortedObj(s.deliveryWaits.byRole); s.working.by = sortedObj(s.working.by);
   s.replacements.byRole = sortedObj(s.replacements.byRole); s.replacements.byReason = sortedObj(s.replacements.byReason); s.replacements.byRoleReason = sortedObj(s.replacements.byRoleReason); s.refusals.byReason = sortedObj(s.refusals.byReason); s.subagentModels.byModel = sortedObj(s.subagentModels.byModel);
   s.containers.byWait = sortedObj(s.containers.byWait); s.records.findings = sortedObj(s.records.findings); s.records.actions = sortedObj(s.records.actions); s.pauses.ms = sortedObj(s.pauses.ms);
+  if (s.hostPauses) s.hostPauses.byMotive = sortedObj(s.hostPauses.byMotive);
+  if (s.resumeTurns) s.resumeTurns.byOutcome = sortedObj(s.resumeTurns.byOutcome);
+  if (s.idleReads) s.idleReads.byReason = sortedObj(s.idleReads.byReason);
   return s;
 }
 
@@ -200,6 +212,9 @@ export function describe(e: LoopEvent): string {
     case 'merge': return `MERGE pr #${str(e.pr)} ${head}`;
     case 'adopt': return `${str(e.reason)}`;
     case 'pause': return `PAUSE by ${str(e.by)}${e.actor ? ` (${str(e.actor)})` : ''} — ${str(e.reason)}${e.check ? ` check ${str(e.check)}` : ''}${e.detail ? ` — ${str(e.detail)}` : ''}`;
+    case 'pause-record': return `HOST PAUSE (${str(e.motive)}, ${str(e.mode)}) since ${str(e.since)} lasted ${mins(Number(e.durationMs) || 0)} — ${str(e.members)} member(s), ${str(e.interrupted)} interrupted`; // #756
+    case 'resume-turn': return `resume turn for ${str(e.actor)} after the Pause: ${str(e.outcome)}`; // #756
+    case 'idle-read': return `${str(e.actor)} read idle: ${str(e.reason)}${e.containers ? ` (${str(e.containers)} container(s))` : ''}`; // #756
     case 'lift': return `LIFT by ${str(e.by)}${e.waitedMs ? ` after ${mins(Number(e.waitedMs))}` : ''}`;
     case 'park': return `PARK ${str(e.cause)} — ${str(e.reason)} → who acts: ${str(e.actor) || '?'}`;
     case 'unpark': return `unpark — ${str(e.reason)}`;
@@ -268,6 +283,11 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  open points   opened ${s.points.opened}, settled ${s.points.settled}, decided ${s.points.decided}, follow-up tickets ${s.points.followUps}`);
   L.push(`  ci            re-runs ${s.ciReruns}, flaky ${s.flaky}`);
   L.push(`  pauses        ${s.pauses.total}: ${fmtCounts(s.pauses.byWho)}`);
+  if (s.hostPauses) {
+    L.push(`  host pauses   ${s.hostPauses.total}: ${fmtCounts(s.hostPauses.byMotive)} — ${mins(s.hostPauses.ms)} in all, ${s.hostPauses.members} member(s) covered, ${s.hostPauses.interrupted} turn(s) interrupted${s.resumeTurns ? `; resume turns ${s.resumeTurns.total}: ${fmtCounts(s.resumeTurns.byOutcome)}` : '; resume turns 0'}`);
+    for (const p of s.hostPauses.spans) L.push(`                ${p.motive}: since ${p.since} = ${mins(p.ms)} (${p.members} member(s), ${p.interrupted} interrupted)`);
+  } else if (s.resumeTurns) L.push(`  resume turns  ${s.resumeTurns.total}: ${fmtCounts(s.resumeTurns.byOutcome)}`);
+  if (s.idleReads) L.push(`  idle readings ${s.idleReads.total}: ${fmtCounts(s.idleReads.byReason)} (a live container is not work; a running row over an ended turn reads idle)`);
   for (const p of s.pauses.spans) L.push(`                ${p.by}${p.actor ? ` (${p.actor})` : ''}: ${p.from} → ${p.to ?? 'NOT LIFTED'}${p.ms !== null ? ` = ${mins(p.ms)}` : ''}`);
   L.push(`  parks         ${s.parks.length}${s.parks.length ? `: ${s.parks.map((p) => `${p.ticket} [${p.cause ?? '?'}] ${p.reason} → ${p.actor ?? '?'}`).join('; ')}` : ''}`);
   L.push(`  waits         started ${s.waits.started}, ended ${s.waits.ended}, expired (no longer counted as progress) ${s.waits.expired}`);

@@ -40,14 +40,32 @@ test('#682 wiring: the plan agent\'s target repos are checked out by `gh repo cl
   assert.match(src, /`origin\/\$\{target\}`/);
 });
 
-test('#747 wiring: the loop\'s order is a TURN of the member (the Réveil\'s own delivery behind Admission), the host reads the SDK session\'s own turn clock beside the spool\'s, and a member with a live job / container is reported working', () => {
+test('#747 wiring: the loop\'s order is a TURN of the member (the Réveil\'s own delivery behind Admission), the host reads the SDK session\'s own turn clock beside the spool\'s, and a member with a live JOB is reported working — a container is NOT work (#756 rule 2)', () => {
   const src = read('fanout-acceptance-wiring.ts');
   assert.match(src, /async function deliverOrderNow\(id: string, text: string\)[\s\S]{0,400}wakeHeldForMemory\(ws, \(\) => deliverOrderNow\(id, text\), \{ site: 'fanout-order' \}\)[\s\S]{0,200}sdkStartAndDeliver\(id, text\)/);
   assert.match(src, /deliverOrder: deliverOrderNow,/);
   assert.match(src, /turnStartMs: \(id\) => mergedTurnStart\(store\.getWorkspace\(id\)\?\.lastTurnStartAt, sdkTurnClock\(id\)\)/);
-  assert.match(src, /idleSince: idleSinceOf\(idleClockOf\(w\), sdkTurnClock\(id\)\)/);
+  assert.match(src, /idleSince: idleSinceOf\(idleClockOf\(w\), clock\)/);
   assert.match(src, /workingBy: workingByNow,/);
-  assert.match(src, /async function workingByNow[\s\S]{0,1200}sdkHasBackgroundTasks\(id\)[\s\S]{0,300}getContainerAccounting\(\)\.countByWorkspace\.get\(id\)[\s\S]{0,500}planToolTrees\(realKillDeps\(\)\.readTable\(\), cli\)\.members\.length > 0/);
+  assert.match(src, /async function workingByNow[\s\S]{0,1200}sdkHasBackgroundTasks\(id\)[\s\S]{0,500}planToolTrees\(realKillDeps\(\)\.readTable\(\), cli\)\.members\.length > 0/);
+});
+
+test('#756 rule 2 + 3 wiring: `workingByNow` never answers `container` (the monitor count stays `containersOf`, for the loop to free), and `idleMs` reads a `running` row over an ended turn through `endedRunning` and says so in `idleVia`', () => {
+  const src = read('fanout-acceptance-wiring.ts');
+  const fn = /async function workingByNow[\s\S]*?\n}\n/.exec(src)?.[0] ?? '';
+  assert.ok(fn.length > 100 && !/getContainerAccounting|'container'/.test(fn), 'workingByNow must not read containers');
+  assert.match(src, /containersOf: \(id\) => getContainerAccounting\(\)\.countByWorkspace\.get\(id\) \?\? 0/);
+  assert.match(src, /const endedRunningMs = endedRunning\(\{ status: w\.status, gateHeld: probe\?\.gateHeld, turnStartedAt: clock\?\.startedAt \?\? null, turnEndedAt: clock\?\.endedAt \?\? null, lastStreamMessageAt: probe\?\.lastStreamMessageAt, now \}\)/);
+  assert.match(src, /idleReading\(\{[^\n]*now, endedRunningMs \}\)/);
+  assert.match(src, /if \(ms !== null && w\.status === 'running'\) idleVias\.set\(id, 'ended-running'\); else idleVias\.delete\(id\);/);
+  assert.match(src, /idleVia: \(id\) => idleVias\.get\(id\) \?\? null,/);
+});
+
+test('#756 rule 1 wiring: the Reprise resume turn starts the member behind the SAME Admission gate (no re-entry), journals its outcome, and the lifted-Pause sink is registered with the trap deps', () => {
+  const src = read('pause-trap-host.ts');
+  assert.match(src, /setRepriseEndedSink\(\(p\) => journalPauseEnded\(orchestraHome\(\), p\)\)/);
+  assert.match(src, /resumeTurn: async \(\{ run, wsId, text \}\) =>[\s\S]{0,900}wakeHeldForMemory\(ws, deliver, \{ site: 'pause-resume', reenters: false \}\)[\s\S]{0,200}journalResumeTurn\(orchestraHome\(\), run, wsId, out\)/);
+  assert.match(read('pause-trap.ts'), /\.\.\.\(deps\.resumeTurn \? \{ resumeTurn: \(i\) => deps\.resumeTurn!\(i\) \} : \{\}\)/);
 });
 
 test('#747 agent-sdk: the session stamps the turn it hands to the CLI (the line before the yield) and the turn whose gate it releases — the host\'s own turn clock, independent of the hook spool', () => {

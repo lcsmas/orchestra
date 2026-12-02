@@ -20,7 +20,9 @@ import { cliOfMember } from './pause-trap-host';
 import { realKillDeps } from './pause-kill';
 import { planToolTrees } from '../shared/pause-procs.ts';
 import { idleSinceOf, mergedTurnStart } from '../shared/turn-clock.ts';
-import { idleReading, lastAnswerFromTranscript } from '../shared/fanout-loop-idle.ts';
+import { endedRunning, idleReading, lastAnswerFromTranscript } from '../shared/fanout-loop-idle.ts';
+
+const idleVias = new Map<string, 'ended-running'>(); // #756 rule 3: how the last `idleMs` of each member was read (set by `idleMs`, read by `idleVia` in the same `live` op)
 
 /** #747 cases 1 + 4: the loop's order as a TURN of the member's session — through the Réveil's own delivery (a sleeping member is started, resuming its conversation) behind the same Admission gate (held under low memory, re-entered on release). */
 async function deliverOrderNow(id: string, text: string): Promise<'sent' | 'held' | 'failed'> {
@@ -30,10 +32,9 @@ async function deliverOrderNow(id: string, text: string): Promise<'sent' | 'held
   return (await sdkStartAndDeliver(id, text)) ? 'sent' : 'failed';
 }
 
-/** #747 case 3: is this member WORKING though its session reads idle? A background task its SDK session owns, a container it started (the relay's `orchestra.ws` label, the monitor's cached accounting), or a tool process tree of its CLI (the Pause's own planner, read-only). Unknown is never "working". */
-async function workingByNow(id: string): Promise<'process' | 'container' | null> {
+/** #747 case 3: is this member WORKING though its session reads idle? A background task its SDK session owns, or a tool process tree of its CLI (the Pause's own planner, read-only). Unknown is never "working". #756 rule 2: a container it started is NOT work (`containersOf` counts it; the loop frees it). */
+async function workingByNow(id: string): Promise<'process' | null> {
   if (sdkHasBackgroundTasks(id)) return 'process';
-  if ((getContainerAccounting().countByWorkspace.get(id) ?? 0) > 0) return 'container';
   try {
     const who = await cliOfMember({ wsId: id });
     const cli = who && 'cli' in who ? who.cli : undefined;
@@ -62,8 +63,13 @@ const productionDeps: AcceptanceHostDeps = {
     const w = store.getWorkspace(id);
     if (!w) return null;
     const probe = sdkGateProbe(id);
-    return idleReading({ status: w.status, archived: w.archived, gateHeld: probe?.gateHeld, queuedCount: probe?.queuedCount, pendingPromptCount: probe?.pendingPromptCount, queuedPrompts: w.queuedPrompts?.length, parkedInboxCount: w.parkedInboxCount, idleSince: idleSinceOf(idleClockOf(w), sdkTurnClock(id)), now: Date.now() }); // #747: idle SINCE the last turn's end, whatever the spool has applied
+    const clock = sdkTurnClock(id), now = Date.now();
+    const endedRunningMs = endedRunning({ status: w.status, gateHeld: probe?.gateHeld, turnStartedAt: clock?.startedAt ?? null, turnEndedAt: clock?.endedAt ?? null, lastStreamMessageAt: probe?.lastStreamMessageAt, now }); // #756 rule 3
+    const ms = idleReading({ status: w.status, archived: w.archived, gateHeld: probe?.gateHeld, queuedCount: probe?.queuedCount, pendingPromptCount: probe?.pendingPromptCount, queuedPrompts: w.queuedPrompts?.length, parkedInboxCount: w.parkedInboxCount, idleSince: idleSinceOf(idleClockOf(w), clock), now, endedRunningMs }); // #747: idle SINCE the last turn's end, whatever the spool has applied
+    if (ms !== null && w.status === 'running') idleVias.set(id, 'ended-running'); else idleVias.delete(id);
+    return ms;
   },
+  idleVia: (id) => idleVias.get(id) ?? null,
   turnStartMs: (id) => mergedTurnStart(store.getWorkspace(id)?.lastTurnStartAt, sdkTurnClock(id)), // #731: with `idleMs`, what a wake PRODUCED — a turn started after it, running or ended; #747: the session's own start stamp beside the spool's (case 2)
   workingBy: workingByNow,
   containersOf: (id) => getContainerAccounting().countByWorkspace.get(id) ?? 0, // #753 rule 2: the monitor's cached accounting of the relay-labelled containers

@@ -101,7 +101,7 @@ for (const name of names) {
     assert.equal((s.orders.byType.fix ?? 0) + again('fix'), sent(/^FIX /));
     assert.equal((s.orders.byType.connect ?? 0) + (s.wakes.byRole.implementer ?? 0) + again('connect'), (w['connect-ask'] ?? 0) + unread(/^CONNECT /));
     assert.equal(s.orders.byType.point ?? 0, w['point-order'] ?? 0);
-    assert.equal((s.orders.byType.nominate ?? 0) + again('nominate'), w['nominate-order'] ?? 0); // #724: the loop's order to nominate
+    assert.equal((s.orders.byType.nominate ?? 0) + again('nominate'), (w['nominate-order'] ?? 0) + unread(/^NOMINATE /)); // #724: the loop's order to nominate (#756: one the member read and ignored is still one the loop sent)
     assert.equal(s.orders.byType.corrections ?? 0, (w['corrections-batch'] ?? 0) + unread(/^Corrections for /)); // #751: a batch the author read and did nothing about is still a batch the loop sent (and the watch sends it again)
     assert.equal(s.orders.byType.ci ?? 0, w['ci-told'] ?? 0);
     assert.equal((s.wakes.byRole.reviewer ?? 0) + (s.reorders.byRole.reviewer ?? 0) + s.stalls.rereads, w['review-reminder'] ?? 0); // #751: a re-read of an unchanged head is a message to the reviewer too

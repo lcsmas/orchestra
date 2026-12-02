@@ -38,6 +38,7 @@ import type { ConsigneDeReprise } from '../shared/pause-lifecycle.ts';
 import type { RepriseStatusView } from '../shared/pause-reprise-view.ts';
 import { owedRestarts, type BilanContainers, type ContainerStopEntry } from '../shared/pause-containers.ts';
 import { parseMemoryPause } from '../shared/pause-memory.ts';
+import { renderResumeTurn, turnWasInterrupted, type PauseEnded } from '../shared/pause-resume-turn.ts';
 
 /** How long after the last release `bus-status` / `run status` keep naming members whose reprise accusé is still missing (tracking only — nothing is gated by it). */
 export const REPRISE_TRACKING_TTL_MS = 24 * 3600_000;
@@ -722,6 +723,7 @@ function releaseCoordinators(
  *  Returns whether the run went active. ONE lock: the count and the clear cannot straddle a re-Pause (`revertResumeToPaused`), and the clear is guarded on
  *  the epoch + the `resuming` phase. */
 export function finishRepriseIfDone(db: BusDb, carrierRunId: string): boolean {
+  let ended: PauseEnded | null = null;
   const tx = db.transaction((): boolean => {
     const cols = readCarrierColumns(db, carrierRunId);
     if (!cols || cols.pausedAt === null || cols.resumeStartedAt === null) return false;
@@ -732,9 +734,29 @@ export function finishRepriseIfDone(db: BusDb, carrierRunId: string): boolean {
       .get(carrierRunId, cols.pausedAt) as { c: number };
     if (Number(left.c) > 0) return false;
     const info = db.prepare(`UPDATE runs SET ${ACTIVE_SET} WHERE id = ? AND paused_at = ? AND resume_started_at IS NOT NULL`).run(carrierRunId, cols.pausedAt);
+    if (info.changes === 1 && repriseEndedSink) ended = pauseEndedOf(db, carrierRunId, cols);
     return info.changes === 1;
   });
-  return tx.immediate();
+  const done = tx.immediate();
+  if (done && ended && repriseEndedSink) { try { repriseEndedSink(ended); } catch { /* the record is evidence, never a gate on the lift */ } }
+  return done;
+}
+
+/** #756 rule 4 — the host registers where a LIFTED Pause is recorded (the loop's journal); the store-less CLI registers nothing. */
+let repriseEndedSink: ((p: PauseEnded) => void) | null = null;
+export function setRepriseEndedSink(fn: ((p: PauseEnded) => void) | null): void {
+  repriseEndedSink = fn;
+}
+/** What the lifted epoch was: its length, its motive (`paused_by`), the roster size and how many members' turns the trap interrupted (current epoch's Bilan, or an earlier unreleased one's). Read BEFORE the columns are cleared. */
+function pauseEndedOf(db: BusDb, carrierRunId: string, cols: { pausedAt: number | null; pausedBy: string | null; mode: PauseMode | null }): PauseEnded {
+  const pausedAt = cols.pausedAt as number;
+  const roster = readRoster(db, carrierRunId, pausedAt);
+  const bilans = new Map(readBilanRecs(db, carrierRunId, pausedAt).map((b) => [b.wsId, b]));
+  const interrupted = roster.filter((r) => wasInterrupted(db, carrierRunId, pausedAt, r.wsId, bilans.get(r.wsId) ?? null)).length;
+  return { runId: carrierRunId, pausedAt, endedAt: Date.now(), by: cols.pausedBy, mode: cols.mode, members: roster.length, interrupted };
+}
+function wasInterrupted(db: BusDb, carrierRunId: string, pausedAt: number, wsId: string, bilan: BilanRec | null): boolean {
+  return turnWasInterrupted([bilan?.activity?.interrupt, ...earlierEpochs(db, carrierRunId, wsId, pausedAt).map((e) => e.interrupt)]);
 }
 
 /**
@@ -804,6 +826,8 @@ export interface ReleaseResult {
   unknown: string[];
   /** The run went ACTIVE as a result of this call. */
   finished: boolean;
+  /** #756 rule 1 — only for a HOST release: the released members whose turn a Pause interrupted, each with the text of the ONE turn the host starts for it (the Reprise's gate opening starts none). */
+  resumeTurns?: Array<{ wsId: string; text: string }>;
 }
 
 /** Who may release a member: the orchestrators ABOVE it on the LIVE tree (its own run's coordinator and every ancestor run's — the same walk the gate and the trap use) PLUS the
@@ -922,6 +946,7 @@ export function releaseMembers(
       const body = renderConsigne(consigneFor(db, carrierRunId, { pausedAt, pausedBy: cols.pausedBy, mode: cols.mode }, row, row.wsId, bilans.get(row.wsId) ?? null), { releasedBy: by });
       send(db, { runId: envRunOf(tree, row.wsId, bilans.get(row.wsId)?.memberRun ?? null, row.memberRun ?? carrierRunId), sender: by, kind: 'reprise', recipient: row.wsId, body });
       res.released.push(row.wsId);
+      if (host && wasInterrupted(db, carrierRunId, pausedAt, row.wsId, bilans.get(row.wsId) ?? null)) (res.resumeTurns ??= []).push({ wsId: row.wsId, text: renderResumeTurn(body) });
     }
     // Closed here ONLY when the host trap finished (the roster is then complete — same rule as beginRepriseCore); else the host sweep seeds the live
     // members the Bilan never saw (BLOCKED) and closes it: a member not listed yet must not be un-gated by someone else's last release.
@@ -1037,6 +1062,8 @@ export interface RepriseSweepDeps {
   storeReady?: () => boolean;
   /** #710: is this workspace a no-agent one (a fanout coordinator)? Nobody runs `orchestra run release` there: the sweep releases the members of its run itself. Absent = never. */
   isNoAgent?: (wsId: string) => boolean;
+  /** #756 rule 1 — start ONE turn of this member's session with `text` (behind Admission); the answer says what became of it. Absent = the Reprise opens the gate and starts nothing (the pre-#756 host). Fired only for a member the HOST released whose turn the Pause interrupted. */
+  resumeTurn?: (i: { run: string; wsId: string; text: string }) => Promise<'sent' | 'held' | 'failed'>;
   info?: (msg: string) => void;
   warn?: (msg: string, err?: unknown) => void;
 }
@@ -1115,6 +1142,11 @@ export function sweepReprise(deps: RepriseSweepDeps): string[] {
         for (const [coordinator, wsIds] of owned) {
           const res = releaseMembers(db, c.id, HOST_SENDER, wsIds, Date.now(), { host: true });
           if (res.released.length > 0) deps.info?.(`reprise sweep: run ${c.id} — its coordinator ${coordinator} is a no-agent workspace, the host released ${res.released.length} member(s) (${res.released.join(', ')}) with no \`orchestra run release\``);
+          for (const t of res.resumeTurns ?? []) { // #756 rule 1: the release is once per member (`released_at IS NULL`), so is its turn
+            if (!deps.resumeTurn) break;
+            deps.info?.(`reprise sweep: run ${c.id} — ${t.wsId}'s turn was interrupted by the Pause: the host starts ONE resume turn`);
+            void deps.resumeTurn({ run: c.id, wsId: t.wsId, text: t.text }).catch((e) => deps.warn?.(`reprise sweep: resume turn of ${t.wsId} failed`, e));
+          }
           finished = finished || res.finished;
         }
       }
