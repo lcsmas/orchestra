@@ -66,6 +66,7 @@ const productionDeps: AcceptanceHostDeps = {
   },
   turnStartMs: (id) => mergedTurnStart(store.getWorkspace(id)?.lastTurnStartAt, sdkTurnClock(id)), // #731: with `idleMs`, what a wake PRODUCED — a turn started after it, running or ended; #747: the session's own start stamp beside the spool's (case 2)
   workingBy: workingByNow,
+  containersOf: (id) => getContainerAccounting().countByWorkspace.get(id) ?? 0, // #753 rule 2: the monitor's cached accounting of the relay-labelled containers
   deliverOrder: deliverOrderNow,
   lastAnswerOf: (id) => { // #731: the tail of the session's transcript (the last 256 KiB), its last assistant text — quoted in the one explicit re-order
     const w = store.getWorkspace(id);

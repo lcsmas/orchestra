@@ -111,7 +111,7 @@ test('R1 ON-1 replay: a `fixed` on an UNCHANGED head starts a new review round o
 
 test('R1 a re-read is a ROUND: the verdict goes through the ordinary corrections (a new finding on the same head earns a new batch), the third re-read of ONE head is the last', async () => {
   const sc: Scenario = { ...load('reread-fixed-no-commit'), run: 'reread-rounds' };
-  sc.agents!.T1 = { implementer: [{ do: 'code' }, { do: 'nominate' }, ...Array.from({ length: 4 }, () => ({ do: 'fixnc' as const, onOrder: true }))], reviewer: [{ do: 'changes', findings: ['F1'], severity: 'MINOR' }, { do: 'changes', findings: ['F2'], severity: 'MINOR' }, { do: 'changes', findings: ['F3'], severity: 'MINOR' }, { do: 'changes', findings: ['F4'], severity: 'MINOR' }, { do: 'approve' }] };
+  sc.agents!.T1 = { implementer: [{ do: 'code' }, { do: 'nominate' }, ...Array.from({ length: 4 }, () => ({ do: 'fixnc' as const, onOrder: true }))], reviewer: [{ do: 'changes', findings: ['F1'], severity: 'MINOR' }, { do: 'changes', findings: ['F2'], severity: 'MINOR', closes: true }, { do: 'changes', findings: ['F3'], severity: 'MINOR', closes: true }, { do: 'changes', findings: ['F4'], severity: 'MINOR', closes: true }, { do: 'approve' }] }; // #753: each round closes the finding of the one before (a finding that STANDS through 3 rounds is a disagreement: parked, see fanout-preuve-ci.test.ts)
   const home = tmp();
   const r = await runDummyLoop({ home, scenario: sc, options: { ...OPTS, stallMs: 45 * 60_000 } });
   const ev = journal(home, 'reread-rounds');

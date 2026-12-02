@@ -66,6 +66,8 @@ RUN SUMMARY — pause-order
   reviews       3 recorded (approve 3, changes 0); findings none; actions none
   downgrades    0   (rule 3: an argued fix with no file:line recorded as a MINOR later)
   as-today      0 answers: met 0, unmet 0
+  containers    held by waiting members: 0 ask(s) (0 container(s) counted at them), freed 0, still held after the settle time 0
+  disagreements 0 parked   (the same finding open through 3 reviews of one head: no new head, no « fixed »)
   choices       0 (listed from an agent's question by the loop: 0)
   open points   opened 0, settled 0, decided 0, follow-up tickets 0
   ci            re-runs 0, flaky 0
