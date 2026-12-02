@@ -60,7 +60,14 @@ export interface ForgePort {
   close(n: number): Promise<void>;
   /** #715 — reopen a PR closed without merging (its branch still exists); absent = a port that cannot, the closed PR parks its ticket. Refuses (throws) when the forge does. */
   reopen?(n: number): Promise<void>;
+  /** #775 — how many Actions runs the forge holds for `head` (any workflow, any state); null = unknown (never read as « none »). Absent = a port that cannot count: the missing-CI rule is not in force. */
+  actionsRuns?(n: number, head: string): Promise<number | null>;
+  /** #775 — make the forge dispatch the workflows of `head` again WITHOUT a new sha (never an empty commit): close + reopen the PR (the workflow listens to `reopened`), or `workflow_dispatch`. Answers how it did it; throws when it could not. */
+  redeliver?(n: number, head: string): Promise<{ via: 'reopen' | 'dispatch' }>;
 }
+
+/** #775 — what the forge's host says of its own CI service (githubstatus), read by the HOST, never by an agent. `down` = a declared outage of Actions; `detail` = the incident / component status, short. */
+export interface ForgeStatus { down: boolean; detail: string }
 
 export interface GitPort {
   head(branch: string): Promise<string | null>;

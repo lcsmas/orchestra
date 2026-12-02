@@ -44,6 +44,10 @@ export interface LoopSide {
   said?: Record<string, { at: string; head: string; body: string }>;
   /** #753 rule 2 — ticket → the wait its implementer is in while it may hold containers: the wait class, since when, the containers counted at the last ask, the asks sent (≤ 2), when the first / last went out, when the journal said « still held », when they were seen gone. Absent = no wait episode. */
   freed?: Record<string, { wait: string; since: string; held: number; asks: number; askedAt?: string; lastAskAt?: string; stillAt?: string; freedAt?: string }>;
+  /** #775 — ticket → the head with ZERO Actions runs: since when the loop has seen it so (the clock restarts at an external pause's lift), the re-deliveries tried (`lastAt` = the last, BEFORE the call), whether `detected` / `unrecovered` was journaled. Absent = every head has runs. */
+  ciMissing?: Record<string, { head: string; since: string; attempts: number; lastAt?: string; detected?: true; unrecovered?: true }>;
+  /** #775 — the forge's own outage (githubstatus) the loop has journaled as an EXTERNAL pause, since when. Absent = none open. */
+  external?: { since: string; what: string };
   emptyHeads?: Record<string, { head: string; n: number; at: string; /** a follow-up carrying an open point: its head is RECORDED (no PR) and its reviewer verifies « nothing to change » */ claim?: true }>;
 }
 /** `FanoutState` + the sidecar.  */

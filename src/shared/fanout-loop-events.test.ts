@@ -66,7 +66,7 @@ test('A4 record event: findings with severity/action, the rule-3 downgrade, the 
 });
 
 // ── B. the enumeration ───────────────────────────────────────────────────────────────────────────────────────────
-const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-reread.ts', 'fanout-loop-containers.ts', 'fanout-loop-ci-claims.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-deliver.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
+const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-reread.ts', 'fanout-loop-containers.ts', 'fanout-loop-ci-missing.ts', 'fanout-loop-ci-claims.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-deliver.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
 const sourceOf = (f: string): ts.SourceFile => ts.createSourceFile(f, fs.readFileSync(path.join(here, f), 'utf8'), ts.ScriptTarget.Latest, true);
 const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', criteriaMapEvent: 'criteria-map', criteriaRunEvent: 'criteria-run', settledPointEvents: 'point-settle', outcomeEvent: 'wake-outcome', owedAgent: 'wake|replace' };
 const kindsOfExpr = (e: ts.Expression): string[] | null => {
@@ -161,7 +161,7 @@ test('B3 every kind of the vocabulary is emitted somewhere, and the kinds the br
 /** effect callee (suffix) → the kinds one of which the SAME top-level function must journal. */
 const EFFECTS: Record<string, string[]> = {
   'fleet.wake': ['order', 'wake', 'recheck', 'containers', 'criteria-ci'], 'fleet.send': ['order', 'answer'], 'fleet.replace': ['replace'], 'fleet.replaceReviewer': ['replace'], 'fleet.spawnReviewer': ['review-brief', 'replace'], 'fleet.start': ['start', 'replace'],
-  'forge.merge': ['merge'], 'forge.openPr': ['pr-open', 'start-check'], 'forge.reopen': ['reopen'], 'forge.rerun': ['ci-rerun', 'start-check', 'error'], 'forge.close': ['start-check', 'error'],
+  'forge.merge': ['merge'], 'forge.openPr': ['pr-open', 'start-check'], 'forge.reopen': ['reopen'], 'forge.rerun': ['ci-rerun', 'start-check', 'error'], 'forge.close': ['start-check', 'error'], 'forge.redeliver': ['ci-missing'],
   'parkTicket': ['park'], 'ctx.park': ['park'],
 };
 /** effect sites whose event is written by their CALLER / by the step that runs first — each with who journals it. */
@@ -220,6 +220,7 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop-reread.ts#stepRereads:parkTicket': 1, // #751: a reviewer that dies every time is parked as `stepReview` does
   'fanout-loop-reread.ts#stepWatch:fleet.wake': 2, // #751: the corrections batch again (`order` corrections) or the implementer's reminder (`order` reminder) — each followed by the typed `escalate`
   'fanout-loop-containers.ts#stepContainers:fleet.wake': 1, // #753 rule 2: the ask to stop a waiting member's containers (journaled `containers` asked)
+  'fanout-loop-ci-missing.ts#stepCiMissing:forge.redeliver': 1, // #775: a head whose CI never dispatched is re-delivered (close + reopen, no new sha); journaled `ci-missing` redeliver / redeliver-failed
   'fanout-loop-ci-claims.ts#gateCiClaims:parkTicket': 1, // #753 rule 1: a CI claim the forge never bears out, after the reviewer was told REREAD_MAX times (journaled `park`)
   'fanout-loop-ci-claims.ts#gateCiClaims:fleet.wake': 1, // #753 rule 1: the reviewer told to record again when the forge does not bear its CI claim out (journaled `criteria-ci` reread-asked)
   'fanout-loop-ci.ts#stepCi:forge.rerun': 2,

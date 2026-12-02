@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "run": "ci-missing-outage-late",
+  "repo": {
+    "tickets": [
+      {
+        "id": "A",
+        "dependsOn": [],
+        "spec": "spec/A.md"
+      }
+    ]
+  },
+  "faults": {
+    "ciNeverDispatched": [
+      "A"
+    ],
+    "githubOutage": {
+      "afterMs": 360000,
+      "forMs": 2700000
+    }
+  }
+}

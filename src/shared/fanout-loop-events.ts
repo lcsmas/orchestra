@@ -8,7 +8,7 @@ export const EVENT_KINDS = [
   'plan', 'start', 'order', 'wake', 'wake-outcome', 'reorder', 'escalate', 'reread', 'replace', 'review-brief', 'record', 'criteria', 'criteria-map', 'criteria-run', 'criteria-ci', 'containers', 'approval-held',
   'point-open', 'point-settle', 'point-decide', 'contract-point', 'follow-up', 'recheck', 'drop', 'hold', 'release-hold', 'deadlock-break',
   'deliver-refused', 'merge', 'adopt', 'pause', 'lift', 'park', 'unpark', 'reopen', 'pr-open', 'head', 'nominate',
-  'mail', 'answer', 'choice', 'idle', 'idle-read', 'deliver', 'working', 'delivery-wait', 'receipt', 'refusal', 'subagent-model-refused', 'ci-rerun', 'flaky', 'start-check', 'stall-wait-start', 'stall-wait-end', 'skip', 'error', 'diverge', 'state', 'end', 'command',
+  'mail', 'answer', 'choice', 'idle', 'idle-read', 'deliver', 'working', 'delivery-wait', 'receipt', 'refusal', 'subagent-model-refused', 'ci-rerun', 'ci-missing', 'flaky', 'start-check', 'stall-wait-start', 'stall-wait-end', 'skip', 'error', 'diverge', 'state', 'end', 'command',
 ] as const;
 /** #756 — the kinds the HOST writes into the journal (the Reprise: `pause-record` per lifted Pause, `resume-turn` per member it restarted): not emitted by a loop step, so outside the loop-site enumeration. */
 export const HOST_EVENT_KINDS = ['pause-record', 'resume-turn'] as const;

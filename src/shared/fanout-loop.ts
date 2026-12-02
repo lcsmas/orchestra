@@ -1,7 +1,7 @@
 // #605 (spec #601, ledger #613) — the Boucle: `runLoop` leads a vague from its plan to its closing report through the shipped modules (start / review / record / deliver rules), under seatRecords=on, verifier=off.
 // Disposable by design (decision 12): every pass re-reads the state, git and the forge; the only thing carried between passes is the stall clock. The #606 / #607 / #608 steps are stubs here (see `stepCorrections`, `stepCi`,
 // `stepReconcile`): they fill their step, never reorder `LOOP_STEPS`.
-import type { FleetPort, ForgePort, GitPort } from './fanout-loop-ports.ts';
+import type { FleetPort, ForgePort, ForgeStatus, GitPort } from './fanout-loop-ports.ts';
 import { readLoopState, updateLoopState, withLoop, type LoopState } from './fanout-loop-side.ts';
 import { applyPlan, type Plan } from './fanout-plan.ts';
 import { buildReport, collectCosts, reportExit, type Report } from './fanout-report.ts';
@@ -13,6 +13,7 @@ import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
 import { isFixedStatus, stepRereads, stepWatch } from './fanout-loop-reread.ts';
 import { stepContainers } from './fanout-loop-containers.ts';
+import { stepCiMissing } from './fanout-loop-ci-missing.ts';
 import { gateCiClaims } from './fanout-loop-ci-claims.ts';
 import { stepEmptyHeads } from './fanout-loop-empty.ts';
 import { busWakePending, noteDeliveryWait, orderUnread, wrapFleet } from './fanout-loop-deliver.ts';
@@ -76,6 +77,8 @@ export interface LoopOptions {
   /** #753 rule 2 — a member that waits (upstream / CONNECT / nomination) for this long while holding containers is asked to stop them (default 5 min); once asked it has `containerSettleMs` (default 10 min) before the journal says « still held » */
   containerGraceMs?: number;
   containerSettleMs?: number;
+  /** #775 — a head with ZERO Actions runs while its PR is MERGEABLE for this long is `ci-missing` and re-delivered without a new sha (default 10 min; 0 = off; `--ci-missing-min`) */
+  ciMissingMs?: number;
 }
 export const DEFAULT_OPTIONS: LoopOptions = { plan: null, tickets: null, target: 'main', repo: null, startCheck: false, minorPolicy: 'demonstrated', pollMs: 60_000, stallMs: 4 * 3_600_000, maxPasses: 100_000 };
 
@@ -94,6 +97,8 @@ export interface LoopDeps {
   planner?: (tickets: string[]) => Promise<void>;
   /** #733 — the plan step re-run for ONE contract (a contract point): resolves once the plan step has answered (live: the shipped `fanout contract-plan --point <n>`, which leaves the checked answer on the point; a dummy hands the raw answer back). Absent = a contract point is escalated (the consumer parks). */
   contractPlanner?: (req: ContractPlanRequest) => Promise<unknown>;
+  /** #775 — the forge's own status (githubstatus), read by the HOST: `down` = a declared Actions outage, journaled as an EXTERNAL pause (no clock runs, no agent counted). Absent / a throw = unknown, never an outage. */
+  githubStatus?: () => Promise<ForgeStatus>;
 }
 export interface LoopResult { exit: 0 | 1 | 2 | 3 | 4; report: Report; passes: number; reason?: string }
 
@@ -249,6 +254,7 @@ export async function stepCi(ctx: LoopCtx): Promise<void> {
   for (const f of r.flaky) ctx.did(`flaky: ${f}`, DUP); // journaled by stepCi (flaky)
   const pause = pausedOf(ctx.st());
   if (pause && r.paused) ctx.did(`PAUSED: ${pause.reason}`, DUP); // journaled by stepCi (pause)
+  if (!r.paused) await stepCiMissing(ctx); // #775: a head whose CI never dispatched is re-delivered (a red one is stepCi's)
 }
 /** #655 — an automatic pause: the loop stays alive, re-runs the red checks with backoff and lifts the pause on the first green (a pause set by hand is untouched). */
 export async function stepPauseWatch(ctx: LoopCtx): Promise<void> {
