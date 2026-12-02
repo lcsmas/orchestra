@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { accountAgentEnv, applyArtifactEnv, isApiKeyAccount } from '../shared/accounts';
+import { applyArtifactEnv, isApiKeyAccount } from '../shared/accounts';
+import { accountLaunchEnv } from './account-env-file';
 import { attachmentContentBlock } from '../shared/attachments';
 // TYPE-ONLY import: erased at compile time, so it emits NO runtime require().
 // @anthropic-ai/claude-agent-sdk is a pure-ESM package (type:module, exports
@@ -855,7 +856,7 @@ async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): P
     const creds = useKey ? await getAccountApiCredentials(account.id) : {};
     if (creds.withheld) log.warn(`API key for account ${account?.id} withheld (${creds.withheld}): the agent starts without it`);
     const { apiKey, baseUrl } = creds;
-    const acct = accountAgentEnv(account, os.homedir(), process.env, apiKey, baseUrl);
+    const acct = accountLaunchEnv(account, os.homedir(), process.env, apiKey, baseUrl, (m) => log.warn(m)); // #762: env file feeds the `${VAR}` templates, fails closed
     for (const k of acct.strip) delete env[k];
     Object.assign(env, acct.set);
   }

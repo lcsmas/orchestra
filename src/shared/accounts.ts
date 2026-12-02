@@ -42,6 +42,9 @@ export interface Account {
    *  on an API key + proxy (`ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`) while
    *  the others stay on their OAuth login — see {@link accountAgentEnv}. */
   env?: Record<string, string>;
+  /** #762: absolute path (`~` ok) of an owner-only `NAME=value` file the HOST reads when it starts an agent of this account; its variables feed the
+   *  `${VAR}` templates of {@link env} (never injected as such). The PATH is config, the content never reaches store.json. */
+  envFile?: string;
   /** How this account authenticates. Absent → `oauth` (the login in
    *  `configDir`), which is what every pre-existing account is. `apiKey` means
    *  the agent runs on a stored Anthropic key instead; neither the key NOR its
@@ -216,6 +219,13 @@ export function sanitizeAccountEnv(v: unknown): Record<string, string> | undefin
     out[key] = value;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/** #762: normalize an untrusted `envFile` (store.json / IPC / CLI): a trimmed non-empty string, else undefined. */
+export function sanitizeAccountEnvFile(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const p = v.trim();
+  return p || undefined;
 }
 
 /** Normalize an untrusted `auth` value (store.json / IPC). Returns undefined

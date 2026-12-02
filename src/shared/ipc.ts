@@ -281,6 +281,8 @@ export interface OrchestraAPI {
   /** Fires when the login watcher detects a fresh OAuth token for the given
    *  account — the PTY is already dead at this point. */
   onAccountLoginDone: (cb: (accountId: string) => void) => () => void;
+  /** #762: `orchestra accounts login <account>` asks the window to open that account's login terminal. */
+  onAccountLoginRequest: (cb: (accountId: string) => void) => () => void;
 
   // Diagnostic logs
   /** Reveal the main diagnostic log file in the OS file manager. */

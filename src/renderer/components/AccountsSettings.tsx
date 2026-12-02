@@ -8,6 +8,8 @@ import { SecretsNotice } from './SecretsNotice';
 
 interface Props {
   onClose: () => void;
+  /** #762: open this account's login terminal as soon as the list is loaded (`orchestra accounts login`). */
+  autoLoginId?: string | null;
 }
 
 interface Row {
@@ -28,6 +30,8 @@ interface Row {
   artifact: boolean;
   /** Per-account env as `KEY=value` lines (see Account.env). */
   env: string;
+  /** #762: the account's env-file PATH (set by `orchestra accounts env-file`); carried through a save, never edited here. */
+  envFile?: string;
   /** Auth mode: the OAuth login in the config dir, or a stored API key. */
   authMode: 'oauth' | 'apiKey';
   /** A NEW base URL typed in this session, to save. Blank = leave the stored one.
@@ -54,6 +58,7 @@ function rowFromAccount(a: Account): Row {
     scratchDefault: a.scratchDefault ?? false,
     artifact: artifactChecked(a),
     env: formatEnvLines(a.env),
+    envFile: a.envFile,
     authMode: a.auth?.mode === 'apiKey' ? 'apiKey' : 'oauth',
     baseUrl: '',
     hasStoredBaseUrl: false,
@@ -104,7 +109,7 @@ function defaultDirFor(label: string): string {
   return `~/.claude-${slug}`;
 }
 
-export function AccountsSettings({ onClose }: Props) {
+export function AccountsSettings({ onClose, autoLoginId }: Props) {
   const [rows, setRows] = useState<Row[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -153,6 +158,14 @@ export function AccountsSettings({ onClose }: Props) {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!autoLoginId || !loaded) return;
+    const hit = rows.find((r) => r.id === autoLoginId);
+    if (hit) setLoginFor({ id: hit.id, label: hit.label });
+    // Once per request: the rows change on every keystroke, the request does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLoginId, loaded]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -258,6 +271,7 @@ export function AccountsSettings({ onClose }: Props) {
           ...artifactFromChecked(r.artifact),
           ...(inherit ? { inherit } : {}),
           ...(env ? { env } : {}),
+          ...(r.envFile ? { envFile: r.envFile } : {}),
           ...(auth ? { auth } : {}),
         };
       })

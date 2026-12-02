@@ -32,7 +32,6 @@ import {
   setAccountBaseUrl,
   setAccountApiKey,
   clearAccountApiKey as clearAccountApiKeySecret,
-  pruneAccountApiKeys,
   getSecretsState,
   reencryptInBackground,
 } from './secrets';
@@ -88,7 +87,7 @@ import {
   armLoginWatch,
   cancelLoginWatch,
 } from './account-usage';
-import { listInheritables, syncAccountInheritance, syncAfterAccountsSave } from './account-inherit';
+import { listInheritables, syncAccountInheritance } from './account-inherit';
 import { pauseAutoOnLogin } from './pause-auto-host';
 import { getSandboxControlState, takeSandboxControl } from './transport/sandbox-manager';
 import {
@@ -111,6 +110,7 @@ import {
   startSelfTuneRun,
 } from './self-tune';
 import { dispatchLoginUrlRequest } from './login-url';
+import { commitAccounts } from './accounts-admin';
 import {
   sdkSend,
   sdkRunBash,
@@ -569,15 +569,9 @@ export const apiHandlers: ApiHandlerTable = {
   // Replace the whole list, then immediately recompute the workspace→account
   // map and refresh usage so the badges react without waiting for the poll.
   setAccounts: async (accounts: Account[]) => {
-    const before = store.accounts; // captured BEFORE the save: the de-selection signal (#235 residual/C10)
-    const saved = await store.setAccounts(accounts);
-    // Re-materialize each account's inheritance so edited selections take
-    // effect immediately (symlinks added/removed, MCP servers merged/pruned).
-    void syncAfterAccountsSave(before, saved);
-    void refreshAccountsNow();
-    // A removed account's stored API key must not outlive it in the keystore.
-    await pruneAccountApiKeys(saved.map((a) => a.id)).catch(() => {});
-    return saved;
+    // The ONE save path (#762, shared with `orchestra accounts …`): persist, re-materialize each account's inheritance (the list from BEFORE the
+    // save is the de-selection signal, #235 residual/C10), refresh the badges, drop a removed account's keystore entries.
+    return commitAccounts(store.accounts, accounts);
   },
 
   // ---------- per-account Anthropic API keys (keystore, never in store.json) ----------

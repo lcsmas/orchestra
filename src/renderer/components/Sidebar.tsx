@@ -869,6 +869,16 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   const vagueMarks = useStore((s) => s.vagueMarks);
   const [linearSettingsOpen, setLinearSettingsOpen] = useState(false);
   const [accountsSettingsOpen, setAccountsSettingsOpen] = useState(false);
+  // #762: `orchestra accounts login <account>` — the host asks this window to open the account's login terminal.
+  const [accountLoginRequest, setAccountLoginRequest] = useState<string | null>(null);
+  useEffect(
+    () =>
+      window.orchestra.onAccountLoginRequest((accountId) => {
+        setAccountLoginRequest(accountId);
+        setAccountsSettingsOpen(true);
+      }),
+    [],
+  );
   // Header "+ New" menu — the single entry point for creating a session of
   // any kind (repo workspace / scratch / orchestrator). Closes on outside
   // click or Escape.
@@ -2562,7 +2572,13 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
         {accesMobileOpen && <AccesMobileSettings onClose={() => setAccesMobileOpen(false)} />}
         {voiceDictOpen && <VoiceDictionarySettings onClose={() => setVoiceDictOpen(false)} />}
         {accountsSettingsOpen && (
-          <AccountsSettings onClose={() => setAccountsSettingsOpen(false)} />
+          <AccountsSettings
+            autoLoginId={accountLoginRequest}
+            onClose={() => {
+              setAccountsSettingsOpen(false);
+              setAccountLoginRequest(null);
+            }}
+          />
         )}
         {linearSettingsOpen && (
           <LinearSettings
