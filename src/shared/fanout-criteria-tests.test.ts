@@ -38,7 +38,7 @@ function seed(on: boolean, spec: string | null = SPEC): FanoutState {
   s = applyTicketPatch(s, 'T1', { dependsOn: [], status: 'nominated', branch: 't1', head: A, implementer: 'impl1' }, NOW);
   return { ...s, tickets: { ...s.tickets, T1: { ...s.tickets.T1, spec: 'spec.md', specText: spec, review: { reviewer: { id: 'rev1', name: 'review-T1', at: NOW }, head: A, base: null, briefs: [{ n: 1, kind: 'spawn', head: A, base: null, hash: '0'.repeat(64), text: 'brief', reviewer: 'rev1', at: NOW }] } } } };
 }
-const GREEN = { '1': { test: 'src/carriers.test.ts::lists every carrier', result: 'green' }, '2': { test: 'src/carriers.test.ts::a removed carrier is not listed', result: 'green' } } as const;
+const GREEN = { '1': { test: 'src/carriers.test.ts::lists every carrier', result: 'green', source: 'ran', why: 'outside-ci' }, '2': { test: 'src/carriers.test.ts::a removed carrier is not listed', result: 'green', source: 'ran', why: 'outside-ci' } } as const; // #773: a local run says why CI did not prove it
 const FILE = 'it(\'lists every carrier\')\nit(\'a removed carrier is not listed\')\n';
 const rec = (s: FanoutState, verdict: 'approve' | 'changes-requested', json: Record<string, unknown>, textOnHead?: (p: string) => string | null): FanoutState =>
   recordReview(s, 'T1', { head: A, verdict, input: parseRecordJson(JSON.stringify({ criteria: { '1': 'met', '2': 'met' }, ...json })), callerId: 'rev1', callerVouched: true, tree: null, now: NOW, ...(textOnHead ? { textOnHead } : {}) });
@@ -69,7 +69,7 @@ test('R3 a criterion with NO test → a BLOCKING finding made by code, and the a
 
 test('R3 a RED test → a BLOCKING finding made by code, and the approve is refused', () => {
   const s = seed(true);
-  const tests = { ...GREEN, '1': { test: GREEN['1'].test, result: 'red' } };
+  const tests = { ...GREEN, '1': { ...GREEN['1'], result: 'red' } };
   const e = throwsName(() => rec(s, 'approve', { tests }, onHead), 'approve-open-finding');
   assert.match(e.message, /criterion-1-test-red BLOCKING/);
   const next = rec(s, 'changes-requested', { tests }, onHead);
@@ -103,7 +103,7 @@ test('R3 --json shape: a test is `<path>::<name>`; a criterion with no test carr
   assert.deepEqual(parseTestRef('src/a.test.ts::does the flow'), { path: 'src/a.test.ts', name: 'does the flow' });
   for (const bad of ['no-separator', '::name', 'a b.ts::n', '/abs.ts::n', '../up.ts::n', 'a.ts::']) assert.equal(parseTestRef(bad), null, bad);
   const refuse = (m: string): never => { throw new Error(m); };
-  assert.deepEqual(parseCriterionTests({ '1': { test: null }, '2': { test: 'a.ts::t', result: 'red' } }, refuse), { '1': { test: null }, '2': { test: 'a.ts::t', result: 'red' } });
+  assert.deepEqual(parseCriterionTests({ '1': { test: null }, '2': { test: 'a.ts::t', result: 'red', source: 'ran', why: 'path-filter' } }, refuse), { '1': { test: null }, '2': { test: 'a.ts::t', result: 'red', source: 'ran', why: 'path-filter' } });
   for (const bad of [[], 'x', { x: { test: null } }, { '1': { test: null, result: 'green' } }, { '1': { test: 'a.ts::t' } }, { '1': { test: 'a.ts::t', result: 'maybe' } }, { '1': { test: 'nope', result: 'green' } }, { '1': { test: 'a.ts::t', result: 'green', why: 1 } }]) {
     assert.throws(() => parseCriterionTests(bad, refuse), /./, JSON.stringify(bad));
   }

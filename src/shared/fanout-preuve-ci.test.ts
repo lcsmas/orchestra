@@ -35,7 +35,7 @@ test('R1 parse: a `ci` proof names the job and a line that names the test; `not-
   const ci = parseCriterionTests({ 1: { test: REF, result: 'green', source: 'ci', job: 'Tests API V2', line: '✓ shows the state of the parcel (12 ms)' } }, () => { throw new Error('refused'); });
   assert.deepEqual(ci['1'], { test: REF, result: 'green', source: 'ci', job: 'Tests API V2', line: '✓ shows the state of the parcel (12 ms)' });
   assert.deepEqual(parseCriterionTests({ 1: { test: REF, source: 'not-runnable' } }, () => { throw new Error('x'); })['1'], { test: REF, source: 'not-runnable' });
-  assert.deepEqual(parseCriterionTests({ 1: { test: REF, result: 'green' } }, () => { throw new Error('x'); })['1'], { test: REF, result: 'green' }, 'no source = what #749 recorded');
+  assert.deepEqual(parseCriterionTests({ 1: { test: REF, result: 'green', source: 'ran', why: 'outside-ci' } }, () => { throw new Error('x'); })['1'], { test: REF, result: 'green', source: 'ran', why: 'outside-ci' }, '#773: a local run says why');
   assert.match(refusal({ 1: { test: REF, result: 'green', source: 'ci', line: '✓ shows the state of the parcel' } }), /names the job/, 'a ci proof with no job');
   assert.match(refusal({ 1: { test: REF, result: 'green', source: 'ci', job: 'Tests API V2' } }), /cites its line/, 'a ci proof with no line');
   assert.match(refusal({ 1: { test: REF, result: 'green', source: 'ci', job: 'Tests API V2', line: '✓ some other test (3 ms)' } }), /names the test/, 'a line that does not name the test proves nothing');
@@ -59,7 +59,7 @@ test('R1 findings: `not-runnable` is BLOCKING and never a silent approval; a ci 
   assert.equal(f['criterion-2-test-not-runnable'].severity, 'BLOCKING');
   assert.match(String(f['criterion-2-test-not-runnable'].text), /NOT RUN on this head/);
   assert.match(String(f['criterion-3-test-red'].text), /CI job Tests API V2/);
-  const c = testsCounts({ 1: { test: REF, result: 'green', source: 'ci', job: 'j', line: 'l' }, 2: { test: REF, source: 'not-runnable' }, 3: { test: REF, result: 'green' }, 4: { test: null } }, 4);
+  const c = testsCounts({ 1: { test: REF, result: 'green', source: 'ci', job: 'j', line: 'l' }, 2: { test: REF, source: 'not-runnable' }, 3: { test: REF, result: 'green', source: 'ran', why: 'path-filter' }, 4: { test: null } }, 4);
   assert.deepEqual([c.withTest, c.ran, c.ci, c.notRunnable, c.none, c.green, c.red], [3, 1, 1, 1, 1, 2, 0]);
 });
 
@@ -105,9 +105,9 @@ test('R1 dummy fleet: a ci claim the forge bears out is approved; one it does no
   assert.deepEqual(maps.find((e) => e.ticket === 'T3' && e.review === 1)!.sources, ['1=not-runnable']);
   assert.deepEqual(ev.find((e) => e.kind === 'criteria-run' && e.ticket === 'T3' && e.review === 1)!.runs, [], 'a test nobody ran has no run');
   const sum = summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never);
-  assert.deepEqual(sum.criteriaSources, { ran: 2, ci: 3, notRunnable: 1, ciVerified: 1, ciRefused: 1 });
+  assert.deepEqual(sum.criteriaSources, { ran: 2, ci: 3, notRunnable: 1, ciVerified: 1, ciRefused: 1, ranWhy: { 'outside-ci': 2 } });
   assert.equal(sum.criteriaTests!.approvalsMissingTest, 0);
-  assert.match(renderSummary(sum, 'S').join('\n'), /proofs: ran 2, ci 3, not runnable 1; CI claims the loop checked: 1 verified, 1 refused/);
+  assert.match(renderSummary(sum, 'S').join('\n'), /proofs: ran 2 \(why: outside-ci 2\), ci 3, not runnable 1; CI claims the loop checked: 1 verified, 1 refused/);
 });
 
 test('R1 a CI claim the forge never bears out never merges: the reviewer is told to record again as often as a « fixed » is re-read, then the ticket is parked — never approved on the claim', async () => {
