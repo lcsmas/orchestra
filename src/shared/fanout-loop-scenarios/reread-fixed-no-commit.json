@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "run": "reread-fixed-no-commit",
+  "repo": {
+    "tickets": [
+      { "id": "T1", "dependsOn": [], "spec": "spec/T1.md" },
+      { "id": "T2", "dependsOn": ["T1"], "spec": "spec/T2.md" }
+    ]
+  },
+  "agents": {
+    "T1": {
+      "implementer": [{ "do": "code" }, { "do": "nominate" }, { "do": "fixnc", "onOrder": true }],
+      "reviewer": [{ "do": "changes", "findings": ["F1"], "severity": "MINOR" }, { "do": "approve" }]
+    }
+  }
+}

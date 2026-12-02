@@ -40,7 +40,7 @@ const I = 'src/cli/index.ts';
 const F = 'false as boolean';
 const mutants = [
   // the record: who, which ticket, which head
-  ['record-final: a second record by the same reviewer on the same head is accepted (#672)', R, "if (prior) return recordRefuse('record-final'", `if (${F} && prior) return recordRefuse('record-final'`],
+  ['record-final: a second record by the same reviewer on the same head is accepted (#672)', R, "if (prior && !rereadOpen(t, head)) return recordRefuse('record-final'", `if (${F} && prior && !rereadOpen(t, head)) return recordRefuse('record-final'`],
   ['record: the switch is not checked (off records)', R, "if (!seatRecordsOn(state)) return recordRefuse('record-off'", `if (${F}) return recordRefuse('record-off'`],
   ['record: a ticket with no recorded reviewer is not refused', R, "if (!t || !reviewer) {", `if (${F}) {`],
   ['record: an id the host did not vouch records (env-asserted identity accepted)', R, "|| a.callerVouched !== true) {\n    if (a.callerId === reviewer", "|| false as boolean) {\n    if (a.callerId === reviewer"],
@@ -59,7 +59,7 @@ const mutants = [
   ['fixed: an unknown finding id is accepted', R, "if (!f) recordRefuse('fixed-not-open'", `if (${F}) recordRefuse('fixed-not-open'`],
   ['fixed: a finding already closed can be closed again', R, "if (findingClosed(f) || (t.reviews ?? []).some((r) => r.closed.includes(id))) recordRefuse('fixed-not-open'", `if (${F}) recordRefuse('fixed-not-open'`],
   ['fixed: a finding no reviewer raised is closed by a reviewer', R, "if (!f.by || !reviewers.has(f.by)) recordRefuse(", `if (${F}) recordRefuse(`],
-  ['fixed: closed on the head it was raised on', R, "if (f.raisedOn && sameSha(f.raisedOn, head)) recordRefuse(", `if (${F}) recordRefuse(`],
+  ['fixed: closed on the head it was raised on', R, "if (f.raisedOn && sameSha(f.raisedOn, head) && !rereadOpen(t, head)) recordRefuse(", `if (${F}) recordRefuse(`],
   ['fixed: a replacement reviewer cannot close the dead reviewer\'s findings (reviewersOf forgets the earlier ones)', R, "  for (const b of t.review?.briefs ?? []) if (b.reviewer) out.add(b.reviewer);\n  for (const r of t.reviews ?? []) out.add(r.reviewer);\n", ""],
   // the verdict vs the open findings
   ['approve accepted with an open BLOCKING / MAJOR', R, "if (a.verdict === 'approve' && heldIds.length) recordRefuse(", `if (${F}) recordRefuse(`],

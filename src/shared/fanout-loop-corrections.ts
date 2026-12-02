@@ -64,6 +64,14 @@ const changingReviews = (state: FanoutState, ticket: string): Array<{ r: ReviewE
   (state.tickets[ticket].reviews ?? []).filter((r) => r.verdict === 'changes-requested').map((r) => ({ r, ...mustFixOf(state, ticket, r) })).filter((x) => x.fix.length > 0);
 
 const demoOf = (f: FindingRecord): string => (f.demonstration ? `\n   demonstrated — input: ${f.demonstration.input} | observed: ${f.demonstration.observed} | expected: ${f.demonstration.expected}` : '');
+/** #751 — the corrections batch of the latest changes-requested review (the one the author owes), as it would be sent again; null = none is owed. */
+export function batchTextOf(state: FanoutState, ticket: string): { text: string; round: number; findings: string[]; head: string } | null {
+  const ch = changingReviews(state, ticket);
+  const x = ch[ch.length - 1];
+  if (!x) return null;
+  const round = (state.tickets[ticket].rounds ?? []).length || 1;
+  return { text: renderBatch(state, ticket, x, round, false), round, findings: x.fix, head: x.r.head };
+}
 /** ONE message for the whole round (never one per finding); a plain MINOR is not in it. */
 export function renderBatch(state: FanoutState, ticket: string, c: { r: ReviewEntry; fix: string[] }, round: number, fresh: boolean): string {
   const t = state.tickets[ticket];

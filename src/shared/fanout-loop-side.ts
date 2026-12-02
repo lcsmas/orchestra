@@ -36,6 +36,10 @@ export interface LoopSide {
   /** #724 — ticket → its implementer's `fanout nominate` (the head it nominated, the interface versions that head builds on, when, by whom). A signal the loop reads at `nominations`, whether or not the ping reached it; absent = never nominated. */
   nominated?: Record<string, { head: string; follows: Record<string, number>; at: string; by: string }>;
   /** #744 — ticket → the head its implementer signalled that is ALREADY in the target (no commit of its own): never nominated, never a PR (the forge refuses `No commits between`). `n` orders sent to push work, `at` the last. Absent = none. */
+  /** #751 — ticket → the « fixed » its implementer reported (mail read, the head it stood on, the note): consumed by a new head (the ordinary re-review) or by a re-read of the SAME head (`fanout-loop-reread.ts`). Absent = none. */
+  fixed?: Record<string, { at: string; head: string; note: string }>;
+  /** #751 — ticket → the no-state-change clock: the fingerprint of its state, since when it has not changed, and whether its one escalation went out. Absent = not watched yet. */
+  watch?: Record<string, { fp: string; since: string; escalated?: true }>;
   emptyHeads?: Record<string, { head: string; n: number; at: string; /** a follow-up carrying an open point: its head is RECORDED (no PR) and its reviewer verifies « nothing to change » */ claim?: true }>;
 }
 /** `FanoutState` + the sidecar.  */

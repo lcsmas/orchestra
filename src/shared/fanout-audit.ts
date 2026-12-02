@@ -15,6 +15,8 @@ export interface AuditSummary {
   wakeOutcomes: { total: number; byOutcome: Record<string, number> };
   reorders: { total: number; byRole: Record<string, number>; /** the order each one repeats (connect | nominate | sync | rebase | fix) */ byOrder: Record<string, number> };
   escalations: { total: number; byRole: Record<string, number> };
+  /** #751 — « fixed » on an unchanged head = a re-read of the SAME head by its reviewer; a ticket with no state change for the watch's N minutes: its `escalate` events (reason `no-state-change`) and how many re-dispatched what its turn named */
+  stalls: { rereads: number; escalations: number; redispatched: number };
   /** #747 — how each loop order reached its member (`prompt` = in the member's turn itself, `bus` = mail + the host's 5-min wake), whether the host took it, the waits the loop took for the host's wake instead of reading "no turn", and the members it counted as working (a live background job / container) instead of idle */
   deliveries: { total: number; byPath: Record<string, number>; failed: number; fallbacks: number };
   deliveryWaits: { total: number; byRole: Record<string, number> };
@@ -56,7 +58,7 @@ export function summarize(i: AuditInput): AuditSummary {
   const s: AuditSummary = {
     events: evs.length, repeats: i.events.length - evs.length, badLines: i.bad, passes: 0, from: i.events[0]?.ts ?? null, to: i.events.at(-1)?.ts ?? null, exit: null, endReason: null,
     tickets: { total: i.tickets.length, merged: 0, parked: 0, other: 0 },
-    orders: { total: 0, byType: {} }, wakes: { total: 0, byRole: {} }, idle: { total: 0, byAction: {} }, wakeOutcomes: { total: 0, byOutcome: {} }, reorders: { total: 0, byRole: {}, byOrder: {} }, escalations: { total: 0, byRole: {} }, deliveries: { total: 0, byPath: {}, failed: 0, fallbacks: 0 }, deliveryWaits: { total: 0, byRole: {} }, working: { total: 0, by: {} },
+    orders: { total: 0, byType: {} }, wakes: { total: 0, byRole: {} }, idle: { total: 0, byAction: {} }, wakeOutcomes: { total: 0, byOutcome: {} }, reorders: { total: 0, byRole: {}, byOrder: {} }, escalations: { total: 0, byRole: {} }, stalls: { rereads: 0, escalations: 0, redispatched: 0 }, deliveries: { total: 0, byPath: {}, failed: 0, fallbacks: 0 }, deliveryWaits: { total: 0, byRole: {} }, working: { total: 0, by: {} },
     replacements: { total: 0, byRole: {}, byReason: {}, byRoleReason: {} }, starts: { first: 0, respawn: 0 }, holds: { admission: 0, released: 0 }, deadlockBreaks: 0, deadlockPoints: [],
     refusals: { total: 0, byReason: {} }, subagentModels: { refused: 0, byModel: {} },
     records: { total: 0, approve: 0, changesRequested: 0, findings: {}, actions: {} }, downgrades: { total: 0, items: [] }, asToday: { answers: 0, met: 0, unmet: 0 }, contracts: { answers: 0, met: 0, metEquivalent: 0, unmet: 0, points: { opened: 0, asked: 0, amended: 0, confirmed: 0, escalated: 0, mergedParties: 0 } },
@@ -76,7 +78,8 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'wake': s.wakes.total++; inc(s.wakes.byRole, str(e.role) || '?'); break;
       case 'wake-outcome': s.wakeOutcomes.total++; inc(s.wakeOutcomes.byOutcome, str(e.outcome) || '?'); break;
       case 'reorder': s.reorders.total++; inc(s.reorders.byRole, str(e.role) || '?'); if (e.order) inc(s.reorders.byOrder, str(e.order)); break;
-      case 'escalate': s.escalations.total++; inc(s.escalations.byRole, str(e.role) || '?'); break;
+      case 'escalate': s.escalations.total++; inc(s.escalations.byRole, str(e.role) || '?'); if (e.reason === 'no-state-change') { s.stalls.escalations++; if (e.to === 'redispatch') s.stalls.redispatched++; } break;
+      case 'reread': s.stalls.rereads++; break;
       case 'deliver': s.deliveries.total++; inc(s.deliveries.byPath, str(e.path) || '?'); if (e.ok === false) s.deliveries.failed++; if (str(e.reason).startsWith('fallback')) s.deliveries.fallbacks++; break;
       case 'delivery-wait': s.deliveryWaits.total++; inc(s.deliveryWaits.byRole, str(e.role) || '?'); break;
       case 'working': s.working.total++; inc(s.working.by, str(e.by) || '?'); break;
@@ -159,6 +162,7 @@ export function describe(e: LoopEvent): string {
     case 'wake-outcome': return `wake outcome ${str(e.role)}${who} — ${str(e.outcome)} (after the ${str(e.after)}; owing ${str(e.what)})`;
     case 'reorder': return `RE-ORDER ${str(e.role)}${who} — ${str(e.reason)} (owing ${str(e.what)})`;
     case 'escalate': return `ESCALATE ${str(e.role)}${who} — ${str(e.reason)} → ${str(e.to)} (owing ${str(e.what)})`;
+    case 'reread': return `RE-READ the same head ${head}${who} — ${str(e.reason)} (review ${str(e.review)} re-read, round ${str(e.round)})`;
     case 'deliver': return `DELIVER ${str(e.order) || 'order'}${who} by ${str(e.path)} — ${str(e.reason)}`;
     case 'delivery-wait': return `wait for the host's wake${who} — ${str(e.reason)} (owing ${str(e.what)}; ${str(e.graceMin)} min window)`;
     case 'working': return `WORKING, not idle${who} — ${str(e.reason)} (session idle ${str(e.idleMin)} min)`;
@@ -234,6 +238,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  orders        ${s.orders.total}: ${fmtCounts(s.orders.byType)}`);
   L.push(`  wakes         ${s.wakes.total}: ${fmtCounts(s.wakes.byRole)}   (idle readings ${s.idle.total}: ${fmtCounts(s.idle.byAction)})`);
   L.push(`  wake outcomes ${s.wakeOutcomes.total}: ${fmtCounts(s.wakeOutcomes.byOutcome)}   re-orders ${s.reorders.total}: ${fmtCounts(s.reorders.byRole)}   escalations ${s.escalations.total}: ${fmtCounts(s.escalations.byRole)}`);
+  if (s.stalls.rereads + s.stalls.escalations > 0) L.push(`  re-reads      ${s.stalls.rereads} of an unchanged head (« fixed » with no new commit)   no-state-change escalations ${s.stalls.escalations}, re-dispatched ${s.stalls.redispatched}`);
   if (s.deliveries.total + s.deliveryWaits.total + s.working.total > 0) L.push(`  deliveries    ${s.deliveries.total}: ${fmtCounts(s.deliveries.byPath)}, ${s.deliveries.failed} not delivered, ${s.deliveries.fallbacks} by the bus after the prompt was refused   delivery waits ${s.deliveryWaits.total}: ${fmtCounts(s.deliveryWaits.byRole)}   working, not idle ${s.working.total}: ${fmtCounts(s.working.by)}`);
   L.push(`  replacements  ${s.replacements.total}: by role ${fmtCounts(s.replacements.byRole)}; by reason ${fmtCounts(s.replacements.byReason)}`);
   L.push(`  holds         ${s.holds.admission} admission, ${s.holds.released} released`);

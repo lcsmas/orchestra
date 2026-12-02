@@ -146,6 +146,13 @@ export function reviewCounts(t: TicketState, head?: string | null): ReviewCounts
 export function reviewOn(t: TicketState, head: string, tree?: string | null): ReviewEntry | null {
   return [...(t.reviews ?? [])].reverse().find((r) => sameContent(r.head, r.tree, head, tree)) ?? null;
 }
+/** #751 — a RE-READ of `head` is open: the latest `reread` brief on it is not older than the latest review that read it. Its reviewer may record AGAIN on this head and close a finding raised on it (what it re-reads — the PR body, its title — is not in the head). */
+export function rereadOpen(t: TicketState, head: string): boolean {
+  const re = (t.review?.briefs ?? []).filter((b) => b.kind === 'reread' && sameSha(b.head, head)).at(-1);
+  if (!re) return false;
+  const last = (t.reviews ?? []).filter((r) => sameSha(r.head, head)).at(-1);
+  return !last || Date.parse(re.at) >= Date.parse(last.at);
+}
 /** The head the recorded reviewer was told to read: its latest brief, else the review's head, else the ticket's. */
 export function reviewHeadOf(t: TicketState): string | null {
   const b = t.review?.briefs ?? [];
@@ -204,7 +211,7 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
   const criteria = criteriaLines(effectiveSpec(state, t).specText);
   // #672: a record on a head is FINAL — a second one by the same reviewer on the same head (approve then changes-requested) would leave the loop holding an approval the reviewer retracts
   const prior = (t.reviews ?? []).find((r) => r.reviewer === reviewer && sameSha(r.head, head));
-  if (prior) return recordRefuse('record-final', `you already recorded review ${prior.n} (${prior.verdict}) on ${head.slice(0, 12)}: a verdict on a head is final — raise the new finding on the next head (ask the coordinator to wake you on it: \`orchestra fanout review ${ticketId}\`)`);
+  if (prior && !rereadOpen(t, head)) return recordRefuse('record-final', `you already recorded review ${prior.n} (${prior.verdict}) on ${head.slice(0, 12)}: a verdict on a head is final — raise the new finding on the next head (ask the coordinator to wake you on it: \`orchestra fanout review ${ticketId}\`)`);
   if (a.verdict !== 'approve' && a.verdict !== 'changes-requested') return recordRefuse('record-verdict', `--verdict must be approve or changes-requested (got ${JSON.stringify(a.verdict)}) — the counts are derived from your findings, not typed`);
 
   // #675 — the numbered acceptance criteria of the ticket text: an approve answers every one; an `unmet` one is a BLOCKING finding (`criterion-<n>`), made here so no reviewer can leave it out
@@ -308,7 +315,7 @@ export function recordReview(state: FanoutState, ticketId: string, a: RecordArgs
     if (!f) recordRefuse('fixed-not-open', `"fixed" names ${id}, which is not recorded on ${ticketId} (recorded: ${Object.keys(t.findings).join(', ') || 'none'})`);
     if (findingClosed(f) || (t.reviews ?? []).some((r) => r.closed.includes(id))) recordRefuse('fixed-not-open', `"fixed" names ${id}, which is already closed (${f.settled ? 'settled' : f.decision ? 'decided: ' + f.decision.text.slice(0, 80) : 'fixed'})`);
     if (!f.by || !reviewers.has(f.by)) recordRefuse('fixed-by-non-reviewer', `${id} was not raised by a reviewer of ${ticketId} (by: ${f.by ?? 'nobody — typed state'}): only a reviewer's own finding is closed by a reviewer's record; the coordinator's way is \`state set ${ticketId} --decide ${id}=<reason>\` (listed by \`fanout closeout\`)`);
-    if (f.raisedOn && sameSha(f.raisedOn, head)) recordRefuse('fixed-same-head', `${id} was raised on ${head.slice(0, 12)}, the head you are recording: "fixed" is a later head that you READ with the fix in it`);
+    if (f.raisedOn && sameSha(f.raisedOn, head) && !rereadOpen(t, head)) recordRefuse('fixed-same-head', `${id} was raised on ${head.slice(0, 12)}, the head you are recording: "fixed" is a later head that you READ with the fix in it`);
   }
 
   // the reviewer's findings go through the state's own transition (severity / report / specSentence / demonstration rules), as the head THEY read

@@ -66,7 +66,7 @@ test('A4 record event: findings with severity/action, the rule-3 downgrade, the 
 });
 
 // ── B. the enumeration ───────────────────────────────────────────────────────────────────────────────────────────
-const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-deliver.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
+const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-reread.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-deliver.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
 const sourceOf = (f: string): ts.SourceFile => ts.createSourceFile(f, fs.readFileSync(path.join(here, f), 'utf8'), ts.ScriptTarget.Latest, true);
 const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', criteriaMapEvent: 'criteria-map', criteriaRunEvent: 'criteria-run', settledPointEvents: 'point-settle', outcomeEvent: 'wake-outcome', owedAgent: 'wake|replace' };
 const kindsOfExpr = (e: ts.Expression): string[] | null => {
@@ -214,6 +214,11 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop.ts#reopenClosed:forge.reopen': 1,
   'fanout-loop.ts#stepReconcile:parkTicket': 0,
   'fanout-loop.ts#runLoop:parkTicket': 1,
+  'fanout-loop-reread.ts#stepRereads:fleet.wake': 2, // #751: the re-read order to the reviewer (journaled `reread`) and the same brief again (`owedAgent` journals it)
+  'fanout-loop-reread.ts#stepRereads:fleet.spawnReviewer': 1, // #751: a dead reviewer of a re-read is replaced (`replace`)
+  'fanout-loop-reread.ts#stepRereads:fleet.replaceReviewer': 1, // #751: a silent one is released by the idle rule (`owedAgent` journals the replace)
+  'fanout-loop-reread.ts#stepRereads:parkTicket': 1, // #751: a reviewer that dies every time is parked as `stepReview` does
+  'fanout-loop-reread.ts#stepWatch:fleet.wake': 2, // #751: the corrections batch again (`order` corrections) or the implementer's reminder (`order` reminder) — each followed by the typed `escalate`
   'fanout-loop-ci.ts#stepCi:forge.rerun': 2,
   'fanout-loop-ci.ts#stepCi:fleet.wake': 1,
   'fanout-loop-ci.ts#stepCi:parkTicket': 1,
@@ -268,9 +273,9 @@ for (const name of names) {
     assert.equal(k('order', (e) => e.order === 'connect') + k('wake', (e) => e.role === 'implementer' && e.upstream !== undefined) + k('reorder', (e) => e.order === 'connect'), (w['connect-ask'] ?? 0) + lostOrIgnored(/^CONNECT /), 'CONNECT asks (+ the idle rule\'s same CONNECT again, + the one explicit re-order of it)');
     assert.equal(k('order', (e) => e.order === 'point'), w['point-order'] ?? 0, 'open-point orders');
     assert.equal(k('order', (e) => e.order === 'contract'), w['contract-order'] ?? 0, 'contract-point orders (#733)');
-    assert.equal(k('order', (e) => e.order === 'corrections'), w['corrections-batch'] ?? 0, 'corrections batches');
+    assert.equal(k('order', (e) => e.order === 'corrections'), (w['corrections-batch'] ?? 0) + lostOrIgnored(/^Corrections for /), 'corrections batches (+ one the author read and did nothing about, sent again by the watch, #751)');
     assert.equal(k('order', (e) => e.order === 'ci'), w['ci-told'] ?? 0, 'CI told to the author');
-    assert.equal(k('wake', (e) => e.role === 'reviewer') + k('reorder', (e) => e.role === 'reviewer'), w['review-reminder'] ?? 0, 'reviewer reminders (+ the one explicit re-order)');
+    assert.equal(k('wake', (e) => e.role === 'reviewer') + k('reorder', (e) => e.role === 'reviewer') + k('reread'), w['review-reminder'] ?? 0, 'reviewer reminders (+ the one explicit re-order, + the re-read of an unchanged head, #751)');
     assert.equal(k('answer'), w.answered ?? 0, 'fixed answers');
     assert.equal(k('point-open'), w.point ?? 0, 'points raised');
     assert.equal(k('reopen', (e) => e.reason === 'reopened'), w['pr-reopen'] ?? 0, 'PRs reopened');

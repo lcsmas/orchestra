@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "run": "watch-silent-turn",
+  "repo": {
+    "tickets": [
+      { "id": "T1", "dependsOn": [], "spec": "spec/T1.md" }
+    ]
+  },
+  "agents": {
+    "T1": {
+      "ignores": 1,
+      "implementer": [{ "do": "code" }, { "do": "nominate" }, { "do": "fix", "onOrder": true }],
+      "reviewer": [{ "do": "changes", "findings": ["F1"] }, { "do": "approve" }]
+    }
+  }
+}
