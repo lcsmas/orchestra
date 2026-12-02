@@ -19,6 +19,27 @@ import {
 // bug class here is not arithmetic — it is reading the wrong field or the wrong
 // mount, and a hand-built fixture would just re-encode whichever choice I made.
 
+/** #780 — "the same field" for two statfs reads of a disk that is being written: within DRIFT_TOL of the wanted field, and — when the other field is far enough to tell — nearer to the wanted one than to the other. */
+const DRIFT_TOL = 64 * 1024 * 1024;
+function readsField(actual: number, wanted: number, other: number): { ok: boolean; discriminates: boolean; why: string } {
+  const dw = Math.abs(actual - wanted), dOther = Math.abs(actual - other);
+  const discriminates = Math.abs(other - wanted) > 4 * DRIFT_TOL;
+  const ok = dw <= DRIFT_TOL && (!discriminates || dw < dOther);
+  return { ok, discriminates, why: `actual ${actual} is ${dw} B from the wanted field and ${dOther} B from the other (tolerance ${DRIFT_TOL})` };
+}
+
+test('#780 readsField: the 24 576 B drift of the CI red passes; reading the OTHER field (the root reservation, GBs away) or a wild value does not', () => {
+  const bavail = 91738251264, bfree = bavail + 4_500_000_000;
+  assert.equal(readsField(91738275840, bavail, bfree).ok, true, 'the CI drift');
+  assert.equal(readsField(bavail, bavail, bfree).ok, true, 'exact');
+  assert.equal(readsField(bfree, bavail, bfree).ok, false, 'the mutant: bfree read as bavail');
+  assert.equal(readsField(bavail + 1_000_000_000, bavail, bfree).ok, false, 'a GB of drift is not drift');
+  assert.equal(readsField(bavail - DRIFT_TOL - 1, bavail, bfree).ok, false, 'just past the tolerance');
+  assert.equal(readsField(bavail + DRIFT_TOL, bavail, bfree).ok, true, 'at the tolerance');
+  assert.equal(readsField(bavail + 10, bavail, bavail).discriminates, false, 'no reservation: nothing to tell the fields apart');
+  assert.equal(readsField(bavail + 10, bavail, bfree).discriminates, true);
+});
+
 test('statVolume reports bavail, NOT bfree', async () => {
   // WHY THIS TEST EXISTS: G5 mutation arm 3 (`st.bavail` → `st.bfree`) SURVIVED
   // the whole suite — it typechecks, and nothing asserted which field is read.
@@ -34,17 +55,16 @@ test('statVolume reports bavail, NOT bfree', async () => {
   const bsize = Number(raw.bsize);
   const bavailBytes = Number(raw.bavail) * bsize;
   const bfreeBytes = Number(raw.bfree) * bsize;
-  assert.equal(v.freeBytes, bavailBytes, 'freeBytes must equal bavail * bsize');
-
-  // The assertion above is only meaningful where the two DIFFER — on a
-  // filesystem with no reservation they are equal and the test is vacuous. Say
-  // so out loud rather than reporting a silent pass.
+  // #780: NOT `assert.equal` — statVolume and this statfs are two reads at different instants, and the free space of a disk the suite is writing moved in between
+  // (CI shard 2: 24 576 B apart, red twice). The field is told by the DISTANCE to the other one (the root reservation: GBs), not by byte equality.
+  const same = readsField(v.freeBytes, bavailBytes, bfreeBytes);
+  assert.ok(same.ok, `freeBytes must be bavail * bsize: ${same.why}`);
   if (bfreeBytes === bavailBytes) {
     console.log(
       '    (note: bfree === bavail on this filesystem — the discriminating half of this test is vacuous here)',
     );
-  } else {
-    assert.notEqual(v.freeBytes, bfreeBytes, 'freeBytes must NOT be bfree');
+  } else if (!same.discriminates) {
+    console.log('    (note: the root reservation is within the drift tolerance here — the discriminating half of this test is vacuous here)');
   }
 
   // Cross-check against df, a completely separate implementation. Allow drift:

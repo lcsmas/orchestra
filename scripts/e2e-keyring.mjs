@@ -50,9 +50,13 @@ try { RIG_XDG = privateRuntimeDir(); } catch (e) { refuse(e.message); }
   // after these checks — it can never steer a real run, which refuses the flag outright.
   const miFlag = flag('--mountinfo-file', null);
   if (miFlag && !PREFLIGHT_ONLY) refuse('--mountinfo-file is a --preflight-only test flag: a real run reads its own /proc/self/mountinfo');
+  // `--uid` (#780: the unit tests prove the checks for a uid other than the machine's, a CI runner being 1001) is under the same rule: --preflight-only only.
+  const uidFlag = flag('--uid', null);
+  if (uidFlag !== null && !PREFLIGHT_ONLY) refuse('--uid is a --preflight-only test flag: a real run uses its own uid');
+  if (uidFlag !== null && !/^\d+$/.test(uidFlag)) refuse(`--uid must be a number (got ${JSON.stringify(uidFlag)})`);
   let mountinfo = null;
   try { mountinfo = fs.readFileSync(miFlag ?? '/proc/self/mountinfo', 'utf8'); } catch {}
-  const cs = driverWorldChecks({ rigDir: RIG_DIR, env: process.env, noBusExists, hiddenWorld: hiddenWorldProof(), mountinfo, uid: process.getuid() });
+  const cs = driverWorldChecks({ rigDir: RIG_DIR, env: process.env, noBusExists, hiddenWorld: hiddenWorldProof(), mountinfo, uid: uidFlag !== null ? Number(uidFlag) : process.getuid() });
   const bad = failed(cs);
   if (bad.length) refuse(`keyring rig world preflight failed — ${bad.map((c) => `${c.id} (${c.detail})`).join('; ')}`);
   console.log(`[preflight] keyring rig world: ${cs.length}/${cs.length} clauses ok (${cs.map((c) => c.id).join(', ')})`);

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mkHomeScratch } from '../shared/home-scratch.ts';
 import { humanRuntimeDir } from '../shared/keyring-rig-world.ts';
-import { HIDDEN_MI, HOST_MI } from '../shared/keyring-rig-world.fixtures.ts';
+import { mountinfoFixtures } from '../shared/keyring-rig-world.fixtures.ts';
 
 // #389 — the keyring rig's DRIVER, without a compositor, a bus or a daemon: (1) `--preflight-only` black-box (the same entry the rig's `forged`
 // arm runs under a hostile env) and (2) source pins for the properties the pure checks cannot see — what the driver is allowed to read.
@@ -19,7 +19,10 @@ const launcher = (): string => codeOnly(read('scripts/e2e-keyring.sh'));
 const scratch = mkHomeScratch('keyring-rig-driver-');
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
-const HUMAN = humanRuntimeDir(1000);
+// #780 — the driver reads its own `process.getuid()`: the fixtures are the ones of the uid this suite really runs as (a CI runner is 1001, the author's machine 1000)
+const UID = process.getuid!();
+const HUMAN = humanRuntimeDir(UID);
+const { HIDDEN_MI, HOST_MI } = mountinfoFixtures(UID);
 
 function fakeRig(name: string): { rig: string; env: Record<string, string> } {
   const rig = path.join(scratch, name);
@@ -37,10 +40,10 @@ const hiddenMi = path.join(scratch, 'hidden-mountinfo');
 const hostMi = path.join(scratch, 'host-mountinfo');
 fs.writeFileSync(hiddenMi, HIDDEN_MI);
 fs.writeFileSync(hostMi, HOST_MI);
-function preflight(env: Record<string, string | undefined>, mountinfo: string | null = hiddenMi): { rc: number | null; out: string } {
+function preflight(env: Record<string, string | undefined>, mountinfo: string | null = hiddenMi, extra: string[] = []): { rc: number | null; out: string } {
   const clean: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) if (v !== undefined) clean[k] = v;
-  const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(repo, 'scripts/e2e-keyring.mjs'), '--preflight-only', ...(mountinfo ? ['--mountinfo-file', mountinfo] : [])], { env: clean, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(repo, 'scripts/e2e-keyring.mjs'), '--preflight-only', ...(mountinfo ? ['--mountinfo-file', mountinfo] : []), ...extra], { env: clean, encoding: 'utf8', timeout: 30000 });
   return { rc: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
@@ -94,7 +97,7 @@ test('m3: the hidden-world proof is the namespace — env says hidden but a host
 
 test('F2 (seat 1): a SYMLINKED xdg / RIG_DIR / env value passes every lexical clause and is REFUSED physically — through a stand-in for the runtime dir, nothing real is touched', () => {
   const standin = path.join(scratch, 'standin');
-  const fakeRuntime = path.join(standin, 'run/user/1000');
+  const fakeRuntime = path.join(standin, `run/user/${UID}`);
   fs.mkdirSync(path.join(fakeRuntime, 'xdg'), { recursive: true, mode: 0o700 });
   const mk = (name: string): { rig: string; env: Record<string, string> } => fakeRig(name);
   // 1. <rig>/xdg is a link into the stand-in
@@ -119,6 +122,28 @@ test('F2 (seat 1): a SYMLINKED xdg / RIG_DIR / env value passes every lexical cl
   // control: the same shapes with innocent targets pass
   { const { rig, env } = mk('phys-ok'); const ok = path.join(rig, 'ok-link'); fs.mkdirSync(path.join(rig, 'real-target')); fs.symlinkSync(path.join(rig, 'real-target'), ok);
     const r = preflight({ ...env, SOME_DIR: ok }); assert.equal(r.rc, 0, r.out); assert.match(r.out, /\[preflight\] physical: 3\/3 clauses ok/); }
+});
+
+test('#780 the preflight is uid-independent: a runner that is NOT uid 1000 (CI is 1001) passes with ITS fixtures; the author\'s uid-1000 fixtures under another uid are refused naming hidden-world-mount-proof (the CI failure shape); `--uid` is a --preflight-only knob', () => {
+  fs.writeFileSync(path.join(scratch, 'hidden-mountinfo-1000'), mountinfoFixtures(1000).HIDDEN_MI);
+  for (const uid of [1001, 4242, 0]) {
+    const { rig, env } = fakeRig(`uid-${uid}`);
+    const own = path.join(scratch, `hidden-mountinfo-${uid}`);
+    fs.writeFileSync(own, mountinfoFixtures(uid).HIDDEN_MI);
+    const ok = preflight(env, own, ['--uid', String(uid)]);
+    assert.equal(ok.rc, 0, `uid ${uid}: ${ok.out}`);
+    assert.match(ok.out, /PREFLIGHT-OK/);
+    const wrong = preflight(env, path.join(scratch, 'hidden-mountinfo-1000'), ['--uid', String(uid)]);
+    { assert.equal(wrong.rc, 3, `uid ${uid} with another uid's fixtures: ${wrong.out}`); assert.match(wrong.out, new RegExp(`hidden-world-mount-proof \\(no mount at /run/user/${uid} in this namespace`)); }
+    assert.deepEqual(fs.readdirSync(rig).sort(), ['xdg'], 'nothing created');
+  }
+  const { env } = fakeRig('uid-knob');
+  const real = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(repo, 'scripts/e2e-keyring.mjs'), '--uid', '1001', '/nonexistent-app'], { env, encoding: 'utf8', timeout: 30000 });
+  assert.equal(real.status, 3);
+  assert.match(`${real.stdout}${real.stderr}`, /--uid is a --preflight-only test flag/);
+  const junk = preflight(env, hiddenMi, ['--uid', 'abc']);
+  assert.equal(junk.rc, 3, junk.out);
+  assert.match(junk.out, /--uid must be a number/);
 });
 
 test('driver --preflight-only: every forged world is REFUSED (rc 3, naming the clause) before anything is created — forced real XDG_RUNTIME_DIR / DBUS / values', () => {
@@ -164,7 +189,8 @@ test('driver source (m2/m3): ss is read strictly (a row that does not parse abor
   assert.match(d, /if \(built\.scan\.peerOf\.size === 0\) throw new Error\('ss -xnaeH produced no \(inode, peer\) pairs/, 'a scan that saw nothing is a failure, never a clean result');
   assert.match(d, /if \(miFlag && !PREFLIGHT_ONLY\) refuse\(/);
   assert.match(d, /fs\.readFileSync\(miFlag \?\? '\/proc\/self\/mountinfo', 'utf8'\)/);
-  assert.match(d, /mountinfo, uid: process\.getuid\(\) \}\);/);
+  assert.match(d, /if \(uidFlag !== null && !PREFLIGHT_ONLY\) refuse\(/, '#780: the uid knob is gated like the mountinfo one');
+  assert.match(d, /mountinfo, uid: uidFlag !== null \? Number\(uidFlag\) : process\.getuid\(\) \}\);/, 'a real run (no flag) proves the mount at its OWN uid');
   assert.match(d, /clause\('forged\/host-mountinfo-is-refused', fm\.rc === 3 && \/\^REFUSED: \/m\.test\(fm\.out\) && \/hidden-world-mount-proof\/\.test\(fm\.out\) && !\/PREFLIGHT-OK\/\.test\(fm\.out\),/);
 });
 
