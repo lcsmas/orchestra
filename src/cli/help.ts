@@ -535,10 +535,36 @@ Exit codes: 0 = landed, 2 = unmerged commits remain,
   {
     name: 'accounts',
     group: 'Accounts',
-    summary: 'List configured Claude accounts',
-    detail: `usage: orchestra accounts
+    summary: 'Manage Claude accounts: list, add, set, remove, env, env-file, login, check',
+    detail: `usage: orchestra accounts [list]
+       orchestra accounts add --label <l> --config-dir <dir> [--inherit-from <account>] [--scratch-default]
+       orchestra accounts set <id|label> [--label <l>] [--config-dir <d>] [--scratch-default|--no-scratch-default] [--inherit-from <account>|--inherit-none]
+       orchestra accounts remove <id|label>              (refused while a workspace or a repo uses it)
+       orchestra accounts env set <id|label> <NAME> --from-env <VAR>   (stores \${VAR} only)
+       orchestra accounts env unset <id|label> <NAME>
+       orchestra accounts env show <id|label>            (names + whether each resolves, never a value)
+       orchestra accounts env-file <id|label> <path>     (NAME=value lines the host reads when it starts an agent; refused unless owner-only 0600)
+       orchestra accounts env-file <id|label> --clear
+       orchestra accounts login <id|label>               (opens the login terminal in the app window)
+       orchestra accounts check <id|label>               (which credential a NEW session would use; no model call)
 
-List configured Claude accounts (id + label).`,
+Every command acts on the running app (no hand restart) and takes --output json (one JSON document, success or refusal).
+A secret is never an argument: --value/--api-key/--token… and secret-shaped tokens are refused (exit 2). Put it in a 0600 file and
+use env-file, then map a name to it with env set --from-env.
+Exit codes: 0 ok · 2 usage / secret in argv / bad name · 3 env file (mode, missing, bad line) · 4 unknown or ambiguous account ·
+5 conflict (in use, duplicate label/dir) · 6 check: no usable credential or an unresolved template · 1 other.
+A change reaches the NEXT session start of the account; a live session keeps its env (orchestra restart <id>).`,
+  },
+  {
+    name: 'repos',
+    group: 'Accounts',
+    summary: "List repos with their account; set a repo's default account",
+    detail: `usage: orchestra repos [list]
+       orchestra repos set-account <repo> <id|label>
+       orchestra repos set-account <repo> --default
+
+<repo> is its absolute path or its (unique) name. Only NEW workspaces of the repo take the account; existing ones keep their pin
+('orchestra migrate-account' moves one). --output json for scripts.`,
   },
   {
     name: 'migrate-account',

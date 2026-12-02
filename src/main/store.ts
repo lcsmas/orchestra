@@ -9,6 +9,7 @@ import {
   sanitizeAccountArtifact,
   sanitizeAccountAuth,
   sanitizeAccountEnv,
+  sanitizeAccountEnvFile,
   sanitizeAccountInherit,
 } from '../shared/accounts';
 import type { SelfTuneRun } from '../shared/self-tune';
@@ -400,6 +401,7 @@ class Store {
       const inherit = sanitizeAccountInherit(a?.inherit);
       const env = sanitizeAccountEnv(a?.env);
       const auth = sanitizeAccountAuth(a?.auth);
+      const envFile = sanitizeAccountEnvFile(a?.envFile);
       const artifact = sanitizeAccountArtifact(a?.artifact);
       const scratchDefault = a?.scratchDefault === true && !scratchDefaultSeen;
       if (scratchDefault) scratchDefaultSeen = true;
@@ -410,6 +412,7 @@ class Store {
         ...(scratchDefault ? { scratchDefault: true } : {}),
         ...(inherit ? { inherit } : {}),
         ...(env ? { env } : {}),
+        ...(envFile ? { envFile } : {}),
         ...(auth ? { auth } : {}),
         ...(artifact === false ? { artifact } : {}),
       });

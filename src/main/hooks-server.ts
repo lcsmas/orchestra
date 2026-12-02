@@ -53,6 +53,7 @@ import {
 } from './linear-tickets';
 import { classifyMessageRoute } from '../shared/broadcast-targets.ts';
 import { dispatchLoginUrlRequest } from './login-url';
+import { dispatchAccountsAdmin } from './accounts-admin';
 import { dispatchReloadSkillsRequest } from './agent-sdk';
 import { dispatchRestartRequest } from './restart-workspace.ts';
 import { dispatchIdentityRequest } from './session-identity-host.ts';
@@ -600,6 +601,9 @@ export async function startHooksServer(): Promise<void> {
             }
           } else if (route === '/accounts') {
             send(200, dispatchAccountsListRequest());
+          } else if (route === '/accountsAdmin') {
+            // #762: `orchestra accounts add|set|remove|env|env-file|login|check` and `orchestra repos list|set-account` — acts on the running store (main/accounts-admin.ts).
+            send(200, await dispatchAccountsAdmin(msg));
           } else if (route === '/identity') {
             // #379 / ADR 0008: a session's CURRENT run + generation, resolved by the host on every bus CLI call
             // (`{id, key}` → `{ok, runId, generation}`; a replaced session's key → `superseded`). Never logs/echoes the key.

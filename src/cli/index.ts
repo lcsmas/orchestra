@@ -38,6 +38,7 @@ import {
   unknownRunReadRefusalMessage,
   type BusVerbCtx,
 } from './bus-verbs.ts';
+import { keyOf, parseAccountsArgs, printRefusal, printReply } from './accounts-cmd.ts';
 import { runDeliver } from './fanout-deliver.ts';
 import { runGate } from './fanout-gate.ts';
 import { runOpenRoute } from './fanout-open.ts';
@@ -2780,17 +2781,16 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
 
-    case 'accounts': {
-      const res = await request('/accounts', {});
-      if (!res.ok) fail(res.error ?? 'failed to list accounts');
-      const accounts =
-        (res.accounts as Array<{ id: string; label: string; configDir: string }> | undefined) ?? [];
-      if (accounts.length === 0) {
-        process.stdout.write('No accounts configured (all workspaces use the default login).\n');
-        return;
-      }
-      const rows = accounts.map((a) => ({ id: a.id, label: a.label, configDir: a.configDir }));
-      process.stdout.write(`${table(rows, ['id', 'label', 'configDir'])}\n`);
+    case 'accounts':
+    case 'repos': {
+      // #762: every accounts/repos action is a command; all of them act on the RUNNING app over the socket (`/accountsAdmin`), never on store.json.
+      const parsed = parseAccountsArgs(command, args, process.cwd(), os.homedir());
+      const printed = parsed.ok
+        ? printReply(keyOf(parsed.request.body), (await request('/accountsAdmin', parsed.request.body)) as Record<string, unknown>, parsed.output)
+        : printRefusal(parsed.refusal, parsed.output);
+      if (printed.stdout) process.stdout.write(`${printed.stdout}\n`);
+      if (printed.stderr) process.stderr.write(`${printed.stderr}\n`);
+      if (printed.exit !== 0) throw new CliExit(printed.exit);
       return;
     }
 

@@ -122,6 +122,11 @@ const api: OrchestraAPI = {
     ipcRenderer.on('accounts:loginDone', listener);
     return () => ipcRenderer.off('accounts:loginDone', listener);
   },
+  onAccountLoginRequest: (cb) => {
+    const listener = (_e: unknown, accountId: string) => cb(accountId);
+    ipcRenderer.on('accounts:loginRequest', listener);
+    return () => ipcRenderer.off('accounts:loginRequest', listener);
+  },
 
   revealLogs: () => ipcRenderer.invoke('logs:reveal'),
   logPath: () => ipcRenderer.invoke('logs:path'),

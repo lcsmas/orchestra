@@ -14,7 +14,7 @@ under different accounts by injecting that dir into the spawned `claude` PTY.
 **Orchestra never mints/refreshes tokens** — Claude Code does; Orchestra only
 reads them transiently to query usage.
 
-`Account = {id, label, configDir, scratchDefault?, inherit?, env?, auth?, artifact?}` (`accounts.ts:18`).
+`Account = {id, label, configDir, scratchDefault?, inherit?, env?, envFile?, auth?, artifact?}` (`accounts.ts:18`).
 `configDir` supports templates (`~`, `${VAR}`) expanded by
 `expandConfigDir(template, home, source)` `:230`.
 
@@ -58,6 +58,16 @@ reads them transiently to query usage.
   `loginFailureHint` naming `orchestra migrate-account <id> <account>` (no restart advice: the kept-child message already carries it).
   Rig: `scripts/e2e-spawn-account-inherit.mjs [tree]` (real dispatch + store over the fake SDK seam,
   scratch home; run it against an `origin/master` worktree for the must-FAIL arm).
+- **Accounts + repo accounts from the CLI (#762).** Map: accounts live in `store.json` `accounts` (`Account`, `shared/accounts.ts:18`; `env` = `{NAME: "${VAR}"}` templates, `inherit`, new `envFile` = a PATH);
+  a repo's default is `repos[].accountId`; `buildSdkEnv` (`agent-sdk.ts`) expands the templates at EVERY session start; the dialog saves through `apiHandlers.setAccounts`; `migrate-account` is the `/migrateAccount` socket route.
+  `orchestra accounts [list|add|set|remove|env set|env unset|env show|env-file|login|check]` and `orchestra repos [list|set-account]` (`cli/accounts-cmd.ts`, pure argv → request → printing) call ONE route, `/accountsAdmin`
+  (`main/accounts-admin.ts`), which plans with the pure rules of `shared/accounts-admin.ts` (named refusal + exit code: 2 usage/secret, 3 env file, 4 unknown/ambiguous, 5 conflict/in use, 6 check) and saves through `commitAccounts` —
+  the SAME path as the dialog (inherit sync, badge refresh, keystore prune), so it is live with no hand restart; a live session keeps the env it started with (`orchestra restart <id>`). Secrets: never an argument
+  (`scanArgvForSecrets`: value flags + secret-shaped tokens, CLI and host), `env set` builds `${VAR}` itself, the env file (`account-env-file.ts`) is opened once and judged by `fstat` (regular, own uid, no group/other bit) and only
+  its variable NAMES are ever reported. `accountLaunchEnv` feeds the file's variables to the templates (file wins over ambient) and FAILS CLOSED on an unreadable file (no account env, no ambient fallback).
+  `accounts check` = the same `accountAgentEnv` the launch runs, no model call: api-key (+ base URL) vs OAuth login vs none; an unresolved `${VAR}` refuses (exit 6). `accounts login` broadcasts `accounts:loginRequest`; the Sidebar
+  opens the Accounts dialog straight onto that account's login terminal (no window attached → `no-ui`). Proofs: unit `shared/accounts-admin.test.ts`, `cli/accounts-cmd.test.ts`, `main/account-env-file.test.ts`; rig
+  `pnpm run test:accounts-admin` (built CLI → real `/accountsAdmin` over a unix socket → real store, scratch home, leak scan); mutants `pnpm run test:accounts-admin-mutants` (28).
 - **Artifact tool (#700):** Claude Code turns the `Artifact` tool OFF in SDK mode unless `CLAUDE_CODE_ARTIFACT` is set (the `enableArtifact`
   setting alone does not — measured on 2.1.332). `buildSdkEnv` (`agent-sdk.ts`, the ONE launch env of every SDK session: start / restart / wake
   via `ensureSessionInner`, plus the probe / `/status` / `!cmd` callers) calls `applyArtifactEnv(env, account)` (`accounts.ts`) AFTER the account
