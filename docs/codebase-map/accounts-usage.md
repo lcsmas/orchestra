@@ -481,6 +481,16 @@ queue survives restarts) instead of burning turns on "limit reached" errors.
 - **UI**: `PromptQueueBanner.tsx` above the pane row (see
   [renderer-ipc-ui.md](renderer-ipc-ui.md)).
 
+## Behind a gateway (#766) — `src/shared/usage-gateway.ts`
+
+An API-key account with a custom base URL (Dario) gets ONE upstream subscription's `anthropic-ratelimit-unified-*` headers on every call, even a served one (HTTP 200 + `status: rejected`). Rules, one mutant each (`pnpm run test:usage-gateway-mutants`):
+1. HTTP 2xx ⇒ `served`; **every gate reads `gatingWindows(status)`, never `status.data`** — `usage-reading.ts` (queue flush, #74, fleet-Pause auto) and `PromptQueueBanner`.
+2. `isGatewayBaseUrl` (host ≠ `api.anthropic.com`) ⇒ `data: null` (no bars) + `gateway {account, routing}` from `x-dario-account` / `x-dario-routing`; `AccountBadge`, `UsageBars` panel and `ResourcesView` show `gatewayText` (« via gateway · gcn-01 · paid »).
+3. Only a gateway **429** probe (`refusal`) gates; a direct 429 keeps its header windows; a real turn's usage-limit error is `activity.ts`, untouched. OAuth path unchanged.
+`fetchApiKeyUsage` (`account-usage.ts`) calls `readUsageProbe` + `probeStatus`.
+
+**Pool bars (#766 pt 2, `src/shared/dario-pool.ts`)** — for a gateway reading, `fetchDarioPool` (`account-usage.ts`) does `GET <base>/accounts` with the account key (same ≥180 s cache) and `readDarioPool` builds `status.pool`: seats / serviceable / at limit (`status: rejected`), the coolest serviceable seat (its bars show in the strip, panel row and Resources card), and `paid` = no seat serves + a paid route ready, or the probe's `x-dario-routing: paid` (« served by paid fallback — billed », red `PAID` chip). Display-only: never read by a gate. Dario 6.25.2's `/accounts` has no `serviceable` / `paidFallback` field (named in #766): read when present, else derived from `status` + `action`.
+
 ## UI components
 - **AccountBadge.tsx** — `RepoAccountBadge` `:105`, `WorkspaceAccountBadge` `:119`,
   `WorkspaceContextBadge` `:92`. Colour tint by the hotter window

@@ -6,7 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TESTS = ['src/shared/usage-gateway.test.ts', 'src/main/usage-gateway-wiring.test.ts'];
+const TESTS = ['src/shared/usage-gateway.test.ts', 'src/shared/dario-pool.test.ts', 'src/main/usage-gateway-wiring.test.ts'];
+const D = 'src/shared/dario-pool.ts';
 const G = 'src/shared/usage-gateway.ts';
 const MUTANTS = [
   // --- rule 1: an HTTP 2xx never gates
@@ -26,6 +27,21 @@ const MUTANTS = [
   ['R3 a gateway 429 no longer gates', G, 'if (status.refusal) {', 'if (false) {'],
   ['R3 a gateway 429 gates at 0%', G, 'utilization: 100, resetsAt: at ?', 'utilization: 0, resetsAt: at ?'],
   ['R3 a gateway 5xx counts as a refusal', G, 'if (httpStatus !== 429) return null;', ''],
+  // --- part 2: the Dario pool bars (display-only)
+  ['P2 the best seat is the HOTTEST serviceable one', D, 'heat(a) - heat(b) || a.alias', 'heat(b) - heat(a) || a.alias'],
+  ['P2 every seat counts as serviceable', D, 'const ok = seats.filter((s) => s.serviceable);', 'const ok = seats;'],
+  ['P2 the status-derived verdict ignores `unknown`', D, "(status === 'allowed' || status === 'unknown')", "(status === 'allowed')"],
+  ['P2 an explicit `serviceable` is ignored', D, 'const serviceable = explicit ??', 'const serviceable = null ??'],
+  ['P2 seats at the limit are not counted', D, 'overLimit: seats.filter((s) => s.rejected).length,', 'overLimit: 0,'],
+  ['P2 a no-5h seat reads as 0% five-hour', D, 'best.has5h && best.util5h !== null ? win(best.util5h) : null', 'win(best.util5h ?? 0)'],
+  ['P2 « served by paid fallback » ignores the paid route', D, '(ok.length === 0 && paidReady) ||', 'false ||'],
+  ['P2 « paid » shown while a seat serves (standby route)', D, '(ok.length === 0 && paidReady)', '(paidReady)'],
+  ['P2 a billed call (x-dario-routing: paid) is not flagged', D, "|| (routing ?? '').trim().toLowerCase() === 'paid'", ''],
+  ['P2 the paid state does not lead the text', D, "if (p.paid) return `served by paid fallback — billed · ${seats}${limit}`;", ''],
+  ['P2 the pool is fetched for a direct (non-gateway) account too', 'src/main/account-usage.ts', 'reading.gateway ? await fetchDarioPool(', 'true ? await fetchDarioPool(reading.gateway!, '],
+  ['P2 the pool read is never attached', 'src/main/account-usage.ts', 'return pool ? { ...status, pool } : status;', 'return status;'],
+  ['P2 the strip ignores the pool', 'src/renderer/components/UsageBars.tsx', 'else if (perAccountStatus?.pool?.best) {', 'else if (false) {'],
+  ['P2 the panel row drops the pool bars', 'src/renderer/components/UsageBars.tsx', "row.state.kind === 'gateway' && row.state.pool?.best", 'false'],
   ['R3 a direct 429 stops carrying its windows', G, 'return data ? { data, served, gateway: null, refusal: null } : null;', 'return null;'],
 ];
 

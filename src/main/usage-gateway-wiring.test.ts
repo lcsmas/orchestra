@@ -31,3 +31,17 @@ test('the three bar surfaces branch on `gateway` before reading data', () => {
   assert.match(code('src/renderer/components/UsageBars.tsx'), /else if \(u\.gateway\) \{/);
   assert.match(code('src/renderer/components/ResourcesView.tsx'), /gateway: u\?\.gateway \? gatewayText\(u\) : null/);
 });
+
+test('#766 pt 2: the pool is read from GET /accounts with the account key, only for a gateway reading, and attached to the status', () => {
+  const src = code('src/main/account-usage.ts');
+  assert.match(src, /new URL\('\/accounts'/);
+  assert.match(src, /headers: \{ 'x-api-key': apiKey/);
+  assert.match(src, /reading\.gateway \? await fetchDarioPool\(apiKey, baseUrl, reading\.gateway\.routing, ctrl\.signal\) : null/);
+  assert.match(src, /return pool \? \{ \.\.\.status, pool \} : status;/);
+});
+
+test('#766 pt 2: the strip shows the pool\'s best seat, and the panel row its bars', () => {
+  const bars = code('src/renderer/components/UsageBars.tsx');
+  assert.match(bars, /else if \(perAccountStatus\?\.pool\?\.best\) \{/);
+  assert.match(bars, /row\.state\.kind === 'gateway' && row\.state\.pool\?\.best/);
+});

@@ -187,10 +187,25 @@ export interface AccountUsageStatus {
   expired?: boolean;
   /** #766: the account's base URL is a GATEWAY (not api.anthropic.com). The unified headers it forwards are ONE upstream subscription's, not this account's quota, so `data` is null (no bars) and this names the route it reported. */
   gateway?: GatewayInfo;
+  /** #766 part 2: the Dario pool read from `GET /accounts` (gateway accounts only; absent when the gateway is not a Dario or the read failed). Display-only — never a gate. */
+  pool?: PoolUsage;
   /** #766: the probe got an HTTP 2xx — the account demonstrably serves, whatever the unified headers say; {@link gatingWindows} never gates on it. */
   served?: boolean;
   /** #766: a gateway probe REFUSED with a 429 — the one real refusal that gates a gateway account (`resetsAtMs` null = unknown). */
   refusal?: { resetsAtMs: number | null };
+}
+
+/** #766 part 2: the POOL behind a Dario gateway (`GET /accounts`) — never one seat as the account's quota. */
+export interface PoolUsage {
+  seats: number;
+  /** Seats that can serve the next request. */
+  serviceable: number;
+  /** Seats parked at their limit (`status: rejected`). */
+  overLimit: number;
+  /** The least-used serviceable seat, or null when none can serve. `fiveHour` null = the seat has no 5h window. */
+  best: { alias: string; fiveHour: UsageWindowDetail | null; sevenDay: UsageWindowDetail } | null;
+  /** The pool is served through a PAID fallback (billed per token) — no seat serves, or the last call was routed `paid`. */
+  paid: boolean;
 }
 
 /** The routing a gateway reported on a probe (`x-dario-account` / `x-dario-routing`); null = header absent. */

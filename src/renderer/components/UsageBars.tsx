@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { loginColor } from './AccountBadge';
 import { gatewayText } from '../../shared/usage-gateway';
-import type { UsageErrorKind, UsageWindowDetail } from '../../shared/types';
+import type { PoolUsage, UsageErrorKind, UsageWindowDetail } from '../../shared/types';
 
 // Slim progress bars showing the active workspace's account rolling usage
 // limits: the 5-hour session window, the 7-day weekly window, and — when the
@@ -162,7 +162,7 @@ type RowState =
       fetchedAt: number;
     }
   | { kind: 'pending' }
-  | { kind: 'gateway'; text: string; fetchedAt: number }
+  | { kind: 'gateway'; text: string; fetchedAt: number; pool: PoolUsage | null }
   | { kind: 'error'; errorKind: UsageErrorKind | null };
 
 interface UsageRow {
@@ -177,7 +177,7 @@ interface UsageRow {
 
 function UsageRowView({ row, now }: { row: UsageRow; now: number }) {
   const cls = `usage-bars-row${row.isActive ? ' active' : ''}${
-    row.state.kind === 'error' ? ' err' : ''
+    row.state.kind === 'error' || (row.state.kind === 'gateway' && row.state.pool?.paid) ? ' err' : ''
   }`;
   return (
     <div className={cls}>
@@ -206,6 +206,12 @@ function UsageRowView({ row, now }: { row: UsageRow; now: number }) {
           </span>
         )}
       </div>
+      {row.state.kind === 'gateway' && row.state.pool?.best && (
+        <>
+          {row.state.pool.best.fiveHour && <MiniBar label="5h" window={row.state.pool.best.fiveHour} now={now} />}
+          <MiniBar label="7d" window={row.state.pool.best.sevenDay} now={now} />
+        </>
+      )}
       {row.state.kind === 'ok' && (
         <>
           <MiniBar label="5h" window={row.state.fiveHour} now={now} />
@@ -290,6 +296,13 @@ export function UsageBars() {
       accountLabel = activeAccount?.label ?? null;
       fetchedAt = perAccountStatus.fetchedAt;
     }
+    else if (perAccountStatus?.pool?.best) {
+      // #766 pt 2: behind a Dario the strip shows the POOL's best serviceable seat (tooltip + chip say so), never one seat as the quota.
+      fiveHour = perAccountStatus.pool.best.fiveHour;
+      sevenDay = perAccountStatus.pool.best.sevenDay;
+      accountLabel = activeAccount?.label ?? null;
+      fetchedAt = perAccountStatus.fetchedAt;
+    }
     // No data yet for this account → hide bars rather than show the wrong account.
   } else if (globalUsage) {
     fiveHour = globalUsage.fiveHour;
@@ -302,7 +315,7 @@ export function UsageBars() {
     fetchedAt = globalUsage.fetchedAt;
   }
 
-  if (!fiveHour || !sevenDay) return null;
+  if (!sevenDay) return null;
 
   // Build the all-accounts panel rows: one per configured account, plus the
   // default login. The active workspace's login is flagged and floated to the
@@ -316,7 +329,7 @@ export function UsageBars() {
       rows.push({ key: a.id, label: a.label, isActive, hotness: -1, state: { kind: 'pending' } });
     } else if (u.gateway) {
       // #766: a gateway forwards one upstream's quota — no bars, the route instead.
-      rows.push({ key: a.id, label: a.label, isActive, hotness: -1, state: { kind: 'gateway', text: gatewayText(u), fetchedAt: u.fetchedAt } });
+      rows.push({ key: a.id, label: a.label, isActive, hotness: -1, state: { kind: 'gateway', text: gatewayText(u), fetchedAt: u.fetchedAt, pool: u.pool ?? null } });
     } else if (!u.data) {
       // No cached usage to show → a hard error (no dir / scope / login). An
       // expired token keeps its last-good data, so it renders as an 'ok' row
@@ -418,7 +431,16 @@ export function UsageBars() {
             {accountLabel}
           </span>
         )}
-        <StripCell label="5h" title="5-hour session window" window={fiveHour} now={now} />
+        {perAccountStatus?.pool && (
+          <span
+            className="usage-strip-account"
+            style={perAccountStatus.pool.paid ? { color: 'var(--red)' } : undefined}
+            title={gatewayText(perAccountStatus)}
+          >
+            {perAccountStatus.pool.paid ? 'PAID' : `${perAccountStatus.pool.serviceable}/${perAccountStatus.pool.seats}`}
+          </span>
+        )}
+        {fiveHour && <StripCell label="5h" title="5-hour session window" window={fiveHour} now={now} />}
         <StripCell label="7d" title="7-day weekly window" window={sevenDay} now={now} />
         {fable && <StripCell label="F" title="Fable 7-day weekly window" window={fable} now={now} />}
         {extra !== null && (
