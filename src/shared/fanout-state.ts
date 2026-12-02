@@ -118,7 +118,12 @@ export interface ReviewEntry { n: number; reviewer: string; head: string; tree: 
   /** #749 (criteriaTests=on) — per numbered criterion of the ticket text, the test the reviewer found for it and what its run on THIS head said (`fanout record --json tests`). Absent = the switch was off. */
   tests?: Record<string, CriterionTest> }
 /** #749 — one criterion's test: `test` = `<path>::<name>` (null = the ticket brought none), `result` = what the reviewer's run on the reviewed head said (absent when there is no test). */
+/** #773 — why the reviewer ran a test itself instead of citing the head's CI: the CI of the head did not run it (`path-filter`: a path filter kept its job off / `outside-ci`: the test is outside the CI suites) or had not finished it after `CI_FIRST_WAIT_MIN` (`ci-pending`) */
+export const RAN_WHY = ['path-filter', 'ci-pending', 'outside-ci'] as const;
+export type RanWhy = (typeof RAN_WHY)[number];
 export interface CriterionTest { test: string | null; result?: 'green' | 'red';
+  /** #773 — present on a `ran` proof the reviewer made of a test (required by `fanout record`; absent only on a state written before it) */
+  why?: RanWhy;
   /** #753 rule 1 — where the proof of the run comes from: `ran` (default, absent = ran: the reviewer ran it on the head), `ci` (the named test passed in a CI job of this very head — `job` = the check name, `line` = the test's line in that job), `not-runnable` (the reviewer could not run it and no CI job of the head did: a BLOCKING finding, no `result`) */
   source?: 'ran' | 'ci' | 'not-runnable'; job?: string; line?: string }
 
@@ -917,7 +922,7 @@ function criterionTestsOf(v: unknown, where: string): Record<string, CriterionTe
   const out: Record<string, CriterionTest> = {};
   for (const [k, x] of Object.entries(v)) {
     if (!/^[1-9][0-9]{0,3}$/.test(k) || !isObj(x)) throw new FanoutStateError(`${where}: entry ${JSON.stringify(k)} must be a criterion number holding {"test","result"}`);
-    refuseUnknown(x, new Set(['test', 'result', 'source', 'job', 'line']), `${where}[${k}]`);
+    refuseUnknown(x, new Set(['test', 'result', 'source', 'job', 'line', 'why']), `${where}[${k}]`);
     if (x.test === null) { if (x.result !== undefined || x.source !== undefined) throw new FanoutStateError(`${where}[${k}]: a criterion with no test has no result and no source`); out[k] = { test: null }; continue; }
     if (x.source === 'not-runnable') { // #753: neither run nor run by CI — no result, no job
       if (typeof x.test !== 'string' || !x.test.trim() || x.test.length > 300 || x.result !== undefined || x.job !== undefined || x.line !== undefined) throw new FanoutStateError(`${where}[${k}] must be {"test":"<path>::<name>","source":"not-runnable"} (no result, no job)`);
@@ -930,7 +935,8 @@ function criterionTestsOf(v: unknown, where: string): Record<string, CriterionTe
     }
     if (x.source !== undefined && x.source !== 'ran') throw new FanoutStateError(`${where}[${k}].source must be ran | ci | not-runnable`);
     if (x.job !== undefined || x.line !== undefined) throw new FanoutStateError(`${where}[${k}]: "job" and "line" belong to source "ci"`);
-    out[k] = { test: x.test, result: x.result, ...(x.source === 'ran' ? { source: 'ran' as const } : {}) };
+    if (x.why !== undefined && !(RAN_WHY as readonly unknown[]).includes(x.why)) throw new FanoutStateError(`${where}[${k}].why must be ${RAN_WHY.join(' | ')}`); // optional here: a state written before #773 has none
+    out[k] = { test: x.test, result: x.result, ...(x.source === 'ran' ? { source: 'ran' as const } : {}), ...(x.why !== undefined ? { why: x.why as RanWhy } : {}) };
   }
   return out;
 }

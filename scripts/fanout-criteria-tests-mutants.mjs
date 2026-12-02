@@ -25,10 +25,10 @@ export const MUTANTS = [
   ['M05-loop-implementer-role-without-the-rule', LR, [["<!--sw criteriaTests=on-->\n${LOOP_IMPLEMENTER_TESTS_RULE}\n<!--/sw-->", "<!--sw criteriaTests=on-->\n<!--/sw-->"]]],
   // R2 — the reviewer's brief: run each test on the head it reads, record the mapping
   ['M06-reviewer-brief-has-no-section', RB, [["if (i.switches.criteriaTests === 'on') out.push(...renderReviewerTestsSection(", "if (false as boolean) out.push(...renderReviewerTestsSection("]]],
-  ['M07-reviewer-not-told-which-head', CT, [["On THIS head (${head.slice(0, 12)})", "On THIS head (the candidate)"]]],
+  ['M07-reviewer-not-told-which-head', CT, [["On THIS head (${h})", "On THIS head (the candidate)"]]],
   ['M08-record-shape-without-tests', RB, [["${criteria.length && i.switches.criteriaTests === 'on' ?", "${false ?"]]],
   ['M09-loop-reviewer-role-without-the-rule', LR, [["<!--sw criteriaTests=on-->\n${LOOP_REVIEWER_TESTS_RULE}\n<!--/sw-->", "<!--sw criteriaTests=on-->\n<!--/sw-->"]]],
-  ['M10-reviewer-not-told-to-run', CT, [["then RUN each test and record what you saw", "then record what you saw"]]],
+  ['M10-reviewer-not-told-to-run', CT, [["RUN each test yourself only where CI did not", "record what you saw only where CI did not"]]],
   // R3 — the record: no test / red test = BLOCKING, an approve answers every criterion, a named test is on the head
   ['M11-no-test-makes-no-finding', CT, [["if (t.test === null) out[noTestFindingId(k)]", "if (false as boolean) out[noTestFindingId(k)]"]]],
   ['M12-red-test-makes-no-finding', CT, [["else if (t.result === 'red') out[redTestFindingId(k)]", "else if (false as boolean) out[redTestFindingId(k)]"]]],

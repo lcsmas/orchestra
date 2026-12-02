@@ -138,6 +138,7 @@
     "test:fanout-reread-mutants": "node scripts/fanout-reread-mutants.mjs",
     "test:fanout-criteria-tests-mutants": "node scripts/fanout-criteria-tests-mutants.mjs",
     "test:fanout-preuve-ci-mutants": "node scripts/fanout-preuve-ci-mutants.mjs",
+    "test:fanout-ci-first-mutants": "node scripts/fanout-ci-first-mutants.mjs",
     "test:fanout-reprise-mutants": "node scripts/fanout-reprise-mutants.mjs",
     "test:old-channel-closed": "pnpm run build:cli && node --experimental-strip-types --import ./scripts/.r2-register.mjs scripts/e2e-old-channel-closed.mjs",
     "test:old-channel-closed-mutants": "node scripts/old-channel-closed-mutants.mjs",
