@@ -367,7 +367,7 @@ test('the loop writes the REAL #603 records: choices and the pause live in state
   assert.deepEqual(st.choices.map((c: { ticket: string; rule: string }) => [c.ticket, c.rule]), [['T3', 'reversible-default']]);
   const side = JSON.parse(fs.readFileSync(path.join(home, 'fanout', 'nosafe', 'loop.json'), 'utf8'));
   for (const k of ['parked', 'choices', 'pause', 'rounds']) assert.equal(k in side, false, `${k} is not in the sidecar any more`);
-  assert.deepEqual(Object.keys(side).sort(), ['asked', 'askedTo', 'busySince', 'checksSeen', 'handled', 'held', 'idle', 'orders', 'pointOrders', 'reconnects', 'replaced', 'signalled', 'watch']);
+  assert.deepEqual(Object.keys(side).sort(), ['asked', 'askedTo', 'busySince', 'checksSeen', 'handled', 'held', 'idle', 'orders', 'pointOrders', 'reconnects', 'replaced', 'said', 'signalled', 'watch']);
   assert.deepEqual(r.result.report.parked, []);
 });
 test('exit 4: a paused run stops, and resumes where it was when run again', async () => {

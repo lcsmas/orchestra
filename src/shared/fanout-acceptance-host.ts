@@ -46,6 +46,8 @@ export interface AcceptanceHostDeps {
   workingBy?: (id: string) => Promise<'process' | 'container' | null> | 'process' | 'container' | null;
   /** #747 cases 1 + 4 — start a turn of this member's session with `text` AT ONCE: no lot, no ack, no wake throttle (the bus's wake is once per 5 min and its message sits behind an unacked lot). `held` = accepted, behind the Admission hold, delivered on release. Absent = op `order` is not wired (the loop falls back to the bus). */
   deliverOrder?: (id: string, text: string) => Promise<'sent' | 'held' | 'failed'>;
+  /** #753 rule 2 — how many attributed containers (the relay's `orchestra.ws` label) this workspace holds; null = unknown. Absent = the `live` op reports no `containers`. */
+  containersOf?: (id: string) => number | null;
   /** #731 — the text of the workspace's last answer (read from its transcript), null = none / unreadable. Absent = op `last-answer` answers null. */
   lastAnswerOf?: (id: string) => string | null;
   /** #587 PR B — `fanout start`: is this implementer workspace live (exists, not archived)? Absent = `start` is not wired in this host. */
@@ -141,7 +143,8 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
         // #747 case 3: of the members the idle clock reads idle, the ones the host sees working (a background job, a container it started) — asked only for those: it is a probe of the member's process table
         const working: Record<string, string> = {};
         if (deps.workingBy && idle) for (const id of alive) { if (idle[id] === undefined) continue; try { const w = await deps.workingBy(id); if (w) working[id] = w; } catch { /* unknown is never "working" */ } }
-        return { ok: true, op: 'live', live: alive, ...(idle ? { idle } : {}), ...(turns ? { turns } : {}), ...(deps.workingBy ? { working } : {}) };
+        const containers = deps.containersOf ? Object.fromEntries(alive.flatMap((id) => { const n = deps.containersOf!(id); return n === null || !Number.isFinite(n) ? [] : [[id, n]]; })) : null; // #753 rule 2
+        return { ok: true, op: 'live', live: alive, ...(idle ? { idle } : {}), ...(turns ? { turns } : {}), ...(deps.workingBy ? { working } : {}), ...(containers ? { containers } : {}) };
       }
       if (input.op === 'order') { // #747: the loop's order, in the member's PROMPT. Only a LIVE member of this run's state; the text is the loop's own rendered order (never read from a file or the mail).
         if (!deps.deliverOrder) return { ok: false, error: 'this host does not deliver orders in a prompt (order is not wired)' };

@@ -21,6 +21,8 @@ export interface FleetPort {
   lastAnswer?(ws: string): Promise<string | null>;
   /** #747 — why the host counts `ws` as WORKING though its session is idle: `process` (a background shell job / a tool process tree of its CLI) or `container` (a container it started). null / absent = nothing running: the idle reading stands. */
   workingBy?(ws: string): 'process' | 'container' | null;
+  /** #753 rule 2 — how many attributed containers (the Docker relay's `orchestra.ws` label) the host counts for `ws` right now; null / absent = unknown (never read as « holds none »: the rule is not in force for a port that cannot count). */
+  containersOf?(ws: string): number | null;
   /** Start a turn of an agent with `text` (the loop's ask to connect to an upstream). #747: a port that can says HOW it got there (`Delivery`); void = unsaid (read as delivered, no grace). */
   wake(ws: string, text: string): Promise<Delivery | void>;
   /** Mail to an agent (`answer` = the fixed answer to a question). */

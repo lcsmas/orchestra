@@ -4,6 +4,8 @@
 import { countsThrough } from './fanout-record.ts';
 import { LoopKilled } from './fanout-loop-kill.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
+import { disagreementReason, standingFindings, STATEMENT_MAX } from './fanout-loop-disagree.ts';
+import { readLoopState } from './fanout-loop-side.ts';
 import { contractPointRefusal, heldContracts, openContractPoint } from './fanout-contract-point.ts';
 import { contractFindingId, contractVersion } from './fanout-contracts.ts';
 import type { EventInput } from './fanout-loop-events.ts';
@@ -37,13 +39,14 @@ export interface CorrectionsCtx { deps: CorrectionsDeps; store?: CorrectionsStor
 
 export type CorrectionsOutcome =
   | { ticket: string; action: 'sent'; to: string; round: number; findings: string[]; noted: string[]; replaced: boolean }
-  | { ticket: string; action: 'parked'; why: 'same-situation' | 'same-tree'; findings: string[] }
+  | { ticket: string; action: 'parked'; why: 'same-situation' | 'same-tree' | 'disagreement'; findings: string[] }
   | { ticket: string; action: 'contract-point'; contract: string; point: number; findings: string[] }
   | { ticket: string; action: 'reviewer-woken'; head: string; reviewer: string }
   | { ticket: string; action: 'reviewer-changed'; expected: string; got: string }
   | { ticket: string; action: 'blocked'; why: string };
 
 const short = (s: string): string => s.slice(0, 12);
+const clipSaid = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, STATEMENT_MAX);
 const isDone = (t: TicketState): boolean => t.status === 'merged' || t.status === 'dropped' || t.status === 'parked' || !!t.parked;
 
 export function diskStore(deps: Pick<CorrectionsDeps, 'home' | 'run'>): CorrectionsStore {
@@ -130,6 +133,17 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
         cur = store.update((s) => parkTicket(keep(s), id, { cause: 'situation', reason: `${why === 'same-situation' ? 'the same open findings on the same tree' : 'the same tree again'} (${x.fix.join(', ')} on ${short(x.r.tree ?? x.r.head)}) — seen twice` }, deps.now()));
         deps.log(`corrections: ${id} parked — ${why} (${x.fix.join(', ')})`, { kind: 'park', ticket: id, reason: why, cause: 'situation', actor: 'a person', findings: x.fix, round: x.r.n, head: x.r.head.slice(0, 12) });
         out.push({ ticket: id, action: 'parked', why, findings: x.fix });
+        stop = true;
+        break;
+      }
+      // #753 rule 3: a finding that stood open through DISAGREEMENT_ROUNDS reviews of the same content (no new head, never `fixed`) is a disagreement, not a stuck author: parked at once with the last two statements
+      const standing = standingFindings(cur.tickets[id], x.r, x.fix);
+      if (standing.ids.length) {
+        const said = readLoopState(deps.home, deps.run)?.loop.said?.[id] ?? null, f = cur.tickets[id].findings[standing.ids[0]];
+        const reason = disagreementReason({ ids: standing.ids, reviews: standing.reviews, where: short(x.r.tree ?? x.r.head), reviewerSaid: f?.text ?? '(the reviewer gave no text)', implementerSaid: said?.body ?? null });
+        cur = store.update((s) => parkTicket(keep(s), id, { cause: 'situation', reason }, deps.now()));
+        deps.log(`corrections: ${id} parked — disagreement (${standing.ids.join(', ')} open through reviews ${standing.reviews.join(', ')} of one head)`, { kind: 'park', ticket: id, reason: 'disagreement', cause: 'situation', actor: 'a person', findings: standing.ids, rounds: standing.reviews.length, round: x.r.n, head: x.r.head.slice(0, 12), reviewerSaid: clipSaid(f?.text ?? ''), implementerSaid: clipSaid(said?.body ?? '') });
+        out.push({ ticket: id, action: 'parked', why: 'disagreement', findings: standing.ids });
         stop = true;
         break;
       }

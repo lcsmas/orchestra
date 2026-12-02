@@ -40,6 +40,10 @@ export interface LoopSide {
   fixed?: Record<string, { at: string; head: string; note: string }>;
   /** #751 — ticket → the no-state-change clock: the fingerprint of its state, since when it has not changed, and whether its one escalation went out. Absent = not watched yet. */
   watch?: Record<string, { fp: string; since: string; escalated?: true }>;
+  /** #753 rule 3 — ticket → its implementer's LAST statement (status / worker_done mail, clipped): quoted with the reviewer's in a `disagreement` park. Absent = it said nothing. */
+  said?: Record<string, { at: string; head: string; body: string }>;
+  /** #753 rule 2 — ticket → the wait its implementer is in while it may hold containers: the wait class, since when, the containers counted at the last ask, the asks sent (≤ 2), when the first / last went out, when the journal said « still held », when they were seen gone. Absent = no wait episode. */
+  freed?: Record<string, { wait: string; since: string; held: number; asks: number; askedAt?: string; lastAskAt?: string; stillAt?: string; freedAt?: string }>;
   emptyHeads?: Record<string, { head: string; n: number; at: string; /** a follow-up carrying an open point: its head is RECORDED (no PR) and its reviewer verifies « nothing to change » */ claim?: true }>;
 }
 /** `FanoutState` + the sidecar.  */

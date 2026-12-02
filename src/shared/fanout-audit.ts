@@ -35,6 +35,12 @@ export interface AuditSummary {
   asToday: { answers: number; met: number; unmet: number };
   /** #749 (criteriaTests=on) — present ONLY when the journal holds a `criteria-map`: the numbered criteria asked a test, those that had one, the reviewer's runs (green / red), and the approvals recorded with a criterion lacking its test (the rule makes it 0: anything else is a break) */
   criteriaTests?: { reviews: number; criteria: number; withTest: number; green: number; red: number; approvalsMissingTest: number };
+  /** #753 rule 1 — where each criterion's proof came from, present ONLY when a `criteria-map` carries `sources` (a reviewer that cites CI) or the loop checked a CI claim: `ran` (the reviewer ran it), `ci` (a named test passed in a CI job of the head), `notRunnable` (neither: a BLOCKING finding), and the loop's own check of the `ci` claims through the forge (`ciVerified` / `ciRefused`) */
+  criteriaSources?: { ran: number; ci: number; notRunnable: number; ciVerified: number; ciRefused: number };
+  /** #753 rule 2 — containers held by WAITING members: the asks the loop sent (the second ask of a member counts again), the containers counted at those asks, the members seen with none after an ask (`freed`), the ones still holding them a settle time later (`stillHeld`), by wait class */
+  containers: { asked: number; held: number; freed: number; stillHeld: number; byWait: Record<string, number> };
+  /** #753 rule 3 — tickets parked `disagreement`: the same finding open through 3 reviews of one head, no new head, no « fixed » */
+  disagreements: { parked: number; tickets: string[] };
   /** #733 — the answers to the plan's contracts (`met-equivalent` = the intent met another way) and the contract points: how many were asked / amended / confirmed / escalated (the ticket parked) */
   contracts: { answers: number; met: number; metEquivalent: number; unmet: number; points: { opened: number; asked: number; amended: number; confirmed: number; escalated: number; mergedParties: number } };
   choices: { total: number; answeredByLoop: number };
@@ -62,6 +68,7 @@ export function summarize(i: AuditInput): AuditSummary {
     replacements: { total: 0, byRole: {}, byReason: {}, byRoleReason: {} }, starts: { first: 0, respawn: 0 }, holds: { admission: 0, released: 0 }, deadlockBreaks: 0, deadlockPoints: [],
     refusals: { total: 0, byReason: {} }, subagentModels: { refused: 0, byModel: {} },
     records: { total: 0, approve: 0, changesRequested: 0, findings: {}, actions: {} }, downgrades: { total: 0, items: [] }, asToday: { answers: 0, met: 0, unmet: 0 }, contracts: { answers: 0, met: 0, metEquivalent: 0, unmet: 0, points: { opened: 0, asked: 0, amended: 0, confirmed: 0, escalated: 0, mergedParties: 0 } },
+    containers: { asked: 0, held: 0, freed: 0, stillHeld: 0, byWait: {} }, disagreements: { parked: 0, tickets: [] },
     choices: { total: 0, answeredByLoop: 0 }, points: { opened: 0, settled: 0, decided: 0, followUps: 0 },
     pauses: { total: 0, byWho: {}, spans: [], ms: {} }, parks: [], merges: 0, reopens: 0, adopts: 0, ciReruns: 0, flaky: 0, humanCommands: [], waits: { started: 0, ended: 0, expired: 0 },
     journalWriteFailed: { count: i.journalFailed?.count ?? 0, saidInJournal: 0, last: i.journalFailed?.last ?? null, at: i.journalFailed?.at ?? null },
@@ -102,10 +109,13 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'criteria-map': {
         const c = (s.criteriaTests ??= { reviews: 0, criteria: 0, withTest: 0, green: 0, red: 0, approvalsMissingTest: 0 });
         c.reviews++; c.criteria += Number(e.criteriaCount) || 0; c.withTest += Number(e.withTest) || 0;
+        if (e.ran !== undefined || e.ci !== undefined || e.notRunnable !== undefined) { const x = (s.criteriaSources ??= { ran: 0, ci: 0, notRunnable: 0, ciVerified: 0, ciRefused: 0 }); x.ran += Number(e.ran) || 0; x.ci += Number(e.ci) || 0; x.notRunnable += Number(e.notRunnable) || 0; }
         if (e.verdict === 'approve' && (Number(e.none) || 0) > 0) c.approvalsMissingTest++;
         break;
       }
       case 'criteria-run': { const c = (s.criteriaTests ??= { reviews: 0, criteria: 0, withTest: 0, green: 0, red: 0, approvalsMissingTest: 0 }); c.green += Number(e.green) || 0; c.red += Number(e.red) || 0; break; }
+      case 'containers': { const r = str(e.reason); if (r === 'asked') { s.containers.asked++; s.containers.held += Number(e.held) || 0; inc(s.containers.byWait, str(e.wait) || '?'); } else if (r === 'freed') s.containers.freed++; else if (r === 'still-held') s.containers.stillHeld++; break; }
+      case 'criteria-ci': { const c = (s.criteriaSources ??= { ran: 0, ci: 0, notRunnable: 0, ciVerified: 0, ciRefused: 0 }); if (e.reason === 'verified') c.ciVerified++; else if (e.reason === 'refused') c.ciRefused++; break; }
       case 'contract-point': { const r = str(e.reason); if (r === 'opened') s.contracts.points.opened++; else if (r === 'asked') s.contracts.points.asked++; else if (r === 'amended') s.contracts.points.amended++; else if (r === 'confirmed') s.contracts.points.confirmed++; else if (r === 'merged-party-point') s.contracts.points.mergedParties++; break; }
       case 'choice': s.choices.total++; if (e.reason === 'listed-from-ask') s.choices.answeredByLoop++; break;
       case 'point-open': s.points.opened++; break;
@@ -120,7 +130,7 @@ export function summarize(i: AuditInput): AuditSummary {
         if (start) { open.delete(by); const ms = Date.parse(e.ts) - Date.parse(start.ts); const sp: PauseSpan = { by, from: start.ts, to: e.ts, ms: Number.isFinite(ms) ? ms : null, ...(start.actor ? { actor: String(start.actor) } : {}) }; s.pauses.spans.push(sp); if (sp.ms !== null) inc(s.pauses.ms, by, sp.ms); }
         break;
       }
-      case 'park': if (e.reason === 'contract-point-escalated') s.contracts.points.escalated++; s.parks.push({ ticket: str(e.ticket), reason: str(e.reason), cause: e.cause === undefined ? null : str(e.cause), actor: e.actor === undefined ? null : str(e.actor) }); break;
+      case 'park': if (e.reason === 'contract-point-escalated') s.contracts.points.escalated++; if (e.reason === 'disagreement') { s.disagreements.parked++; s.disagreements.tickets.push(str(e.ticket)); } s.parks.push({ ticket: str(e.ticket), reason: str(e.reason), cause: e.cause === undefined ? null : str(e.cause), actor: e.actor === undefined ? null : str(e.actor) }); break;
       case 'merge': s.merges++; break;
       case 'reopen': if (e.reason === 'reopened') s.reopens++; break;
       case 'adopt': s.adopts++; break;
@@ -140,7 +150,7 @@ export function summarize(i: AuditInput): AuditSummary {
   for (const [by, start] of open) s.pauses.spans.push({ by, from: start.ts, to: null, ms: null, ...(start.actor ? { actor: String(start.actor) } : {}) });
   s.pauses.byWho = sortedObj(s.pauses.byWho); s.orders.byType = sortedObj(s.orders.byType); s.wakes.byRole = sortedObj(s.wakes.byRole); s.idle.byAction = sortedObj(s.idle.byAction); s.wakeOutcomes.byOutcome = sortedObj(s.wakeOutcomes.byOutcome); s.reorders.byRole = sortedObj(s.reorders.byRole); s.reorders.byOrder = sortedObj(s.reorders.byOrder); s.escalations.byRole = sortedObj(s.escalations.byRole); s.deliveries.byPath = sortedObj(s.deliveries.byPath); s.deliveryWaits.byRole = sortedObj(s.deliveryWaits.byRole); s.working.by = sortedObj(s.working.by);
   s.replacements.byRole = sortedObj(s.replacements.byRole); s.replacements.byReason = sortedObj(s.replacements.byReason); s.replacements.byRoleReason = sortedObj(s.replacements.byRoleReason); s.refusals.byReason = sortedObj(s.refusals.byReason); s.subagentModels.byModel = sortedObj(s.subagentModels.byModel);
-  s.records.findings = sortedObj(s.records.findings); s.records.actions = sortedObj(s.records.actions); s.pauses.ms = sortedObj(s.pauses.ms);
+  s.containers.byWait = sortedObj(s.containers.byWait); s.records.findings = sortedObj(s.records.findings); s.records.actions = sortedObj(s.records.actions); s.pauses.ms = sortedObj(s.pauses.ms);
   return s;
 }
 
@@ -172,6 +182,8 @@ export function describe(e: LoopEvent): string {
     case 'record': return `RECORD ${str(e.verdict)} by ${str(e.actor)} ${head} #${str(e.review)} — ${list(e.findings).join(' ') || 'no finding'}${e.downgraded ? ` | DOWNGRADED ${list(e.downgraded).join(' ')}` : ''}${e.ownerCriteria ? ` | as-today ${list(e.ownerCriteria).join(' ')}` : ''}${e.choices ? ` | choices ${list(e.choices).join(' ')}` : ''}${e.addressed ? ` | addressed points ${list(e.addressed).join(',')}` : ''} — open ${str(e.blocking)}B/${str(e.major)}M/${str(e.minor)}m`;
     case 'criteria-map': return `criteria tests mapped ${head} review ${str(e.review)} (${str(e.verdict)}): ${list(e.tests).join(' ')}`;
     case 'criteria-run': return `criteria tests run on ${head} review ${str(e.review)}: ${list(e.runs).join(' ') || 'none run'}`;
+    case 'criteria-ci': return `criteria tests: the loop checked the CI claim on ${head} review ${str(e.review)} — ${str(e.reason)}${e.jobs ? ` (${list(e.jobs).join(', ')})` : ''}`;
+    case 'containers': return `CONTAINERS ${str(e.reason)}${who} — waiting (${str(e.wait)}) holding ${str(e.held)}${e.afterMin !== undefined ? `, ${str(e.afterMin)} min after the ask` : ''}`;
     case 'criteria': return `as-today answered ${head} review ${str(e.review)}: ${list(e.answers).join(' ')}`;
     case 'approval-held': return `approval held ${head} — ${str(e.reason)}${e.point ? ` (point ${str(e.point)})` : ''}`;
     case 'point-open': return `POINT ${str(e.point)} opened by ${str(e.from)} about ${str(e.ticket)}`;
@@ -248,8 +260,10 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  reviews       ${s.records.total} recorded (approve ${s.records.approve}, changes ${s.records.changesRequested}); findings ${fmtCounts(s.records.findings)}; actions ${fmtCounts(s.records.actions)}`);
   L.push(`  downgrades    ${s.downgrades.total}${s.downgrades.items.length ? `: ${s.downgrades.items.join(' ')}` : ''}   (rule 3: an argued fix with no file:line recorded as a MINOR later)`);
   L.push(`  as-today      ${s.asToday.answers} answers: met ${s.asToday.met}, unmet ${s.asToday.unmet}`);
-  if (s.criteriaTests) L.push(`  criteria tests ${s.criteriaTests.withTest}/${s.criteriaTests.criteria} criteria with a test over ${s.criteriaTests.reviews} review(s); runs green ${s.criteriaTests.green}, red ${s.criteriaTests.red}; approvals with a missing test ${s.criteriaTests.approvalsMissingTest} (must be 0)`);
+  if (s.criteriaTests) L.push(`  criteria tests ${s.criteriaTests.withTest}/${s.criteriaTests.criteria} criteria with a test over ${s.criteriaTests.reviews} review(s); runs green ${s.criteriaTests.green}, red ${s.criteriaTests.red}; approvals with a missing test ${s.criteriaTests.approvalsMissingTest} (must be 0)${s.criteriaSources ? `; proofs: ran ${s.criteriaSources.ran}, ci ${s.criteriaSources.ci}, not runnable ${s.criteriaSources.notRunnable}; CI claims the loop checked: ${s.criteriaSources.ciVerified} verified, ${s.criteriaSources.ciRefused} refused` : ''}`);
   if (s.contracts.answers || s.contracts.points.opened) L.push(`  contracts     ${s.contracts.answers} answers: met ${s.contracts.met}, met-equivalent ${s.contracts.metEquivalent}, unmet ${s.contracts.unmet}; contract points opened ${s.contracts.points.opened}, plan step asked ${s.contracts.points.asked}, amended ${s.contracts.points.amended}, confirmed ${s.contracts.points.confirmed}, escalated (ticket parked) ${s.contracts.points.escalated}, points for merged parties ${s.contracts.points.mergedParties}`);
+  L.push(`  containers    held by waiting members: ${s.containers.asked} ask(s) (${s.containers.held} container(s) counted at them${Object.keys(s.containers.byWait).length ? `; by wait ${fmtCounts(s.containers.byWait)}` : ''}), freed ${s.containers.freed}, still held after the settle time ${s.containers.stillHeld}`);
+  L.push(`  disagreements ${s.disagreements.parked} parked${s.disagreements.tickets.length ? ` (${s.disagreements.tickets.join(', ')})` : ''}   (the same finding open through 3 reviews of one head: no new head, no « fixed »)`);
   L.push(`  choices       ${s.choices.total} (listed from an agent's question by the loop: ${s.choices.answeredByLoop})`);
   L.push(`  open points   opened ${s.points.opened}, settled ${s.points.settled}, decided ${s.points.decided}, follow-up tickets ${s.points.followUps}`);
   L.push(`  ci            re-runs ${s.ciReruns}, flaky ${s.flaky}`);

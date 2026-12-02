@@ -230,6 +230,9 @@
   },
   "scripts/fanout-criteria-tests-mutants.mjs": {
    "check": "own"
+  },
+  "scripts/fanout-preuve-ci-mutants.mjs": {
+   "check": "own"
   }
  },
  "exempt": {
