@@ -327,6 +327,8 @@ test('judge MUST-FAIL: each rule fires on a log that breaks it', () => {
   assert.ok(rules([...base().filter((e) => !(e.ev === 'code' && e.ticket === 'B')), { t: 40, ev: 'code', ticket: 'B' }]).includes('implementer-waited'));
   assert.ok(rules([...base(), { t: 1, ev: 'spawn', ticket: 'A' }]).includes('duplicate-agent'));
   assert.ok(!rules([...base(), { t: 1, ev: 'impl-died', ticket: 'A' }, { t: 2, ev: 'spawn', ticket: 'A' }]).includes('duplicate-agent'), 'a replacement AFTER a death is not a duplicate');
+  assert.ok(!rules([...base(), { t: 1, ev: 'impl-replaced', ticket: 'A' }, { t: 2, ev: 'spawn', ticket: 'A' }]).includes('duplicate-agent'), 'a replacement AFTER a release (the ladder / idle-rule) is not a duplicate');
+  assert.ok(rules([...base(), { t: 1, ev: 'spawn', ticket: 'A' }, { t: 2, ev: 'impl-replaced', ticket: 'A' }]).includes('duplicate-agent'), 'a release AFTER the second spawn is still a duplicate (two live at once)');
   assert.ok(rules([...base(), { t: 1, ev: 'pr-open', ticket: 'A' }, { t: 2, ev: 'pr-open', ticket: 'A' }]).includes('duplicate-agent'));
   assert.ok(rules([{ t: 5, ev: 'connect-ask', ticket: 'B', up: 'A', head: H('a') }, ...base()]).includes('connected-before-approval'));
   assert.ok(rules([...base(), { t: 31, ev: 'connect-ask', ticket: 'B', up: 'A', head: H('a') }]).includes('connected-after-merge'));

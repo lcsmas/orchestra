@@ -34,9 +34,13 @@ export function judgeRun(i: JudgeInput): Violation[] {
   }
   // decision 12 — never a second agent / PR for a ticket
   for (const tk of i.tickets) {
-    const spawns = i.events.filter((e) => e.ev === 'spawn' && e.ticket === tk).length;
-    const died = i.events.filter((e) => e.ev === 'impl-died' && e.ticket === tk).length; // a DEAD implementer is replaced (decision 12 forbids a second agent beside a live one, not after a death)
-    if (spawns > 1 + died) v('duplicate-agent', `${tk}: ${spawns} implementers were started (${died} died)`, tk);
+    // live implementers of the ticket in event order: a spawn beside a live one is the duplicate; a death or a release (the ladder / idle-rule replace) frees the seat BEFORE its replacement spawns
+    let live = 0;
+    for (const e of i.events) {
+      if (e.ticket !== tk) continue;
+      if (e.ev === 'impl-died' || e.ev === 'impl-replaced') live = Math.max(0, live - 1);
+      else if (e.ev === 'spawn') { if (live > 0) v('duplicate-agent', `${tk}: an implementer was started beside a live one (#771: released first)`, tk); live++; }
+    }
     const prs = i.events.filter((e) => e.ev === 'pr-open' && e.ticket === tk).length;
     if (prs > 1) v('duplicate-agent', `${tk}: ${prs} pull requests were opened`, tk);
   }
