@@ -43,7 +43,8 @@ test('A2 `turnClassify` can answer exactly the states of the table — read from
   const used = new Set<string>();
   const visit = (n: ts.Node): void => {
     if (ts.isFunctionDeclaration(n) && n.name?.text === 'turnClassify') {
-      const inner = (m: ts.Node): void => { if (ts.isCallExpression(m) && ts.isIdentifier(m.expression) && m.expression.text === 'at' && m.arguments[0] && ts.isStringLiteral(m.arguments[0])) used.add(m.arguments[0].text); ts.forEachChild(m, inner); };
+      const lits = (e: ts.Expression): void => { if (ts.isStringLiteral(e)) used.add(e.text); else if (ts.isConditionalExpression(e)) { lits(e.whenTrue); lits(e.whenFalse); } else assert.fail(`a state that is not a literal: ${e.getText(sf)}`); };
+      const inner = (m: ts.Node): void => { if (ts.isCallExpression(m) && ts.isIdentifier(m.expression) && m.expression.text === 'at' && m.arguments[0]) lits(m.arguments[0]); ts.forEachChild(m, inner); };
       inner(n);
     }
     ts.forEachChild(n, visit);
