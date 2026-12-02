@@ -185,6 +185,18 @@ export interface AccountUsageStatus {
    *  then refers to when that cached data was fetched, not when expiry was
    *  detected. */
   expired?: boolean;
+  /** #766: the account's base URL is a GATEWAY (not api.anthropic.com). The unified headers it forwards are ONE upstream subscription's, not this account's quota, so `data` is null (no bars) and this names the route it reported. */
+  gateway?: GatewayInfo;
+  /** #766: the probe got an HTTP 2xx — the account demonstrably serves, whatever the unified headers say; {@link gatingWindows} never gates on it. */
+  served?: boolean;
+  /** #766: a gateway probe REFUSED with a 429 — the one real refusal that gates a gateway account (`resetsAtMs` null = unknown). */
+  refusal?: { resetsAtMs: number | null };
+}
+
+/** The routing a gateway reported on a probe (`x-dario-account` / `x-dario-routing`); null = header absent. */
+export interface GatewayInfo {
+  account: string | null;
+  routing: string | null;
 }
 
 // ---- per-account env ----------------------------------------------------------

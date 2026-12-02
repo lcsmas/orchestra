@@ -1,3 +1,4 @@
+import { gatewayText } from '../../shared/usage-gateway';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../store';
@@ -399,6 +400,19 @@ function AccountUsageBadge({ accountId }: { accountId: string | null }) {
         className="account-badge inline pending"
         style={{ color: loginColor(label) }}
         title={`${label}: fetching usage…`}
+      >
+        {label}
+      </span>
+    );
+  }
+
+  // #766: behind a gateway the bars would be one upstream's quota — say the route instead.
+  if (usage.gateway) {
+    return (
+      <span
+        className={`account-badge inline ${usage.refusal ? 'err rate-limited' : 'pending'}`}
+        style={{ color: loginColor(label) }}
+        title={`${label} — ${gatewayText(usage)}\nthe quota is the gateway's, not shown\nas of ${ageText(usage.fetchedAt)}`}
       >
         {label}
       </span>

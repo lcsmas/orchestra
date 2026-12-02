@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { loginColor } from './AccountBadge';
+import { gatewayText } from '../../shared/usage-gateway';
 import type { UsageErrorKind, UsageWindowDetail } from '../../shared/types';
 
 // Slim progress bars showing the active workspace's account rolling usage
@@ -161,6 +162,7 @@ type RowState =
       fetchedAt: number;
     }
   | { kind: 'pending' }
+  | { kind: 'gateway'; text: string; fetchedAt: number }
   | { kind: 'error'; errorKind: UsageErrorKind | null };
 
 interface UsageRow {
@@ -185,6 +187,12 @@ function UsageRowView({ row, now }: { row: UsageRow; now: number }) {
         </span>
         {row.state.kind === 'pending' && (
           <span className="usage-bars-row-status">fetching usage…</span>
+        )}
+        {row.state.kind === 'gateway' && (
+          <>
+            <span className="usage-bars-row-status">{row.state.text}</span>
+            <span className="usage-bars-row-updated">{formatUpdatedAgo(row.state.fetchedAt, now)}</span>
+          </>
         )}
         {row.state.kind === 'error' && (
           <span className="usage-bars-row-status">{errorText(row.state.errorKind)}</span>
@@ -306,6 +314,9 @@ export function UsageBars() {
     const isActive = accountId === a.id;
     if (!u) {
       rows.push({ key: a.id, label: a.label, isActive, hotness: -1, state: { kind: 'pending' } });
+    } else if (u.gateway) {
+      // #766: a gateway forwards one upstream's quota — no bars, the route instead.
+      rows.push({ key: a.id, label: a.label, isActive, hotness: -1, state: { kind: 'gateway', text: gatewayText(u), fetchedAt: u.fetchedAt } });
     } else if (!u.data) {
       // No cached usage to show → a hard error (no dir / scope / login). An
       // expired token keeps its last-good data, so it renders as an 'ok' row

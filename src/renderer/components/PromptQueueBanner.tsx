@@ -3,6 +3,7 @@ import { useStore } from '../store';
 import { formatResetsIn } from './UsageBars';
 import { dialog } from './Dialog';
 import { usageLimitedUntil, type UsageWindows } from '../../shared/accounts';
+import { gatingWindows } from '../../shared/usage-gateway';
 import type { Workspace } from '../../shared/types';
 
 interface Props {
@@ -35,7 +36,7 @@ export function PromptQueueBanner({ workspace }: Props) {
   const wsAccount = workspaceAccounts[workspace.id];
   const accountId = wsAccount?.accountId ?? null;
   const data: UsageWindows | null = accountId
-    ? accountUsage[accountId]?.data ?? null
+    ? gatingWindows(accountUsage[accountId])
     : globalUsage;
   const limitedUntil = data ? usageLimitedUntil(data, now) : null;
   const limited = limitedUntil !== null;

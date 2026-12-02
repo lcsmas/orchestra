@@ -283,6 +283,7 @@
    "src/shared/tool-line.ts",
    "src/shared/turn-clock.ts",
    "src/shared/types.ts",
+   "src/shared/usage-gateway.ts",
    "src/shared/usage-resume.ts",
    "src/shared/vague-endormie.ts",
    "src/shared/vague-human.ts",
@@ -721,6 +722,7 @@
    "src/shared/tool-line.ts",
    "src/shared/turn-clock.ts",
    "src/shared/types.ts",
+   "src/shared/usage-gateway.ts",
    "src/shared/usage-resume.ts",
    "src/shared/vague-endormie.ts",
    "src/shared/vague-human.ts",
@@ -12632,6 +12634,30 @@
     "src/cli/accounts-cmd.test.ts",
     "src/main/account-env-file.test.ts",
     "src/shared/accounts-admin.test.ts"
+   ],
+   "group": 15
+  },
+  {
+   "id": "test:usage-gateway-mutants",
+   "command": "pnpm run test:usage-gateway-mutants",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 10,
+   "wallSec": 30,
+   "paths": [
+    "scripts/usage-gateway-mutants.mjs",
+    "src/main/account-usage.ts",
+    "src/main/usage-reading.ts",
+    "src/renderer/components/AccountBadge.tsx",
+    "src/renderer/components/PromptQueueBanner.tsx",
+    "src/renderer/components/ResourcesView.tsx",
+    "src/renderer/components/UsageBars.tsx",
+    "src/shared/accounts.ts",
+    "src/shared/pause-auto.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-memory.ts",
+    "src/shared/usage-gateway.ts",
+    "src/main/usage-gateway-wiring.test.ts",
+    "src/shared/usage-gateway.test.ts"
    ],
    "group": 15
   },
