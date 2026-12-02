@@ -143,6 +143,8 @@ const MUTANTS = [
   ['W28', RW, "const m = f.mountinfo === null ? { ok: false, detail: '/proc/self/mountinfo unreadable' } : hiddenRuntimeMountProof(f.mountinfo, f.uid);", "const m = { ok: true, detail: 'skipped' };", T_RW, 'the driver refuses unless the namespace PROVES the hiding (m3)'],
   ['D19', DR, "fs.readFileSync(miFlag ?? '/proc/self/mountinfo', 'utf8')", "fs.readFileSync(miFlag ?? '/proc/1/mountinfo', 'utf8')", T_RD, 'the real run reads ITS OWN namespace (/proc/self/mountinfo) (m3)'],
   ['D20', DR, "  if (miFlag && !PREFLIGHT_ONLY) refuse(", "  if (false) refuse(", T_RD, '--mountinfo-file can never steer a real run (m3)'],
+  ['D31', DR, "  if (uidFlag !== null && !PREFLIGHT_ONLY) refuse(", "  if (false) refuse(", T_RD, '#780: --uid can never steer a real run (the same rule as --mountinfo-file)'],
+  ['D32', DR, "uid: uidFlag !== null ? Number(uidFlag) : process.getuid() });", "uid: process.getuid() });", T_RD, '#780: the preflight proves the mount at the uid it was told (a CI runner is not uid 1000), a real run at its own'],
   // ---- round-5 seat-1 findings: F2 physical preflight, F3 guard before mkdir, G-owner-2 scan control ----
   ['W29', RW, "{ id: 'rig-dir-resolves-physically-clean', ok: f.rigReal !== null && !referencesHumanRuntime(f.rigReal),", "{ id: 'rig-dir-resolves-physically-clean', ok: true,", T_RW, 'a RIG_DIR that is a link into the runtime dir is refused physically (F2)'],
   ['W30', RW, "ok: f.rigReal !== null && f.xdgReal !== null && f.xdgReal === `${f.rigReal}/xdg` && !referencesHumanRuntime(f.xdgReal),", "ok: f.xdgReal !== null && !referencesHumanRuntime(f.xdgReal),", T_RW, 'the private runtime dir is physically <rig>/xdg — a symlink anywhere in it differs (F2)'],

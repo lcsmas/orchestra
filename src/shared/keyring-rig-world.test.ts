@@ -7,7 +7,7 @@ import {
   hiddenRuntimeMountProof, longestSocket, physicalWorldChecks, parseMountinfo, parseProcNetUnix, parseSsPairs, buildSocketScan, unparsedAbout, referencesHumanRuntime, rootCensusChecks, secretsOwnerChecks, socketInode, socketPaths, SUN_PATH_MAX, treeChecks,
   type ArmWorld, type DriverWorldFacts, type OwnerEvidence, type TreeEvidence,
 } from './keyring-rig-world.ts';
-import { HIDDEN_MI, HOST_MI, REBIND_ON_HIDE_MI, SELF_BIND_MI } from './keyring-rig-world.fixtures.ts';
+import { HIDDEN_MI, HOST_MI, REBIND_ON_HIDE_MI, SELF_BIND_MI, mountinfoFixtures } from './keyring-rig-world.fixtures.ts';
 
 // #389 — the pure world checks of the keyring rig. Each clause has a must-PASS (a good world) and a must-FAIL arm that names it.
 
@@ -421,4 +421,16 @@ test('/proc/net/unix: an embryonic socket (inode 0, a connection waiting in a li
   const { scan } = buildSocketScan(t, 'u_str LISTEN 1 511 /a/listen.sock 321 * 0 <-> ino:1 dev:0/36 peers: 322\n');
   assert.equal([...scan.pathByIno].filter(([, p]) => p === '/a/listen.sock').length, 1, 'one entry, keyed by the real inode');
   assert.equal(scan.pathByIno.get(321), '/a/listen.sock');
+});
+
+test('#780 the mountinfo fixtures follow the uid: every shape gives the same verdict at any uid (a CI runner is 1001); another uid\'s fixtures never prove this one', () => {
+  for (const uid of [0, 1000, 1001, 65534]) {
+    const f = mountinfoFixtures(uid);
+    assert.equal(hiddenRuntimeMountProof(f.HIDDEN_MI, uid).ok, true, `uid ${uid}: the hidden world`);
+    for (const [name, mi] of [['host', f.HOST_MI], ['self-bind', f.SELF_BIND_MI], ['re-bind on a hide', f.REBIND_ON_HIDE_MI]] as const) assert.equal(hiddenRuntimeMountProof(mi, uid).ok, false, `uid ${uid}: ${name} is refused`);
+    assert.match(f.HOST_MI, new RegExp(`/run/user/${uid} `));
+    assert.match(f.HOST_MI, new RegExp(`uid=${uid},gid=${uid}`));
+    assert.equal(hiddenRuntimeMountProof(f.HIDDEN_MI, uid + 1).ok, false, 'a mount at another uid\'s dir is no proof');
+  }
+  assert.equal(HIDDEN_MI, mountinfoFixtures(1000).HIDDEN_MI, 'the default fixtures are the uid-1000 ones');
 });
