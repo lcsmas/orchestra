@@ -73,7 +73,7 @@ test('idle-rule: a reviewer that is RUNNING a long review (not idle) is never wo
 
 test('idle-rule: a reviewer released but still there idle is NO progress: the ticket is parked one stall bound after the release, not a whole bound later', async () => {
   const wrap = (d: ReturnType<typeof import('./fanout-loop-dummy.ts').buildDummy>) => ({ ...d, fleet: { ...d.fleet, async replaceReviewer(): Promise<void> { /* the release does not take */ } } });
-  const r = await runDummyLoop({ home: tmp(), scenario: load('reviewer-idle'), options: { stallMs: 60 * 60_000, maxPasses: 3000 }, wrap });
+  const r = await runDummyLoop({ home: tmp(), scenario: load('reviewer-idle'), options: { stallMs: 60 * 60_000, maxPasses: 3000, watchMs: 0 }, wrap }); // #771: the ladder (watchMs) is OFF — this arm pins the idle rule's stall bound
   assert.equal(r.result.exit, 3);
   assert.match(r.result.reason ?? '', /T1 has no recorded review on its head/);
   const minutes = (r.world.t - Date.parse('2026-01-01T00:00:00Z')) / 60_000;

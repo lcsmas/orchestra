@@ -77,7 +77,7 @@ test('case 1 — the wake started NO turn: the agent is replaced at the next pas
   const wake = ev('wake')[0];
   assert.ok(Date.parse(rep[0].ts) - Date.parse(wake.ts) <= 2 * 60_000, `replaced ${(Date.parse(rep[0].ts) - Date.parse(wake.ts)) / 60_000} min after the wake: one pass, as the wake is read`);
   assert.ok(minutes(r.world.t) > 0);
-  assert.deepEqual(r.violations.map((v) => v.rule), ['duplicate-agent'], 'the judge counts a release on purpose as a second agent, as for every idle-rule replacement of an implementer');
+  assert.deepEqual(r.violations.map((v) => v.rule), [], 'a release on purpose frees the seat before the replacement spawns: no duplicate (#771)');
 });
 
 test('case 2 — the wake started a turn and it is RUNNING: the agent is never replaced, never re-ordered; the run goes on and merges', async () => {

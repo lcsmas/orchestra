@@ -3,20 +3,22 @@
 import fs from 'node:fs';
 import { FanoutStateError, SeatRefusal, assertRunId, stateFile, readState } from '../shared/fanout-state.ts';
 import type { LoopOptions } from '../shared/fanout-loop.ts';
+import { parseDeadlines } from '../shared/fanout-loop-ladder.ts';
 import { parseScenario, runDummyLoop } from '../shared/fanout-loop-dummy.ts';
 import { PlanError, parsePlan, type Plan } from '../shared/fanout-plan.ts';
 import { homeOf, parseArgs, type FanoutDeps, type RunResult } from './fanout-state.ts';
 import type { Host } from '../shared/fanout-loop-live-fleet.ts';
 import { runLive } from './fanout-run-live.ts';
 
-export const RUN_USAGE = `usage: orchestra fanout run [--run <id>] [--tickets a,b,c | --plan <plan.json>] [--scenario <scenario.json>] [--no-tree-check] [--start-check] [--minor-policy <legacy|refuse|spec|demonstrated>] [--criteria-tests] [--prompt-orders] [--watch-min <n>] [--ci-missing-min <n>]
+export const RUN_USAGE = `usage: orchestra fanout run [--run <id>] [--tickets a,b,c | --plan <plan.json>] [--scenario <scenario.json>] [--no-tree-check] [--start-check] [--minor-policy <legacy|refuse|spec|demonstrated>] [--criteria-tests] [--prompt-orders] [--watch-min <n>] [--ci-missing-min <n>] [--deadline <state>=<min>,…]
   With --tickets and no --plan, the plan agent is spawned (the shipped \`fanout plan\`, #625) and its accepted plan awaited before anything starts.
   Leads the vague from its plan to its closing report: starts EVERY implementer at once on the frozen interfaces, reads the run's mail (the only reader), connects a dependent to its upstream when the upstream's reviewer
   approved it, opens the pull requests, wakes the reviewers, and merges — recorded approval on the head + green CI on the head + upstreams merged, in READINESS order — until every ticket is merged or parked.
   seatRecords=on, verifier=off, minorPolicy=demonstrated (the loop's default; \`state init\` is done for its own run when none exists). The loop never types a verdict and never waits for a person: a parked ticket parks its dependents.
   --criteria-tests (#749, off by default) starts the run with criteriaTests=on: the implementer brings one executable test per acceptance criterion of its ticket, the reviewer runs them on the head it reviews and records the mapping (no test / a red test = BLOCKING).
   --prompt-orders (#774, off by default) restores #747's prompt path for the loop's orders (a turn started by the host with the order text, the bus as the fallback). OFF = every order is a bus message the member checks and acks, and the loop counts nothing against it until the ack.
-  --watch-min <n> (#751, default 20; 0 = off): a ticket whose state has not changed for n minutes while its IMPLEMENTER owes the next move gets ONE typed "escalate" event (reason no-state-change) and ONE re-dispatch of what its turn names; a running / queued member is never touched. Separately, an implementer saying "fixed" on an UNCHANGED head makes its reviewer read the same head again (event "reread").
+  --watch-min <n> (#751 / #771, default 20; 0 = off): the base deadline of the ladder. EVERY non-terminal state has a named actor and a deadline (this × the state's weight; a rebuild or a CI run is heavier): an actor with no sign of life (a running turn, a test process, a bus message, a CI check that moved) for that long is asked where it is (+ what the state names again), then replaced, then the ticket is parked with the state, the actor and its last statement; the loop's / CI's own states go straight to the park, a wait on another ticket is that ticket's clock. Each rung is a typed "ladder" event. An implementer saying "fixed" on an UNCHANGED head makes its reviewer read the same head again (event "reread").
+  --deadline <state>=<min>,… (#771): one state's deadline in minutes (states: start, implementing, nominated-read, nomination, connect-wait, connect, open-pr, review-spawn, review, reread, corrections, open-point, upstream, order, order-replace, ci)
   --ci-missing-min <n> (#775, default 10; 0 = off): an open MERGEABLE pull request whose head has had NO Actions run for n minutes (a lost webhook) is re-delivered by the loop — the PR is closed and reopened, never an empty commit — once per head per n minutes, at most twice, then the journal says "ci-missing / unrecovered"; a CONFLICTING head is the SYNC order's, not this. A declared GitHub Actions outage (githubstatus, read by the host) is an external pause: no clock runs, no agent is counted.
   An agent's question gets the fixed answer ("take the reversible option unless the spec imposes the action; an irreversible need is a script in the PR, never run, recorded with orchestra fanout choice <ticket> --question "<q>" --taken "irreversible: <what>"") — no ask parks a ticket; the report lists the "irreversible:" choices FIRST.
   Prints the closing report as JSON on stdout (merged, parked {ticket,cause,reason}, irreversible, choices, findingsLeft, flaky, costPerTicket, paused) and a text summary on stderr.
@@ -31,7 +33,7 @@ const runReportText = (r: { merged: string[]; parked: Array<{ ticket: string; ca
 export async function runFanoutRun(args: string[], deps: FanoutDeps, host?: Host): Promise<RunResult> {
   try {
     if (args.includes('--help') || args.includes('-h')) return { code: 0, stdout: `${RUN_USAGE}\n`, stderr: '' };
-    const p = parseArgs(args, ['--run', '--tickets', '--plan', '--scenario', '--minor-policy', '--watch-min', '--ci-missing-min'], ['--start-check', '--no-tree-check', '--criteria-tests', '--prompt-orders']);
+    const p = parseArgs(args, ['--run', '--tickets', '--plan', '--scenario', '--minor-policy', '--watch-min', '--ci-missing-min', '--deadline'], ['--start-check', '--no-tree-check', '--criteria-tests', '--prompt-orders']);
     if (p.pos.length) throw new FanoutStateError(`unexpected argument ${p.pos[0]} (fanout run takes only flags; orchestra fanout run --help)`);
     if (p.vals['--tickets'] !== undefined && p.vals['--plan'] !== undefined) throw new SeatRefusal('run-plan-ambiguous', 'pass --tickets OR --plan, not both');
     const minor = p.vals['--minor-policy'] ?? 'demonstrated';
@@ -40,6 +42,8 @@ export async function runFanoutRun(args: string[], deps: FanoutDeps, host?: Host
     if (watchMin !== undefined && !/^\d+$/.test(watchMin)) throw new SeatRefusal('run-watch-min', `--watch-min must be a whole number of minutes, 0 = off (got ${JSON.stringify(watchMin)})`);
     const ciMissingMin = p.vals['--ci-missing-min'];
     if (ciMissingMin !== undefined && !/^\d+$/.test(ciMissingMin)) throw new SeatRefusal('run-ci-missing-min', `--ci-missing-min must be a whole number of minutes, 0 = off (got ${JSON.stringify(ciMissingMin)})`);
+    let deadlinesMin: LoopOptions['deadlinesMin'];
+    if (p.vals['--deadline'] !== undefined) { try { deadlinesMin = parseDeadlines(p.vals['--deadline']); } catch (e) { throw new SeatRefusal('run-deadline', e instanceof Error ? e.message : String(e)); } }
     let plan: Plan | null = null;
     if (p.vals['--plan'] !== undefined) {
       if (!p.bools.has('--no-tree-check')) throw new SeatRefusal('plan-tree-missing', `${p.vals['--plan']}: a plan file has no base tree to check its paths against — pass --no-tree-check to go without on purpose (said in the log and the journal), or use --tickets (the plan agent reads the target repository and its plan is checked against it)`);
@@ -48,7 +52,7 @@ export async function runFanoutRun(args: string[], deps: FanoutDeps, host?: Host
       try { plan = parsePlan(parsed); } catch (e) { if (e instanceof PlanError) throw new SeatRefusal('run-plan-invalid', `${p.vals['--plan']} is not a plan (#723: interfaces are objects, the strict schema):\n${e.reasons.map((r) => `[${r.code}] ${r.detail}`).join('\n')}`); throw e; } // the SHAPE pass of the plan check (the meaning that needs no tree runs when the plan is applied); the text form of an interface is no plan any more
     }
     const tickets = p.vals['--tickets'] ? p.vals['--tickets'].split(',').map((x) => x.trim()).filter(Boolean) : null;
-    const options: Partial<LoopOptions> = { minorPolicy: minor as LoopOptions['minorPolicy'], startCheck: p.bools.has('--start-check'), ...(p.bools.has('--criteria-tests') ? { criteriaTests: true } : {}), ...(p.bools.has('--prompt-orders') ? { promptOrders: true } : {}), ...(watchMin !== undefined ? { watchMs: Number(watchMin) * 60_000 } : {}), ...(ciMissingMin !== undefined ? { ciMissingMs: Number(ciMissingMin) * 60_000 } : {}), ...(plan ? { plan } : {}), ...(tickets ? { tickets } : {}), ...(p.bools.has('--no-tree-check') ? { noTreeCheck: true } : {}) };
+    const options: Partial<LoopOptions> = { minorPolicy: minor as LoopOptions['minorPolicy'], startCheck: p.bools.has('--start-check'), ...(p.bools.has('--criteria-tests') ? { criteriaTests: true } : {}), ...(p.bools.has('--prompt-orders') ? { promptOrders: true } : {}), ...(watchMin !== undefined ? { watchMs: Number(watchMin) * 60_000 } : {}), ...(deadlinesMin ? { deadlinesMin } : {}), ...(ciMissingMin !== undefined ? { ciMissingMs: Number(ciMissingMin) * 60_000 } : {}), ...(plan ? { plan } : {}), ...(tickets ? { tickets } : {}), ...(p.bools.has('--no-tree-check') ? { noTreeCheck: true } : {}) };
 
     if (p.vals['--scenario'] === undefined) { // #614: the loop on the LIVE ports, as the run's coordinator (a no-agent workspace, #612) — every effect through a shipped verb or the host
       if (!host) throw new FanoutStateError('[run-live-ports] the host route is not reachable from here (fanout run needs the running app)');

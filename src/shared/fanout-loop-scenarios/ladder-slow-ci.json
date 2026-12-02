@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "run": "ladder-slow-ci",
+  "repo": {
+    "tickets": [
+      {
+        "id": "A",
+        "dependsOn": [],
+        "spec": "spec/A.md"
+      },
+      {
+        "id": "B",
+        "dependsOn": [
+          "A"
+        ],
+        "spec": "spec/B.md"
+      }
+    ]
+  },
+  "timing": {
+    "ciMs": 3000000
+  }
+}

@@ -66,7 +66,7 @@ test('A4 record event: findings with severity/action, the rule-3 downgrade, the 
 });
 
 // ── B. the enumeration ───────────────────────────────────────────────────────────────────────────────────────────
-const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-reread.ts', 'fanout-loop-containers.ts', 'fanout-loop-ci-missing.ts', 'fanout-loop-ci-claims.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-deliver.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
+const LOOP_SOURCES = ['fanout-loop.ts', 'fanout-loop-reread.ts', 'fanout-loop-ladder.ts', 'fanout-loop-containers.ts', 'fanout-loop-ci-missing.ts', 'fanout-loop-ci-claims.ts', 'fanout-loop-ci.ts', 'fanout-loop-corrections.ts', 'fanout-loop-idle.ts', 'fanout-loop-deliver.ts', 'fanout-loop-pause.ts', 'fanout-loop-points.ts', 'fanout-loop-empty.ts', 'fanout-loop-contract-point.ts', 'fanout-relaunch.ts', 'fanout-journal.ts', '../cli/fanout-open-point.ts', '../cli/fanout-choice.ts', 'fanout-member.ts'];
 const sourceOf = (f: string): ts.SourceFile => ts.createSourceFile(f, fs.readFileSync(path.join(here, f), 'utf8'), ts.ScriptTarget.Latest, true);
 const BUILDER_KIND: Record<string, string> = { idleEvent: 'idle', ownerCriteriaEvent: 'criteria', recordEvent: 'record', criteriaMapEvent: 'criteria-map', criteriaRunEvent: 'criteria-run', settledPointEvents: 'point-settle', outcomeEvent: 'wake-outcome', owedAgent: 'wake|replace' };
 const kindsOfExpr = (e: ts.Expression): string[] | null => {
@@ -218,7 +218,9 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop-reread.ts#stepRereads:fleet.spawnReviewer': 1, // #751: a dead reviewer of a re-read is replaced (`replace`)
   'fanout-loop-reread.ts#stepRereads:fleet.replaceReviewer': 1, // #751: a silent one is released by the idle rule (`owedAgent` journals the replace)
   'fanout-loop-reread.ts#stepRereads:parkTicket': 1, // #751: a reviewer that dies every time is parked as `stepReview` does
-  'fanout-loop-reread.ts#stepWatch:fleet.wake': 2, // #751: the corrections batch again (`order` corrections) or the implementer's reminder (`order` reminder) — each followed by the typed `escalate`
+  'fanout-loop-ladder.ts#stepLadder:fleet.wake': 1, // #771: the ask (+ the batch / reminder it re-dispatches) — typed `ladder` (ask) + `escalate`, and `order` corrections / reminder for what it re-sent
+  'fanout-loop-ladder.ts#stepLadder:fleet.replaceReviewer': 1, // #771: the second rung for a silent reviewer — `ladder` (replace) + `replace`
+  'fanout-loop-ladder.ts#stepLadder:parkTicket': 1, // #771: the last rung — `ladder` (park) + `park` (reason deadline)
   'fanout-loop-containers.ts#stepContainers:fleet.wake': 1, // #753 rule 2: the ask to stop a waiting member's containers (journaled `containers` asked)
   'fanout-loop-ci-missing.ts#stepCiMissing:forge.redeliver': 1, // #775: a head whose CI never dispatched is re-delivered (close + reopen, no new sha); journaled `ci-missing` redeliver / redeliver-failed
   'fanout-loop-ci-claims.ts#gateCiClaims:parkTicket': 1, // #753 rule 1: a CI claim the forge never bears out, after the reviewer was told REREAD_MAX times (journaled `park`)

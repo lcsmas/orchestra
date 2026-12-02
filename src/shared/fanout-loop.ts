@@ -11,7 +11,8 @@ import { runCorrections } from './fanout-loop-corrections.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
 import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type EventOrDup } from './fanout-loop-events.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
-import { isFixedStatus, stepRereads, stepWatch } from './fanout-loop-reread.ts';
+import { isFixedStatus, stepRereads } from './fanout-loop-reread.ts';
+import { holdClocks, noteLife, stepLadder, type TurnState } from './fanout-loop-ladder.ts';
 import { stepContainers } from './fanout-loop-containers.ts';
 import { stepCiMissing } from './fanout-loop-ci-missing.ts';
 import { gateCiClaims } from './fanout-loop-ci-claims.ts';
@@ -72,8 +73,10 @@ export interface LoopOptions {
   idleRule?: boolean;
   /** #701 — every this many passes the log carries one state line per active ticket (default 10; 0 = none) */
   stateEvery?: number;
-  /** #751 — a ticket whose state has not changed for this long while an AGENT owes the next move gets one `escalate` event and one re-dispatch (default 20 min; 0 = off) */
+  /** #751 / #771 — the base deadline of the ladder (default 20 min; 0 = off): a ticket whose actor has shown no sign of life for a state's deadline (this × the state's weight) climbs the ladder: ask → replace → park (`fanout-loop-ladder.ts`) */
   watchMs?: number;
+  /** #771 — one state's deadline in minutes, over the default (`watchMs` × the state's weight): `{ ci: 90 }` (`fanout run --deadline ci=90`) */
+  deadlinesMin?: Partial<Record<TurnState, number>>;
   /** #753 rule 2 — a member that waits (upstream / CONNECT / nomination) for this long while holding containers is asked to stop them (default 5 min); once asked it has `containerSettleMs` (default 10 min) before the journal says « still held » */
   containerGraceMs?: number;
   containerSettleMs?: number;
@@ -365,6 +368,7 @@ export async function stepMail(ctx: LoopCtx): Promise<void> {
       const h = s.loop.handled[m.seq];
       if (h === 'done') return;
       const ticket = m.ticket ?? implementerTicket(s, m.sender);
+      if (ticket && s.tickets[ticket]) noteLife(ctx, ticket, `mail:${m.seq}`); // #771: a message from its agent is a sign of life: the ticket's deadline runs from it
       if (m.kind === 'status' || m.kind === 'worker_done') ctx.note(`mail #${m.seq} ${m.kind} from ${m.sender}${ticket ? ` (${ticket})` : ''}: ${loopClip(m.body, MAIL_LOG_MAX)}`, { kind: 'mail', reason: m.kind, seq: m.seq, from: m.sender, ...(ticket ? { ticket } : {}) }); // #701: an agent's own words, truncated — log only, nothing is forwarded
       if (m.kind === 'ask') {
         const first = loopClean(m.body.split('\n')[0]).slice(0, ASK_MAX); // `recordChoice` refuses longer text ([choice-bad]); the full text stays in the agent's PR body
@@ -815,6 +819,7 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
       verdict: { round: rec.round, blocking: rec.blocking, major: rec.major, minor: rec.minor, head: rec.head },
       waitedMs: 0, noChecksGraceMs: Number.MAX_SAFE_INTEGER, stable, requiredChecks: deps.options.requiredChecks ?? [], verdictSameTree, headSameTree, treesDiffer: !loopSameSha(pr.head, t.head) && !!prTree && !headSameTree,
     });
+    if (dec.action === 'wait') noteLife(ctx, id, `ci:${t.head}:${checks.map((c) => `${c.name}=${c.status}:${c.jobId ?? ''}`).sort().join(',')}`); // #771: a check that moved (registered, finished, re-run) is the CI's sign of life
     if (dec.action === 'wait') { ctx.waitOn(`ci:${id}:${t.head}`, deps.options.stallMs); return; } // a CI running / registering is work under way (bounded)
     if (dec.action !== 'merge') { if (dec.action === 'refuse') { ctx.note(`${id}: not deliverable — ${dec.reason}: ${dec.detail}`, { kind: 'deliver-refused', ticket: id, reason: dec.reason, by: 'rules', head: head12(t.head), detail: dec.detail }); await orderImplementer(ctx, id, dec.reason, dec.detail); } return; }
     const upMergedAt = Math.max(0, ...t.dependsOn.map((u) => loopMs(s0.tickets[u].updatedAt)));
@@ -838,7 +843,7 @@ export async function stepEnd(ctx: LoopCtx): Promise<void> {
 
 const LOOP_STEP_FNS: Record<LoopStep, (ctx: LoopCtx) => Promise<void>> = {
   reconcile: stepReconcile, plan: stepPlan, start: stepStart, mail: stepMail, nominations: async (c) => { await stepNominations(c); await stepNominateOrders(c); await stepEmptyHeads(c); }, open: stepOpen, review: stepReview,
-  approvals: stepApprovals, connect: stepConnect, ci: stepCi, corrections: stepCorrections, deliver: stepDeliver, end: async (c) => { await stepWatch(c, { turnOf: (st, id) => turnOf(st, id, (ws) => c.deps.fleet.live(ws)) }); await stepContainers(c, { turnOf: (st, id) => turnOf(st, id, (ws) => c.deps.fleet.live(ws)) }); await stepEnd(c); }, // #751: the no-state-change clock of every ticket runs before the run can end; #753 rule 2: so does the read of the waiting members' containers // #751: the no-state-change clock of every ticket runs before the run can end
+  approvals: stepApprovals, connect: stepConnect, ci: stepCi, corrections: stepCorrections, deliver: stepDeliver, end: async (c) => { await stepLadder(c, { classify: (st, id) => turnClassify(st, id, (ws) => c.deps.fleet.live(ws)), release: (cx, id) => releaseImplementer(cx, id, 'deadline') }); await stepContainers(c, { turnOf: (st, id) => turnOf(st, id, (ws) => c.deps.fleet.live(ws)) }); await stepEnd(c); }, // #771: the clock of every ticket (its actor's deadline, one ladder) runs before the run can end; #753 rule 2: so does the read of the waiting members' containers
 };
 
 /** #717 — a pass that starts after journal writes failed says so IN the journal (once the file can be written again): `lost` events are missing between the last line before the gap and this one. */
@@ -941,35 +946,38 @@ function orderOwed(s: LoopState, id: string): { reason: string; n: number; repla
 
 /** #724 — has the upstream a recorded approve on its current head? (the CONNECT of its dependents is due only then) */
 const upstreamApproved = (s: LoopState, up: string): boolean => { const u = s.tickets[up]; if (!u?.head) return false; const r = recordedVerdictOf(s, up, u.head, u.tree); return r.ok && r.recorded.verdict === 'approve'; };
-/** #701 — whose move it is for ticket `id`, read from the state and the fleet. */
-export function turnOf(s: LoopState, id: string, live: (ws: string) => boolean): string {
+/** #701 / #771 — whose move it is for ticket `id`, read from the state and the fleet: the turn state (a key of `STATE_RULES`: its actor and its deadline) and the turn in words. */
+export function turnClassify(s: LoopState, id: string, live: (ws: string) => boolean): { state: TurnState; turn: string } {
   const t = s.tickets[id];
-  if (!t.implementer || !live(t.implementer)) return 'the loop (an implementer is to be started)';
+  const at = (state: TurnState, turn: string): { state: TurnState; turn: string } => ({ state, turn });
+  if (!t.implementer || !live(t.implementer)) return at('start', 'the loop (an implementer is to be started)');
   if (!t.head) {
-    if (s.loop.nominated?.[id]) return 'the loop (reads the nominated head)'; // #724: `fanout nominate` ran, the head is not read yet
-    return Object.entries(s.loop.idle).some(([k, v]) => k.startsWith(`nom:${id}:`) && v.wokenAt) ? `the implementer ${t.implementer} (owes a nomination — order sent)` : `the implementer ${t.implementer}`;
+    if (s.loop.nominated?.[id]) return at('nominated-read', 'the loop (reads the nominated head)'); // #724: `fanout nominate` ran, the head is not read yet
+    return at('implementing', Object.entries(s.loop.idle).some(([k, v]) => k.startsWith(`nom:${id}:`) && v.wokenAt) ? `the implementer ${t.implementer} (owes a nomination — order sent)` : `the implementer ${t.implementer}`);
   }
   if (!t.pr) {
     const up = t.dependsOn.filter((u) => !ticketMerged(s, u));
-    if (t.status === 'nominated' || t.status === 'gated') return 'the loop (opens the PR)';
-    if (!up.length) return 'the implementer (nomination)';
+    if (t.status === 'nominated' || t.status === 'gated') return at('open-pr', 'the loop (opens the PR)');
+    if (!up.length) return at('nomination', 'the implementer (nomination)');
     const unreviewed = up.filter((u) => !upstreamApproved(s, u));
-    return unreviewed.length ? `waits for CONNECT from ${unreviewed.join(', ')} (not reviewed yet)` : `the implementer ${t.implementer} (CONNECT from ${up.join(', ')} is due — upstream approved)`; // #724: the real turn — nothing is owed to an agent whose upstream has no approved head
+    const connectTurn = unreviewed.length ? `waits for CONNECT from ${unreviewed.join(', ')} (not reviewed yet)` : `the implementer ${t.implementer} (CONNECT from ${up.join(', ')} is due — upstream approved)`; // #724: the real turn — nothing is owed to an agent whose upstream has no approved head
+    return at(unreviewed.length ? 'connect-wait' : 'connect', connectTurn);
   }
   const rv = t.review?.reviewer?.id;
   const last = reviewOn(t, t.head, t.tree);
-  if (!last) return rv ? `the reviewer ${rv}` : 'the loop (spawns the reviewer)';
-  if (last.verdict === 'changes-requested') return rereadOpen(t, t.head) && rv ? `the reviewer ${rv} (re-reads the unchanged head — new verdict owed)` : `the implementer ${t.implementer} (corrections)`;
-  if (openPointBlocked(s, id)) return 'the implementer / reviewer named by the open point';
-  if (t.dependsOn.some((u) => !ticketMerged(s, u))) return 'the upstream ticket';
+  if (!last) return rv ? at('review', `the reviewer ${rv}`) : at('review-spawn', 'the loop (spawns the reviewer)');
+  if (last.verdict === 'changes-requested') return rereadOpen(t, t.head) && rv ? at('reread', `the reviewer ${rv} (re-reads the unchanged head — new verdict owed)`) : at('corrections', `the implementer ${t.implementer} (corrections)`);
+  if (openPointBlocked(s, id)) return at('open-point', 'the implementer / reviewer named by the open point');
+  if (t.dependsOn.some((u) => !ticketMerged(s, u))) return at('upstream', 'the upstream ticket');
   const ord = orderOwed(s, id);
   if (ord) { // #715: refused at delivery and told to the implementer — the turn is theirs
-    if (ord.replacing) return 'the loop (a fresh implementer is started on the same branch)';
+    if (ord.replacing) return at('order-replace', 'the loop (a fresh implementer is started on the same branch)');
     const ups = t.dependsOn.map((u) => `${u}@${(s.tickets[u]?.mergedHead ?? '').slice(0, 8) || 'merged'}`).join(', ');
-    return `the implementer ${t.implementer} (${ord.reason === 'upstream-changed' ? `rebase on ${ups}` : `${ord.reason}: merge the target in`} — order ${ord.n} sent)`;
+    return at('order', `the implementer ${t.implementer} (${ord.reason === 'upstream-changed' ? `rebase on ${ups}` : `${ord.reason}: merge the target in`} — order ${ord.n} sent)`);
   }
-  return 'CI / the forge (the loop merges when green)';
+  return at('ci', 'CI / the forge (the loop merges when green)');
 }
+export const turnOf = (s: LoopState, id: string, live: (ws: string) => boolean): string => turnClassify(s, id, live).turn;
 /** #701 — one state line of an active ticket. */
 export const stateLineOf = (s: LoopState, id: string, live: (ws: string) => boolean): string => `state ${id}: status=${s.tickets[id].status} head=${s.tickets[id].head ? s.tickets[id].head!.slice(0, 12) : 'none'} — ${stuckWhy(s, id)} — turn: ${turnOf(s, id, live)}`;
 
@@ -995,6 +1003,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
       const gate = await hostPauseGate(ctx); // the HOST's pause of the run: every member is frozen, so the loop does nothing this pass and its stall clock does not run
       if (gate === 'paused') {
         lastProgress = loopMs(deps.now());
+        holdClocks(ctx); // #771: every member is frozen — no ticket's deadline runs while the host's Pause lasts
         syncEvents(eventsFile(deps.home, deps.run));
         if (passes >= deps.options.maxPasses) return await finish(4, 'paused by the host: pass limit');
         await deps.sleep(deps.options.pollMs);

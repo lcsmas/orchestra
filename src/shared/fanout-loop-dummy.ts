@@ -464,6 +464,7 @@ export class DummyWorld {
       this.ev('reorder-read', (rv ?? this.impls.get(ws))?.ticket, { ws, quoted: /Your last answer was: "/.test(text), missing: /still waiting for (.+)\. Reading/.exec(text)?.[1] ?? '' });
       text = text.split('\n---\n').slice(1).join('\n---\n');
     }
+    if (/^WHERE ARE YOU /.test(text)) { this.ev('ask-read', (rv ?? this.impls.get(ws))?.ticket, { ws }); text = text.split('\n---\n').slice(1).join('\n---\n'); } // #771: the ladder's ask — « where are you? » — precedes the order it re-dispatches (if any)
     if (rv) { // idle-rule: the loop's REMINDER to a silent reviewer: it reads it (its idle clock restarts) and goes on with its next scripted step
       rv.lastActive = this.t;
       this.ev('review-reminder', rv.ticket, { ws, text: text.split('\n')[0] });

@@ -113,7 +113,7 @@ test('R1 a re-read is a ROUND: the verdict goes through the ordinary corrections
   const sc: Scenario = { ...load('reread-fixed-no-commit'), run: 'reread-rounds' };
   sc.agents!.T1 = { implementer: [{ do: 'code' }, { do: 'nominate' }, ...Array.from({ length: 4 }, () => ({ do: 'fixnc' as const, onOrder: true }))], reviewer: [{ do: 'changes', findings: ['F1'], severity: 'MINOR' }, { do: 'changes', findings: ['F2'], severity: 'MINOR', closes: true }, { do: 'changes', findings: ['F3'], severity: 'MINOR', closes: true }, { do: 'changes', findings: ['F4'], severity: 'MINOR', closes: true }, { do: 'approve' }] }; // #753: each round closes the finding of the one before (a finding that STANDS through 3 rounds is a disagreement: parked, see fanout-preuve-ci.test.ts)
   const home = tmp();
-  const r = await runDummyLoop({ home, scenario: sc, options: { ...OPTS, stallMs: 45 * 60_000 } });
+  const r = await runDummyLoop({ home, scenario: sc, options: { ...OPTS, stallMs: 45 * 60_000, watchMs: 0 } }); // #771: the clock is OFF here — this arm is about the re-read round limit, not about a silent author (the ladder would replace it: fanout-loop-ladder.test.ts)
   const ev = journal(home, 'reread-rounds');
   assert.equal(ev.filter((e) => e.kind === 'reread').length, REREAD_MAX, `${REREAD_MAX} re-reads of the one head, then no more`);
   assert.deepEqual(ev.filter((e) => e.kind === 'reread').map((e) => e.round), [1, 2, 3]);
@@ -142,15 +142,16 @@ test('R2 ON-1 without a « fixed »: an implementer that read its batch and did 
   assert.deepEqual(s.stalls, { rereads: 0, escalations: 1, redispatched: 1 });
 });
 
-test('R2 ONE re-dispatch per episode: an implementer that ignores the batch twice is not woken a third time — the ticket waits for the run\'s stall bound, then is parked', async () => {
+test('R2 ONE ask per rung (#771): an implementer that ignores the batch twice is asked ONCE (the batch again), never a second time — the next rung replaces it, and the replacement merges the ticket', async () => {
   const sc: Scenario = { ...load('watch-silent-turn'), run: 'watch-twice' };
   sc.agents!.T1.ignores = 2;
   const home = tmp();
   const r = await runDummyLoop({ home, scenario: sc, options: { stallMs: 90 * 60_000, maxPasses: 3000 } });
-  assert.equal(r.result.exit, 3);
+  assert.equal(r.result.exit, 0, 'before #771 the third silence had no exit and the run ended parked at the stall bound');
   const ev = journal(home, 'watch-twice');
   assert.equal(ev.filter((e) => e.kind === 'escalate').length, 1, 'one escalation, not one per pass');
-  assert.equal(ev.filter((e) => e.kind === 'order' && e.order === 'corrections').length, 2, 'the batch and its one re-dispatch');
+  assert.deepEqual(ev.filter((e) => e.kind === 'ladder').map((e) => e.act), ['ask', 'replace'], 'one rung per deadline of silence: ask, then replace — never a second ask');
+  assert.equal(ev.filter((e) => e.kind === 'order' && e.order === 'corrections').length, 3, 'the batch, its one re-dispatch, and the replacement\'s copy');
 });
 
 test('R2 a clock that is OFF (`watchMs: 0`) leaves the silent turn to the run\'s stall bound: the ticket is parked, nothing escalated', async () => {

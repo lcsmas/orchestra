@@ -289,7 +289,7 @@ test('story 21 (#608 + #605, composed): the report of a run carries the cost per
 });
 
 test('decision 10: a ticket whose reviewer asked for changes is never merged (no recorded approval)', async () => {
-  const r = await go('changes-requested');
+  const r = await go('changes-requested', { watchMs: 0 });
   assert.deepEqual(r.result.report.merged, ['T2']);
   assert.deepEqual(r.result.report.parked.map((p) => p.ticket), ['T1']);
   assert.ok(r.world.events.some((e) => e.ev === 'review-record' && e.ticket === 'T1' && e.verdict === 'changes-requested'));
@@ -327,6 +327,8 @@ test('judge MUST-FAIL: each rule fires on a log that breaks it', () => {
   assert.ok(rules([...base().filter((e) => !(e.ev === 'code' && e.ticket === 'B')), { t: 40, ev: 'code', ticket: 'B' }]).includes('implementer-waited'));
   assert.ok(rules([...base(), { t: 1, ev: 'spawn', ticket: 'A' }]).includes('duplicate-agent'));
   assert.ok(!rules([...base(), { t: 1, ev: 'impl-died', ticket: 'A' }, { t: 2, ev: 'spawn', ticket: 'A' }]).includes('duplicate-agent'), 'a replacement AFTER a death is not a duplicate');
+  assert.ok(!rules([...base(), { t: 1, ev: 'impl-replaced', ticket: 'A' }, { t: 2, ev: 'spawn', ticket: 'A' }]).includes('duplicate-agent'), 'a replacement AFTER a release (the ladder / idle-rule) is not a duplicate');
+  assert.ok(rules([...base(), { t: 1, ev: 'spawn', ticket: 'A' }, { t: 2, ev: 'impl-replaced', ticket: 'A' }]).includes('duplicate-agent'), 'a release AFTER the second spawn is still a duplicate (two live at once)');
   assert.ok(rules([...base(), { t: 1, ev: 'pr-open', ticket: 'A' }, { t: 2, ev: 'pr-open', ticket: 'A' }]).includes('duplicate-agent'));
   assert.ok(rules([{ t: 5, ev: 'connect-ask', ticket: 'B', up: 'A', head: H('a') }, ...base()]).includes('connected-before-approval'));
   assert.ok(rules([...base(), { t: 31, ev: 'connect-ask', ticket: 'B', up: 'A', head: H('a') }]).includes('connected-after-merge'));
@@ -367,7 +369,7 @@ test('the loop writes the REAL #603 records: choices and the pause live in state
   assert.deepEqual(st.choices.map((c: { ticket: string; rule: string }) => [c.ticket, c.rule]), [['T3', 'reversible-default']]);
   const side = JSON.parse(fs.readFileSync(path.join(home, 'fanout', 'nosafe', 'loop.json'), 'utf8'));
   for (const k of ['parked', 'choices', 'pause', 'rounds']) assert.equal(k in side, false, `${k} is not in the sidecar any more`);
-  assert.deepEqual(Object.keys(side).sort(), ['asked', 'askedTo', 'busySince', 'checksSeen', 'handled', 'held', 'idle', 'orders', 'pointOrders', 'reconnects', 'replaced', 'said', 'signalled', 'watch']);
+  assert.deepEqual(Object.keys(side).sort(), ['asked', 'askedTo', 'busySince', 'checksSeen', 'handled', 'held', 'idle', 'ladder', 'life', 'orders', 'pointOrders', 'reconnects', 'replaced', 'said', 'signalled']);
   assert.deepEqual(r.result.report.parked, []);
 });
 test('exit 4: a paused run stops, and resumes where it was when run again', async () => {
@@ -550,7 +552,7 @@ test('MINOR-1 (#645): whatever the spelling of NO SAFE OPTION, the ticket is ans
   }
 });
 test('MINOR-2: a held start, a CI and a reviewer that take 5 h are waits (bounded: they feed the 4 h clock for up to its length), not a stall', async () => {
-  const long = { stallMs: 4 * 3_600_000 };
+  const long = { stallMs: 4 * 3_600_000, watchMs: 0 }; // #771: the ladder's CI deadline (60 min) is not what this arm pins
   const held = await runDummyLoop({ home: tmp(), scenario: sc('held', { admissionHold: { T2: 300 } }), options: long });
   assert.equal(held.result.exit, 0, held.result.reason);
   assert.equal(held.result.report.merged.length, 7);
@@ -560,7 +562,7 @@ test('MINOR-2: a held start, a CI and a reviewer that take 5 h are waits (bounde
   assert.equal(rv.result.exit, 0, rv.result.reason);
 });
 test('MINOR-2: a real stall still ends the run — the reason says "stalled" (cause situation)', async () => {
-  const r = await go('changes-requested');
+  const r = await go('changes-requested', { watchMs: 0 });
   assert.match(r.result.report.parked.find((p) => p.ticket === 'T1')!.reason, /^stalled 30 min/);
 });
 test('MINOR-3: the loop section of the implementer brief — present for a loop-led run (`state.loopPlan`, set by the #604 applyPlan, turns it on), byte-identical to before otherwise', async () => {
@@ -646,7 +648,7 @@ test('a respawned author is asked to connect AGAIN (the ask is keyed by implemen
 });
 
 // ── review 605 r2: a wait is bounded ───────────────────────────────────────────────────────────────────────────────
-const bounded = { stallMs: 30 * 60_000, holdMs: 60 * 60_000, maxPasses: 1500 };
+const bounded = { stallMs: 30 * 60_000, holdMs: 60 * 60_000, maxPasses: 1500, watchMs: 0 }; // #771: the deadline ladder is OFF in the arms that pin the run's own stall bound (fanout-loop-ladder.test.ts covers the ladder)
 test('r2 MAJOR-1 MUST-FAIL: a reviewer that is ALIVE and never records is bounded — the ticket is parked (situation) with the true reason, long before the pass limit', async () => {
   const r = await runDummyLoop({ home: tmp(), scenario: sc('changes-requested', { agents: { T1: { reviewer: [{ do: 'silent' }] } } }), options: { ...bounded, idleRule: false } }); // the idle rule (idle-rule) off: this pins the stall bound itself
   assert.equal(r.result.exit, 3);
@@ -831,7 +833,7 @@ test('606 MAJOR-2 (composed): a transient port error inside the corrections step
 });
 
 test('606 m1: the stall park reason of a ticket waiting for corrections names the open findings, not "approved"', async () => {
-  const r = await go('changes-requested');
+  const r = await go('changes-requested', { watchMs: 0 });
   const p = r.result.report.parked.find((x) => x.ticket === 'T1')!;
   assert.match(p.reason, /changes requested by its reviewer \(open: F1\)/);
   assert.doesNotMatch(p.reason, /approved but not mergeable/);

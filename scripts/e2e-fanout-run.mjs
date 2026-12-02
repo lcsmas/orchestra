@@ -48,7 +48,17 @@ const ARMS = [
   ['PASS  decision 10: two ready tickets merge in READINESS order (B before A)', () => cli('readiness', D), (r) => r.code === 0 && same(order(r), ['B', 'A']) && !rules(r).length ? null : `order ${order(r)} rules ${rules(r)}`],
   ['PASS  decision 10: a red CI is never merged — ticket parked (situation), dependent parked (upstream), exit 3', () => cli('red-ci', D), (r) => r.code === 3 && same(r.json.report.merged, ['T2']) && r.events.every((e) => e.ev !== 'merge' || e.ci === 'green') ? null : `exit ${r.code} merged ${r.json?.report?.merged}`],
   ['PASS  decision 10: a CI still running is a wait (merge after 4 + 15 min, on green)', () => cli('slow-ci', D), (r) => r.code === 0 && r.events.filter((e) => e.ev === 'merge').every((e) => e.ci === 'green' && e.t >= Date.parse('2026-01-01T00:19:00Z')) ? null : `exit ${r.code}`],
-  ['PASS  decision 10: no merge without a recorded approval (changes requested ⇒ parked, never merged)', () => cli('changes-requested', D), (r) => r.code === 3 && same(r.json.report.merged, ['T2']) && !rules(r).length ? null : `exit ${r.code} merged ${r.json?.report?.merged}`],
+  ['PASS  decision 10: no merge without a recorded approval (changes requested on a head ⇒ that head is never merged; the silent author is asked then replaced by the #771 ladder, only the later approved head merges)', () => cli('changes-requested', D), (r) => {
+    if (r.code !== 0 || !same(r.json.report.merged, ['T1', 'T2']) || rules(r).length) return `exit ${r.code} merged ${r.json?.report?.merged} rules ${rules(r)}`;
+    const rec = r.events.filter((e) => e.ev === 'review-record');
+    const merges = r.events.filter((e) => e.ev === 'merge');
+    const unapproved = merges.filter((m) => !rec.some((x) => x.ticket === m.ticket && x.verdict === 'approve' && x.head === m.head));
+    if (unapproved.length) return `merged with no approve recorded on that head: ${unapproved.map((m) => m.ticket)}`;
+    const changed = rec.filter((x) => x.verdict === 'changes-requested');
+    if (!changed.length) return 'the instrument saw no changes-requested verdict (scenario drifted)';
+    if (merges.some((m) => changed.some((x) => x.ticket === m.ticket && x.head === m.head))) return 'merged a head the reviewer asked changes on';
+    return null;
+  }],
   ['PASS  decision 10: an approval of an old head does not merge the new head', () => cli('stale-approval', D, []), (r) => r.code !== 0 ? `exit ${r.code}` : r.events.filter((e) => e.ev === 'merge').length === 1 && r.events.filter((e) => e.ev === 'merge').every((e) => r.events.some((x) => x.ev === 'review-record' && x.verdict === 'approve' && x.head === e.head)) ? null : 'merged a head with no approval'],
   ['PASS  #691: an open point raised by T1 about its dependent T2 does not hold T1 — noted "deadlock:", T2 gets the order after it connects, its reviewer addresses it, 3 merged in order, exit 0, 0 park', () => cli('open-point-deadlock', D), (r) => r.code === 0 && same(order(r), ['T1', 'T2', 'T3']) && r.json.report.parked.length === 0 && !rules(r).length && r.events.some((e) => e.ev === 'point-order' && e.ticket === 'T2') ? null : `exit ${r.code} merged ${order(r)} parked ${JSON.stringify(r.json?.report?.parked)} violations ${rules(r)}`],
   ['PASS  #691: the same through a chain (T1 → point about T3, T3 dependsOn T2 dependsOn T1) — 3 merged in order, exit 0, 0 park', () => cli('open-point-deadlock-transitive', D), (r) => r.code === 0 && same(order(r), ['T1', 'T2', 'T3']) && r.json.report.parked.length === 0 && !rules(r).length && r.events.some((e) => e.ev === 'point-order' && e.ticket === 'T3') ? null : `exit ${r.code} merged ${order(r)} parked ${JSON.stringify(r.json?.report?.parked)} violations ${rules(r)}`],
