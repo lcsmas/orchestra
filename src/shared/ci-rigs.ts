@@ -273,3 +273,37 @@ export function mutantParts(file: RigFile, n: number): string[][] {
   }
   return parts.map((p) => p.sort());
 }
+
+// ---- #758: a timeout is a timeout, not a red mutant run ---------------------------------------------------------------------------------------------------
+
+/** A line of a mutant rig's log that is a verdict against it: a mutant that SURVIVED (an `equivalent` one is meant to), an unexpected kill, a stale anchor, a dirty control, a broken arm. */
+const MUTANT_RED_LINE = /\bSURVIVED\b(?!.*(?:equivalent|expected))|UNEXPECTED-KILL|ANCHOR-BAD|PATTERN-GONE|\bDIRTY\b|\bBAD\b|\bBROKEN\b|\bREFUSED\b|^\s*(?:✗|✘|\[?FAIL\]?(?![-\w])|not ok\b)/m;
+
+/** A rig the runner KILLED at its time cap: `clean` only when every arm that finished passed — at least one did, none failed or skipped, and no log line says a mutant survived or an anchor
+ *  / control broke. Then the only thing wrong is that the remaining arms did not run (too slow a rig, not a regression); anything else stays a plain red. */
+export function judgeTimeout(counts: Counts, log: string): { clean: boolean; why: string } {
+  if (counts.pass === 0) return { clean: false, why: 'no arm finished before the cap (a hang, not a slow rig)' };
+  if (counts.fail > 0) return { clean: false, why: `${counts.fail} arm(s) failed before the cap` };
+  if (counts.skipped > 0) return { clean: false, why: `${counts.skipped} arm(s) did not measure before the cap` };
+  const red = MUTANT_RED_LINE.exec(stripAnsi(log));
+  if (red) return { clean: false, why: `the log says ${JSON.stringify(red[0].trim().slice(0, 60))} before the cap` };
+  return { clean: true, why: `${counts.pass} arm(s) finished, none red; the rest did not run` };
+}
+
+/** The slice of a run-job result `mutantVerdict` reads. */
+export interface MutantResult { id: string; ok: boolean; why: string; timedOut?: boolean; timeoutClean?: boolean; counts: { run: number; pass: number; fail: number } }
+
+/** The verdict of a Mutants run (scripts/ci/mutants-report.mjs): `red` = a rig with no result or red for any reason but a clean timeout (these mark a release a pre-release); `timeouts` = a rig
+ *  that hit its cap with 0 failures and 0 surviving mutants (named as a TIMEOUT, never as red, no pre-release). `rc`: 1 any red, 3 only timeouts, 0 all green. */
+export function mutantVerdict(want: string[], results: MutantResult[]): { red: string[]; timeouts: string[]; rc: 0 | 1 | 3 } {
+  const byId = new Map(results.map((r) => [r.id, r]));
+  const red: string[] = []; const timeouts: string[] = [];
+  for (const id of want) {
+    const r = byId.get(id);
+    if (!r) red.push(`- \`${id}\` — NO RESULT (its job failed before reporting, or was cancelled)`);
+    else if (r.ok) continue;
+    else if (r.timedOut === true && r.timeoutClean === true) timeouts.push(`- \`${id}\` — ${r.why}: ${r.counts.pass} arm(s) finished and passed, 0 failed, 0 surviving mutants; the rest did not run`);
+    else red.push(`- \`${id}\` — ${r.why} (run=${r.counts.run} pass=${r.counts.pass} fail=${r.counts.fail})`);
+  }
+  return { red, timeouts, rc: red.length ? 1 : timeouts.length ? 3 : 0 };
+}

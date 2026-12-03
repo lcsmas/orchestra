@@ -1,19 +1,26 @@
 #!/usr/bin/env node
-// #623 — the verdict of a mutants.yml run: `mutants-report.mjs <result-dir>` prints the markdown body of the ci-mutants issue (failing rigs + the merge commit) and exits 1 when
-// any mutant rig is red OR a part reported nothing (a missing result is red, never a silent green). Exit 0 = every mutant rig of every part green.
+// #623 — the verdict of a mutants.yml run: `mutants-report.mjs <result-dir>` prints the markdown body of the ci-mutants issue (failing rigs + the merge commit).
+// Exit 0 = every mutant rig of every part green. Exit 1 = a RED rig (a mutant survived, an arm failed, a part reported nothing — a missing result is red, never a silent green): a release gated on
+// this run becomes a pre-release. #758: exit 3 = nothing red, but a rig hit its time cap with 0 failures and 0 surviving mutants (a TIMEOUT: the rest of its arms did not run) — named as such,
+// the run is still not green, but it is not a red mutant run and mutants.yml does not mark a release a pre-release for it (`mutantVerdict`, src/shared/ci-rigs.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mutantParts, readRigFile } from '../../src/shared/ci-rigs.ts';
+import { mutantParts, mutantVerdict, readRigFile } from '../../src/shared/ci-rigs.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dir = process.argv[2];
 const file = readRigFile(root);
 const want = mutantParts(file, 1)[0];
-const results = new Map((fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')) : []).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))).filter((r) => r.id).map((r) => [r.id, r]));
-const bad = want.flatMap((id) => { const r = results.get(id); return !r ? [`- \`${id}\` — NO RESULT (its job failed before reporting, or was cancelled)`] : r.ok ? [] : [`- \`${id}\` — ${r.why} (run=${r.counts.run} pass=${r.counts.pass} fail=${r.counts.fail})`]; });
+const results = (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))).filter((r) => r.id) : []);
+const { red, timeouts, rc } = mutantVerdict(want, results);
 const sha = process.env.GITHUB_SHA || 'unknown';
 const run = process.env.GITHUB_SERVER_URL && process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : '(local)';
-if (!bad.length) { console.log(`all ${want.length} mutant rigs green at ${sha}`); process.exit(0); }
-console.log(`${bad.length} of ${want.length} mutant rig(s) red at \`${sha}\` (${process.env.GITHUB_EVENT_NAME || 'local'}).\n\n${bad.join('\n')}\n\nRun: ${run}\n\nMutant rigs do not block a pull_request (#623); a red one means a rig no longer catches a defect it used to catch, or a flake — rerun the failing job once before digging.`);
-process.exit(1);
+if (rc === 0) { console.log(`all ${want.length} mutant rigs green at ${sha}`); process.exit(0); }
+const out = [];
+if (red.length) out.push(`${red.length} of ${want.length} mutant rig(s) red at \`${sha}\` (${process.env.GITHUB_EVENT_NAME || 'local'}).\n\n${red.join('\n')}`);
+if (timeouts.length) out.push(`${red.length ? 'Also: ' : ''}${timeouts.length} mutant rig(s) TIMED OUT at \`${sha}\` (${process.env.GITHUB_EVENT_NAME || 'local'}) — a timeout, not a red mutant run: every arm that finished passed, none survived; the arms after the cap did not run.\n\n${timeouts.join('\n')}\n\nThe rig outgrew its cap (split it: PARTS, #758) — rerunning will not help.`);
+out.push(`Run: ${run}`);
+if (red.length) out.push('Mutant rigs do not block a pull_request (#623); a red one means a rig no longer catches a defect it used to catch, or a flake — rerun the failing job once before digging.');
+console.log(out.join('\n\n'));
+process.exit(rc);

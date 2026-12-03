@@ -1,5 +1,5 @@
 # #623: the mutant rigs (ids containing `mutants`, the role-guard matrices — `isMutantRig` in src/shared/ci-rigs.ts) never block a pull_request (ci.yml skips them). They run HERE: on every push to master,
-# nightly, and by hand. A red run opens a GitHub issue labelled `ci-mutants` naming the failing rigs and the merge commit. The parts are `mutantParts(file, 8)` of .github/ci-rigs.json.
+# nightly, and by hand. A red run opens a GitHub issue labelled `ci-mutants` naming the failing rigs and the merge commit; #758: a rig that only hit its time cap (0 failed, 0 surviving) is a TIMEOUT — named, still a red run, never a pre-release. The parts are `mutantParts(file, 8)` of .github/ci-rigs.json.
 name: Mutants
 
 on:
@@ -77,9 +77,11 @@ jobs:
         run: |
           set +e
           node --experimental-strip-types --no-warnings scripts/ci/mutants-report.mjs "$RUNNER_TEMP/results" > "$RUNNER_TEMP/body.md"
-          echo "rc=$?" >> "$GITHUB_OUTPUT"
+          rc=$?   # 0 green, 1 red, 3 = #758: only TIMEOUTs (no failure, no surviving mutant) — named as such, no pre-release
           cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
-          [ "${{ needs.mutants.result }}" = success ] || echo "rc=1" >> "$GITHUB_OUTPUT"
+          # a failed part job the report did not see as red or timeout (no result at all is already red above) is red
+          if [ "${{ needs.mutants.result }}" != success ] && [ "$rc" = 0 ]; then rc=1; fi
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
       - name: Open a ci-mutants issue
         if: steps.verdict.outputs.rc != '0'
         env:
@@ -87,7 +89,10 @@ jobs:
         run: |
           gh label create ci-mutants --color B60205 --description "a mutant rig is red (#623)" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
           TAG="${{ github.event.inputs.release_tag }}"
-          if [ -n "$TAG" ]; then
+          if [ "${{ steps.verdict.outputs.rc }}" = 3 ]; then   # #758: a TIMEOUT only — the issue says so, the release is NOT marked a pre-release
+            [ -z "$TAG" ] || printf '\n\nRelease `%s` is NOT marked a pre-release: no mutant failed or survived, the timed-out arms did not run.\n' "$TAG" >> "$RUNNER_TEMP/body.md"
+            gh issue create --repo "$GITHUB_REPOSITORY" --label ci-mutants --title "ci-mutants: TIMEOUT at ${TAG:-${GITHUB_SHA::8}} (${GITHUB_EVENT_NAME}) — no mutant red" --body-file "$RUNNER_TEMP/body.md"
+          elif [ -n "$TAG" ]; then
             printf '\n\nRelease `%s` was gated on a pull_request run (no mutant rigs) and is marked a **pre-release** (not Latest) until this is fixed.\n' "$TAG" >> "$RUNNER_TEMP/body.md"
             gh issue create --repo "$GITHUB_REPOSITORY" --label ci-mutants --title "ci-mutants: release $TAG has red mutant rig(s) (pre-release)" --body-file "$RUNNER_TEMP/body.md"
             for i in $(seq 1 90); do   # --ci-only: the release is created by release.yml, maybe still building
