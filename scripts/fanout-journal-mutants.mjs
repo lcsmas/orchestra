@@ -3,12 +3,14 @@
 //   - "forgot the event": a decision's typed event replaced by `DUP` (the enumeration test B2 and the world-ledger counts C see it), or its kind changed;
 //   - "broke the journal": the writer, the identity gate, the sanitiser (forbidden fields, secrets, head), the record / state-set builders.
 // Controls: the unmutated copy passes with 0 skipped; every anchor matches EXACTLY once (a drifted anchor throws, it does not "survive"); one provably equivalent edit must SURVIVE.
-// Run: node scripts/fanout-journal-mutants.mjs [--only M01,M07] [--check-anchors]   (pnpm run test:fanout-journal-mutants; exit 0 = every mutant killed)
+// Split (#758): `--part i/PARTS` runs a contiguous slice of the mutants (the control and the anchor check always run) so the Mutants workflow runs the parts on different runners; PARTS is declared below.
+// Run: node scripts/fanout-journal-mutants.mjs [--part i/4] [--only M01,M07] [--check-anchors]   (pnpm run test:fanout-journal-mutants; exit 0 = every mutant killed)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parsePart, partProblem, sliceMutants } from './lib/mutant-part.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -102,8 +104,14 @@ function anchorsOk() {
   console.log(`ANCHORS: ${total - bad}/${total} resolve exactly once`);
   return bad === 0;
 }
-if (args.includes('--check-anchors')) process.exit(anchorsOk() ? 0 : 1);
+const PARTS = 4; // package.json: test:fanout-journal-mutants (part 1/4), -2 … -4; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins all three)
+const budgetBad = partProblem(MUTANTS.length, PARTS);
+if (args.includes('--check-anchors')) { if (budgetBad) console.log(`BAD part budget: ${budgetBad}`); process.exit(anchorsOk() && !budgetBad ? 0 : 1); }
 if (!anchorsOk()) process.exit(2);
+if (budgetBad && !only) { console.log(`BAD part budget: ${budgetBad}`); process.exit(2); }
+const { part } = parsePart(args, PARTS);
+const MINE = only ? MUTANTS : sliceMutants(MUTANTS, part, PARTS); // --only X01,X07 wins over --part
+console.log(`PART ${only ? 'only' : `${part}/${PARTS}`}: ${MINE.length} of ${MUTANTS.length} mutants`);
 
 function runTests(dir) {
   const r = spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', ...TESTS], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -124,7 +132,7 @@ try {
   const baseOk = base.fail === 0 && base.skipped === 0 && base.pass > 0 && base.pass === base.tests;
   console.log(`CONTROL unmutated: pass=${base.pass} fail=${base.fail} skipped=${base.skipped} -> ${baseOk ? 'CLEAN' : 'DIRTY'}`);
   if (!baseOk) { console.log(base.tail); process.exit(2); }
-  for (const [id, file, edits, kind] of MUTANTS) {
+  for (const [id, file, edits, kind] of MINE) {
     if (only && !only.has(id.split('-')[0])) continue;
     const dir = fresh(id);
     const target = path.join(dir, file);
@@ -142,6 +150,6 @@ try {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 } finally { fs.rmSync(work, { recursive: true, force: true }); }
-const real = MUTANTS.filter((m) => m[3] !== 'equivalent').length;
-console.log(bad === 0 ? `MUTANTS: ${real}/${real} killed (+${MUTANTS.length - real} equivalent survived as predicted)` : `MUTANTS: ${bad} BAD of ${MUTANTS.length}`);
+const real = MINE.filter((m) => m[3] !== 'equivalent').length;
+console.log(bad === 0 ? `MUTANTS: ${real}/${real} killed (+${MINE.length - real} equivalent survived as predicted)` : `MUTANTS: ${bad} BAD of ${MINE.length}`);
 process.exit(bad === 0 ? 0 : 1);

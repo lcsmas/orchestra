@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assignGroups, isMutantRig, mutantParts, groupsOf, jobCount, judgeArm, judgeShards, tapFails, judge, MAX_JOBS, parseRigCounts, parseTapSummary, readRigFile, requiredRigIds, suiteShardsOf, tapSkips, validateRigs, type RigFile, type ShardResult } from './ci-rigs.ts';
+import { assignGroups, isMutantRig, judgeTimeout, mutantParts, mutantVerdict, groupsOf, jobCount, judgeArm, judgeShards, tapFails, judge, MAX_JOBS, parseRigCounts, parseTapSummary, readRigFile, requiredRigIds, suiteShardsOf, tapSkips, validateRigs, type RigFile, type ShardResult } from './ci-rigs.ts';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -384,4 +384,62 @@ test('#623 a pull_request selection skips the mutant rigs (even on a shared-file
   assert.ok(pr.skipped.some((s) => isMutantRig(s.id) && /never on a pull_request/.test(s.why)));
   assert.ok(run({ CI_PATH_SELECTION: '1', CI_FULL_REASON: 'the ci-full label forces every rig' }).ids.some(isMutantRig), 'ci-full keeps them');
   assert.ok(run({ CI_PATH_SELECTION: '0' }).ids.some(isMutantRig), 'a dispatch / local run keeps them');
+});
+
+// ---- #758: a timeout reads as a timeout, never as a red mutant run ----------------------------------------------------------------------------------------
+const AUDIT_LOG_AT_CAP = ['ANCHORS: 50/50 resolve exactly once', 'CONTROL unmutated: pass=102 fail=0 skipped=0 -> CLEAN', ...Array.from({ length: 44 }, (_, i) => `KILLED   X${String(i + 1).padStart(2, '0')}-some-mutant                        fail=1/102`)].join('\n');
+const at = (log: string) => ({ counts: parseRigCounts(log), log });
+
+test('#758 judgeTimeout: the real shape of the timed-out audit run (44 KILLED, nothing else) is a CLEAN timeout', () => {
+  const { counts, log } = at(AUDIT_LOG_AT_CAP);
+  assert.equal(counts.pass, 44); assert.equal(counts.fail, 0);
+  assert.equal(judgeTimeout(counts, log).clean, true);
+});
+
+test('#758 judgeTimeout: a surviving mutant, an unexpected kill, a bad anchor, a dirty control or a failed arm before the cap is NOT a clean timeout; an equivalent survivor is', () => {
+  const dirty = (extra: string) => { const { counts, log } = at(`${AUDIT_LOG_AT_CAP}\n${extra}`); return judgeTimeout(counts, log).clean; };
+  assert.equal(dirty('SURVIVED X45-a-mutant-that-lives                fail=0/102'), false);
+  assert.equal(dirty('UNEXPECTED-KILL E01-field-order-in-the-line fail=2/143'), false);
+  assert.equal(dirty('ANCHOR-BAD X07: src/shared/fanout-audit.ts matches 0×'), false);
+  assert.equal(dirty('CONTROL unmutated: pass=101 fail=1 skipped=0 -> DIRTY'), false);
+  assert.equal(dirty('MUTANTS: 1 BAD of 15'), false);
+  assert.equal(dirty('FAIL something'), false);
+  assert.equal(dirty('SURVIVED (equivalent, expected) E01-title-cut-at-120          fail=0/102'), true);
+});
+
+test('#758 judgeTimeout: nothing finished (a hang) or an arm skipped is red, not a slow rig', () => {
+  const none = at('ANCHORS: 50/50 resolve exactly once');
+  assert.equal(judgeTimeout(none.counts, none.log).clean, false);
+  assert.equal(judgeTimeout({ run: 3, pass: 2, fail: 0, skipped: 1, source: 'x' }, 'KILLED a\nKILLED b').clean, false);
+});
+
+test('#758 mutantVerdict: rc 0 all green, 1 any red (a release becomes a pre-release), 3 only clean timeouts (named, no pre-release); a missing result and a dirty timeout are red', () => {
+  const ok = (id: string) => ({ id, ok: true, why: 'ok', counts: { run: 5, pass: 5, fail: 0 } });
+  const to = (id: string, clean: boolean) => ({ id, ok: false, why: 'timed out after 45 min', timedOut: true, timeoutClean: clean, counts: { run: 44, pass: 44, fail: 0 } });
+  const want = ['a', 'b', 'c'];
+  assert.equal(mutantVerdict(want, [ok('a'), ok('b'), ok('c')]).rc, 0);
+  const t = mutantVerdict(want, [ok('a'), to('b', true), ok('c')]);
+  assert.equal(t.rc, 3); assert.equal(t.red.length, 0); assert.match(t.timeouts[0], /`b` — timed out after 45 min.*0 failed, 0 surviving mutants/);
+  assert.equal(mutantVerdict(want, [ok('a'), to('b', false), ok('c')]).rc, 1, 'a timeout with a surviving mutant is red');
+  assert.equal(mutantVerdict(want, [ok('a'), ok('c')]).rc, 1, 'no result is red');
+  assert.equal(mutantVerdict(want, [to('a', true), { id: 'b', ok: false, why: 'command exited 1', counts: { run: 9, pass: 8, fail: 0 } }, ok('c')]).rc, 1, 'red + timeout = red');
+  assert.equal(mutantVerdict(want, [{ ...to('a', true), timedOut: false }, ok('b'), ok('c')]).rc, 1, 'timeoutClean without timedOut is not a timeout');
+});
+
+test('#758 mutants-report.mjs: exit 0 / 1 / 3 on a result dir, and the body names a TIMEOUT as one', () => {
+  const want = mutantParts(readRigFile(root), 1)[0];
+  const run = (mk: (id: string, i: number) => object) => {
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'mutants-report-'));
+    want.forEach((id, i) => fs.writeFileSync(path.join(dir, `r${i}.json`), JSON.stringify({ id, ...mk(id, i) })));
+    const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', path.join(root, 'scripts', 'ci', 'mutants-report.mjs'), dir], { encoding: 'utf8' });
+    fs.rmSync(dir, { recursive: true, force: true });
+    return r;
+  };
+  const green = { ok: true, why: 'ok', counts: { run: 3, pass: 3, fail: 0 } };
+  const timeout = { ok: false, why: 'timed out after 45 min', timedOut: true, timeoutClean: true, counts: { run: 44, pass: 44, fail: 0 } };
+  const g = run(() => green); assert.equal(g.status, 0, g.stderr);
+  const t = run((id) => (id === 'test:fanout-audit-mutants-2' ? timeout : green)); assert.equal(t.status, 3, t.stderr);
+  assert.match(t.stdout, /TIMED OUT/); assert.match(t.stdout, /not a red mutant run/); assert.ok(!/mutant rig\(s\) red/.test(t.stdout), t.stdout);
+  const r = run((id) => (id === 'test:fanout-audit-mutants-2' ? { ...timeout, timeoutClean: false } : green)); assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout, /1 of \d+ mutant rig\(s\) red/);
 });

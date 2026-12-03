@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { judge, parseRigCounts, parseTapSummary, readRigFile, stripAnsi, tapFails, tapSkips } from '../../src/shared/ci-rigs.ts';
+import { judge, judgeTimeout, parseRigCounts, parseTapSummary, readRigFile, stripAnsi, tapFails, tapSkips } from '../../src/shared/ci-rigs.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const [kind, arg] = process.argv.slice(2);
@@ -98,11 +98,13 @@ if (kind === 'typecheck') {
   counts = parseRigCounts(log, entry);
   verdict = judge(timedOut ? 124 : exit, counts);
 }
+// #758: a timeout is named as one; `timeoutClean` = every arm that finished passed and no mutant survived (judgeTimeout) — mutants-report.mjs then calls it a TIMEOUT, not a red run.
+const timeout = timedOut ? judgeTimeout(counts, log) : null;
 if (timedOut) verdict = { ok: false, why: `timed out after ${timeoutMin} min` };
 
 const tail = stripAnsi(log).split('\n').filter((l) => l.trim()).slice(-25).join('\n');
 const armRetries = [...stripAnsi(log).matchAll(/^ARM .*, (\d+) attempts\)/gm)].reduce((n, m) => n + Number(m[1]) - 1, 0);
-const result = { name, ...(typeof shards === 'number' ? { shard, shards } : {}), attempts: typeof attempts === 'number' ? attempts : 1, armRetries, tolerated: typeof toleratedNames !== 'undefined' ? toleratedNames : [], id: kind === 'rig' ? arg : name, command, exit, timedOut, wallSec, counts, ok: verdict.ok, why: verdict.why, tail };
+const result = { name, ...(typeof shards === 'number' ? { shard, shards } : {}), attempts: typeof attempts === 'number' ? attempts : 1, armRetries, tolerated: typeof toleratedNames !== 'undefined' ? toleratedNames : [], id: kind === 'rig' ? arg : name, command, exit, timedOut, ...(timeout ? { timeoutClean: timeout.clean, timeoutWhy: timeout.why } : {}), wallSec, counts, ok: verdict.ok, why: verdict.why, tail };
 fs.writeFileSync(path.join(resultDir, `${name.replace(/[^\w.-]+/g, '_')}.json`), JSON.stringify(result, null, 1));
 const md = `### ${verdict.ok ? '✅' : '❌'} ${name}\n\n| run | passed | failed | skipped | wall | source |\n|---|---|---|---|---|---|\n| ${counts.run} | ${counts.pass} | ${counts.fail} | ${counts.skipped} | ${wallSec}s${typeof attempts === 'number' && attempts > 1 ? ` (${attempts} attempts)` : ''}${armRetries > 0 ? ` (${armRetries} arm re-run${armRetries > 1 ? 's' : ''})` : ''} | ${counts.source} |\n\n${verdict.ok ? '' : `**${verdict.why}**\n\n\`\`\`\n${tail}\n\`\`\`\n`}${skipNote}\n`;
 if (process.env.GITHUB_STEP_SUMMARY && !(process.env.CI_GROUP === '1' && verdict.ok)) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md); // a group prints ONE table; only a red rig adds its tail

@@ -53,8 +53,11 @@ for (const id of ids) {
   else console.log(`[group ${n}] RED ${id} — no result file (the rig runner itself failed)`);
 }
 const bad = rows.filter((r) => !r.ok);
-const md = [`### ${MUT ? `Mutant part ${n}/${partN}` : `Rig group ${n}`}: ${bad.length ? `❌ ${bad.length} of ${rows.length} red` : `✅ ${rows.length} rigs green`} (${Math.round((Date.now() - t0) / 60000)} min)`, '', '| | rig | run | passed | failed | skipped | wall |', '|---|---|---|---|---|---|---|',
-  ...rows.map((r) => `| ${r.ok ? '✅' : '❌'} | \`${r.id}\` | ${r.res?.counts.run ?? '—'} | ${r.res?.counts.pass ?? '—'} | ${r.res?.counts.fail ?? '—'} | ${r.res?.counts.skipped ?? '—'} | ${r.res ? `${r.res.wallSec}s${r.res.attempts > 1 ? ` (${r.res.attempts} attempts)` : ''}${r.res.armRetries > 0 ? ` (${r.res.armRetries} arm re-runs)` : ''}` : '—'} |${r.ok ? '' : ` ${r.res?.why ?? 'no result'}`}`), ''].join('\n');
+// #758: a rig killed at its cap with every finished arm green and no mutant surviving reads ⏱ TIMEOUT, not ❌ red (the step is still red: arms did not run).
+const isTimeout = (r) => !r.ok && r.res?.timedOut === true && r.res?.timeoutClean === true;
+const timeouts = bad.filter(isTimeout);
+const md = [`### ${MUT ? `Mutant part ${n}/${partN}` : `Rig group ${n}`}: ${bad.length ? `${bad.length - timeouts.length ? `❌ ${bad.length - timeouts.length} of ${rows.length} red` : ''}${bad.length - timeouts.length && timeouts.length ? ', ' : ''}${timeouts.length ? `⏱ ${timeouts.length} TIMED OUT (no failure, no surviving mutant)` : ''}` : `✅ ${rows.length} rigs green`} (${Math.round((Date.now() - t0) / 60000)} min)`, '', '| | rig | run | passed | failed | skipped | wall |', '|---|---|---|---|---|---|---|',
+  ...rows.map((r) => `| ${r.ok ? '✅' : isTimeout(r) ? '⏱' : '❌'} | \`${r.id}\` | ${r.res?.counts.run ?? '—'} | ${r.res?.counts.pass ?? '—'} | ${r.res?.counts.fail ?? '—'} | ${r.res?.counts.skipped ?? '—'} | ${r.res ? `${r.res.wallSec}s${r.res.attempts > 1 ? ` (${r.res.attempts} attempts)` : ''}${r.res.armRetries > 0 ? ` (${r.res.armRetries} arm re-runs)` : ''}` : '—'} |${r.ok ? '' : ` ${r.res?.why ?? 'no result'}`}`), ''].join('\n');
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
 console.log(md);
 process.exitCode = bad.length ? 1 : 0;
