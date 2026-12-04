@@ -90,6 +90,7 @@ showed = *new*, oldest `created_at`); `buildWakeOrder(runs, summary)` puts
 `orchestra check --run` lines (`isWakeOrder` / `wakeOrderRuns` / coalescing accept it;
 a wake without it is unchanged). Tests `bus-wake-summary.test.ts`. `ackedThrough(db,
 reader, seq)` = the receipt of one message (the cursor in its run reached it).
+**A lot already shown is not re-ordered (#788 rule 2/3).** `decideWake`'s #183 bound (`REWAKE_BOUND_MS`) re-fires only while something is NEW (`wakeSummary.newCount > 0`): a lot every message of which a `check` showed (« 0 new, N not acked ») is skipped as `lot-shown` (v413 OFF-2: 338 identical wakes of one member after its run ended); no `wakeSummary` (the pure suite) keeps the bound. `buildWakeOrder` ends with `WAKE_ACK_LINE` (`orchestra ack <lot-id>`; `isWakeOrder` / `wakeOrderRuns` accept it). A run the loop ended is closed on the bus (`closed_at`, #437), so its members are pending for nobody. Tests `src/main/run-end-wake.test.ts`, `src/shared/fanout-run-end.test.ts`.
 
 `check()` writes **no cursor**. Advancing at take time is the naive design the
 spike's must-FAIL control used, and it permanently loses a SIGKILLed reader's

@@ -61,6 +61,7 @@ import { BROWSER_SKILL, BROWSER_SKILL_NAME } from '../shared/browser-skill.ts';
 import { VERIFIED_FANOUT_SKILL, VERIFIED_FANOUT_SKILL_TEMPLATE } from '../shared/verified-fanout-skill.ts';
 import { DEFAULT_SWITCHES, switchesForRun, switchesStamp } from '../shared/fanout-state.ts';
 import { handSpawnRefusalFor } from '../shared/fanout-start.ts';
+import { readLoopState } from '../shared/fanout-loop-side.ts';
 import { VERIFIED_FANOUT_FILES, VERIFIED_FANOUT_V2_REFERENCES } from '../shared/verified-fanout-files.ts';
 import { installVerifiedFanoutSkill, removeVerifiedFanoutSkill } from './verified-fanout-install.ts';
 import { installFanoutRoleFiles } from './verified-fanout-install.ts';
@@ -694,7 +695,7 @@ function reopenRunsOf(ids: readonly string[]): void {
 export function reconcileRunClosureAtStart(): { closed: string[]; reopened: string[] } {
   const db = getBus();
   if (!db) return { closed: [], reopened: [] };
-  const r = reconcileRunClosureFromStore(db, (id) => store.getWorkspace(id), store.workspaces.length);
+  const r = reconcileRunClosureFromStore(db, (id) => store.getWorkspace(id), store.workspaces.length, (run) => { try { return readLoopState(orchestraHome(), run)?.loop.ended != null; } catch { return false; } }); // #788: a run the loop ended stays closed
   if (r.skipped) log.warn('bus: run closure reconcile skipped — the store holds 0 workspaces but the bus has open runs');
   if (r.closed.length || r.reopened.length) log.info(`bus: run closure reconciled — closed ${r.closed.length}, reopened ${r.reopened.length}`);
   return r;

@@ -50,6 +50,8 @@ export interface LoopSide {
   ciMissing?: Record<string, { head: string; since: string; attempts: number; lastAt?: string; detected?: true; unrecovered?: true }>;
   /** #775 — the forge's own outage (githubstatus) the loop has journaled as an EXTERNAL pause, since when. Absent = none open. */
   external?: { since: string; what: string };
+  /** #788 — the run is over: when the loop released its members (ISO), the exit code, and each member with its transcript directory. `fanout audit` counts what a member did AFTER `at` (must be 0). Cleared when the loop runs again. */
+  ended?: { at: string; exit: number; members: Array<{ ws: string; role: string; ticket: string | null; dir: string | null; live: boolean }> };
   emptyHeads?: Record<string, { head: string; n: number; at: string; /** a follow-up carrying an open point: its head is RECORDED (no PR) and its reviewer verifies « nothing to change » */ claim?: true }>;
 }
 /** `FanoutState` + the sidecar.  */
@@ -92,3 +94,20 @@ export function updateLoopState(home: string, run: string, mutate: (cur: LoopSta
   return out;
 }
 export const withLoop = (s: FanoutState, loop: LoopSide = sideEmpty()): LoopState => ({ ...s, loop });
+
+/** #788 — the loop process's heartbeat, `<run>/loop.alive` (a single JSON line, atomic write): `at` = the last time it said it lived (the loop's clock), `paused` = it exited 4 on purpose and keeps its members (a pause is made to resume). The host's reaper (`fanout-loop-reaper.ts`) closes a run whose loop stopped beating without an exit. Absent = a run no loop led (never reaped). */
+export interface LoopBeat { at: string; paused?: true }
+const beatFilePath = (home: string, run: string): string => path.join(path.dirname(stateFile(home, run)), 'loop.alive');
+export function writeBeat(home: string, run: string, at: string, paused = false): void {
+  const file = beatFilePath(home, run);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify({ at, ...(paused ? { paused: true } : {}) })}\n`, { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+export function readBeat(home: string, run: string): LoopBeat | null {
+  try {
+    const b = JSON.parse(fs.readFileSync(beatFilePath(home, run), 'utf8')) as Partial<LoopBeat>;
+    return typeof b.at === 'string' && Number.isFinite(Date.parse(b.at)) ? { at: b.at, ...(b.paused ? { paused: true as const } : {}) } : null;
+  } catch { return null; }
+}

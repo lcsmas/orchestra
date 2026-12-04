@@ -276,7 +276,7 @@ export type WakeAction =
   | { kind: 'skip'; reader: string; why: SkipReason };
 
 /** `held-for-memory` (#287) is never returned by `decideWake`: the SWEEP assigns it when a due réveil of a sleeping fleet member is held by Admission. */
-export type SkipReason = 'no-pending' | 'already-woken' | 'not-wakeable' | 'held-for-memory';
+export type SkipReason = 'no-pending' | 'already-woken' | 'not-wakeable' | 'held-for-memory' | 'lot-shown';
 
 /**
  * Decide what to do about ONE reader on ONE sweep tick.
@@ -575,7 +575,9 @@ export function decideWake(
       // reader still re-arms on its own `cursorAtWake` advance (#119) if it acks new
       // mail, and clears when the ask is answered.
       const hasUnacked = (pending.unackedThroughSeq ?? 0) > 0;
-      const lotBoundEligible = lotPending && hasUnacked;
+      // #788 rule 2b: « 0 new » ⇒ no wake — a lot every message of which a `check` already SHOWED the reader is not re-ordered (v413 OFF-2: 338 wakes of one member, all « through seq 287 », after its run ended). A caller that does not count (no `wakeSummary`) keeps the #183 backstop.
+      const shownNotAcked = pending.wakeSummary !== undefined && pending.wakeSummary.newCount === 0;
+      const lotBoundEligible = lotPending && hasUnacked && !shownNotAcked;
       const lotSeqNow = pending.pendingThroughSeq;
       const gateSeqNow = pending.gateThroughSeq ?? 0;
       const lotFires = lotBoundEligible && switchOn;
@@ -598,7 +600,8 @@ export function decideWake(
         return { kind: 'count', reader: pending.reader, throughSeq, lotSeq, gateSeq, wokeRunId, lastWakeAt: now, wokeGeneration };
       }
     }
-    return { kind: 'skip', reader: pending.reader, why: 'already-woken' };
+    // #788: the latch is held only by a lot the reader already saw (0 new) — said apart from the plain latch, once per transition in the host log
+    return { kind: 'skip', reader: pending.reader, why: pending.wakeSummary !== undefined && pending.wakeSummary.newCount === 0 && lotPending && (pending.unackedThroughSeq ?? 0) > 0 ? 'lot-shown' : 'already-woken' };
   }
 
   const lotSeqNow = pending.pendingThroughSeq;
@@ -674,8 +677,12 @@ export function buildWakeOrder(runIds: readonly string[], summary?: WakeSummary 
   const runs = [...new Set(runIds)].sort();
   const lines = runs.map((r) => `orchestra check --run ${r}`);
   const line = summary == null ? null : typeof summary === 'string' ? summary : renderWakeSummary(summary);
-  return [WAKE_ORDER_HEADER, ...(line ? [line] : []), ...lines].join('\n');
+  const order = [WAKE_ORDER_HEADER, ...(line ? [line] : []), ...lines];
+  return [...order, WAKE_ACK_LINE].join('\n');
 }
+
+/** #788 rule 3 — the ack command, in the wake itself: a member that answered a lot (« nothing new » included) acks it, or the lot stays outstanding. A fixed line: no message text travels here. */
+export const WAKE_ACK_LINE = 'then ack each lot you answered, even when nothing in it was new: orchestra ack <lot-id> (the id `check` prints)';
 
 /** #774 rule 3 — what waits for the reader, in numbers: `newCount` = never shown by a `check` yet, `unackedCount` = every message above the cursor (a replayed lot's included), `oldestAt` = the oldest unacked one (epoch ms). */
 export interface WakeSummary { newCount: number; unackedCount: number; oldestAt: number | null }
@@ -707,6 +714,7 @@ export function isWakeOrder(text: string): boolean {
   if (lines[0] !== WAKE_ORDER_HEADER) return false;
   const rest = lines.slice(1);
   if (rest.length > 0 && WAKE_SUMMARY_RE.test(rest[0].trim())) rest.shift(); // #774: the optional « N new, M not acked, oldest at » line
+  if (rest.length > 0 && rest[rest.length - 1].trim() === WAKE_ACK_LINE) rest.pop(); // #788: the optional ack line (an order from before it has none)
   if (rest.length < 1) return false; // must name at least one run
   return rest.every((l) => /^orchestra check --run \S+$/.test(l.trim()));
 }
@@ -719,7 +727,7 @@ export function wakeOrderRuns(text: string): string[] {
     .trim()
     .split('\n')
     .slice(1)
-    .filter((l) => !WAKE_SUMMARY_RE.test(l.trim()))
+    .filter((l) => !WAKE_SUMMARY_RE.test(l.trim()) && l.trim() !== WAKE_ACK_LINE)
     .map((l) => l.trim().replace(/^orchestra check --run /, ''));
 }
 

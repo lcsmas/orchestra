@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openBus, send, check, ack, type BusDb } from './bus.ts';
 import { readPendingReaders } from './bus-wake.ts';
-import { buildWakeOrder, coalesceWakeOrderInto, isWakeOrder, wakeOrderRuns, wakeOrderSummary } from '../shared/bus-wake.ts';
+import { WAKE_ACK_LINE, buildWakeOrder, coalesceWakeOrderInto, isWakeOrder, wakeOrderRuns, wakeOrderSummary } from '../shared/bus-wake.ts';
 
 // #774 rule 3 — the wake NAMES what waits: « N new message(s), M not acked, oldest at <time> », so an agent never reads « replay » as « nothing new ».
 // MUTANT W1: `readPendingReaders` counts only the messages above the outstanding lot (M = N). MUTANT W2: `buildWakeOrder` drops the summary line.
@@ -60,14 +60,14 @@ test('once a check showed everything, none is new but all are still not acked; a
 
 test('the wake text carries the line and stays a wake order', () => {
   const text = buildWakeOrder(['run-S'], { newCount: 2, unackedCount: 3, oldestAt: Date.parse('2026-12-02T16:01:00Z') });
-  assert.match(text, /^lot pending — .*\n2 new message\(s\), 3 not acked, oldest at 2026-12-02T16:01:00\.000Z\norchestra check --run run-S$/);
+  assert.match(text, /^lot pending — .*\n2 new message\(s\), 3 not acked, oldest at 2026-12-02T16:01:00\.000Z\norchestra check --run run-S\nthen ack each lot you answered.*orchestra ack <lot-id>/);
   assert.equal(isWakeOrder(text), true);
   assert.deepEqual(wakeOrderRuns(text), ['run-S']);
   assert.equal(wakeOrderSummary(text), '2 new message(s), 3 not acked, oldest at 2026-12-02T16:01:00.000Z');
   // a summary alone names no run: not an order
   assert.equal(isWakeOrder(text.split('\n').slice(0, 2).join('\n')), false);
   // the pre-#774 shape is unchanged
-  assert.equal(buildWakeOrder(['run-S']), 'lot pending — run the check command(s) below, then ack each lot:\norchestra check --run run-S');
+  assert.equal(buildWakeOrder(['run-S']), `lot pending — run the check command(s) below, then ack each lot:\norchestra check --run run-S\n${WAKE_ACK_LINE}`); // #788: the ack command ends every order
   assert.equal(wakeOrderSummary(buildWakeOrder(['run-S'])), null);
 });
 

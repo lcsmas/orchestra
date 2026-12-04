@@ -50,7 +50,7 @@ const MUTANTS = [
   { id: 'M42', name: 'the app-start reconcile has no floor (an empty / restored store closes every run)', edits: [[RC, 'if (workspaceCount === 0 && (db.prepare', 'if (false as boolean && (db.prepare']] },
   { id: 'M43', name: 'the rollback reopens EVERY closed run, not just the ones this call closed', edits: [[RC, "const upd = db.prepare('UPDATE runs SET closed_at = NULL WHERE id = ? AND closed_at IS NOT NULL');\n  db.transaction(() => {\n    for (const id of runIds)", "const upd = db.prepare('UPDATE runs SET closed_at = NULL WHERE ? IS NOT NULL AND closed_at IS NOT NULL');\n  db.transaction(() => {\n    for (const id of runIds)"]] },
   { id: 'M44', name: 'the single-delete rollback reopens by coordinator again (not the runs this call closed)', edits: [[WS, 'reopenRunIds(closedRuns); // #437', 'reopenRunsOf([id]); // #437']] },
-  { id: 'M45', name: 'the app-start reconcile is fed no workspace count (floor never sees 0)', edits: [[WS, 'store.workspaces.length);\n  if (r.skipped)', '1);\n  if (r.skipped)']] },
+  { id: 'M45', name: 'the app-start reconcile is fed no workspace count (floor never sees 0)', edits: [[WS, 'store.workspaces.length, (run) =>', '1, (run) =>']] },
   // ── the human Asks tray ──
   { id: 'M38', name: 'the human Asks tray lists a closed run\'s gate', edits: [['src/main/bus.ts', '          AND run_id NOT IN (SELECT id FROM runs WHERE closed_at IS NOT NULL)\n', '']] },
   { id: 'M39', name: 'the human resolve writes a ruling + re-wake into a closed run', edits: [['src/main/human-gates.ts', "  if (gateBefore && isGateRunClosed(db, gateBefore)) return { ok: false, reason: 'not-open', gateId }; // #437: a closed run takes no ruling (the re-wake would be parked in it)\n", '']] },

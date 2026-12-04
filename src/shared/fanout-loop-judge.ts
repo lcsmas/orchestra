@@ -8,7 +8,7 @@ export interface JudgeInput { events: Ev[]; deps: Record<string, string[]>; tick
 
 export const RULES = [
   'start-all-before-first-merge', 'implementer-waited', 'duplicate-agent', 'connected-before-approval', 'connected-after-merge', 'connect-asked-twice',
-  'merge-no-approval', 'merge-ci-not-green', 'merge-upstream-unmerged', 'merge-order', 'question-unanswered', 'mail-read-by-other',
+  'merge-no-approval', 'merge-ci-not-green', 'member-live-after-end', 'wake-after-end', 'merge-upstream-unmerged', 'merge-order', 'question-unanswered', 'mail-read-by-other',
 ] as const;
 
 const judgeSameSha = (a: unknown, b: unknown): boolean => typeof a === 'string' && typeof b === 'string' && (a.startsWith(b) || b.startsWith(a));
@@ -96,5 +96,8 @@ export function judgeRun(i: JudgeInput): Violation[] {
   }
   // the loop is the only reader of the run's mail
   for (const e of i.events.filter((x) => x.ev === 'mail-read' && x.reader !== 'loop')) v('mail-read-by-other', `message #${String(e.seq)} (${String(e.kind)}) was read by ${String(e.reader)}`, e.ticket);
+  // #788 rule 1 + 2 — the run is over: no member is live when the loop is gone (a stopped member can be woken by nobody), and the host wakes none after it
+  for (const e of i.events.filter((x) => x.ev === 'loop-exit')) if (Number(e.live) > 0) v('member-live-after-end', `${String(e.live)} member(s) still live when the loop exited (the host releases every member of an ended run)`);
+  for (const e of i.events.filter((x) => x.ev === 'wake-after-end')) v('wake-after-end', `${String(e.ws)} (${String(e.ticket)}) woken ${String(e.minute)} min after the run's end`, typeof e.ticket === 'string' ? e.ticket : undefined);
   return out;
 }

@@ -5,6 +5,7 @@ import { FanoutStateError, readState, stateFile } from '../shared/fanout-state.t
 import { readLoopState } from '../shared/fanout-loop-side.ts';
 import { eventsFile, readEvents } from '../shared/fanout-loop-events.ts';
 import { auditJson, renderAudit, type AuditInput } from '../shared/fanout-audit.ts';
+import { afterEndOf } from '../shared/fanout-after-end.ts';
 import { homeOf, parseArgs, type FanoutDeps, type RunResult } from './fanout-state.ts';
 
 export const AUDIT_USAGE = `usage: orchestra fanout audit <run> [--ticket <id>] [--all] [--json]
@@ -30,8 +31,10 @@ export function runAudit(args: string[], deps: FanoutDeps): RunResult {
     const st = readState(stateFile(home, run));
     let journalFailed: AuditInput['journalFailed'] = null;
     try { journalFailed = readLoopState(home, run)?.loop.journalFailed ?? null; } catch { /* an unreadable loop.json must not hide the journal */ }
+    let afterEnd: AuditInput['afterEnd'] = null;
+    try { const ended = readLoopState(home, run)?.loop.ended; if (ended) afterEnd = afterEndOf(ended); } catch { /* the after-end count is evidence: never a gate on the audit */ }
     const tickets = Object.entries(st?.tickets ?? {}).map(([id, t]) => ({ id, title: titleOf(t.spec), status: t.status }));
-    const input: AuditInput = { run, file, events, bad, journalFailed, tickets: st?.plan?.tickets?.length ? orderBy(tickets, st.plan.tickets) : tickets };
+    const input: AuditInput = { run, file, events, bad, journalFailed, afterEnd, tickets: st?.plan?.tickets?.length ? orderBy(tickets, st.plan.tickets) : tickets };
     const ticket = p.vals['--ticket'];
     const warn = bad ? `warning: ${bad} unreadable line(s) in ${file} (a torn write after a kill?) — counted, not read\n` : '';
     if (p.bools.has('--json')) return { code: 0, stdout: `${JSON.stringify(auditJson(input, ticket ? { ticket } : {}))}\n`, stderr: warn };

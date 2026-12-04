@@ -40,6 +40,7 @@ ${LOOP_IMPLEMENTER_TESTS_RULE}
 - ¤CONNECT <upstream> <head>¤: merge that exact head with a MERGE COMMIT (¤git merge --no-ff <head>¤), rebuild on its real names, push, then ¤fanout status <ticket> connected "<new head sha>"¤.
 - ¤SYNC …¤ / ¤FIX …¤ / ¤Corrections …¤ / ¤OPEN POINT …¤: do what it names, push once, then ¤fanout status <ticket> synced|fixed|pushed "<new head sha>"¤. Do not record a verdict and do not write the run's state.
 - ¤NOMINATE …¤: you owe a nomination — self-gate and run ¤fanout nominate¤.
+- A wake that says ¤lot pending¤: run the ¤orchestra check --run <run>¤ it names, act on the NEW messages, then ¤orchestra ack <lot-id>¤ (the id ¤check¤ prints) — also when nothing in the lot was new. A lot you do not ack is a lot the host orders again.
 <!--sw verifier=off-->
 
 ## No gating seat
@@ -70,6 +71,9 @@ ${LOOP_REVIEWER_TESTS_RULE}
 
 ## Record your verdict — the only way it counts
 ¤orchestra fanout record <ticket> --head <sha> --verdict approve|changes-requested --json <file|->¤ — ¤--head¤ is the head your brief names; the JSON lists EVERY finding and what you read fixed (¤orchestra fanout record --help¤ has the shape). Counts are derived from the findings you list. Approve is refused while a BLOCKING / MAJOR finding is open. A verdict written in prose is not read.
+
+## The wake
+A wake that says ¤lot pending¤: run the ¤orchestra check --run <run>¤ it names, act on the NEW messages, then ¤orchestra ack <lot-id>¤ (the id ¤check¤ prints) — also when nothing in the lot was new. A lot you do not ack is a lot the host orders again.
 
 ## End
 When the verdict is recorded, run ¤orchestra fanout status <ticket> done "<one line>"¤ in the SAME turn: it closes your task and is refused until your verdict is recorded. Review this head only; if the ticket moves, the loop wakes you with the delta.

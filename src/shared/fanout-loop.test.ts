@@ -369,7 +369,7 @@ test('the loop writes the REAL #603 records: choices and the pause live in state
   assert.deepEqual(st.choices.map((c: { ticket: string; rule: string }) => [c.ticket, c.rule]), [['T3', 'reversible-default']]);
   const side = JSON.parse(fs.readFileSync(path.join(home, 'fanout', 'nosafe', 'loop.json'), 'utf8'));
   for (const k of ['parked', 'choices', 'pause', 'rounds']) assert.equal(k in side, false, `${k} is not in the sidecar any more`);
-  assert.deepEqual(Object.keys(side).sort(), ['asked', 'askedTo', 'busySince', 'checksSeen', 'handled', 'held', 'idle', 'ladder', 'life', 'orders', 'pointOrders', 'reconnects', 'replaced', 'said', 'signalled']);
+  assert.deepEqual(Object.keys(side).sort(), ['asked', 'askedTo', 'busySince', 'checksSeen', 'ended', 'handled', 'held', 'idle', 'ladder', 'life', 'orders', 'pointOrders', 'reconnects', 'replaced', 'said', 'signalled']);
   assert.deepEqual(r.result.report.parked, []);
 });
 test('exit 4: a paused run stops, and resumes where it was when run again', async () => {
@@ -387,6 +387,9 @@ test('exit 4: a paused run stops, and resumes where it was when run again', asyn
   assert.equal(second.exit, 0);
   assert.equal(second.report.merged.length, 7);
   assert.equal(d.world.events.filter((e) => e.ev === 'spawn').length, 7, 'resuming started no second agent');
+  // #788: a pause (exit 4) keeps the members — the resume continues with the same agents; only the real end (exit 0 here) releases them
+  assert.equal(d.world.events.filter((e) => e.ev === 'run-ended').length, 1, 'released once, at the exit 0 — not at the pause');
+  assert.equal(readLoopState(home, 'rts7')!.loop.ended?.exit, 0);
 });
 test('scenario v1: a malformed file is refused naming what is wrong', () => {
   assert.throws(() => parseScenario({ version: 2 }), /version must be 1/);

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { shellEnvSync } from 'shell-env';
+import { startFanoutLoopReaper } from './fanout-acceptance-wiring.ts';
 import { APPIMAGE_PATH } from './app-image';
 import { stripProcessLocalEnv } from '../shared/child-env';
 import { shouldMuteAudio } from '../shared/audio-mute';
@@ -490,6 +491,7 @@ async function createMainWindow() {
     // #434: owners that have a parent (promoted OPS, a plain parent of pre-#434 children) get their vague, parents first.
     if (store.loadedFromDisk) await startRunsForOwnerWorkspaces().catch((e) => log.warn('bus: owner run migration failed', e));
     if (store.loadedFromDisk) try { reconcileRunClosureAtStart(); } catch (e) { log.warn('bus: run closure reconcile failed', e); } // #437
+    try { startFanoutLoopReaper(); } catch (e) { log.warn('fanout: the dead-loop reaper did not start', e); } // #788: a loop killed without its own release is ended by the host (at start, then every 10 min)
   } catch (e) {
     log.error(`bus: FAILED to open ${busPath()} — the fleet bus is unavailable`, e);
     // Best-effort surface for the renderer; never let the notification itself

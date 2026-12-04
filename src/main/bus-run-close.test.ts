@@ -402,7 +402,7 @@ test('#437 wiring: every archive / delete path closes, unarchive and a session s
   assert.ok(hg.indexOf('isGateRunClosed(db, gateBefore)') > 0 && hg.indexOf('isGateRunClosed(db, gateBefore)') < hg.indexOf('resolveGate(db, gateId'), 'the human resolve refuses a closed run\'s gate BEFORE it resolves');
   assert.match(fnBody(WS, 'function closeRunsOf('), /closeRunsCoordinatedBy\(db, ids\)/);
   assert.match(fnBody(WS, 'function reopenRunsOf('), /reopenRunsCoordinatedBy\(db, ids\)/);
-  assert.match(fnBody(WS, 'export function reconcileRunClosureAtStart('), /reconcileRunClosureFromStore\(db, \(id\) => store\.getWorkspace\(id\), store\.workspaces\.length\)/, 'app start feeds the pure reconcile the store + its workspace count');
+  assert.match(fnBody(WS, 'export function reconcileRunClosureAtStart('), /reconcileRunClosureFromStore\(db, \(id\) => store\.getWorkspace\(id\), store\.workspaces\.length, \(run\) =>/, 'app start feeds the pure reconcile the store + its workspace count');
   assert.match(read('src/main/agent-sdk.ts'), /ensureRunOpen\(ws\);/, 'every session start repairs a dropped reopen');
   assert.match(read('src/main/index.ts'), /if \(store\.loadedFromDisk\) try \{ reconcileRunClosureAtStart\(\);/, 'app start reconciles, gated on a store that loaded');
   // negative controls: the instrument can say NO

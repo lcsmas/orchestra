@@ -1,9 +1,10 @@
 // `orchestra fanout audit <run>` — the journal read back: a per-ticket timeline and a run summary with EXACT counts per kind. Pure over the events (src/shared/fanout-loop-events.ts) and the titles of state.json;
 // the verb (src/cli/fanout-audit.ts) reads the files. A count never reads prose: it counts events, and an event printed again by the log's repeat (`repeat: n`) is counted once.
 import type { LoopEvent } from './fanout-loop-events.ts';
+import type { AfterEnd } from './fanout-after-end.ts';
 
 export interface AuditTicket { id: string; title: string | null; status: string | null }
-export interface AuditInput { run: string; file: string; events: LoopEvent[]; bad: number; tickets: AuditTicket[]; /** loop.json's counter of the journal writes that failed (the journal cannot count its own gaps); absent = no loop.json / none */ journalFailed?: { count: number; reported?: number; last: string; at: string } | null }
+export interface AuditInput { run: string; file: string; events: LoopEvent[]; bad: number; tickets: AuditTicket[]; /** loop.json's counter of the journal writes that failed (the journal cannot count its own gaps); absent = no loop.json / none */ journalFailed?: { count: number; reported?: number; last: string; at: string } | null; /** #788 rule 4 — what the members did after the run's release (computed by the verb from loop.json `ended` + the transcripts); absent = the run was not released (an older loop, or it never ended) */ afterEnd?: AfterEnd | null }
 export interface PauseSpan { by: string; from: string; to: string | null; ms: number | null; actor?: string }
 export interface AuditSummary {
   events: number; repeats: number; badLines: number; passes: number; from: string | null; to: string | null; exit: number | null; endReason: string | null;
@@ -64,6 +65,10 @@ export interface AuditSummary {
   waits: { started: number; ended: number; expired: number };
   /** `count` = the events the loop could not write (loop.json); `saidInJournal` = how many a later pass said in the journal itself (`error` / `journal-write-failed`, field `lost`) */
   journalWriteFailed: { count: number; saidInJournal: number; last: string | null; at: string | null };
+  /** #788 rule 1 — the loop's release of its members at the exit (`end` / `release`): recorded members, archived by the host, STILL LIVE after it (must be none), exits that released; present ONLY when the journal holds one */
+  release?: { events: number; members: number; archived: number; left: number; failed: number; /** ended by the host's reaper (the loop died without its own release) */ reaped: number; /** exits that kept the members on purpose (a pause, exit 4) */ kept: number };
+  /** #788 rule 4 — tokens and turns of each member AFTER the release (must be 0); present ONLY when the run was released and the verb could read it */
+  afterEnd?: AfterEnd;
 }
 
 const inc = (o: Record<string, number>, k: string, by = 1): void => { o[k] = (o[k] ?? 0) + by; };
@@ -158,7 +163,7 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'stall-wait-end': s.waits.ended++; break;
       case 'skip': if (e.reason === 'wait-expired') s.waits.expired++; break;
       case 'error': if (e.reason === 'journal-write-failed') s.journalWriteFailed.saidInJournal += typeof e.lost === 'number' ? e.lost : 0; break;
-      case 'end': if (e.phase === 'exit') { s.exit = typeof e.exit === 'number' ? e.exit : null; s.endReason = str(e.reason) || null; } break;
+      case 'end': if (e.phase === 'exit') { s.exit = typeof e.exit === 'number' ? e.exit : null; s.endReason = str(e.reason) || null; } else if (e.phase === 'release') { const r = (s.release ??= { events: 0, members: 0, archived: 0, left: 0, failed: 0, reaped: 0, kept: 0 }); r.events++; if (str(e.reason).startsWith('loop-dead')) r.reaped++; r.members += typeof e.members === 'number' ? e.members : 0; r.archived += list(e.released).length; r.left += list(e.left).length; if (str(e.reason).startsWith('release-failed')) r.failed++; } else if (e.phase === 'kept') { const r = (s.release ??= { events: 0, members: 0, archived: 0, left: 0, failed: 0, reaped: 0, kept: 0 }); r.kept++; } break;
       default: break;
     }
     if (e.kind === 'command' || ((e.kind === 'pause' || e.kind === 'lift') && e.by === 'human') || ((e.kind === 'park' || e.kind === 'unpark') && e.by === 'command') || (e.kind === 'point-decide' && e.rule === 'coordinator')) {
@@ -171,6 +176,7 @@ export function summarize(i: AuditInput): AuditSummary {
   s.containers.byWait = sortedObj(s.containers.byWait); s.records.findings = sortedObj(s.records.findings); s.records.actions = sortedObj(s.records.actions); s.pauses.ms = sortedObj(s.pauses.ms);
   if (s.hostPauses) s.hostPauses.byMotive = sortedObj(s.hostPauses.byMotive);
   if (s.resumeTurns) s.resumeTurns.byOutcome = sortedObj(s.resumeTurns.byOutcome);
+  if (i.afterEnd) s.afterEnd = i.afterEnd;
   if (s.idleReads) s.idleReads.byReason = sortedObj(s.idleReads.byReason);
   return s;
 }
@@ -271,6 +277,8 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  journal       ${s.events} events${s.repeats ? ` (+${s.repeats} said again, not counted)` : ''}${s.badLines ? `, ${s.badLines} UNREADABLE line(s)` : ''} · ${s.passes} passes · ${s.from ? `${s.from} → ${s.to}` : 'empty'}`);
   if (!ticketScope) L.push(`  journal-write-failed  ${s.journalWriteFailed.count}${s.journalWriteFailed.count ? ` event(s) are MISSING from this journal (${s.journalWriteFailed.saidInJournal} of them said in it); last: ${s.journalWriteFailed.last ?? '?'} at ${s.journalWriteFailed.at ?? '?'}` : ''}`);
   if (!ticketScope) L.push(`  end           ${s.exit === null ? 'no exit event (the run is still going, or was killed)' : `exit ${s.exit}${s.endReason ? ` — ${s.endReason}` : ''}`}`);
+  if (!ticketScope && s.release) L.push(`  release       ${s.release.archived} of ${s.release.members} member(s) stopped at the exit${s.release.left ? `, ${s.release.left} STILL LIVE (the rule: none)` : ''}${s.release.failed ? `, the host could not release in ${s.release.failed} exit(s)` : ''}${s.release.reaped ? `, ${s.release.reaped} run(s) ended by the host because their loop died` : ''}${s.release.kept ? `, ${s.release.kept} exit(s) kept the members (paused)` : ''}`);
+  if (!ticketScope && s.afterEnd) L.push(`  after the end ${s.afterEnd.tokens} token(s), ${s.afterEnd.turns} turn(s) of ${s.afterEnd.members} member(s) after ${s.afterEnd.at} (the rule: 0)${s.afterEnd.stillLive.length ? `; STILL LIVE: ${s.afterEnd.stillLive.join(', ')}` : ''}${s.afterEnd.unmeasured.length ? `; unmeasured (no transcript read): ${s.afterEnd.unmeasured.join(', ')}` : ''}${Object.entries(s.afterEnd.byMember).filter(([, v]) => v.tokens + v.turns > 0).map(([ws, v]) => `\n                ${ws}: ${v.tokens} token(s), ${v.turns} turn(s)`).join('')}`);
   L.push(`  tickets       ${s.tickets.total}: merged ${s.tickets.merged}, parked ${s.tickets.parked}, other ${s.tickets.other}`);
   L.push(`  merges        ${s.merges}   reopened PRs ${s.reopens}   adopted ${s.adopts}`);
   L.push(`  starts        first ${s.starts.first}, respawn after a release ${s.starts.respawn}`);

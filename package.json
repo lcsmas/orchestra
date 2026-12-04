@@ -138,6 +138,7 @@
     "test:fanout-empty-carrier-mutants": "node scripts/fanout-empty-carrier-mutants.mjs",
     "test:fanout-reread-mutants": "node scripts/fanout-reread-mutants.mjs",
     "test:fanout-ci-missing-mutants": "node scripts/fanout-ci-missing-mutants.mjs",
+    "test:fanout-run-end-mutants": "node scripts/fanout-run-end-mutants.mjs",
     "test:fanout-ladder-mutants": "node scripts/fanout-ladder-mutants.mjs",
     "test:fanout-criteria-tests-mutants": "node scripts/fanout-criteria-tests-mutants.mjs",
     "test:fanout-preuve-ci-mutants": "node scripts/fanout-preuve-ci-mutants.mjs",

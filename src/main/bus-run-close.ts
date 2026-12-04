@@ -61,6 +61,8 @@ export function reconcileRunClosure(
   db: BusDb,
   stateOf: (coordinatorId: string) => CoordinatorState,
   now: number = Date.now(),
+  /** #788: a run the loop's end closed (its loop exited, or died and the reaper ended it) stays closed though its coordinator — the no-agent workspace running the loop — is live */
+  keepClosed?: (runId: string) => boolean,
 ): { closed: string[]; reopened: string[] } {
   const closed: string[] = [];
   const reopened: string[] = [];
@@ -71,6 +73,7 @@ export function reconcileRunClosure(
       if (!live && r.closed_at === null) {
         if (db.prepare('UPDATE runs SET closed_at = ? WHERE id = ? AND closed_at IS NULL').run(now, r.id).changes === 1) closed.push(r.id);
       } else if (live && r.closed_at !== null) {
+        if (keepClosed?.(r.id)) continue;
         if (db.prepare('UPDATE runs SET closed_at = NULL WHERE id = ? AND closed_at IS NOT NULL').run(r.id).changes === 1) reopened.push(r.id);
       }
     }
@@ -99,9 +102,10 @@ export function reconcileRunClosureFromStore(
   db: BusDb,
   getWorkspace: (id: string) => { archived?: boolean } | undefined,
   workspaceCount: number,
+  keepClosed?: (runId: string) => boolean,
 ): { closed: string[]; reopened: string[]; skipped: boolean } {
   if (workspaceCount === 0 && (db.prepare('SELECT COUNT(*) AS c FROM runs WHERE closed_at IS NULL').get() as { c: number }).c > 0) {
     return { closed: [], reopened: [], skipped: true };
   }
-  return { ...reconcileRunClosure(db, (id) => coordinatorStateOf(getWorkspace(id))), skipped: false };
+  return { ...reconcileRunClosure(db, (id) => coordinatorStateOf(getWorkspace(id)), Date.now(), keepClosed), skipped: false };
 }
