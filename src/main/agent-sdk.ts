@@ -79,6 +79,7 @@ import { getEventsDir } from './events-spool';
 import {
   reconcileExited,
   settleInterruptedTurn,
+  settleErroredTurn,
   fireNeedsInput,
   resumeRunning,
   markLooping,
@@ -88,6 +89,7 @@ import {
 } from './activity';
 import { makeKeeperSpawn, killKeeper, killKeeperIf, probeKeeper, readTrackedKeeperPid, keeperPidState } from './keeper-client';
 import { mintSessionKey } from './session-identity.ts';
+import { configureTurnErrorRetry, noteExternalSend, noteTurnError, noteTurnOk } from './turn-error-retry.ts';
 import { registerSessionKey } from './session-identity-host.ts';
 import { SESSION_KEY_ENV } from '../shared/session-identity.ts';
 import { BLOC_HTML_ENV } from '../shared/bloc-html-setting.ts';
@@ -435,6 +437,8 @@ interface Session {
   /** #252 D1b (round-2 F3): the turn the gate is held for contains a HUMAN-typed prompt. Set/cleared WITH `gateTurnUuid` — `humanTurns` itself is pruned to the queue at
    *  every `emitQueueUpdate` (the entry has left it by the time the gate opens), so it cannot answer "is the turn in flight human". */
   gateTurnHuman: boolean;
+  /** #789: the text of the turn last handed to the SDK — what the host re-sends when a transient API error ended it. */
+  lastTurnInput?: string;
   /** #747: when this session handed a turn to the CLI (`promptStream`'s yield) / when that turn's `result` landed (`releaseTurnGate`) — the host's OWN knowledge of a turn, independent of the hook spool (`sdkTurnClock`). */
   turnStartedAt: number | null;
   turnEndedAt: number | null;
@@ -1215,6 +1219,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     // the whole duration of the turn it just started.
     settleDelivery(msg.uuid, true);
     if (humanTurn) markPauseHumanTurn(session.wsId); // the pause trap's turn-start observer lets exactly this start through
+    session.lastTurnInput = queueEntryText(msg); // #789
     session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
     yield msg;
   }
@@ -1370,6 +1375,19 @@ async function consume(session: Session): Promise<void> {
         // what was missing was telling the HUMAN, which emitFrom now does.
         // See the third correction in docs/research/issue-69-maxturns-findings.md.
         releaseTurnGate(session);
+        // #789: the CLI fires NO Stop (nor StopFailure) hook for a turn an API error ended — the dot stayed `running` (liveness skips it) for 29 h. Settle it, then
+        // retry / mark errored; a clean result ends the failure run. A 429 is the usage-limit path's (it owns the status), an interrupt left no error row.
+        {
+          const errEv = emitted.find((e): e is Extract<AgentEvent, { type: 'error' }> => e.type === 'error');
+          if ((msg as { is_error?: boolean }).is_error === true && errEv) {
+            if (errEv.apiErrorStatus !== 429) {
+              settleErroredTurn(session.wsId);
+              noteTurnError(session.wsId, { message: errEv.message, apiErrorStatus: errEv.apiErrorStatus, input: session.lastTurnInput ?? null });
+            }
+          } else if ((msg as { is_error?: boolean }).is_error !== true) {
+            noteTurnOk(session.wsId);
+          }
+        }
         // #317: no getContextUsage() here — its count_tokens burst holds the NEXT prompt in the CLI
         // (rig: scripts/session-budget/turn-boundary.mjs). The gauge reads per-call usage; `/context` gives the breakdown.
         // #466: tell the handoff host a turn ended (bound nudge; a scheduled handoff runs here, with nothing queued).
@@ -2778,6 +2796,7 @@ export async function sdkSend(
   /** Resolves to the minted turn uuid — the handle a caller uses to await
    *  whether this turn actually STARTED (issue #57 b, sdkSendAwaitingStart). */
 ): Promise<string> {
+  noteExternalSend(wsId); // #789: any send but the retry ladder's own supersedes a pending retry and clears ERRORED (synchronous — the ladder's own send is told apart by its flag)
   // #252: the COMMIT-POINT pause gate for every AUTO start (a site gate upstream can be raced by a pause
   // landing after it). Before ensureSession's error path so a refused start leaves NO red error row, queue
   // entry or pending prompt. The brief claimant's nested send (`fromClaim`) rides its caller's decision.
@@ -5964,3 +5983,6 @@ registerSdkDelivery({
   firstTurnFailed: (wsId) => sessions.get(wsId)?.briefOutcome === 'failed',
   stop: sdkStop,
 });
+
+// #789: the retry ladder re-sends a failed turn's input through the ordinary automatic send (a Pause refuses it like any wake).
+configureTurnErrorRetry({ resend: (wsId, text) => sdkSend(wsId, text) });

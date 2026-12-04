@@ -89,3 +89,11 @@ test('--stats keeps the ex column beside the branch and the stats columns after 
   assert.deepEqual(lines[0].split(/\s+/), ['id', 'branch', 'ex', 'repo', 'status', 'files', '+/-']);
   assert.deepEqual(lines[2].split(/\s+/), ['aaaa1111', 'impl-a-1', 'ex-old', 'orchestra', 'idle', '3', '+10/-2']);
 });
+
+test('#789 an ERRORED peer prints `errored since HH:MM:SSZ (API error)` in the status column — not `idle`; the others are untouched', needsBuild, async (t) => {
+  const since = Date.UTC(2026, 11, 3, 5, 21, 24);
+  const r = await peers(t, [peer('aaaa1111', 'impl-a-1', { errored: { since, message: 'API Error: malformed response' } }), peer('bbbb2222', 'ops-b')]);
+  const lines = r.stdout.trimEnd().split('\n');
+  assert.match(lines[2], /aaaa1111\s+impl-a-1\s+orchestra\s+errored since 05:21:24Z \(API error\)$/);
+  assert.match(lines[3], /bbbb2222\s+ops-b\s+orchestra\s+idle$/);
+});

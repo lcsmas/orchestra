@@ -724,6 +724,14 @@ export function settleInterruptedTurn(id: string): void {
   void setStatus(id, 'idle', finishedStopReason(id, 'interrupted'));
 }
 
+/** #789: a turn an API error ended is over: `running` → `idle`, reason `error`. The CLI fires no Stop / StopFailure hook for it, so nothing else moves the dot
+ *  — a session left `running` is trusted as alive by every consumer (liveness, hibernation). No bell or toast: the coordinator is told by the errored escalation. */
+export function settleErroredTurn(id: string): void {
+  const ws = store.getWorkspace(id);
+  if (!ws || ws.archived || ws.status !== 'running') return;
+  void setStatus(id, 'idle', finishedStopReason(id, 'error'));
+}
+
 /** Restore `running` after a parked interactive tool call is answered (the
  *  structured/SDK path's inverse of {@link fireNeedsInput}). The agent stopped
  *  to ask; once the user replies it resumes work, so the dot must go back to

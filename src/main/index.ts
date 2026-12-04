@@ -205,6 +205,8 @@ import {
   readReleasedReaders,
 } from './bus-liveness';
 import { buildLivenessRoster } from './bus-liveness-roster';
+import { configureTurnErrorRetry, startTurnErrorRetry } from './turn-error-retry';
+import { coordinatorOf as coordinatorOfWs } from '../shared/run-position';
 import { sdkStartAndDeliver } from './sdk-delivery';
 import { wakeRosterEntry } from './wake-roster';
 import { startRelanceHost, stopRelance } from './relance-host';
@@ -654,6 +656,18 @@ async function createMainWindow() {
   // roster — the durable bus signal is authoritative here).
   setLivenessReleased(readReleasedReaders);
   startBusLiveness();
+  // #789: a turn a transient API error stopped is retried (30 s / 2 min / 10 min); a session still failing is ERRORED and escalated to its coordinator (at once, then every
+  // 30 min); an account failing across sessions is ONE gateway incident (toast). The same coordinator + run the liveness roster uses.
+  configureTurnErrorRetry({
+    coordinatorOf: (id) => {
+      const ws = store.getWorkspace(id);
+      const parent = ws ? coordinatorOfWs(ws, (x) => store.getWorkspace(x)) : null;
+      return ws && parent && !parent.archived ? { id: parent.id, runId: resolveWaveRunId(ws) } : null;
+    },
+    accountOf: (id) => store.getWorkspace(id)?.accountId ?? 'default',
+    notify: (title, body) => platform.notify({ wsId: store.workspaces.find((w) => !w.archived)?.id ?? '', kind: 'needsInput', title, body }),
+  });
+  startTurnErrorRetry();
   // Relance (#427): a fleet member idle with an unfinished task is handed ONE turn, naming them, when its Reliquats end (its detached test chain, a script it launched) — the
   // end of a detached process wakes nobody otherwise (the incident of 2026-11-10). Reads the kernel-scope census; delivery = a Réveil's path + Admission.
   startRelanceHost();
