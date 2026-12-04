@@ -1374,7 +1374,6 @@ async function consume(session: Session): Promise<void> {
         // is already normalized to a `turn-end` with stopReason 'max_turns';
         // what was missing was telling the HUMAN, which emitFrom now does.
         // See the third correction in docs/research/issue-69-maxturns-findings.md.
-        releaseTurnGate(session);
         // #789: the CLI fires NO Stop (nor StopFailure) hook for a turn an API error ended — the dot stayed `running` (liveness skips it) for 29 h. Settle it, then
         // retry / mark errored; a clean result ends the failure run. A 429 is the usage-limit path's (it owns the status), an interrupt left no error row.
         {
@@ -1388,6 +1387,7 @@ async function consume(session: Session): Promise<void> {
             noteTurnOk(session.wsId);
           }
         }
+        releaseTurnGate(session);
         // #317: no getContextUsage() here — its count_tokens burst holds the NEXT prompt in the CLI
         // (rig: scripts/session-budget/turn-boundary.mjs). The gauge reads per-call usage; `/context` gives the breakdown.
         // #466: tell the handoff host a turn ended (bound nudge; a scheduled handoff runs here, with nothing queued).
