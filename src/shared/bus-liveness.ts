@@ -152,6 +152,9 @@ export interface MemberLivenessState {
    *  a coordinator idle beside a working fleet is not stale. Derived by the sweep
    *  from the roster via {@link isMakingProgress}; absent/false = no active member. */
   fleetActive?: boolean;
+  /** #789: when set, the session is ERRORED — its turn died on an API error and the retries failed. An errored session is SILENT whatever the dot says
+   *  (it made no turn): it never reads as `running` / `fleet-active` / `fresh`, and its silence is counted from this instant (not from an error event, which is no activity). */
+  erroredSince?: number;
 }
 
 /** One in-flight tool call the progress bound reasons about. Mirrors the leaf
@@ -281,7 +284,7 @@ export function decideEscalation(
   // per-tool-class ceiling with zero progress, which is the #90 hung-mid-call
   // wedge (process alive, status stuck running, no result, no exit). Only that
   // one case falls through; every other running member is skipped as before.
-  if (m.running) {
+  if (m.running && m.erroredSince === undefined) {
     const hung = hungCall(m, now);
     if (hung === null) return { kind: 'skip', reader: m.reader, why: 'running' };
     // Hung mid-call → treat as a stall, sharing the dedup/switch resolution with
@@ -297,8 +300,8 @@ export function decideEscalation(
   if (m.waiting) return { kind: 'skip', reader: m.reader, why: 'waiting' };
   // #204: a coordinator idle beside a WORKING fleet is not stale. After the
   // running/hung block on purpose — it must never mask a coordinator hung itself.
-  if (m.fleetActive) return { kind: 'skip', reader: m.reader, why: 'fleet-active' };
-  const last = m.lastActivityAt ?? m.appStartedAt;
+  if (m.fleetActive && m.erroredSince === undefined) return { kind: 'skip', reader: m.reader, why: 'fleet-active' };
+  const last = m.erroredSince ?? m.lastActivityAt ?? m.appStartedAt;
   const silentForMs = now - last;
   if (silentForMs <= STALE_AFTER_MS) {
     return { kind: 'skip', reader: m.reader, why: 'fresh' };

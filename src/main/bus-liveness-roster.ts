@@ -8,6 +8,7 @@ import type { LivenessMember } from './bus-liveness.ts';
 import { getInFlightTools } from './hibernation-activity.ts';
 import { idleClockOf } from './idle-clock.ts';
 import { coordinatorOf } from '../shared/run-position.ts';
+import { erroredSinceOf } from './turn-error-retry.ts';
 
 /** The slice of the store the roster reads (`store` satisfies it; tests pass a fake). */
 export interface LivenessRosterStore {
@@ -43,6 +44,8 @@ export function buildLivenessRoster(
         // Liveness v2 (#127): every in-flight call, for the per-call progress bound.
         inFlightTools: getInFlightTools(ws.id),
         runId: waveRunId(ws),
+        // #789: ERRORED (the last retry of an API-error turn failed) — silent like a stalled member, whatever the dot says.
+        erroredSince: erroredSinceOf(ws.id),
         ...(isPaused ? { paused: isPaused(ws) } : {}),
       };
     });

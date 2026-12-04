@@ -160,6 +160,8 @@ interface PeerInfo {
   formerBranch?: string;
   /** #286: this member's automatic start is HELD for low memory (since-when). */
   heldForMemory?: { kind: string; since: number };
+  /** #789: ERRORED since — its API-error turn was retried and failed; not idle. */
+  errored?: { since: number; message: string };
   /** Present only when `--stats` was requested; null = not computable. */
   diff?: { files: number; insertions: number; deletions: number } | null;
 }
@@ -1204,7 +1206,7 @@ async function main(argv: string[]): Promise<void> {
         ...(exCells ? { ex: exCells[i] } : {}),
         repo: p.repo,
         // #286: a member whose automatic start is held for memory says so, with since-when — a stall to NOT mistake for a hang.
-        status: p.heldForMemory ? `${p.status} · ${p.heldForMemory.kind} HELD for memory since ${new Date(p.heldForMemory.since).toISOString().slice(11, 19)}Z` : p.status,
+        status: p.errored ? `errored since ${new Date(p.errored.since).toISOString().slice(11, 19)}Z (API error)` : p.heldForMemory ? `${p.status} · ${p.heldForMemory.kind} HELD for memory since ${new Date(p.heldForMemory.since).toISOString().slice(11, 19)}Z` : p.status,
         // `--stats` columns: committed diff vs the peer's base. '?' = not
         // computable (non-git peer or missing ref) — distinct from real zeros.
         ...(stats

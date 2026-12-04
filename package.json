@@ -140,6 +140,7 @@
     "test:fanout-ci-missing-mutants": "node scripts/fanout-ci-missing-mutants.mjs",
     "test:fanout-run-end-mutants": "node scripts/fanout-run-end-mutants.mjs",
     "test:fanout-ladder-mutants": "node scripts/fanout-ladder-mutants.mjs",
+    "test:turn-error-retry-mutants": "node scripts/turn-error-retry-mutants.mjs",
     "test:fanout-criteria-tests-mutants": "node scripts/fanout-criteria-tests-mutants.mjs",
     "test:fanout-preuve-ci-mutants": "node scripts/fanout-preuve-ci-mutants.mjs",
     "test:fanout-ci-first-mutants": "node scripts/fanout-ci-first-mutants.mjs",

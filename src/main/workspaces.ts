@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { erroredInfoOf } from './turn-error-retry';
 import os from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rm, appendFile, readdir, rename, cp, realpath } from 'node:fs/promises';
@@ -2814,6 +2815,8 @@ export interface PeerInfo {
   formerBranch?: string;
   /** #286 Admission: this member's automatic start is HELD for low memory (since-when) — a stall to NOT mistake for a hang. */
   heldForMemory?: { kind: HeldStartKind; since: number };
+  /** #789: ERRORED — the last retry of an API-error turn failed; the member makes no turn until told something. Not `idle`. */
+  errored?: { since: number; message: string };
   /** Committed diff vs the workspace's base (three-dot shortstat). Present
    * only when the caller asked for `stats`; `null` = couldn't be computed
    * (missing ref / non-git workspace), which is distinct from an all-zero
@@ -2851,6 +2854,7 @@ export async function dispatchPeersRequest(input: {
     lastTask: w.lastTask ? w.lastTask.slice(0, 200) : undefined,
     statusText: w.statusText,
     ...(w.formerBranch ? { formerBranch: w.formerBranch } : {}),
+    ...(erroredInfoOf(w.id) ? { errored: erroredInfoOf(w.id) as { since: number; message: string } } : {}),
     ...(heldStartFor(w.id) ? { heldForMemory: heldStartFor(w.id) as { kind: HeldStartKind; since: number } } : {}),
   }));
   if (input.stats) {

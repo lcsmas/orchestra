@@ -197,6 +197,9 @@
   "scripts/fanout-ladder-mutants.mjs": {
    "check": "own"
   },
+  "scripts/turn-error-retry-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/migrate-transcripts-mutants.mjs": {
    "lists": [
     "MUTANTS"
