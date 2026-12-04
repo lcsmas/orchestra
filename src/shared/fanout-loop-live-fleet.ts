@@ -1,7 +1,7 @@
 // #614 (spec #601, ledger #613) — the LIVE FleetPort of the Boucle. It drives the SHIPPED verbs of the built `orchestra` CLI (`fanout start`, `fanout review`, `check`, `ack`, `send`) and asks the host for the two facts only it has
 // (which workspaces are alive, where their transcripts are) — so every caller proof, refusal and Admission rule is the verb's own, never a re-implementation. The loop runs as the run's coordinator (a no-agent workspace, #612): ORCHESTRA_SESSION_KEY
 // in the child env is what the host vouches.
-import type { Delivery, FleetPort, LoopMail } from './fanout-loop-ports.ts';
+import type { Delivery, EndedMember, FleetPort, LoopMail } from './fanout-loop-ports.ts';
 import type { ExecResult } from './fanout-loop-live-git.ts';
 import type { StartResult } from './fanout-start.ts';
 import { FanoutStateError, SeatRefusal, type FanoutState } from './fanout-state.ts';
@@ -187,6 +187,15 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
       try { st = JSON.parse(r.stdout) as typeof st; } catch { throw new FanoutStateError(`orchestra run status: not JSON: ${r.stdout.slice(0, 120)}`); }
       const p = st.pause;
       return p ? { by: p.pausedBy ?? null, since: typeof p.pausedAt === 'number' ? p.pausedAt : 0, resuming: typeof p.resumeStartedAt === 'number' } : null;
+    },
+    async endRun() { // #788 rule 1: the host stops every member of the run and marks it ended on the bus
+      const r = await deps.host({ op: 'end', run: deps.run, from: deps.caller, key: deps.key });
+      if (!r.ok) throw new FanoutStateError(`the host could not end the run: ${String(r.error ?? 'no answer')}`);
+      return (Array.isArray(r.members) ? r.members : []) as EndedMember[];
+    },
+    async beginRun() { // #788: the host reopens a run an earlier exit ended
+      const r = await deps.host({ op: 'begin', run: deps.run, from: deps.caller, key: deps.key });
+      if (!r.ok) throw new FanoutStateError(`the host could not reopen the run: ${String(r.error ?? 'no answer')}`);
     },
     async replaceReviewer(ticket) { // idle-rule: the host archives the ticket's recorded reviewer; the next `fanout review` finds it gone and spawns a replacement
       const id = deps.readState()?.tickets[ticket]?.review?.reviewer?.id;

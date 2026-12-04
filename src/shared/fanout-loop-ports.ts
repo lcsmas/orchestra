@@ -9,6 +9,9 @@ export interface LoopMail { seq: number; kind: string; sender: string; ticket: s
  *  read when the member checks and acks the lot before it). `ok: false` = not delivered (`why` says); `held` = the host accepted it and holds it behind Admission (low memory), delivered on release. */
 export interface Delivery { path: 'prompt' | 'bus'; ok: boolean; why?: string; held?: boolean; /** #774 rule 4 — the bus sequence of the order message (path `bus`): what `FleetPort.acked` is asked about */ seq?: number }
 
+/** #788 — one member of an ended run: its role, ticket, transcript directory (what `fanout audit` reads the after-end tokens from), whether the host archived it now, and whether it is STILL live after the release (the loop journals it; the rule makes it none). */
+export interface EndedMember { ws: string; role: 'implementer' | 'reviewer'; ticket: string | null; dir: string | null; archived: boolean; live: boolean }
+
 export interface FleetPort {
   /** The shipped `startRun` WITH `loop: true` (the briefs carry the loop section whether or not the plan came from #604): one implementer per ticket that has none live. A start held by Admission comes back in `waiting` — a wait, never a fault. */
   start(): Promise<StartResult>;
@@ -42,6 +45,10 @@ export interface FleetPort {
   runPause?(): Promise<{ by: string | null; since: number; resuming: boolean } | null>;
   /** #628 — end the ticket's implementer ON PURPOSE (its branch stays): the next `start()` puts a fresh one on the same branch. */
   replace(ticket: string): Promise<void>;
+  /** #788 rule 1 — the run is over (any exit): the host stops EVERY member of it (sessions stopped, workspaces archived — transcripts and branches kept) and marks the run ended on the bus, so no wake can reach one. Answers every recorded member with its transcript directory and whether it is STILL live (must be none). Absent = a port that cannot (the dummy of an older scenario). */
+  endRun?(): Promise<EndedMember[]>;
+  /** #788 — the run is led again (a rerun after a pause / park): the host reopens the run `endRun` marked ended. Absent = a port with nothing to reopen. */
+  beginRun?(): Promise<void>;
   /** idle-rule — end the ticket's recorded REVIEWER on purpose (a silent one that is alive): the next `spawnReviewer` finds it gone and replaces it, as for a dead one. Absent = a port that cannot. */
   replaceReviewer?(ticket: string): Promise<void>;
 }

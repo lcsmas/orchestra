@@ -985,15 +985,33 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   let passes = 0;
   const deps: LoopDeps = { ...deps0, log: (line) => deps0.log(`${deps0.now()} ${line}`), fleet: wrapFleet(deps0.fleet, { home: deps0.home, run: deps0.run, now: () => deps0.now(), pass: () => passes, state: () => readLoopState(deps0.home, deps0.run) }) }; // #701: every line of the log carries its time; #747: every `fleet.wake` is journaled (`deliver`)
   const waits = new Map<string, string>();
+  /** #788 rule 1 — the run is over, whatever the exit: the host stops every member (archived, transcripts and branches kept) and marks the run ended; what it did is journaled (`end` / `release`) and kept in loop.json (`ended`) for the audit's after-end count. Never throws: a host that cannot is said in the journal, the exit stays. */
+  const endMembers = async (exit: number, reason: string): Promise<void> => {
+    if (!deps.fleet.endRun) return;
+    let members: Awaited<ReturnType<NonNullable<FleetPort['endRun']>>> = [];
+    let failed: string | null = null;
+    try { members = await deps.fleet.endRun(); } catch (e) { failed = e instanceof Error ? e.message : String(e); }
+    const at = deps.now();
+    const left = members.filter((m) => m.live).map((m) => m.ws);
+    try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'release', reason: failed ? `release-failed: ${failed}`.slice(0, 200) : reason.slice(0, 200), exit, members: members.length, released: members.filter((m) => m.archived).map((m) => m.ws), left, ts: at, pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
+    try { updateLoopState(deps.home, deps.run, (cur) => withLoop(cur!, { ...cur!.loop, ended: { at, exit, members: members.map((m) => ({ ws: m.ws, role: m.role, ticket: m.ticket, dir: m.dir, live: m.live })) } })); } catch { /* an unwritable sidecar must not change the exit */ }
+    deps.log(`run over (exit ${exit}): ${members.filter((m) => m.archived).length} member(s) released${left.length ? `, STILL LIVE: ${left.join(', ')}` : ''}${failed ? ` — the host could not release (${failed})` : ''}`);
+  };
   let lastProgress = loopMs(deps.now());
   const seen = new Map<string, number>();
   const finish = async (exit: LoopResult['exit'], reason?: string): Promise<LoopResult> => {
     const s = readLoopState(deps.home, deps.run) ?? withLoop({ version: STATE_VERSION, run: deps.run, target: deps.options.target, repo: null, tickets: {}, updatedAt: deps.now(), reconciledAt: null });
     try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'exit', reason: reason ? reason.slice(0, 200) : exit === 0 ? 'all-settled' : 'exit', exit, passes, ts: deps.now(), pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
     const report = buildReport(s, await collectCosts(s, (t) => deps.fleet.costOf(t)), s.loop.reconnects); // story 21: the cost per ticket is READ from the transcripts, not left null
+    await endMembers(exit, reason ?? (exit === 0 ? 'all-settled' : 'exit')); // #788 rule 1: any exit releases the members
     // a finished run with nothing parked exits through the report's own rule (0, or 1 when nothing merged at all)
     return { exit: exit === 0 ? reportExit(report) === 1 ? 1 : 0 : exit, report, passes, ...(reason ? { reason } : {}) };
   };
+  if (readLoopState(deps.home, deps.run)?.loop.ended) { // #788: a run led again (after a pause / a park): its members are new, the run is open again
+    try { await deps.fleet.beginRun?.(); } catch (e) { deps.log(`could not reopen the run on the host: ${e instanceof Error ? e.message : String(e)}`); }
+    updateLoopState(deps.home, deps.run, (cur) => { const { ended: _e, ...rest } = cur!.loop; return withLoop(cur!, rest); });
+  }
+  try {
   for (;;) {
     passes++;
     const ctx = newCtx(deps, passes, seen, waits);
@@ -1043,5 +1061,9 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
       return await finish(3, reason);
     }
     await deps.sleep(deps.options.pollMs);
+  }
+  } catch (e) { // #788 rule 1: a loop that dies (an unexpected throw, a kill) still releases its members; the error goes on
+    if (!(e instanceof LoopKilled)) await endMembers(1, `crashed: ${e instanceof Error ? e.message : String(e)}`);
+    throw e;
   }
 }

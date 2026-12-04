@@ -2,6 +2,7 @@
 // Not importable under plain node --test (store / platform seam); fanout-acceptance-wiring.test.ts pins it by source, the rig drives the shared half.
 import { dispatchFanoutAcceptance, type AcceptanceHostDeps, type AcceptanceHostResult } from '../shared/fanout-acceptance-host.ts';
 import { ackedThrough, send, getBus } from './bus.ts';
+import { closeRunsCoordinatedBy, reopenRunsCoordinatedBy } from './bus-run-close.ts';
 import { orchestraHome } from './platform/index.ts';
 import { store } from './store';
 import { detectRemoteUrl, refResolves } from './git';
@@ -132,6 +133,8 @@ const productionDeps: AcceptanceHostDeps = {
     return done;
   },
   transcriptDirOf: (id) => { const w = store.getWorkspace(id); return w ? transcriptDirOfWorkspace(w) : null; }, // #614: the Boucle's cost-per-ticket reads these
+  closeRun: (run) => { const db = getBus(); if (db) closeRunsCoordinatedBy(db, [run]); }, // #788 rule 1: the run's loop is over — mail of a closed run wakes nobody (the wake sweep, #437)
+  reopenRun: (run) => { const db = getBus(); if (db) reopenRunsCoordinatedBy(db, [run]); }, // #788: the loop runs again
   archive: (id) => archiveWorkspace(id), // #629 plan-release (the plan agent once its plan is accepted) / #628 release (an implementer the Boucle replaces)
   post: ({ to, sender, body }) => {
     const ws = store.getWorkspace(to);

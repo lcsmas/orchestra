@@ -369,7 +369,7 @@ test('the loop writes the REAL #603 records: choices and the pause live in state
   assert.deepEqual(st.choices.map((c: { ticket: string; rule: string }) => [c.ticket, c.rule]), [['T3', 'reversible-default']]);
   const side = JSON.parse(fs.readFileSync(path.join(home, 'fanout', 'nosafe', 'loop.json'), 'utf8'));
   for (const k of ['parked', 'choices', 'pause', 'rounds']) assert.equal(k in side, false, `${k} is not in the sidecar any more`);
-  assert.deepEqual(Object.keys(side).sort(), ['asked', 'askedTo', 'busySince', 'checksSeen', 'handled', 'held', 'idle', 'ladder', 'life', 'orders', 'pointOrders', 'reconnects', 'replaced', 'said', 'signalled']);
+  assert.deepEqual(Object.keys(side).sort(), ['asked', 'askedTo', 'busySince', 'checksSeen', 'ended', 'handled', 'held', 'idle', 'ladder', 'life', 'orders', 'pointOrders', 'reconnects', 'replaced', 'said', 'signalled']);
   assert.deepEqual(r.result.report.parked, []);
 });
 test('exit 4: a paused run stops, and resumes where it was when run again', async () => {
@@ -386,7 +386,10 @@ test('exit 4: a paused run stops, and resumes where it was when run again', asyn
   const second = await runLoop(deps);
   assert.equal(second.exit, 0);
   assert.equal(second.report.merged.length, 7);
-  assert.equal(d.world.events.filter((e) => e.ev === 'spawn').length, 7, 'resuming started no second agent');
+  // #788: ANY exit releases the members (sessions stopped, branches kept) — the resume starts fresh agents on the same branches and reopens the run; nothing is left live after either exit
+  assert.equal(d.world.events.filter((e) => e.ev === 'spawn').length, 14, 'the first exit released the 7 agents; the resume started 7 new ones');
+  assert.equal(d.world.events.filter((e) => e.ev === 'run-ended').length, 2);
+  assert.equal(d.world.events.filter((e) => e.ev === 'run-begun').length, 1, 'the run was reopened when it was led again');
 });
 test('scenario v1: a malformed file is refused naming what is wrong', () => {
   assert.throws(() => parseScenario({ version: 2 }), /version must be 1/);

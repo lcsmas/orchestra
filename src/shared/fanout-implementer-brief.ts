@@ -30,6 +30,7 @@ export const LOOP_BRIEF = [
   '- When your candidate is pushed and self-gated, run `orchestra fanout nominate <your ticket>` AT ONCE: nomination does NOT wait for a CONNECT — merge the CONNECT later, when the loop sends it. The loop reads git for the head, not your words.',
   '- When the loop sends `CONNECT <upstream> <head>`: merge that exact head into your branch with a MERGE COMMIT (`git merge --no-ff <head>`; never rebase, never squash), rebuild on its real names, push, then run `orchestra fanout status <your ticket> connected "<new head sha>"`.',
   `- ${OPEN_POINT_LINE}`,
+  '- A wake that says `lot pending`: run the `orchestra check --run <run>` it names, act on the NEW messages, then `orchestra ack <lot-id>` (the id `check` prints) — also when nothing in the lot was new. A lot you do not ack is a lot the host orders again.', // #788 rule 3
 ].join('\n');
 
 export interface ImplementerBriefInput {

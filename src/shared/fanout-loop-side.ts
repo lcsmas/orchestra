@@ -50,6 +50,8 @@ export interface LoopSide {
   ciMissing?: Record<string, { head: string; since: string; attempts: number; lastAt?: string; detected?: true; unrecovered?: true }>;
   /** #775 — the forge's own outage (githubstatus) the loop has journaled as an EXTERNAL pause, since when. Absent = none open. */
   external?: { since: string; what: string };
+  /** #788 — the run is over: when the loop released its members (ISO), the exit code, and each member with its transcript directory. `fanout audit` counts what a member did AFTER `at` (must be 0). Cleared when the loop runs again. */
+  ended?: { at: string; exit: number; members: Array<{ ws: string; role: string; ticket: string | null; dir: string | null; live: boolean }> };
   emptyHeads?: Record<string, { head: string; n: number; at: string; /** a follow-up carrying an open point: its head is RECORDED (no PR) and its reviewer verifies « nothing to change » */ claim?: true }>;
 }
 /** `FanoutState` + the sidecar.  */
