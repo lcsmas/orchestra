@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// #788 — mutation sweep of "when a run ends its members stop, the host never wakes a member of an ended run": each mutant edits a COPY of src/shared + src/cli (nothing in the repo) and must turn
+// #788 — mutation sweep of "when a run ends its members stop, the host never wakes a member of an ended run": each mutant edits a COPY of src/shared + src/cli + src/main (nothing in the repo) and must turn
 // src/shared/fanout-run-end.test.ts + src/cli/fanout-audit-after-end.test.ts (one scenario per rule on the dummy fleet, the host op, the wake decision, the audit counts) red. Controls: the unmutated copy passes with 0 skipped; every anchor matches EXACTLY once; one provably equivalent edit must SURVIVE.
 // ONE rig at a time (each mutant is one node test process). Run: node scripts/fanout-run-end-mutants.mjs [--only M01,M07] [--check-anchors]   (pnpm run test:fanout-run-end-mutants; exit 0 = every mutant killed)
 import fs from 'node:fs';
@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
-const TESTS = ['src/shared/fanout-run-end.test.ts', 'src/cli/fanout-audit-after-end.test.ts'];
-const LP = 'src/shared/fanout-loop.ts', HO = 'src/shared/fanout-acceptance-host.ts', BW = 'src/shared/bus-wake.ts', AE = 'src/shared/fanout-after-end.ts', AU = 'src/shared/fanout-audit.ts', BR = 'src/shared/fanout-implementer-brief.ts', RO = 'src/shared/fanout-loop-roles.ts', DU = 'src/shared/fanout-loop-dummy.ts';
+const TESTS = ['src/shared/fanout-run-end.test.ts', 'src/cli/fanout-audit-after-end.test.ts', 'src/main/run-end-wake.test.ts'];
+const LP = 'src/shared/fanout-loop.ts', HO = 'src/shared/fanout-acceptance-host.ts', BW = 'src/shared/bus-wake.ts', AE = 'src/shared/fanout-after-end.ts', AU = 'src/shared/fanout-audit.ts', BR = 'src/shared/fanout-implementer-brief.ts', RO = 'src/shared/fanout-loop-roles.ts', DU = 'src/shared/fanout-loop-dummy.ts', RE = 'src/shared/fanout-loop-reaper.ts', SD = 'src/shared/fanout-loop-side.ts', RC = 'src/main/bus-run-close.ts', IX = 'src/main/index.ts', WS = 'src/main/workspaces.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
@@ -23,12 +23,27 @@ export const MUTANTS = [
   ['M04-ended-mark-never-kept', LP, [["withLoop(cur!, { ...cur!.loop, ended: { at, exit, members:", "withLoop(cur!, { ...cur!.loop, endedX: { at, exit, members:"]]],
   ['M05-ended-mark-kept-on-the-next-run', LP, [["updateLoopState(deps.home, deps.run, (cur) => { const { ended: _e, ...rest } = cur!.loop; return withLoop(cur!, rest); });", "void 0;"]]],
   ['M06-journal-says-nothing-left', LP, [["released: members.filter((m) => m.archived).map((m) => m.ws), left, ts: at", "released: members.map((m) => m.ws), left: [], ts: at"]]],
-  ['M07-host-never-archives', HO, [["if (live(ws)) { try { await deps.archive(ws); archived = true; }", "if (false as boolean) { try { await deps.archive(ws); archived = true; }"]]],
-  ['M08-host-never-marks-the-run-ended', HO, [["if (deps.closeRun) { try { deps.closeRun(run); closed = true; }", "if (false as boolean) { try { deps.closeRun!(run); closed = true; }"]]],
-  ['M09-host-releases-implementers-only', HO, [["for (const r of [t.review?.reviewer?.id, ...(t.review?.briefs ?? []).map((b) => b.reviewer)]) if (r && !who.has(r)) who.set(r, { role: 'reviewer', ticket });", "void 0;"]]],
-  ['M10-host-says-a-stuck-member-is-stopped', HO, [["dir: deps.transcriptDirOf?.(ws) ?? null, archived, live: live(ws) });", "dir: deps.transcriptDirOf?.(ws) ?? null, archived, live: false });"]]],
+  ['M07-host-never-archives', RE, [["if (deps.isLive(ws)) { try { await deps.archive(ws); archived = true; }", "if (false as boolean) { try { await deps.archive(ws); archived = true; }"]]],
+  ['M08-host-never-marks-the-run-ended', RE, [["if (deps.closeRun) { try { deps.closeRun(run); closed = true; }", "if (false as boolean) { try { deps.closeRun!(run); closed = true; }"]]],
+  ['M09-host-releases-implementers-only', RE, [["for (const r of [t.review?.reviewer?.id, ...(t.review?.briefs ?? []).map((b) => b.reviewer)]) if (r && !who.has(r)) who.set(r, { role: 'reviewer', ticket });", "void 0;"]]],
+  ['M10-host-says-a-stuck-member-is-stopped', RE, [["dir: deps.transcriptDirOf?.(ws) ?? null, archived, live: deps.isLive(ws) });", "dir: deps.transcriptDirOf?.(ws) ?? null, archived, live: false });"]]],
   ['M11-host-reopens-nothing', HO, [["if (deps.reopenRun) deps.reopenRun(run);", "void 0;"]]],
   ['M12-end-op-needs-no-voucher', HO, [["if (input.op === 'end' || input.op === 'begin' || input.op === 'live' ||", "if (input.op === 'live' ||"]]],
+  // R1 (continued) — a pause keeps the members; a killed loop is ended by the host's reaper; the reconcile never reopens an ended run
+  ['M13-a-pause-releases-the-members', LP, [["if (exit === 4) { // a pause is made to be resumed", "if (false as boolean) { // a pause is made to be resumed"]]],
+  ['M14-pause-beat-not-marked', LP, [["writeBeat(deps.home, deps.run, deps.now(), true);", "writeBeat(deps.home, deps.run, deps.now(), false);"]]],
+  ['M15-loop-never-beats', LP, [["const beat = (): void => { try { writeBeat(deps.home, deps.run, deps.now()); }", "const beat = (): void => { try { void 0; }"]]],
+  ['M16-reaper-ignores-the-dead-delay', RE, [["if (!(silentMs >= (deps.deadMs ?? LOOP_DEAD_MS))) continue;", "if (false as boolean) continue;"]]],
+  ['M17-reaper-ends-a-paused-loop', RE, [["if (!beat || beat.paused) continue;", "if (!beat) continue;"]]],
+  ['M18-reaper-ends-an-ended-run-again', RE, [["if (!st || st.loop.ended || pausedOf(st)) continue;", "if (!st || pausedOf(st)) continue;"]]],
+  ['M19-reaper-ends-a-paused-state', RE, [["if (!st || st.loop.ended || pausedOf(st)) continue;", "if (!st || st.loop.ended) continue;"]]],
+  ['M20-reaper-never-journals', RE, [["kind: 'end', phase: 'release', reason: `loop-dead:", "kind: 'end', phase: 'release-x', reason: `loop-dead:"]]],
+  ['M21-reaper-never-marks-ended', RE, [["{ ...cur!.loop, ended: { at, exit: -1,", "{ ...cur!.loop, endedX: { at, exit: -1,"]]],
+  ['M22-audit-misses-the-reaped', AU, [["if (str(e.reason).startsWith('loop-dead')) r.reaped++;", "void 0;"]]],
+  ['M23-audit-misses-the-kept', AU, [["else if (e.phase === 'kept') {", "else if (false as boolean) {"]]],
+  ['M24-reconcile-reopens-an-ended-run', RC, [["if (keepClosed?.(r.id)) continue;", "void 0;"]]],
+  ['M25-reconcile-not-told-which-runs-ended', WS, [["(run) => { try { return readLoopState(orchestraHome(), run)?.loop.ended != null; } catch { return false; } });", "() => false);"]]],
+  ['M26-reaper-never-started', IX, [["try { startFanoutLoopReaper(); } catch", "try { void 0; } catch"]]],
   // R2 — never a wake for a lot every message of which a `check` showed (0 new); the #183 bound stays for the rest
   ['M20-bound-wakes-a-shown-lot', BW, [["const lotBoundEligible = lotPending && hasUnacked && !shownNotAcked;", "const lotBoundEligible = lotPending && hasUnacked;"]]],
   ['M21-bound-never-wakes-an-unshown-lot', BW, [["const shownNotAcked = pending.wakeSummary !== undefined && pending.wakeSummary.newCount === 0;", "const shownNotAcked = pending.wakeSummary !== undefined;"]]],
@@ -86,6 +101,7 @@ const fresh = (id) => {
   const dir = path.join(work, id);
   copyTree(path.join(REPO, 'src', 'shared'), path.join(dir, 'src', 'shared'));
   copyTree(path.join(REPO, 'src', 'cli'), path.join(dir, 'src', 'cli'));
+  copyTree(path.join(REPO, 'src', 'main'), path.join(dir, 'src', 'main'));
   fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dir, 'node_modules'));
   return dir;
 };

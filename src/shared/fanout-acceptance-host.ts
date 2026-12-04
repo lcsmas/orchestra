@@ -10,6 +10,7 @@ import { dispatchContractPlan, dispatchContractPlanRelease } from './fanout-cont
 import { dispatchPlan, dispatchPlanRelease, type PlanHostDeps, type PlanHostResult } from './fanout-plan-host.ts';
 import { startRun, type StartDeps, type StartResult } from './fanout-start.ts';
 import type { EndedMember } from './fanout-loop-ports.ts';
+import { endRunMembers } from './fanout-loop-reaper.ts';
 import { acceptanceBranch, acceptorBrief, acceptorName, amendedStatusText, claimAcceptor, frozenRecipients, frozenStatusText, settleAcceptor } from './fanout-acceptance.ts';
 
 /** #747 — what the member reads first in an order delivered as its prompt: this is NOT mail (nothing to check, nothing to ack). */
@@ -141,24 +142,10 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
         if (deps.reopenRun) deps.reopenRun(run);
         return { ok: true, op: 'begin', reopened: !!deps.reopenRun };
       }
-      if (input.op === 'end') { // #788 rule 1: the loop's run is over (any exit) — every member recorded in the state is stopped (archived: transcript and branch stay), then the run is marked ended on the bus
+      if (input.op === 'end') { // #788 rule 1: the loop's run is over (any exit but a pause) — every member recorded in the state is stopped (archived: transcript and branch stay), then the run is marked ended on the bus
         if (!deps.archive) return { ok: false, error: 'this host does not archive agents (end is not wired)' };
-        const st = readState(stateFile(deps.home, run));
-        const who = new Map<string, { role: 'implementer' | 'reviewer'; ticket: string }>();
-        for (const [ticket, t] of Object.entries(st?.tickets ?? {})) {
-          if (t.implementer) who.set(t.implementer, { role: 'implementer', ticket });
-          for (const r of [t.review?.reviewer?.id, ...(t.review?.briefs ?? []).map((b) => b.reviewer)]) if (r && !who.has(r)) who.set(r, { role: 'reviewer', ticket });
-        }
-        const live = deps.isLive ?? deps.isWorkspace;
-        const members: EndedMember[] = [];
-        for (const [ws, w] of who) {
-          let archived = false;
-          if (live(ws)) { try { await deps.archive(ws); archived = true; } catch { /* still live: said in `live` below */ } }
-          members.push({ ws, role: w.role, ticket: w.ticket, dir: deps.transcriptDirOf?.(ws) ?? null, archived, live: live(ws) });
-        }
-        let closed = false;
-        if (deps.closeRun) { try { deps.closeRun(run); closed = true; } catch { /* the members are archived: nothing can be woken */ } }
-        return { ok: true, op: 'end', members, closed };
+        const r = await endRunMembers(run, { home: deps.home, isLive: deps.isLive ?? deps.isWorkspace, archive: deps.archive, transcriptDirOf: deps.transcriptDirOf, closeRun: deps.closeRun });
+        return { ok: true, op: 'end', members: r.members, closed: r.closed };
       }
       if (input.op === 'release') { // #628: only an IMPLEMENTER of this run's state (idle-rule: or a ticket's recorded REVIEWER), only a live one: its branch stays, `fanout start` puts a fresh agent on it
         if (!deps.archive) return { ok: false, error: 'this host does not archive agents (release is not wired)' };

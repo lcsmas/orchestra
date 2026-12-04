@@ -191,7 +191,7 @@ test('R4 afterEndOf: per member, a member with no readable transcript is UNMEASU
   assert.deepEqual(a.byMember['ws-a'], { tokens: 7_012, turns: 1 });
   const ev = [{ kind: 'end', phase: 'release', reason: 'all-settled', exit: 0, members: 3, released: ['ws-a', 'ws-c'], left: ['ws-b'], ts: END, pass: 9, step: 'finish' }] as unknown as LoopEvent[];
   const s = summarize({ run: 'r', file: 'f', events: ev, bad: 0, tickets: [], afterEnd: a });
-  assert.deepEqual(s.release, { events: 1, members: 3, archived: 2, left: 1, failed: 0 });
+  assert.deepEqual(s.release, { events: 1, members: 3, archived: 2, left: 1, failed: 0, reaped: 0, kept: 0 });
   const text = renderSummary(s, 'RUN').join('\n');
   assert.match(text, /release\s+2 of 3 member\(s\) stopped at the exit, 1 STILL LIVE/);
   assert.match(text, /after the end 7012 token\(s\), 1 turn\(s\) of 3 member\(s\)/);
@@ -203,4 +203,96 @@ test('R4 end to end on the dummy run: the audit of a released run reads 0 live a
   await runDummyLoop({ home, scenario: scenario({}, 'run-end-audit'), options: { stallMs: 60 * MIN, maxPasses: 1500 } });
   const s = summarize({ run: 'run-end-audit', file: 'f', events: journal(home, 'run-end-audit'), bad: 0, tickets: [] });
   assert.ok(s.release && s.release.left === 0 && s.release.archived === s.release.members && s.release.members >= 4, JSON.stringify(s.release));
+});
+
+// ── a pause (exit 4) keeps the members; a killed loop is ended by the host's reaper ───────────────────────────────────
+import { buildDummy } from './fanout-loop-dummy.ts';
+import { DEFAULT_OPTIONS, runLoop } from './fanout-loop.ts';
+import { LoopKilled } from './fanout-loop-kill.ts';
+import { readBeat, updateLoopState, withLoop } from './fanout-loop-side.ts';
+import { LOOP_DEAD_MS, membersOfRun, reapDeadLoops } from './fanout-loop-reaper.ts';
+import { pauseRun, resumeRun } from './fanout-state.ts';
+
+test('R1 exit 4 (a pause) keeps every member and the run open — journaled `kept`, the beat says « paused on purpose », the resume continues with the same agents and the exit 0 releases them', async () => {
+  const home = tmp();
+  const d = buildDummy({ home, run: 'run-end-pause', scenario: scenario({}, 'run-end-pause') });
+  let paused = false;
+  const fleet = { ...d.fleet, async start() { const r = await d.fleet.start(); if (!paused) { paused = true; updateLoopState(home, 'run-end-pause', (cur) => pauseRun(cur!, { reason: 'same check red on 3 PRs', check: 'build', prs: [1, 2, 3] }, d.now())); } return r; } };
+  const deps = { home, run: 'run-end-pause', caller: 'run-end-pause', fleet, forge: d.forge, git: d.git, now: d.now, sleep: d.sleep, log: () => {}, options: { ...DEFAULT_OPTIONS, plan: d.plan } };
+  const first = await runLoop(deps);
+  assert.equal(first.exit, 4);
+  assert.equal(d.world.events.filter((e) => e.ev === 'run-ended').length, 0, 'a pause releases nobody');
+  assert.equal(readLoopState(home, 'run-end-pause')!.loop.ended, undefined, 'and does not mark the run ended');
+  assert.ok(d.world.impls.size > 0, 'the members are still live');
+  const kept = journal(home, 'run-end-pause').filter((e) => e.kind === 'end' && e.phase === 'kept');
+  assert.equal(kept.length, 1);
+  assert.equal(release(journal(home, 'run-end-pause')).length, 0);
+  assert.equal(readBeat(home, 'run-end-pause')!.paused, true);
+  assert.equal(summarize({ run: 'r', file: 'f', events: journal(home, 'run-end-pause'), bad: 0, tickets: [] }).release?.kept, 1, 'the audit counts it');
+  updateLoopState(home, 'run-end-pause', (cur) => resumeRun(cur!, d.now()));
+  const spawnsBefore = d.world.events.filter((e) => e.ev === 'spawn').length;
+  const second = await runLoop(deps);
+  assert.equal(second.exit, 0);
+  assert.equal(d.world.events.filter((e) => e.ev === 'spawn').length, spawnsBefore, 'the resume started no new agent');
+  assert.equal(d.world.events.filter((e) => e.ev === 'run-ended').length, 1, 'the real end released them');
+  assert.equal(readBeat(home, 'run-end-pause')!.paused, undefined, 'the beat is alive again');
+});
+
+const reaperFor = (home: string, live: Set<string>, now: number, closed: string[] = [], archived: string[] = []) => ({
+  home, now: () => now, isLive: (id: string) => live.has(id), archive: async (id: string) => { archived.push(id); live.delete(id); }, transcriptDirOf: (id: string) => `/t/${id}`, closeRun: (run: string) => { closed.push(run); },
+});
+async function killedRun(run: string): Promise<{ home: string; live: Set<string>; beatAt: number }> {
+  const home = tmp();
+  let calls = 0;
+  await assert.rejects(runDummyLoop({ home, scenario: scenario({}, run), options: { stallMs: 60 * MIN, maxPasses: 1500 }, wrap: (d) => ({ ...d, sleep: async (ms: number) => { if (++calls > 8) throw new LoopKilled('killed'); return d.sleep(ms); } }) }), /killed/);
+  assert.equal(release(journal(home, run)).length, 0, 'a killed loop never ran its own release');
+  return { home, live: new Set(membersOfRun(home, run).keys()), beatAt: Date.parse(readBeat(home, run)!.at) };
+}
+
+test('R1 a loop KILLED (SIGKILL, reboot): silent 9 min = alive; silent 10 min = the host ends the run — members archived, run closed on the bus, journaled `loop-dead`, loop.json `ended`, counted by the audit; a second look does nothing', async () => {
+  const { home, live, beatAt } = await killedRun('run-end-dead');
+  assert.ok(live.size >= 2, 'the killed loop left live members');
+  const closed: string[] = [], archived: string[] = [];
+  assert.deepEqual(await reapDeadLoops(reaperFor(home, live, beatAt + LOOP_DEAD_MS - 60_000, closed, archived)), [], 'silent for 9 min: still alive');
+  assert.deepEqual([closed, archived, live.size > 0], [[], [], true]);
+  const r = await reapDeadLoops(reaperFor(home, live, beatAt + LOOP_DEAD_MS + 60_000, closed, archived));
+  assert.deepEqual(r.map((x) => x.run), ['run-end-dead']);
+  assert.equal(live.size, 0, '0 live members');
+  assert.deepEqual(closed, ['run-end-dead']);
+  const rel = release(journal(home, 'run-end-dead'));
+  assert.equal(rel.length, 1);
+  assert.match(String(rel[0].reason), /^loop-dead: no beat for 11 min/);
+  assert.deepEqual(rel[0].left, []);
+  const ended = readLoopState(home, 'run-end-dead')!.loop.ended!;
+  assert.deepEqual([ended.exit, ended.members.length > 0, ended.members.every((m) => !m.live)], [-1, true, true]);
+  const s = summarize({ run: 'r', file: 'f', events: journal(home, 'run-end-dead'), bad: 0, tickets: [] });
+  assert.equal(s.release?.reaped, 1);
+  assert.match(renderSummary(s, 'RUN').join('\n'), /1 run\(s\) ended by the host because their loop died/);
+  assert.deepEqual(await reapDeadLoops(reaperFor(home, live, beatAt + 5 * LOOP_DEAD_MS, closed, archived)), [], 'idempotent: an ended run is not looked at again');
+  assert.equal(release(journal(home, 'run-end-dead')).length, 1);
+});
+
+test('R1 the reaper leaves alone: a paused loop (exit 4), a run whose state is paused, a run a loop never led (no beat), a loop that exited (ended), a loop that beat again (rerun)', async () => {
+  const { home, live, beatAt } = await killedRun('run-end-alive');
+  const far = beatAt + 3 * LOOP_DEAD_MS;
+  const look = (h: string) => reapDeadLoops(reaperFor(h, new Set(membersOfRun(h, 'run-end-alive').keys()), far));
+  // a state paused by hand
+  updateLoopState(home, 'run-end-alive', (cur) => pauseRun(cur!, { reason: 'manual', check: null, prs: [] }, '2026-01-01T00:00:00.000Z'));
+  assert.deepEqual(await look(home), [], 'state paused');
+  updateLoopState(home, 'run-end-alive', (cur) => resumeRun(cur!, '2026-01-01T00:00:00.000Z'));
+  // a loop that exited 4 on purpose
+  const { writeBeat } = await import('./fanout-loop-side.ts');
+  writeBeat(home, 'run-end-alive', new Date(beatAt).toISOString(), true);
+  assert.deepEqual(await look(home), [], 'beat says paused on purpose');
+  // a beat that is fresh (a rerun)
+  writeBeat(home, 'run-end-alive', new Date(far - 60_000).toISOString());
+  assert.deepEqual(await look(home), [], 'beat fresh');
+  // no beat: a run no loop led (a verified-fanout coordinator's)
+  fs.rmSync(path.join(path.dirname(stateFile(home, 'run-end-alive')), 'loop.alive'));
+  assert.deepEqual(await look(home), [], 'no beat = never reaped');
+  // already ended
+  writeBeat(home, 'run-end-alive', new Date(beatAt).toISOString());
+  updateLoopState(home, 'run-end-alive', (cur) => withLoop(cur!, { ...cur!.loop, ended: { at: '2026-01-01T00:00:00.000Z', exit: 0, members: [] } }));
+  assert.deepEqual(await look(home), [], 'ended');
+  assert.ok(live.size > 0);
 });

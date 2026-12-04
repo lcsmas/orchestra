@@ -386,10 +386,10 @@ test('exit 4: a paused run stops, and resumes where it was when run again', asyn
   const second = await runLoop(deps);
   assert.equal(second.exit, 0);
   assert.equal(second.report.merged.length, 7);
-  // #788: ANY exit releases the members (sessions stopped, branches kept) — the resume starts fresh agents on the same branches and reopens the run; nothing is left live after either exit
-  assert.equal(d.world.events.filter((e) => e.ev === 'spawn').length, 14, 'the first exit released the 7 agents; the resume started 7 new ones');
-  assert.equal(d.world.events.filter((e) => e.ev === 'run-ended').length, 2);
-  assert.equal(d.world.events.filter((e) => e.ev === 'run-begun').length, 1, 'the run was reopened when it was led again');
+  assert.equal(d.world.events.filter((e) => e.ev === 'spawn').length, 7, 'resuming started no second agent');
+  // #788: a pause (exit 4) keeps the members — the resume continues with the same agents; only the real end (exit 0 here) releases them
+  assert.equal(d.world.events.filter((e) => e.ev === 'run-ended').length, 1, 'released once, at the exit 0 — not at the pause');
+  assert.equal(readLoopState(home, 'rts7')!.loop.ended?.exit, 0);
 });
 test('scenario v1: a malformed file is refused naming what is wrong', () => {
   assert.throws(() => parseScenario({ version: 2 }), /version must be 1/);

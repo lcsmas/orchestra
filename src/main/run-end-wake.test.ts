@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openBus, send, check, type BusDb } from './bus.ts';
 import { startRun } from './bus-runs.ts';
-import { closeRunsCoordinatedBy, reopenRunsCoordinatedBy } from './bus-run-close.ts';
+import { closeRunsCoordinatedBy, closedRunIds, reconcileRunClosure, reopenRunsCoordinatedBy } from './bus-run-close.ts';
 import { readPendingReaders } from './bus-wake.ts';
 import { REWAKE_BOUND_MS, decideWake, type ReaderSessionState } from '../shared/bus-wake.ts';
 import { DEFAULT_BUS_SWITCHES } from '../shared/bus-switches.ts';
@@ -59,4 +59,21 @@ test('R1 the production wiring: `end` closes the run on the bus, `begin` reopens
   const src = fs.readFileSync(path.join(here, 'fanout-acceptance-wiring.ts'), 'utf8');
   assert.match(src, /closeRun: \(run\) => \{ const db = getBus\(\); if \(db\) closeRunsCoordinatedBy\(db, \[run\]\); \}/);
   assert.match(src, /reopenRun: \(run\) => \{ const db = getBus\(\); if \(db\) reopenRunsCoordinatedBy\(db, \[run\]\); \}/);
+});
+
+test('R1 the app-start reconcile never reopens a run the loop ended (its coordinator, the no-agent workspace, is still live): `keepClosed`; every other closed run of a live coordinator is reopened as before', (t) => {
+  const db = tmpBus(t);
+  closeRunsCoordinatedBy(db, [RUN]);
+  assert.deepEqual(reconcileRunClosure(db, () => 'live', Date.now(), (run) => run === RUN), { closed: [], reopened: [] });
+  assert.ok(closedRunIds(db).has(RUN), 'still closed');
+  assert.deepEqual(reconcileRunClosure(db, () => 'live'), { closed: [], reopened: [RUN] }, 'without the mark: the #437 rule');
+});
+
+test('R1 the production wiring of the reaper (source pin — Electron-only modules cannot load here): started at app start, the reconcile is told which runs the loop ended', () => {
+  const idx = fs.readFileSync(path.join(here, 'index.ts'), 'utf8');
+  assert.match(idx, /try \{ startFanoutLoopReaper\(\); \} catch/);
+  const wiring = fs.readFileSync(path.join(here, 'fanout-acceptance-wiring.ts'), 'utf8');
+  assert.match(wiring, /export function startFanoutLoopReaper\(\): void \{[\s\S]*reapDeadLoops\(\{[\s\S]*closeRun: \(run\) => \{ const db = getBus\(\); if \(db\) closeRunsCoordinatedBy\(db, \[run\]\); \},[\s\S]*setInterval\(look, LOOP_REAP_EVERY_MS\)\.unref\(\);/);
+  const ws = fs.readFileSync(path.join(here, 'workspaces.ts'), 'utf8');
+  assert.match(ws, /reconcileRunClosureFromStore\(db, \(id\) => store\.getWorkspace\(id\), store\.workspaces\.length, \(run\) => \{ try \{ return readLoopState\(orchestraHome\(\), run\)\?\.loop\.ended != null;/);
 });

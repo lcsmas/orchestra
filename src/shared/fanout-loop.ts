@@ -2,7 +2,7 @@
 // Disposable by design (decision 12): every pass re-reads the state, git and the forge; the only thing carried between passes is the stall clock. The #606 / #607 / #608 steps are stubs here (see `stepCorrections`, `stepCi`,
 // `stepReconcile`): they fill their step, never reorder `LOOP_STEPS`.
 import type { FleetPort, ForgePort, ForgeStatus, GitPort } from './fanout-loop-ports.ts';
-import { readLoopState, updateLoopState, withLoop, type LoopState } from './fanout-loop-side.ts';
+import { readLoopState, updateLoopState, withLoop, writeBeat, type LoopState } from './fanout-loop-side.ts';
 import { applyPlan, type Plan } from './fanout-plan.ts';
 import { buildReport, collectCosts, reportExit, type Report } from './fanout-report.ts';
 import { LoopKilled } from './fanout-loop-kill.ts';
@@ -987,6 +987,11 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   const waits = new Map<string, string>();
   /** #788 rule 1 — the run is over, whatever the exit: the host stops every member (archived, transcripts and branches kept) and marks the run ended; what it did is journaled (`end` / `release`) and kept in loop.json (`ended`) for the audit's after-end count. Never throws: a host that cannot is said in the journal, the exit stays. */
   const endMembers = async (exit: number, reason: string): Promise<void> => {
+    if (exit === 4) { // a pause is made to be resumed: the members and their context stay, the run stays open; the beat says « paused on purpose » so the host's reaper leaves it alone
+      try { writeBeat(deps.home, deps.run, deps.now(), true); } catch { /* the beat is the host's evidence, not a gate */ }
+      try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'kept', reason: `paused: members kept (${reason})`.slice(0, 200), exit, ts: deps.now(), pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
+      return;
+    }
     if (!deps.fleet.endRun) return;
     let members: Awaited<ReturnType<NonNullable<FleetPort['endRun']>>> = [];
     let failed: string | null = null;
@@ -1011,9 +1016,14 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     try { await deps.fleet.beginRun?.(); } catch (e) { deps.log(`could not reopen the run on the host: ${e instanceof Error ? e.message : String(e)}`); }
     updateLoopState(deps.home, deps.run, (cur) => { const { ended: _e, ...rest } = cur!.loop; return withLoop(cur!, rest); });
   }
+  const beat = (): void => { try { writeBeat(deps.home, deps.run, deps.now()); } catch { /* the beat is the host's evidence, not a gate */ } };
+  beat();
+  const beatTimer = setInterval(beat, 60_000); // a pass can wait minutes on a plan agent: the loop says it lives meanwhile
+  beatTimer.unref();
   try {
   for (;;) {
     passes++;
+    beat();
     const ctx = newCtx(deps, passes, seen, waits);
     reportJournalGap(deps, passes);
     try {
@@ -1065,5 +1075,5 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   } catch (e) { // #788 rule 1: a loop that dies (an unexpected throw, a kill) still releases its members; the error goes on
     if (!(e instanceof LoopKilled)) await endMembers(1, `crashed: ${e instanceof Error ? e.message : String(e)}`);
     throw e;
-  }
+  } finally { clearInterval(beatTimer); }
 }

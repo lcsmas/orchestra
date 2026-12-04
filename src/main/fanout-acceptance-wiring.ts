@@ -3,6 +3,8 @@
 import { dispatchFanoutAcceptance, type AcceptanceHostDeps, type AcceptanceHostResult } from '../shared/fanout-acceptance-host.ts';
 import { ackedThrough, send, getBus } from './bus.ts';
 import { closeRunsCoordinatedBy, reopenRunsCoordinatedBy } from './bus-run-close.ts';
+import { LOOP_REAP_EVERY_MS, reapDeadLoops } from '../shared/fanout-loop-reaper.ts';
+import { log } from './logger';
 import { orchestraHome } from './platform/index.ts';
 import { store } from './store';
 import { detectRemoteUrl, refResolves } from './git';
@@ -144,6 +146,21 @@ const productionDeps: AcceptanceHostDeps = {
     send(db, { runId: resolveWaveRunId(ws), sender, recipient: to, kind: 'status', body });
   },
 };
+
+/** #788 — a loop that was killed never ran its own release: at app start and every 10 min the host ends the runs whose loop stopped beating for 10 min (not paused, not ended) — archives their members, closes them on the bus, journals it. */
+export function startFanoutLoopReaper(): void {
+  const look = (): void => {
+    reapDeadLoops({
+      home: orchestraHome(), now: () => Date.now(),
+      isLive: (id) => { const w = store.getWorkspace(id); return w !== undefined && !w.archived; },
+      archive: (id) => archiveWorkspace(id), transcriptDirOf: (id) => { const w = store.getWorkspace(id); return w ? transcriptDirOfWorkspace(w) : null; },
+      closeRun: (run) => { const db = getBus(); if (db) closeRunsCoordinatedBy(db, [run]); },
+      log: (l) => log.info(l),
+    }).catch((e) => log.warn('fanout: the dead-loop reaper failed', e));
+  };
+  look();
+  setInterval(look, LOOP_REAP_EVERY_MS).unref();
+}
 
 export function dispatchFanoutAcceptanceRequest(msg: Record<string, unknown>): Promise<AcceptanceHostResult> {
   return dispatchFanoutAcceptance(msg, productionDeps);
