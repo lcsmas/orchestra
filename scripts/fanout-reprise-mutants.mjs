@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { failureReport, linkRuntime } from './mutant-rig-copy.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -85,23 +86,9 @@ const fresh = (id) => {
   copyTree(path.join(REPO, 'src', 'shared'), path.join(dir, 'src', 'shared'));
   copyTree(path.join(REPO, 'src', 'cli'), path.join(dir, 'src', 'cli'));
   copyTree(path.join(REPO, 'src', 'main'), path.join(dir, 'src', 'main'));
-  fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dir, 'node_modules'));
-  // bus-binding.ts finds the ABI-127 better-sqlite3 in <root>/build/bus-abi; CI's node_modules holds the Electron one (#756 CI: 8 bus tests red on a copy without it).
-  if (fs.existsSync(path.join(REPO, 'build'))) fs.symlinkSync(path.join(REPO, 'build'), path.join(dir, 'build'));
+  linkRuntime(REPO, dir);
   return dir;
 };
-/** The `not ok` blocks of a TAP run: name + the first lines of its error — a dirty control must never be nameless. */
-function failureReport(stdout, stderr = '') {
-  const out = [];
-  const lines = stdout.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    if (!/^\s*not ok /.test(lines[i])) continue;
-    out.push(lines[i].trim());
-    for (let j = i + 1; j < lines.length && j < i + 40 && !/^\s*\.\.\.$/.test(lines[j]); j++) if (/^\s*error:/.test(lines[j])) { out.push(...lines.slice(j, j + 4).map((l) => '    ' + l.trim())); break; }
-  }
-  if (!out.length) out.push(`(no \`not ok\` line in the TAP output; exit status above) stderr tail: ${stderr.slice(-600)}`);
-  return out.join('\n');
-}
 let bad = 0;
 try {
   const base = runTests(fresh('control'));

@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { failureReport, linkRuntime } from './mutant-rig-copy.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -83,13 +84,13 @@ if (!anchorsOk()) process.exit(2);
 function runTests(dir) {
   const r = spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', ...TESTS], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const nn = (k) => Number(new RegExp(`^# ${k} (\\d+)`, 'm').exec(r.stdout)?.[1] ?? NaN);
-  return { rc: r.status, pass: nn('pass'), fail: nn('fail'), skipped: nn('skipped'), tests: nn('tests'), tail: (r.stderr || '').slice(-300) };
+  return { rc: r.status, pass: nn('pass'), fail: nn('fail'), skipped: nn('skipped'), tests: nn('tests'), tail: (r.stderr || '').slice(-300), report: () => failureReport(r.stdout || '', r.stderr || '') };
 }
 const work = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'turn-error-mutants-'));
 const fresh = (id) => {
   const dir = path.join(work, id);
   for (const d of ['shared', 'main', 'cli']) copyTree(path.join(REPO, 'src', d), path.join(dir, 'src', d));
-  fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dir, 'node_modules'));
+  linkRuntime(REPO, dir);
   return dir;
 };
 let bad = 0;
@@ -99,7 +100,7 @@ try {
   fs.rmSync(control, { recursive: true, force: true });
   const baseOk = base.fail === 0 && base.skipped === 0 && base.pass > 0 && base.pass === base.tests;
   console.log(`CONTROL unmutated: pass=${base.pass} fail=${base.fail} skipped=${base.skipped} -> ${baseOk ? 'CLEAN' : 'DIRTY'}`);
-  if (!baseOk) { console.log(base.tail); process.exit(2); }
+  if (!baseOk) { console.log(`CONTROL failures (rc=${base.rc}, tests=${base.tests}):\n${base.report()}\n${base.tail}`); process.exit(2); }
   for (const [id, file, edits, kind] of MUTANTS) {
     if (only && !only.has(id.split('-')[0])) continue;
     const dir = fresh(id);
