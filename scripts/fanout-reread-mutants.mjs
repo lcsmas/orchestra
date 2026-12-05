@@ -32,7 +32,7 @@ export const MUTANTS = [
   ['W01-watch-never-runs', LP, [["await stepLadder(c, {", "await Promise.resolve({"]]],
   ['W02-no-clock', LD, [["if (i.rungs === 'delegate' || i.quietMs < i.deadlineMs) return null;", "if (i.rungs === 'delegate') return null;"]]],
   ['W03-escalation-repeats', LD, [["to: b || reminder ? 'redispatch' : 'ask', waitedMin: mins(waited), state: cls.state });\n      climbed();", "to: b || reminder ? 'redispatch' : 'ask', waitedMin: mins(waited), state: cls.state });"]]],
-  ['W04-a-running-agent-is-touched', LD, [["const alive = id in s.loop.held || (!!ws && live && (idleNow(ctx, ws) === null || busWakePending(ctx, ws)));", "const alive = false as boolean;"]]],
+  ['W04-a-running-agent-is-touched', LD, [["const alive = id in s.loop.held || (!!ws && live && (idleNow(ctx, ws) === null || (busWakePending(ctx, ws) && receiptOf(ctx, ws) !== 'unread')));", "const alive = false as boolean;"]]],
   ['W05-escalation-not-typed', LD, [["ctx.event({ kind: 'escalate', role: rule.actor,", "ctx.event({ kind: 'skip', role: rule.actor,"]]],
   ['W06-no-re-dispatch', LD, [["const b = rule.actor === 'implementer' && cls.state === 'corrections' ? batchTextOf(s, id) : null;", "const b = null as ReturnType<typeof batchTextOf>;"]]],
   ['W08-watch-off-switch-ignored', LD, [["if (watchMs <= 0) return;", ""]]],

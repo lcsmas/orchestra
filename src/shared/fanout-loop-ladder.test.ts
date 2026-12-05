@@ -13,6 +13,7 @@ import { DEFAULT_OPTIONS, newCtx, stepMail, type LoopDeps, type LoopOptions } fr
 import { readLoopState, updateLoopState, withLoop } from './fanout-loop-side.ts';
 import { STATE_RULES, STATUS_TURN_STATES, TURN_STATES, deadlineMsOf, holdClocks, nextRung, noteLife, parseDeadlines, stepLadder, type LadderHarness, type TurnState } from './fanout-loop-ladder.ts';
 import type { FleetPort } from './fanout-loop-ports.ts';
+import { wrapFleet } from './fanout-loop-deliver.ts';
 import { renderSummary, summarize } from './fanout-audit.ts';
 import { TICKET_STATUSES, applyTicketPatch, newState, setPlan } from './fanout-state.ts';
 
@@ -88,7 +89,7 @@ test('B2 the next rung: ask → replace → park for an agent; straight to the p
 const T0 = '2026-12-02T10:00:00.000Z';
 const A = 'a'.repeat(40);
 interface Rig { home: string; run: string; calls: { wakes: Array<[string, string]>; released: string[]; replacedReviewer: string[] }; pass(advanceMin?: number): Promise<void>; setState(s: TurnState): void; idle: { ms: number | null }; ev(): LoopEvent[]; st(): ReturnType<typeof readLoopState> & object; ctx(): ReturnType<typeof newCtx>; clock: { t: number } }
-function rig(opts: Partial<LoopOptions> = {}, fleet: Partial<FleetPort> = {}): Rig {
+function rig(opts: Partial<LoopOptions> = {}, fleet: Partial<FleetPort> = {}, wrap = false): Rig {
   const home = tmp(), run = 'r1';
   updateLoopState(home, run, () => {
     let s = newState(run, { now: T0, switches: { seatRecords: 'on' } as never });
@@ -99,7 +100,8 @@ function rig(opts: Partial<LoopOptions> = {}, fleet: Partial<FleetPort> = {}): R
   const clock = { t: Date.parse(T0) };
   const calls: Rig['calls'] = { wakes: [], released: [], replacedReviewer: [] };
   const idle = { ms: 3_600_000 as number | null };
-  const fl = { live: () => true, idleFor: () => idle.ms, async wake(ws: string, text: string) { calls.wakes.push([ws, text]); }, async replaceReviewer(t: string) { calls.replacedReviewer.push(t); }, ...fleet } as unknown as FleetPort;
+  const fl0 = { live: () => true, idleFor: () => idle.ms, async wake(ws: string, text: string) { calls.wakes.push([ws, text]); }, async replaceReviewer(t: string) { calls.replacedReviewer.push(t); }, ...fleet } as unknown as FleetPort;
+  const fl = wrap ? wrapFleet(fl0, { home, run, now: () => new Date(clock.t).toISOString(), pass: () => 0, state: () => readLoopState(home, run) }) : fl0; // `wrap`: the loop's own delivery memo, so a bus order's receipt is read
   const deps: LoopDeps = { home, run, caller: 'x', fleet: fl, forge: {} as never, git: {} as never, now: () => new Date(clock.t).toISOString(), sleep: async () => {}, log: () => {}, options: { ...DEFAULT_OPTIONS, ...opts } };
   let state: TurnState = 'implementing';
   const h: LadderHarness = { classify: () => ({ state, turn: `the implementer impl1 (${state})` }), release: async (_c, id) => { calls.released.push(id); } };
@@ -191,6 +193,34 @@ test('C10 the loop reads an agent\'s mail as a sign of life: a status from the t
   await stepMail(r.ctx());
   assert.equal(r.st().loop.life!.T1.key, 'mail:7');
   assert.equal(r.st().loop.life!.T1.at, new Date(r.clock.t).toISOString());
+});
+
+test('C11 #782 a member\'s ack of an order is a sign of life: the deadline runs from the ack; no ack, no life — an order unacked past the deadline is asked (rung 1)', async () => {
+  const orderRig = async (acked: { v: boolean }) => {
+    const r = rig({}, { async wake(ws: string, text: string) { r.calls.wakes.push([ws, text]); return { path: 'bus', ok: true, seq: 5 } as never; }, acked: (_ws: string, seq: number) => (seq === 5 ? acked.v : null) }, true);
+    r.setState('order'); // the SYNC / FIX order: 20 min
+    await r.pass(1); // the ladder sees the state
+    await (r.ctx().deps.fleet.wake('impl1', 'SYNC the loop orders a sync')); // the loop's order, by the bus, at minute 1
+    return r;
+  };
+  const asks = (r: Rig): number => r.calls.wakes.filter(([, t]) => t.startsWith('WHERE ARE YOU')).length;
+  const none = await orderRig({ v: false }); // never acked: the order is no sign of life
+  await passes(none, 19);
+  assert.equal(asks(none), 0, 'before the deadline: nothing');
+  await passes(none, 3);
+  assert.equal(asks(none), 1, 'no ack past the deadline: rung 1 fires');
+  assert.deepEqual(acts(none.ev()), ['ask']);
+
+  const ack = { v: false };
+  const acked = await orderRig(ack); // acked at minute 15: the clock restarts there
+  await passes(acked, 14);
+  ack.v = true;
+  await passes(acked, 19); // minute 34: 19 min since the ack
+  assert.equal(asks(acked), 0, 'the ack restarted the deadline');
+  assert.equal(acked.st().loop.life!.T1.key, 'ack:impl1:5');
+  assert.equal(acked.ev().filter((e) => e.kind === 'receipt').length, 1, 'the receipt is journaled once');
+  await passes(acked, 3);
+  assert.equal(asks(acked), 1, 'silent a whole deadline since its ack: asked');
 });
 
 test('C4 a state change starts the ladder again: a rung climbed in one state is not carried into the next', async () => {

@@ -12,7 +12,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
 const TESTS = ['src/shared/fanout-loop-ladder.test.ts', 'src/shared/fanout-audit.test.ts'];
-const LP = 'src/shared/fanout-loop.ts', LD = 'src/shared/fanout-loop-ladder.ts', AU = 'src/shared/fanout-audit.ts';
+const LP = 'src/shared/fanout-loop.ts', LD = 'src/shared/fanout-loop-ladder.ts', AU = 'src/shared/fanout-audit.ts', DL = 'src/shared/fanout-loop-deliver.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
@@ -27,9 +27,9 @@ export const MUTANTS = [
   ['L07-per-state-override-ignored', LD, [["return over !== undefined ? over * 60_000 :", "return false ? over! * 60_000 :"]]],
   ['L08-off-switch-ignored', LD, [["if (watchMs <= 0) return;", ""]]],
   // rule 3 — any sign of life extends the deadline
-  ['L09-a-running-agent-is-asked', LD, [["const alive = id in s.loop.held || (!!ws && live && (idleNow(ctx, ws) === null || busWakePending(ctx, ws)));", "const alive = false as boolean;"]]],
+  ['L09-a-running-agent-is-asked', LD, [["const alive = id in s.loop.held || (!!ws && live && (idleNow(ctx, ws) === null || (busWakePending(ctx, ws) && receiptOf(ctx, ws) !== 'unread')));", "const alive = false as boolean;"]]],
   ['L10-an-admission-hold-is-silence', LD, [["const alive = id in s.loop.held || (", "const alive = ("]]],
-  ['L11-a-bus-message-is-no-sign-of-life', LD, [["s.loop.life?.[id]?.at].filter(", "undefined].filter("]]],
+  ['L11-a-bus-message-is-no-sign-of-life', LD, [["ctx.st().loop.life?.[id]?.at].filter(", "undefined].filter("]]],
   ['L12-the-mail-step-notes-no-life', LP, [["if (ticket && s.tickets[ticket]) noteLife(ctx, ticket, `mail:${m.seq}`);", "if (ticket && s.tickets[ticket]) void ticket;"]]],
   ['L13-a-moving-ci-is-silence', LP, [["if (dec.action === 'wait') noteLife(ctx, id, ", "if (dec.action === 'wait') void (ctx, id, "]]],
   ['L14-the-pause-does-not-stop-the-clocks', LP, [["        holdClocks(ctx); // #771:", "        void ctx; // #771:"]]],
@@ -50,6 +50,9 @@ export const MUTANTS = [
   ['L26-the-audit-does-not-count-the-ladder', AU, [["case 'ladder': s.ladder.total++; inc(", "case 'ladder': inc("]]],
   // composition with #775 — a declared forge outage freezes every clock
   ['L27-a-forge-outage-does-not-freeze-the-clocks', LD, [["if (ctx.st().loop.external) { holdClocks(ctx); return; }", ""]]],
+  // #782 — a member's ack of an order is a sign of life; an order it has not acked is not
+  ['L28-an-ack-is-no-sign-of-life', DL, [["if (who) noteLife(ctx, who.ticket, `ack:${ws}:${d.seq}`);", "if (who) void who;"]]],
+  ['L29-an-unacked-order-is-life', LD, [["(busWakePending(ctx, ws) && receiptOf(ctx, ws) !== 'unread')", "busWakePending(ctx, ws)"]]],
   // equivalent: the wording of the ask's own log line (the typed `ladder` event is what is read)
   ['E01-ask-line-wording', LD, [["asked where it is${b ?", "asked WHERE it is${b ?"]], 'equivalent'],
 ];
