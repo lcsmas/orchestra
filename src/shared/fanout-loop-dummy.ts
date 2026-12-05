@@ -13,6 +13,7 @@ import { journalFromVerb } from './fanout-loop-events.ts';
 import { pauseRecordEvent, resumeTurnEvent } from './pause-resume-turn.ts';
 import { journalRecord } from './fanout-journal.ts';
 import { criteriaLines } from './fanout-criteria.ts';
+import { ciProvenOf } from './fanout-loop-ci-read.ts';
 import { contractsOf, ownerCriteriaOf } from './fanout-contracts.ts';
 import { LOOP_BRIEF } from './fanout-implementer-brief.ts';
 import { implementerName, startRun, type StartResult } from './fanout-start.ts';
@@ -578,7 +579,7 @@ export class DummyWorld {
     const findings = step.do === 'changes' || (step.do === 'approve' && step.findings?.length) ? Object.fromEntries((step.findings ?? (step.unmet || step.tests ? [] : ['F1'])).map((id) => [id, { severity: step.severity ?? (step.do === 'approve' ? 'MINOR' : 'BLOCKING'), evidence: 'argued', action: step.action ?? 'fix', ...(step.sentence !== undefined ? { text: 'src/x.ts:1 the scripted challenge of a choice', specSentence: step.sentence } : { text: 'src/x.ts:1 the scripted finding' }) /* #708 rank 5: a `fix` cites a file:line */, ...(step.severity === undefined || step.severity === 'BLOCKING' || step.severity === 'MAJOR' ? { report: { input: 'the scripted input', happens: 'the scripted failure', where: 'src/x.ts:1', proof: 'scripted' } } : {}) }])) : {};
     const nCriteria = criteriaLines(effectiveSpec(s, t).specText).length;
     const criteria = nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => [String(k + 1), 'met' as const])) : undefined; // the dummy reviewer finds every numbered criterion met (a scenario that needs `unmet` scripts findings instead)
-    const tests = criteriaTestsOn(s) && nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => { const w = step.tests?.[String(k + 1)]; const ref = `src/${r.ticket}.test.ts::${dummyTestName(r.ticket, k + 1)}`; return [String(k + 1), w === 'none' ? { test: null } : w === 'not-runnable' ? { test: ref, source: 'not-runnable' as const } : w === 'ci' || w === 'ci-false' || w === 'ci-red' ? { test: ref, result: w === 'ci-red' ? 'red' as const : 'green' as const, source: 'ci' as const, job: w === 'ci-false' ? 'e2e' : 'test', line: `${w === 'ci-red' ? '✗' : '✓'} ${dummyTestName(r.ticket, k + 1)} (12 ms)` } : { test: ref, result: w === 'red' ? 'red' as const : 'green' as const, source: 'ran' as const, why: w === 'path-filter' || w === 'ci-pending' ? w : 'outside-ci' as const }]; })) : undefined; // #749: a dummy reviewer runs the test of every criterion (green unless its script says none / red)
+    const tests = criteriaTestsOn(s) && nCriteria ? Object.fromEntries(Array.from({ length: nCriteria }, (_, k) => { const w = step.tests?.[String(k + 1)] ?? (this.provenByLoop(s, r.ticket, head, k + 1) ? 'ci' as const : undefined); const ref = `src/${r.ticket}.test.ts::${dummyTestName(r.ticket, k + 1)}`; return [String(k + 1), w === 'none' ? { test: null } : w === 'not-runnable' ? { test: ref, source: 'not-runnable' as const } : w === 'ci' || w === 'ci-false' || w === 'ci-red' ? { test: ref, result: w === 'ci-red' ? 'red' as const : 'green' as const, source: 'ci' as const, job: w === 'ci-false' ? 'e2e' : 'test', line: `${w === 'ci-red' ? '✗' : '✓'} ${dummyTestName(r.ticket, k + 1)} (12 ms)` } : { test: ref, result: w === 'red' ? 'red' as const : 'green' as const, source: 'ran' as const, why: w === 'path-filter' || w === 'ci-pending' ? w : 'outside-ci' as const }]; })) : undefined; // #749: a dummy reviewer runs the test of every criterion (green unless its script says none / red)
     const mine = contractsOf(s, r.ticket); // #680: a dummy reviewer answers every contract of its ticket (met, unless its script says unmet; a consumer's met carries an evidence line)
     const contracts = mine.length ? Object.fromEntries(mine.map((x) => [x.c.id, step.do === 'changes' && step.unmet?.includes(x.c.id) ? 'unmet' as const : step.equivalent?.includes(x.c.id) ? 'met-equivalent' as const : 'met' as const])) : undefined;
     const contractEvidence = mine.length ? Object.fromEntries(mine.filter((x) => (x.role === 'consumer' && contracts![x.c.id] === 'met') || contracts![x.c.id] === 'met-equivalent').map((x) => [x.c.id, `src/${r.ticket}.ts:1`])) : undefined;
@@ -654,6 +655,17 @@ export class DummyWorld {
     this.ev('ci-redeliver', p.ticket, { n, head, outage: this.outageNow() });
     if (!this.outageNow() && !this.sc.faults?.redeliverUseless?.includes(p.ticket)) { p.lost?.delete(head); this.runFor(p, head, true); }
     return { via: 'reopen' };
+  }
+  /** #794: did the loop prove this criterion's test from the head's CI log (what the brief tells the reviewer: record it as `ci`, run nothing)? */
+  provenByLoop(s: LoopState, ticket: string, head: string, k: number): boolean {
+    return ciProvenOf(s, ticket, head).proven.some((x) => x.k === String(k));
+  }
+  /** #794: the PR body the implementer wrote — a `## Criteria tests` section, one line per criterion, for a ticket whose scenario gives a CI log (none otherwise: every older scenario is as it was) */
+  prBody(n: number): string {
+    const p = this.prs.get(n)!;
+    if (!this.sc.faults?.ciLog?.[p.ticket]) return '';
+    const s = readLoopState(this.home, this.run)!;
+    return ['Implements the ticket.', '', '## Criteria tests', ...criteriaLines(effectiveSpec(s, s.tickets[p.ticket]).specText).map((c, k) => `${k + 1}. src/${p.ticket}.test.ts::${dummyTestName(p.ticket, k + 1)} — ${c}`)].join('\n');
   }
   /** #794: the log of the head's CI as the loop reads it — null (unknown) for a ticket the scenario gives no `ciLog` (every older scenario is as it was) */
   ciTestLog(n: number, head: string, files: string[]): { runs: number; jobs: CiJobLog[] } | null {
@@ -781,7 +793,7 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     async merge(n, matchHead, method) { return w.merge(n, matchHead, method); },
     async close(n) { w.closePr(n); },
     async reopen(n) { w.reopenPr(n); },
-    ...(w.sc.faults?.ciLog ? { async ciTestLog(n: number, head: string, files: string[]) { return w.ciTestLog(n, head, files); } } : {}), // #794: only a scenario that gives a CI log has a forge that reads one
+    ...(w.sc.faults?.ciLog ? { async prBody(n: number) { return w.prBody(n); }, async ciTestLog(n: number, head: string, files: string[]) { return w.ciTestLog(n, head, files); } } : {}), // #794: only a scenario that gives a CI log has a forge that reads one
     ...(w.sc.faults?.ciNeverDispatched || w.sc.faults?.githubOutage ? { // #775: only a scenario that declares a lost CI has a forge that counts runs and re-delivers (every other scenario is as it was)
       async actionsRuns(n: number, head: string) { return w.actionsRuns(n, head); },
       async redeliver(n: number, head: string) { return w.redeliver(n, head); },

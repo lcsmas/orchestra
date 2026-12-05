@@ -75,6 +75,8 @@ export interface ForgePort {
   /** #775 — make the forge dispatch the workflows of `head` again WITHOUT a new sha (never an empty commit): close + reopen the PR (the workflow listens to `reopened`), or `workflow_dispatch`. Answers how it did it; throws when it could not. */
   redeliver?(n: number, head: string): Promise<{ via: 'reopen' | 'dispatch' }>;
   /** #794 — the Actions of EXACTLY `head` (`runs` = how many; 0 = none) and, per job, what its log says of each test file in `files` (repo-relative paths). null = unknown (the head moved, the log cannot be read): the loop then trusts nothing new and keeps its pre-#794 judgement. Absent = a port that cannot read a log. */
+  /** #794 — the pull request's body (the implementer's `## Criteria tests` section names the test files before any review). null = unreadable; absent = a port that cannot. */
+  prBody?(n: number): Promise<string | null>;
   ciTestLog?(n: number, head: string, files: string[]): Promise<{ runs: number; jobs: CiJobLog[] } | null>;
 }
 

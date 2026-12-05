@@ -109,7 +109,7 @@ export function renderImplementerTestsSection(criteria: string[]): string[] {
 }
 
 /** R2 + #773 R1 — the reviewer's brief section: CI of the head first, a local run only where CI did not prove the test, and why. */
-export function renderReviewerTestsSection(criteria: string[], head: string): string[] {
+export function renderReviewerTestsSection(criteria: string[], head: string, proven: string[] = []): string[] {
   if (!criteria.length) return [];
   const h = head.slice(0, 12);
   return [
@@ -118,6 +118,7 @@ export function renderReviewerTestsSection(criteria: string[], head: string): st
     `Your verdict MUST carry \`"tests":{${criteria.map((_, k) => `"${k + 1}":{"test":"<path>::<name>","result":"green|red"}`).join(',')}}\` — \`{"test":null}\` for a criterion with no test. A criterion with no test, or a red test, becomes a BLOCKING finding made by the record: you cannot approve while one is open.`,
     `CI is the FIRST proof. Read the checks of the pull request at THIS head (${h}) before you start any test stack. A test that a CI job of THIS head ran and that passed there: \`{"test":"<path>::<name>","result":"green","source":"ci","job":"<check name of that job>","line":"<the test's line in that job's log>"}\` — the line names the test, the job is a check of this head, and the loop checks that job on the forge before your approval stands (a CI run of another head proves nothing). A test that is red in that job: the same entry with \`"result":"red"\` — BLOCKING. CI still running: wait for it, up to ${CI_FIRST_WAIT_MIN} min, before you run anything. The LOOP reads the CI log of this head itself (the \`PASS <file>\` / \`FAIL <file>\` line of each test file): a test file that log holds is proven by \`ci\` whatever you say, and a local run stands only where the loop's own read agrees — \`outside-ci\` = a job ran the suite and the file is not in its log, \`path-filter\` = a filter kept the suite off; a head with no CI run at all is re-delivered by the loop before any local run.`,
     `Only where the CI of this head did not prove the test, run it yourself and say why: \`{"test":"<path>::<name>","result":"green|red","source":"ran","why":"${RAN_WHY.join('|')}"}\` — path-filter (a path filter kept its job off this head), ci-pending (CI not finished after ${CI_FIRST_WAIT_MIN} min), outside-ci (the test is outside the CI suites). A local run with no \`why\` is refused by the record, and the audit counts each reason. A test nobody ran on this head — not CI, not you (the stack it needs is not available to you): \`{"test":"<path>::<name>","source":"not-runnable"}\` — a BLOCKING finding, never an approval.`,
+    ...proven, // #794: what the loop already proved from the CI log of this head (fanout-loop-ci-read.ts), empty when it read nothing
   ];
 }
 

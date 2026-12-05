@@ -9,7 +9,7 @@ import { criteriaLines } from './fanout-criteria.ts';
 import { contractsOf, ownerCriteriaOf, renderContracts } from './fanout-contracts.ts';
 import { claimIsStale } from './fanout-acceptance.ts';
 import {
-  FanoutStateError, SeatRefusal, effectiveSpec, freezeAtFirstSpawn, interfaceOf, planMissing, seatRecordsOn, stampDefaults, switchesOf,
+  FanoutStateError, SeatRefusal, criteriaTestsOn, effectiveSpec, freezeAtFirstSpawn, interfaceOf, planMissing, seatRecordsOn, stampDefaults, switchesOf,
   type FanoutState, type ReviewBrief, type ReviewRecord, type TicketState,
 } from './fanout-state.ts';
 
@@ -83,7 +83,7 @@ export function stackedBase(state: FanoutState, ticket: string): string | null {
 }
 
 /** The brief's input from the state alone (+ the base the CLI computed). The same state + head + base + kind ⇒ the same input ⇒ the same text. */
-export function briefInputOf(state: FanoutState, ticket: string, o: { kind: BriefKind; head: string; base: string | null; reviewerSkillPath?: string | null; /** #724 — the run is led by the loop (a hand-planned one has no `loopPlan` marker) */ loop?: boolean }): BriefInput {
+export function briefInputOf(state: FanoutState, ticket: string, o: { kind: BriefKind; head: string; base: string | null; ciProven?: string[]; reviewerSkillPath?: string | null; /** #724 — the run is led by the loop (a hand-planned one has no `loopPlan` marker) */ loop?: boolean }): BriefInput {
   const t = state.tickets[ticket];
   const own = interfaceOf(state, ticket);
   const follows = t.follows ?? {};
@@ -95,6 +95,7 @@ export function briefInputOf(state: FanoutState, ticket: string, o: { kind: Brie
     decisionsText: renderDecisions(state),
     choicesText: renderRunChoices(state, ticket),
     criteria: criteriaLines(effectiveSpec(state, t).specText),
+    ciProven: criteriaTestsOn(state) ? o.ciProven ?? [] : [], // #794: what the loop proved from the head's CI log (the host reads its sidecar: `provenLinesOf`)
     contractsText: renderContracts(state, ticket),
     contractIds: contractsOf(state, ticket).map((x) => x.c.id),
     pointsText: renderPointsForReviewer(state, ticket),

@@ -182,6 +182,9 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
       return (await json<unknown[]>(['run', 'list', '--commit', v.headRefOid, '--json', 'databaseId', '--limit', '5', ...repoArgs])).length;
     },
 
+    /** #794 — the PR body (the implementer's `## Criteria tests` names the test files before any review). */
+    async prBody(n) { return (await json<{ body?: string }>(['pr', 'view', String(n), '--json', 'body', ...repoArgs])).body ?? ''; },
+
     /** #794 — the Actions of EXACTLY this head and, per job, what its log says of each asked test file (`gh run list --commit`, `gh run view --json jobs`, `gh run view --job --log`). A head the PR has moved off is unknown. A job still running is `pending` (its log is not read); a log that cannot be read is an error (the loop waits, never reads « absent »). */
     async ciTestLog(n, head, files) {
       const v = await view(n);

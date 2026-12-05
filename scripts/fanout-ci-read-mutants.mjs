@@ -13,7 +13,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
 const TESTS = ['src/shared/fanout-ci-read.test.ts'];
-const CR = 'src/shared/fanout-loop-ci-read.ts', CL = 'src/shared/fanout-loop-ci-claims.ts', CT = 'src/shared/fanout-criteria-tests.ts', AU = 'src/shared/fanout-audit.ts', LF = 'src/shared/fanout-loop-live-forge.ts';
+const CR = 'src/shared/fanout-loop-ci-read.ts', CL = 'src/shared/fanout-loop-ci-claims.ts', CT = 'src/shared/fanout-criteria-tests.ts', AU = 'src/shared/fanout-audit.ts', LF = 'src/shared/fanout-loop-live-forge.ts', PR = 'src/shared/fanout-loop-ci-preread.ts', LP = 'src/shared/fanout-loop.ts', CO = 'src/shared/fanout-loop-corrections.ts', RH = 'src/shared/fanout-review-host.ts', RV = 'src/shared/fanout-review.ts', CLI = 'src/cli/fanout-run.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
@@ -55,6 +55,24 @@ export const MUTANTS = [
   // the wording the reviewer is given
   ['M31-brief-does-not-say-the-loop-reads-the-log', CT, [["The LOOP reads the CI log of this head itself", "A CI log exists"]]],
   ['M32-role-text-does-not-say-it', CT, [["the loop reads the head's CI log itself and refuses", "the head's CI log may refuse"]]],
+  // R6 — BEFORE the review order: the PR body names the files, the loop reads the CI, the brief says what is proven, the order waits (bounded)
+  ['M33-body-section-never-ends', CR, [["    if (/^#{1,6}\\s/.test(line)) break;\n", ""]]],
+  ['M34-proven-for-another-head', CR, [["if (!pre || pre.head !== head) return { proven, left };", "if (!pre) return { proven, left };"]]],
+  ['M35-a-fail-line-is-not-a-proof', CR, [["if (r && (r.read === 'ci' || r.read === 'ci-red') && r.job", "if (r && r.read === 'ci' && r.job"]]],
+  ['M36-brief-says-proven-with-nothing-proven', CR, [["...(p.proven.length ? ['Already proven by the LOOP", "...(true ? ['Already proven by the LOOP"]]],
+  ['M37-brief-lists-nothing-left', CR, [["...(p.left.length ? [`Run locally ONLY the criteria", "...(false as boolean ? [`Run locally ONLY the criteria"]]],
+  ['M38-review-order-does-not-wait-for-ci', PR, [["    if (open.length) {", "    if (false as boolean) {"]]],
+  ['M39-the-wait-has-no-bound', PR, [["if (waitedMs >= waitMs) {", "if (false as boolean) {"]]],
+  ['M40-no-pre-read-when-the-wait-is-0', PR, [["|| waitMs <= 0) return;", ") return;"]]],
+  ['M41-review-step-ignores-the-hold', LP, [["    if (t.head && ciPreHeld(ctx.st(), id, t.head)) return; // #794: no review order while the CI of the head is not read\n", ""]]],
+  ['M42-corrections-wake-ignores-the-hold', CO, [[" && !ciPreHeld({ loop: readLoopSide(deps.home, deps.run) }, id, head)) {", ") {"]]],
+  ['M43-loop-never-pre-reads', LP, [["  await stepCiPreRead(ctx, activeTickets(ctx.st()));", "  void stepCiPreRead;"]]],
+  ['M44-host-gives-the-brief-no-proofs', RH, [["{ kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop, ciProven }", "{ kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop }"]]],
+  ['M45-brief-input-drops-the-proofs', RV, [["ciProven: criteriaTestsOn(state) ? o.ciProven ?? [] : [],", "ciProven: [],"]]],
+  ['M46-flag-ignored', CLI, [["...(ciWaitMin !== undefined ? { ciWaitMs: Number(ciWaitMin) * 60_000 } : {}), ", ""]]],
+  ['M47-flag-not-a-number-accepted', CLI, [["if (ciWaitMin !== undefined && !/^\\d+$/.test(ciWaitMin))", "if (false as boolean)"]]],
+  ['M48-audit-counts-no-pre-read', AU, [["else if (e.reason === 'pre-read') { l.preReads++; l.preProven += Number(e.proven) || 0; l.preLeft += Number(e.left) || 0; }", "else if (e.reason === 'pre-read') { l.preReads++; }"]]],
+  ['M49-audit-counts-no-expired-wait', AU, [["else if (e.reason === 'wait-expired') l.waitExpired++;", ""]]],
   // equivalent: the closing sentence of the re-read (not pinned)
   ['E01-reread-closing-sentence', CL, [["'Record again on the SAME head.'", "'Record again on this same head.'"]], 'equivalent'],
 ];

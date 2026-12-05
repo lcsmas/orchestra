@@ -76,3 +76,46 @@ export function renderReadRefusal(i: { ticket: string; head: string; verdicts: C
     return `criterion ${x.k} (${c.test}): you recorded ${x.claim === 'ci' ? '"source":"ci"' : `"source":"ran","why":"${c.why ?? ''}"`} — the loop read the log itself: ${what}.`;
   });
 }
+
+// ── before the review order (#794, 2nd round) ── the point is to AVOID the local run, not to refuse it afterwards ────────────────────────────────────
+/** The tests the implementer listed in its PR body (`## Criteria tests`, one line `<n>. <path>::<name> — <criterion>`): criterion → `<path>::<name>`. Empty = no such section. */
+export function criteriaTestsOfBody(body: string | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  const i = (body ?? '').search(/^#{1,6}\s*Criteria tests\b/mi);
+  if (i < 0) return out;
+  for (const line of (body as string).slice(i).split('\n').slice(1)) {
+    if (/^#{1,6}\s/.test(line)) break;
+    const m = /^\s*(?:[-*]\s*)?(\d{1,4})[.)]\s+`?([^\s`]+::.+?)`?\s+(?:—|--|-)\s/.exec(line) ?? /^\s*(?:[-*]\s*)?(\d{1,4})[.)]\s+`?([^\s`]+::[^`]+?)`?\s*$/.exec(line);
+    if (m && parseTestRef(m[2].trim()) && !out[m[1]]) out[m[1]] = m[2].trim();
+  }
+  return out;
+}
+
+export interface LoopProof { k: string; test: string; read: 'ci' | 'ci-red'; job: string; jobId: string; line: string }
+interface PreSide { loop?: { ciPre?: Record<string, { head: string; criteria: Record<string, string> }>; ciReads?: Record<string, { head: string; reads: Record<string, { read: string; job?: string; jobId?: string; line?: string }> }> } }
+/** What the loop proved from the CI log of `head` before the reviewer was briefed (`proven`: the file has a result line — green or red) and what is left for the reviewer to run (`left`: criterion → what the CI said: `absent` / `job-skipped`, or `unread` once the wait is spent). */
+export function ciProvenOf(s: PreSide, ticket: string, head: string): { proven: LoopProof[]; left: Array<{ k: string; test: string; read: string }> } {
+  const pre = s.loop?.ciPre?.[ticket], reads = s.loop?.ciReads?.[ticket];
+  const proven: LoopProof[] = [], left: Array<{ k: string; test: string; read: string }> = [];
+  if (!pre || pre.head !== head) return { proven, left };
+  for (const [k, test] of Object.entries(pre.criteria).sort((a, b) => Number(a[0]) - Number(b[0]))) {
+    const file = parseTestRef(test)?.path ?? '', r = reads && reads.head === head ? reads.reads[file] : undefined;
+    if (r && (r.read === 'ci' || r.read === 'ci-red') && r.job && r.jobId && r.line) proven.push({ k, test, read: r.read, job: r.job, jobId: r.jobId, line: r.line });
+    else left.push({ k, test, read: r?.read ?? 'unread' });
+  }
+  return { proven, left };
+}
+
+/** The brief's lines for what the loop already proved: the exact record to write, and what is left to run (and why it may). Nothing when the loop proved nothing and read nothing. */
+export function renderProvenSection(p: ReturnType<typeof ciProvenOf>): string[] {
+  if (!p.proven.length && !p.left.length) return [];
+  const rec = (x: LoopProof): string => `{"test":"${x.test}","result":"${x.read === 'ci' ? 'green' : 'red'}","source":"ci","job":"${x.job}","line":"${x.line.replace(/"/g, '\\"')}"}`;
+  return [
+    ...(p.proven.length ? ['Already proven by the LOOP from the CI log of THIS head (it read the log itself — do NOT run these locally; record each exactly so):'] : []),
+    ...p.proven.map((x) => `- criterion ${x.k} (${x.test}): ${x.read === 'ci' ? 'PASSED' : 'FAILED (red = BLOCKING)'} in CI job « ${x.job} » (id ${x.jobId}) — « ${x.line} » → \`${rec(x)}\``),
+    ...(p.left.length ? [`Run locally ONLY the criteria the CI log does not prove: ${p.left.map((x) => `${x.k} (${x.read === 'absent' ? 'a job ran the suite and the file is not in it → why outside-ci' : x.read === 'job-skipped' ? 'a filter kept the suite off → why path-filter' : 'the CI of this head was not readable in time → why ci-pending'})`).join('; ')}.`] : ['Every test is proven by CI: no local run, no test stack.']),
+  ];
+}
+
+/** The brief lines for ticket `ticket` at `head`, from the loop's sidecar (what `fanout review` hands to `renderBriefOf`). */
+export const provenLinesOf = (side: PreSide['loop'], ticket: string, head: string): string[] => renderProvenSection(ciProvenOf({ loop: side }, ticket, head));
