@@ -55,6 +55,9 @@ export interface FleetPort {
 
 export interface ForgeCheck { name: string; status: 'pending' | 'green' | 'red'; /** Interface log v1.1: MUST change on a re-run (#607's one-re-run-per-ticket rule reads it) */ jobId?: string; /** MAJOR-2: job step count when the forge knows it; 0 = a green that ran nothing (refused), absent = unknown (refused too: nothing proves it ran) */ steps?: number; logExtract?: string; /** additive: ISO time the check reached its status (the loop's readiness order reads it) */ at?: string }
 
+/** #794 — one Actions job of a head as the LOOP reads its log for test files (never what a reviewer says of it). `files` = per asked test file the verdict line found in this job's log (FAIL wins over PASS); `results` = PASS/FAIL result lines in the whole log (0 = the job ran no test suite); `skippedSteps` = user steps a filter skipped. */
+export interface CiJobLog { name: string; jobId: string; status: 'pending' | 'green' | 'red' | 'skipped'; steps: number; skippedSteps: number; results: number; /** ISO time the job finished */ doneAt?: string; files: Record<string, { verdict: 'PASS' | 'FAIL'; line: string }> }
+
 export interface ForgePort {
   /** Idempotent per branch: a second call for the same branch answers the same number. */
   openPr(i: { branch: string; base: string; title: string }): Promise<{ n: number }>;
@@ -71,6 +74,10 @@ export interface ForgePort {
   actionsRuns?(n: number, head: string): Promise<number | null>;
   /** #775 — make the forge dispatch the workflows of `head` again WITHOUT a new sha (never an empty commit): close + reopen the PR (the workflow listens to `reopened`), or `workflow_dispatch`. Answers how it did it; throws when it could not. */
   redeliver?(n: number, head: string): Promise<{ via: 'reopen' | 'dispatch' }>;
+  /** #794 — the Actions of EXACTLY `head` (`runs` = how many; 0 = none) and, per job, what its log says of each test file in `files` (repo-relative paths). null = unknown (the head moved, the log cannot be read): the loop then trusts nothing new and keeps its pre-#794 judgement. Absent = a port that cannot read a log. */
+  /** #794 — the pull request's body (the implementer's `## Criteria tests` section names the test files before any review). null = unreadable; absent = a port that cannot. */
+  prBody?(n: number): Promise<string | null>;
+  ciTestLog?(n: number, head: string, files: string[]): Promise<{ runs: number; jobs: CiJobLog[] } | null>;
 }
 
 /** #775 — what the forge's host says of its own CI service (githubstatus), read by the HOST, never by an agent. `down` = a declared outage of Actions; `detail` = the incident / component status, short. */

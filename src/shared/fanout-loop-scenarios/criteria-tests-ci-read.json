@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "run": "criteria-tests-ci-read",
+  "repo": {
+    "tickets": [
+      {
+        "id": "T1",
+        "dependsOn": [],
+        "spec": "spec/T1.md",
+        "specText": "List the carriers.\n\n## Acceptance criteria\n- [ ] The list shows every carrier of the account.\n"
+      },
+      {
+        "id": "T2",
+        "dependsOn": [],
+        "spec": "spec/T2.md",
+        "specText": "Send the digest.\n\n## Acceptance criteria\n- [ ] The digest is sent once a day.\n"
+      },
+      {
+        "id": "T3",
+        "dependsOn": [],
+        "spec": "spec/T3.md",
+        "specText": "Show the balance.\n\n## Acceptance criteria\n- [ ] The balance is shown after a payment.\n"
+      },
+      {
+        "id": "T4",
+        "dependsOn": [],
+        "spec": "spec/T4.md",
+        "specText": "Export the parcels.\n\n## Acceptance criteria\n- [ ] The export holds every parcel.\n"
+      },
+      {
+        "id": "T5",
+        "dependsOn": [],
+        "spec": "spec/T5.md",
+        "specText": "Close the account.\n\n## Acceptance criteria\n- [ ] A closed account receives no mail.\n"
+      },
+      {
+        "id": "T6",
+        "dependsOn": [],
+        "spec": "spec/T6.md",
+        "specText": "Rename a carrier.\n\n## Acceptance criteria\n- [ ] A renamed carrier keeps its parcels.\n"
+      }
+    ]
+  },
+  "agents": {
+    "T1": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        }
+      ],
+      "reviewer": [
+        {
+          "do": "approve",
+          "tests": {
+            "1": "green"
+          }
+        },
+        {
+          "do": "approve",
+          "tests": {
+            "1": "ci"
+          }
+        }
+      ]
+    },
+    "T2": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        }
+      ],
+      "reviewer": [
+        {
+          "do": "approve",
+          "tests": {
+            "1": "green"
+          }
+        }
+      ]
+    },
+    "T3": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        }
+      ],
+      "reviewer": [
+        {
+          "do": "approve",
+          "tests": {
+            "1": "path-filter"
+          }
+        }
+      ]
+    },
+    "T4": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        }
+      ],
+      "reviewer": [
+        {
+          "do": "approve",
+          "tests": {
+            "1": "green"
+          }
+        },
+        {
+          "do": "approve",
+          "tests": {
+            "1": "ci"
+          }
+        }
+      ]
+    },
+    "T5": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        }
+      ],
+      "reviewer": [
+        {
+          "do": "approve",
+          "afterMs": 60000,
+          "tests": {
+            "1": "ci-pending"
+          }
+        }
+      ]
+    },
+    "T6": {
+      "implementer": [
+        {
+          "do": "code"
+        },
+        {
+          "do": "nominate"
+        }
+      ],
+      "reviewer": [
+        {
+          "do": "approve",
+          "tests": {
+            "1": "ci"
+          }
+        },
+        {
+          "do": "approve",
+          "tests": {
+            "1": "green"
+          }
+        }
+      ]
+    }
+  },
+  "faults": {
+    "ciLog": {
+      "T1": "pass",
+      "T2": "absent",
+      "T3": "skipped",
+      "T4": "pass",
+      "T5": "absent",
+      "T6": "absent"
+    },
+    "ciNeverDispatched": [
+      "T4"
+    ]
+  }
+}

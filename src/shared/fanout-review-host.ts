@@ -1,6 +1,8 @@
 // #588 (I3) — the HOST half of `orchestra fanout review` (op `review` of the `/fanoutAcceptance` route, the same host call path as the acceptance writer's spawn): decide spawn / wake / replace / nothing,
 // render the brief from the state, spawn the `review-` agent nested under the run's coordinator (or wake the live one with the delta), and record who it is. Pure of Electron: deps come in.
 import { FanoutStateError, assertRunId, readState, stateFile, updateState, type FanoutState } from './fanout-state.ts';
+import { provenLinesOf } from './fanout-loop-ci-read.ts';
+import { readLoopSide } from './fanout-loop-side.ts';
 import { assertReviewable, assertReviewerRole, claimReviewer, decideReview, nthReviewer, recordWake, renderBriefOf, reviewerName, settleReviewer, undoWake, ReviewRefusal, type ReviewAction } from './fanout-review.ts';
 
 export interface ReviewHostDeps {
@@ -49,6 +51,7 @@ export async function dispatchReview(input: Record<string, unknown>, deps: Revie
     const st = readState(file);
     if (!st) return { ok: false, error: `no fanout state for run ${run}` };
     const t0 = assertReviewable(st, ticket);
+    const ciProven = provenLinesOf(readLoopSide(deps.home, run), ticket, t0.head ?? head); // #794: what the loop already proved from the head's CI log
     if (!t0.head || !(t0.head.startsWith(head) || head.startsWith(t0.head))) return { ok: false, error: `${ticket}: the head moved (state has ${t0.head?.slice(0, 12)}, the call said ${head.slice(0, 12)}): run \`fanout review\` again` };
     assertReviewerRole(st, t0, t0.review?.reviewer?.id ?? null);
     const act: ReviewAction = decideReview(t0, t0.head, now, live);
@@ -66,7 +69,7 @@ export async function dispatchReview(input: Record<string, unknown>, deps: Revie
         const t = assertReviewable(cur, ticket);
         const a = decideReview(t, t.head!, now, live);
         if (a.action !== 'wake') throw new ReviewRefusal('review-race', `the reviewer of ${ticket} changed meanwhile (${a.action}): run \`fanout review\` again`);
-        const b = renderBriefOf(cur, ticket, { kind: 'wake', head: t.head!, base, reviewerSkillPath: skillPath, loop });
+        const b = renderBriefOf(cur, ticket, { kind: 'wake', head: t.head!, base, reviewerSkillPath: skillPath, loop, ciProven });
         text = b.text; hash = b.hash; prev = t.review;
         return recordWake(cur, ticket, { head: t.head!, base, text, now });
       });
@@ -88,7 +91,7 @@ export async function dispatchReview(input: Record<string, unknown>, deps: Revie
       const t = assertReviewable(cur, ticket);
       const a = decideReview(t, t.head!, now, live);
       if (a.action === 'noop' || a.action === 'wake') throw new ReviewRefusal('review-race', `the reviewer of ${ticket} changed meanwhile (${a.action}): run \`fanout review\` again`);
-      const b = renderBriefOf(cur, ticket, { kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop });
+      const b = renderBriefOf(cur, ticket, { kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop, ciProven });
       task = b.text; hash = b.hash;
       return claimReviewer(cur, ticket, { kind: a.kind as 'spawn' | 'replace', name, head: t.head!, base, text: b.text, now });
     });

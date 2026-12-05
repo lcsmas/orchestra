@@ -15,6 +15,8 @@ export interface BriefInput {
   coordinator: string;
   /** #724 — the run is led by the LOOP: the brief's wording has no coordinator, no ledger, no verified-fanout (briefInputOf: `state.loopPlan`, or the caller's word for a hand-planned loop run). Absent = the wording of a run led by a coordinator agent. */
   loop?: boolean;
+  /** #794 — the lines of what the loop proved from the head's CI log before this brief (`renderProvenSection`); empty/absent = nothing read */
+  ciProven?: string[];
   ticket: string;
   kind: BriefKind;
   /** The ticket's spec text (captured), else its spec reference, else null. */
@@ -120,7 +122,7 @@ export function renderReviewerBrief(i: BriefInput): string {
   out.push('## Ticket text', i.ticketText ? briefIndent(i.ticketText) : i.ticketRef ? `(no text captured; spec reference: ${i.ticketRef})` : '(no spec recorded for this ticket)', '');
   const criteria = i.criteria ?? [];
   if (criteria.length) out.push('## Acceptance criteria', ...criteria.map((c, k) => `${k + 1}. ${c}`), '', `Your verdict MUST answer each one: \`"criteria":{${criteria.map((_, k) => `"${k + 1}":"met|unmet"`).join(',')}}\` in your record. \`unmet\` = the head does not do it, for the input you traced: it becomes a BLOCKING finding. A criterion a recorded choice narrows is judged against the TICKET's sentence, not the choice.`, '');
-  if (i.switches.criteriaTests === 'on') out.push(...renderReviewerTestsSection(criteria, i.head), ...(criteria.length ? [''] : [])); // #749: the criteria's tests (nothing printed when the switch is off or the ticket has no numbered criterion)
+  if (i.switches.criteriaTests === 'on') out.push(...renderReviewerTestsSection(criteria, i.head, i.ciProven ?? []), ...(criteria.length ? [''] : [])); // #749: the criteria's tests (nothing printed when the switch is off or the ticket has no numbered criterion)
   const kept = i.ownerCriteria ?? [];
   if (kept.length) out.push('## Owner criteria this ticket must not break (behaviour the owner KEEPS)', ...kept.map((c) => `- ${c.key}. ${c.text}`), '', `Your approve MUST answer each one: \`"ownerCriteria":{${kept.map((c) => `"${c.key}":"met|unmet"`).join(',')}}\`, judged on THIS head — the integrated one, with the owner's code in it — for the input you traced. \`unmet\` = the head changes that behaviour: it becomes a BLOCKING finding.`, '');
   const narrowing = i.narrowing ?? [];

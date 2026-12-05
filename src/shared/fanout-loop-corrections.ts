@@ -1,6 +1,8 @@
 // #606 (spec #601 stories 12–15, decisions 6–7) — `stepCorrections` of the Boucle (`orchestra fanout run`): findings to the SAME author in ONE batch, the SAME reviewer on the new head,
 // a fresh author only when the author is dead, and the situation (open findings + candidate tree) seen twice parks the ticket. No counters, nothing in memory between passes: the state file is the memory.
 // Built on the FROZEN NAMES v1 of ledger #613 (LoopDeps / FleetPort / GitPort, #603's rounds + parkTicket): the narrow `CorrectionsDeps` below is a structural SUBSET of LoopDeps, so the real LoopCtx assigns to it.
+import { ciPreHeld } from './fanout-loop-ci-preread.ts';
+import { readLoopSide } from './fanout-loop-side.ts';
 import { countsThrough } from './fanout-record.ts';
 import { LoopKilled } from './fanout-loop-kill.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
@@ -180,7 +182,7 @@ export async function runCorrections(ctx: CorrectionsCtx): Promise<CorrectionsOu
     const last = changing[changing.length - 1];
     const reviewed = (h: string): boolean => (t2.reviews ?? []).some((r) => r.head.startsWith(h) || h.startsWith(r.head));
     const want = t2.review?.reviewer?.id ?? null;
-    if (last && want && done(store.read()!, last) && !reviewed(head)) {
+    if (last && want && done(store.read()!, last) && !reviewed(head) && !ciPreHeld({ loop: readLoopSide(deps.home, deps.run) }, id, head)) { // #794: the CI of the head is not read yet: the reviewer is not woken to run tests itself
       const live = deps.fleet.live(want);
       const briefsBefore = t2.review?.briefs?.length ?? 0;
       const got = await deps.fleet.spawnReviewer(id, head); // a NEW sha (even with the same tree) is read: a finding raised on a head is only closed on a later one

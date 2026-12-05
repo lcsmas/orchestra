@@ -16,6 +16,7 @@ import { holdClocks, noteLife, stepLadder, type TurnState } from './fanout-loop-
 import { stepContainers } from './fanout-loop-containers.ts';
 import { stepCiMissing } from './fanout-loop-ci-missing.ts';
 import { gateCiClaims } from './fanout-loop-ci-claims.ts';
+import { ciPreHeld, stepCiPreRead } from './fanout-loop-ci-preread.ts';
 import { stepEmptyHeads } from './fanout-loop-empty.ts';
 import { busWakePending, noteDeliveryWait, orderUnread, wrapFleet } from './fanout-loop-deliver.ts';
 import { idleEvent, idleNote, idleNow, lastAnswerOf, outcomeEvent, owedAgent, renderReorder, startedAfter, wakeOutcome, withPreface } from './fanout-loop-idle.ts';
@@ -82,6 +83,8 @@ export interface LoopOptions {
   containerSettleMs?: number;
   /** #775 — a head with ZERO Actions runs while its PR is MERGEABLE for this long is `ci-missing` and re-delivered without a new sha (default 10 min; 0 = off; `--ci-missing-min`) */
   ciMissingMs?: number;
+  /** #794 — a review order waits for the head's CI to finish (and for a head with no run to be re-delivered) this long before the reviewer runs the tests itself (default 20 min; 0 = no wait; `--ci-wait-min`) */
+  ciWaitMs?: number;
 }
 export const DEFAULT_OPTIONS: LoopOptions = { plan: null, tickets: null, target: 'main', repo: null, startCheck: false, minorPolicy: 'demonstrated', pollMs: 60_000, stallMs: 4 * 3_600_000, maxPasses: 100_000 };
 
@@ -532,9 +535,11 @@ export function renderReviewReminder(t: { reviews?: Array<{ head: string }> }, b
 /** The ticket's reviewer reads its current head: spawned once, woken on a new head, never twice on the same one. */
 export async function stepReview(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
+  await stepCiPreRead(ctx, activeTickets(ctx.st())); // #794: the head's CI log is read BEFORE a reviewer is briefed (the corrections step of this pass reads the hold it leaves)
   for (const id of activeTickets(ctx.st())) await ctx.guard(`${id} review`, async () => {
     const t = ctx.st().tickets[id];
     if (!t.head || (!t.pr && !emptyClaimPoints(ctx.st(), id).length)) return; // #744: an empty follow-up has no PR — its claim « nothing to change » still gets a reviewer
+    if (t.head && ciPreHeld(ctx.st(), id, t.head)) return; // #794: no review order while the CI of the head is not read
     if (reviewOn(t, t.head, t.tree)) return; // a verdict on this content is recorded
     const last = t.review?.briefs[t.review.briefs.length - 1];
     const rv = t.review?.reviewer?.id;

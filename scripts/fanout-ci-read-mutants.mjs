@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+// #794 — mutation sweep of the rules of « the loop reads the head's CI log itself » (R1 the log is scanned and read per test file, R2 a local run stands only where that read agrees and a refused claim is told once / parks, R3 a head with no run waits for the ci-missing re-delivery,
+// R4 the journal and the audit count the loop's proofs and the disagreements, R5 the live forge reads the exact head's jobs and logs): each mutant edits a COPY of src/shared + src/cli (never the repo) and must turn src/shared/fanout-ci-read.test.ts red.
+// Controls: the unmutated copy passes with 0 skipped; every anchor matches EXACTLY once; one provably equivalent edit must SURVIVE.
+// ONE rig at a time (each mutant is one node test process). Run: node scripts/fanout-ci-read-mutants.mjs [--only M01,M07] [--check-anchors]   (pnpm run test:fanout-ci-read-mutants; exit 0 = every mutant killed)
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
+const TESTS = ['src/shared/fanout-ci-read.test.ts'];
+const CR = 'src/shared/fanout-loop-ci-read.ts', CL = 'src/shared/fanout-loop-ci-claims.ts', CT = 'src/shared/fanout-criteria-tests.ts', AU = 'src/shared/fanout-audit.ts', LF = 'src/shared/fanout-loop-live-forge.ts', PR = 'src/shared/fanout-loop-ci-preread.ts', LP = 'src/shared/fanout-loop.ts', CO = 'src/shared/fanout-loop-corrections.ts', RH = 'src/shared/fanout-review-host.ts', RV = 'src/shared/fanout-review.ts', CLI = 'src/cli/fanout-run.ts';
+
+/** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
+export const MUTANTS = [
+  // R1 — the log is scanned and read per file
+  ['M01-scan-matches-a-suffix-not-a-segment', CR, [["f === p || f.endsWith(`/${p}`)", "f === p || f.endsWith(p)"]]],
+  ['M02-scan-lets-a-pass-hide-a-fail', CR, [["(m[1] === 'FAIL' && out[f].verdict === 'PASS')", "false"]]],
+  ['M03-read-prefers-a-pass-to-a-fail', CR, [["const fail = hit('FAIL'), pass = fail ? undefined : hit('PASS');", "const pass = hit('PASS'), fail = pass ? undefined : hit('FAIL');"]]],
+  ['M04-read-never-says-job-skipped', CR, [["if (log.jobs.some((x) => x.status === 'skipped' || x.skippedSteps > 0 || x.steps === 0)) return { read: 'job-skipped' };", ""]]],
+  ['M05-read-skipped-job-beats-a-suite-that-ran', CR, [["  if (log.jobs.some((x) => x.results > 0)) return { read: 'absent' }; // a job ran a suite and this file is not in it\n", ""]]],
+  ['M06-read-no-run-is-absent', CR, [["if (log.runs === 0) return { read: 'no-run' };", ""]]],
+  ['M07-read-pending-is-absent', CR, [["if (log.jobs.some((x) => x.status === 'pending')) return { read: 'pending' };", ""]]],
+  ['M08-ci-line-needs-neither-test-nor-file', CT, [["|| !(e.line.includes(name) || e.line.includes(file.split('/').pop()!))) return refuse(", "|| false) return refuse("]]],
+  // R2 — a local run stands only where the read agrees
+  ['M09-local-run-stands-though-the-log-holds-the-file', CR, [["return c.why === 'ci-pending' && item.doneAt && Date.parse(item.doneAt) > Date.parse(o.reviewAt) ? v('agree') : v('disagree');", "return v('agree');"]]],
+  ['M10-ci-pending-ignores-the-time', CR, [["Date.parse(item.doneAt) > Date.parse(o.reviewAt)", "true"]]],
+  ['M11-ci-claim-ignores-the-result', CR, [["return c.result === 'red' ? v('disagree') : v('agree', true);", "return v('agree', true);"]]],
+  ['M12-ci-claim-on-a-file-the-log-lacks-stands', CR, [["item.read === 'no-run' ? v('hold-no-run') : v('disagree');", "item.read === 'no-run' ? v('hold-no-run') : v('agree');"]]],
+  ['M13-loop-proof-dropped', CR, [["...(proof && item.job && item.jobId && item.line ? { proof: { job: item.job, jobId: item.jobId, line: item.line } } : {})", "...{}"]]],
+  ['M14-local-run-judged-before-the-ci-ended', CR, [["return c.why === 'ci-pending' ? v('agree') : v('hold-pending');", "return v('agree');"]]],
+  ['M15-gate-refuses-only-the-job-level-claims', CL, [["if (refusedTxt.length) {", "if (j.refused.length) {"]]],
+  ['M16-gate-forgets-the-local-runs', CL, [["if (!claims.length && !rclaims.length) return 'ok';", "if (!claims.length) return 'ok';"]]],
+  ['M17-gate-reads-without-a-port-that-can', CL, [["const rclaims = deps.forge.ciTestLog ? readClaimsOf(rv.tests) : [];", "const rclaims = readClaimsOf(rv.tests);"]]],
+  ['M18-the-loop-keeps-no-read', CL, [["if (want.length && Object.keys(sure).length > Object.keys(have).length) ctx.update(", "if (false as boolean) ctx.update("]]],
+  ['M19-a-pending-read-is-kept-for-good', CL, [["r.read !== 'pending' && r.read !== 'no-run'))", "true))"]]],
+  // R3 — a head with no run: the re-delivery first
+  ['M20-no-run-is-always-settled', CL, [["const noRunSettled = !deps.forge.actionsRuns || !!(rec && rec.head === rv.head && rec.unrecovered);", "const noRunSettled = true;"]]],
+  ['M21-no-run-does-not-hold', CL, [["if (noRun.length) {", "if (false as boolean) {"]]],
+  // R4 — the journal and the audit
+  ['M22-journal-omits-the-disagreements', CL, [["...(disagree.length ? { disagree: disagree.map((x) => `${x.k}=${x.claim}>${x.read}`) } : {})", "...{}"]]],
+  ['M23-journal-counts-no-loop-proof', CL, [["loopCi: proofs.length,", "loopCi: 0,"]]],
+  ['M24-journal-reads-while-ci-runs', CL, [["x.verdict.startsWith('hold') || x.read === 'pending')", "x.verdict.startsWith('hold'))"]]],
+  ['M25-audit-disagreements-not-counted', AU, [["l.disagreements++; inc(l.disagreementsBy, d.slice(d.indexOf('=') + 1));", "inc(l.disagreementsBy, d.slice(d.indexOf('=') + 1));"]]],
+  ['M26-audit-loop-proofs-not-added-up', AU, [["l.loopCi += Number(e.loopCi) || 0;", "l.loopCi = Number(e.loopCi) || 0;"]]],
+  ['M27-audit-line-omitted', AU, [["if (s.criteriaSources?.loopRead) {", "if (false as boolean) {"]]],
+  // R5 — the live forge
+  ['M28-live-reads-the-log-of-a-job-that-did-not-run', LF, [["if (done && status !== 'skipped' && j.databaseId !== undefined) scanned", "if (j.databaseId !== undefined) scanned"]]],
+  ['M29-live-swallows-an-unreadable-log', LF, [["'--log', ...repoArgs]), files);", "'--log', ...repoArgs]).catch(() => ''), files);"]]],
+  ['M30-live-reads-the-runs-of-another-head', LF, [["{ return null; }\n      const runs = await json<Array<{ databaseId: number }>>", "{}\n      const runs = await json<Array<{ databaseId: number }>>"]]],
+  // the wording the reviewer is given
+  ['M31-brief-does-not-say-the-loop-reads-the-log', CT, [["The LOOP reads the CI log of this head itself", "A CI log exists"]]],
+  ['M32-role-text-does-not-say-it', CT, [["the loop reads the head's CI log itself and refuses", "the head's CI log may refuse"]]],
+  // R6 — BEFORE the review order: the PR body names the files, the loop reads the CI, the brief says what is proven, the order waits (bounded)
+  ['M33-body-section-never-ends', CR, [["    if (/^#{1,6}\\s/.test(line)) break;\n", ""]]],
+  ['M34-proven-for-another-head', CR, [["if (!pre || pre.head !== head) return { proven, left };", "if (!pre) return { proven, left };"]]],
+  ['M35-a-fail-line-is-not-a-proof', CR, [["if (r && (r.read === 'ci' || r.read === 'ci-red') && r.job", "if (r && r.read === 'ci' && r.job"]]],
+  ['M36-brief-says-proven-with-nothing-proven', CR, [["...(p.proven.length ? ['Already proven by the LOOP", "...(true ? ['Already proven by the LOOP"]]],
+  ['M37-brief-lists-nothing-left', CR, [["...(p.left.length ? [`Run locally ONLY the criteria", "...(false as boolean ? [`Run locally ONLY the criteria"]]],
+  ['M38-review-order-does-not-wait-for-ci', PR, [["    if (open.length) {", "    if (false as boolean) {"]]],
+  ['M39-the-wait-has-no-bound', PR, [["if (waitedMs >= waitMs) {", "if (false as boolean) {"]]],
+  ['M40-no-pre-read-when-the-wait-is-0', PR, [["|| waitMs <= 0) return;", ") return;"]]],
+  ['M41-review-step-ignores-the-hold', LP, [["    if (t.head && ciPreHeld(ctx.st(), id, t.head)) return; // #794: no review order while the CI of the head is not read\n", ""]]],
+  ['M42-corrections-wake-ignores-the-hold', CO, [[" && !ciPreHeld({ loop: readLoopSide(deps.home, deps.run) }, id, head)) {", ") {"]]],
+  ['M43-loop-never-pre-reads', LP, [["  await stepCiPreRead(ctx, activeTickets(ctx.st()));", "  void stepCiPreRead;"]]],
+  ['M44-host-gives-the-brief-no-proofs', RH, [["{ kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop, ciProven }", "{ kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop }"]]],
+  ['M45-brief-input-drops-the-proofs', RV, [["ciProven: criteriaTestsOn(state) ? o.ciProven ?? [] : [],", "ciProven: [],"]]],
+  ['M46-flag-ignored', CLI, [["...(ciWaitMin !== undefined ? { ciWaitMs: Number(ciWaitMin) * 60_000 } : {}), ", ""]]],
+  ['M47-flag-not-a-number-accepted', CLI, [["if (ciWaitMin !== undefined && !/^\\d+$/.test(ciWaitMin))", "if (false as boolean)"]]],
+  ['M48-audit-counts-no-pre-read', AU, [["else if (e.reason === 'pre-read') { l.preReads++; l.preProven += Number(e.proven) || 0; l.preLeft += Number(e.left) || 0; }", "else if (e.reason === 'pre-read') { l.preReads++; }"]]],
+  ['M49-audit-counts-no-expired-wait', AU, [["else if (e.reason === 'wait-expired') l.waitExpired++;", ""]]],
+  // equivalent: the closing sentence of the re-read (not pinned)
+  ['E01-reread-closing-sentence', CL, [["'Record again on the SAME head.'", "'Record again on this same head.'"]], 'equivalent'],
+];
+
+function copyTree(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+    const s = path.join(from, e.name), d = path.join(to, e.name);
+    if (e.isDirectory()) copyTree(s, d); else fs.copyFileSync(s, d);
+  }
+}
+const count = (src, s) => src.split(s).length - 1;
+function anchorsOk() {
+  let bad = 0, total = 0;
+  for (const [id, file, edits] of MUTANTS) for (const [from] of edits) {
+    total++;
+    const n = count(fs.readFileSync(path.join(REPO, file), 'utf8'), from);
+    if (n !== 1) { bad++; console.log(`ANCHOR-BAD ${id}: ${file} matches ${n}× (need exactly 1): ${JSON.stringify(from.slice(0, 80))}`); }
+  }
+  console.log(`ANCHORS: ${total - bad}/${total} resolve exactly once`);
+  return bad === 0;
+}
+if (args.includes('--check-anchors')) process.exit(anchorsOk() ? 0 : 1);
+if (!anchorsOk()) process.exit(2);
+
+function runTests(dir) {
+  const r = spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', ...TESTS], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const nn = (k) => Number(new RegExp(`^# ${k} (\\d+)`, 'm').exec(r.stdout)?.[1] ?? NaN);
+  return { rc: r.status, pass: nn('pass'), fail: nn('fail'), skipped: nn('skipped'), tests: nn('tests'), tail: (r.stderr || '').slice(-300) };
+}
+const work = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'ci-read-mutants-'));
+const fresh = (id) => {
+  const dir = path.join(work, id);
+  copyTree(path.join(REPO, 'src', 'shared'), path.join(dir, 'src', 'shared'));
+  copyTree(path.join(REPO, 'src', 'cli'), path.join(dir, 'src', 'cli'));
+  fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(dir, 'node_modules'));
+  return dir;
+};
+let bad = 0;
+try {
+  const base = runTests(fresh('control'));
+  const baseOk = base.fail === 0 && base.skipped === 0 && base.pass > 0 && base.pass === base.tests;
+  console.log(`CONTROL unmutated: pass=${base.pass} fail=${base.fail} skipped=${base.skipped} -> ${baseOk ? 'CLEAN' : 'DIRTY'}`);
+  if (!baseOk) { console.log(base.tail); process.exit(2); }
+  for (const [id, file, edits, kind] of MUTANTS) {
+    if (only && !only.has(id.split('-')[0])) continue;
+    const dir = fresh(id);
+    const target = path.join(dir, file);
+    let src = fs.readFileSync(target, 'utf8');
+    for (const [from, to] of edits) {
+      if (count(src, from) !== 1) throw new Error(`PATTERN-GONE ${id}: ${file}: ${JSON.stringify(from.slice(0, 70))}`);
+      src = src.replace(from, () => to);
+    }
+    fs.writeFileSync(target, src);
+    const r = runTests(dir);
+    const killed = r.fail > 0 || r.rc !== 0;
+    if (kind === 'equivalent') { if (killed) bad++; console.log(`${killed ? 'UNEXPECTED-KILL' : 'SURVIVED (equivalent, expected)'} ${id.padEnd(46)} fail=${r.fail}/${r.tests}`); continue; }
+    if (!killed) bad++;
+    console.log(`${killed ? 'KILLED  ' : 'SURVIVED'} ${id.padEnd(46)} fail=${r.fail}/${r.tests}`);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+} finally { fs.rmSync(work, { recursive: true, force: true }); }
+const real = MUTANTS.filter((m) => m[3] !== 'equivalent').length;
+console.log(bad === 0 ? `MUTANTS: ${real}/${real} killed (+${MUTANTS.length - real} equivalent survived as predicted)` : `MUTANTS: ${bad} BAD of ${MUTANTS.length}`);
+process.exit(bad === 0 ? 0 : 1);

@@ -7,6 +7,8 @@ import { head12 } from './fanout-loop-events.ts';
 import { rereadOpen, reviewOn } from './fanout-record.ts';
 import { recordReread } from './fanout-review.ts';
 import { criteriaTestsOn, parkTicket, type ReviewEntry } from './fanout-state.ts';
+import { withLoop } from './fanout-loop-side.ts';
+import { judgeRead, readClaimsOf, readTestFile, renderReadRefusal, type CiReadItem, type ClaimVerdict } from './fanout-loop-ci-read.ts';
 import type { ForgeCheck } from './fanout-loop-ports.ts';
 import { REREAD_MAX } from './fanout-loop-reread.ts';
 
@@ -38,7 +40,8 @@ export function renderClaimRefusal(i: { ticket: string; head: string; claims: Ci
   ].join('\n');
 }
 
-/** The gate: 'ok' = the approval stands (no CI claim, or every claim borne out by the forge); 'hold' = it does not (pending CI, a refused claim waiting for the reviewer's new record, an unreadable forge). */
+/** The gate: 'ok' = the approval stands (no CI claim, or every claim borne out by the forge); 'hold' = it does not (pending CI, a refused claim waiting for the reviewer's new record, an unreadable forge).
+ *  #794: besides the named JOB, the loop reads the LOG of the head for each criterion test file and a local run (`ran`) stands only where that read agrees (fanout-loop-ci-read.ts). */
 export async function gateCiClaims(ctx: LoopCtx, id: string): Promise<'ok' | 'hold'> {
   const { deps } = ctx;
   const s = ctx.st();
@@ -47,31 +50,64 @@ export async function gateCiClaims(ctx: LoopCtx, id: string): Promise<'ok' | 'ho
   const rv = reviewOn(t, t.head, t.tree);
   if (!rv || rv.verdict !== 'approve') return 'ok';
   const claims = ciClaimsOf(rv);
-  if (!claims.length) return 'ok';
+  const rclaims = deps.forge.ciTestLog ? readClaimsOf(rv.tests) : []; // #794: a port that cannot read a log keeps the pre-#794 judgement
+  if (!claims.length && !rclaims.length) return 'ok';
   const ev = { ticket: id, head: head12(rv.head), review: rv.n, verdict: rv.verdict };
   const jobs = [...new Set(claims.map((c) => c.job))];
-  let checks: ForgeCheck[];
-  try { if (!t.pr) throw new Error('no pull request: no CI to read'); checks = await deps.forge.checks(t.pr, rv.head); } catch (e) {
+  let checks: ForgeCheck[] = [];
+  let reads: Record<string, CiReadItem> = {}, verdicts: ClaimVerdict[] = [];
+  try {
+    if (!t.pr) throw new Error('no pull request: no CI to read');
+    if (claims.length) checks = await deps.forge.checks(t.pr, rv.head);
+    if (rclaims.length) {
+      const kept = s.loop.ciReads?.[id];
+      const have = kept && kept.head === rv.head ? kept.reads : {};
+      const want = [...new Set(rclaims.map((c) => c.file))].filter((f) => !have[f]);
+      const log = want.length ? await deps.forge.ciTestLog!(t.pr, rv.head, want) : { runs: 1, jobs: [] };
+      if (log === null) throw new Error('the forge cannot read the CI log of this head'); // unknown is never « nothing »: the approval waits
+      const fresh: Record<string, CiReadItem> = Object.fromEntries(want.map((f) => [f, readTestFile(f, log)]));
+      reads = { ...have, ...fresh };
+      const sure = Object.fromEntries(Object.entries(reads).filter(([, r]) => r.read !== 'pending' && r.read !== 'no-run')) as NonNullable<typeof kept>['reads'];
+      if (want.length && Object.keys(sure).length > Object.keys(have).length) ctx.update((x) => withLoop(x, { ...x.loop, ciReads: { ...x.loop.ciReads, [id]: { head: rv.head, at: deps.now(), reads: sure } } }));
+    }
+  } catch (e) {
     ctx.note(`${id}: the CI claim of review ${rv.n} cannot be checked now (${(e as Error).message.slice(0, 120)}) — the approval waits`, { kind: 'criteria-ci', ...ev, reason: 'unverifiable', jobs });
     return 'hold';
   }
-  const j = judgeCiClaims(claims, checks);
-  if (j.refused.length) {
-    ctx.once(`${id}: the CI claim of review ${rv.n} is refused by the forge — ${j.refused.map((r) => `${r.job}: ${r.why}`).join('; ')}`, { kind: 'criteria-ci', ...ev, reason: 'refused', jobs: j.refused.map((r) => `${r.job}:${r.why}`) });
+  const j = claims.length ? judgeCiClaims(claims, checks) : { verified: [], pending: [], refused: [] } as ClaimJudgement;
+  if (rclaims.length) {
+    const rec = s.loop.ciMissing?.[id];
+    const noRunSettled = !deps.forge.actionsRuns || !!(rec && rec.head === rv.head && rec.unrecovered); // R3: a head with no run is re-delivered first; a local run only when that gave up (or is not in force)
+    verdicts = rclaims.map((c) => judgeRead(c, reads[c.file], { reviewAt: rv.at, noRunSettled }));
+  }
+  const disagree = verdicts.filter((x) => x.verdict === 'disagree');
+  const refusedTxt = [...j.refused.map((r) => `${r.job}: ${r.why}`), ...disagree.map((x) => `criterion ${x.k}: ${x.claim} > ${x.read}`)];
+  if (rclaims.length && !verdicts.some((x) => x.verdict.startsWith('hold') || x.read === 'pending')) { // R4: the loop's own read, counted (once per review)
+    const proofs = verdicts.filter((x) => x.proof);
+    ctx.once(`${id}: the loop read the CI log of ${rv.head.slice(0, 12)} for review ${rv.n} — ${verdicts.map((x) => `${x.k}=${x.read}`).join(' ')}${disagree.length ? `; the reviewer's claim refused for criterion ${disagree.map((x) => x.k).join(', ')}` : ''}`, { kind: 'criteria-ci', ...ev, reason: 'read', loopCi: proofs.length, reviewerRan: verdicts.filter((x) => x.verdict === 'agree' && x.claim !== 'ci' && !x.proof).length, reads: verdicts.map((x) => `${x.k}=${x.read}${x.proof ? `:${x.proof.jobId}` : ''}`), ...(disagree.length ? { disagree: disagree.map((x) => `${x.k}=${x.claim}>${x.read}`) } : {}) });
+  }
+  if (refusedTxt.length) {
+    ctx.once(`${id}: the CI claim of review ${rv.n} is refused by the forge — ${refusedTxt.join('; ')}`, { kind: 'criteria-ci', ...ev, reason: 'refused', jobs: [...j.refused.map((r) => `${r.job}:${r.why}`), ...disagree.map((x) => `criterion-${x.k}:${x.claim}>${x.read}`)] });
     const rvr = t.review?.reviewer?.id;
     if (rvr && !rereadOpen(t, rv.head) && (t.review?.briefs.filter((b) => b.kind === 'reread').length ?? 0) < REREAD_MAX) { // ONE re-read per refused review, bounded like the « fixed » re-reads
-      const text = renderClaimRefusal({ ticket: id, head: rv.head, claims, refused: j.refused });
+      const text = [j.refused.length ? renderClaimRefusal({ ticket: id, head: rv.head, claims, refused: j.refused }) : `RE-READ ${id} ${rv.head.slice(0, 12)}`, ...(disagree.length ? [`${id}: your verdict on ${rv.head.slice(0, 12)} does not match what the loop read in the CI log of this head (the loop never takes « outside-ci » / « path-filter » on trust):`, ...renderReadRefusal({ ticket: id, head: rv.head, verdicts, reads, claims: rclaims }), 'Record again on the SAME head.'] : [])].join('\n');
       ctx.update((x) => recordReread(x, id, { head: rv.head, text, now: deps.now() }));
       if (deps.fleet.live(rvr)) await deps.fleet.wake(rvr, text); // a dead reviewer is replaced by `stepRereads` (the open re-read brief is what lets its replacement record)
       ctx.did(`${id}: reviewer ${rvr} told to record review ${rv.n}'s head again — its CI claim is not borne out`, { kind: 'criteria-ci', ...ev, actor: rvr, reason: 'reread-asked' });
     } else if (!rereadOpen(t, rv.head) && (t.review?.briefs.filter((b) => b.kind === 'reread').length ?? 0) >= REREAD_MAX) { // the reviewer was told as often as a « fixed » is read: a claim the forge never bears out is a disagreement, not a stall
-      const reason = `the CI claim of review ${rv.n} (${j.refused.map((r) => `${r.job}: ${r.why}`).join('; ')}) is refused by the forge and the reviewer was already told to record again ${REREAD_MAX} times`;
+      const reason = `the CI claim of review ${rv.n} (${refusedTxt.join('; ')}) is refused by the forge and the reviewer was already told to record again ${REREAD_MAX} times`;
       ctx.update((x) => (x.tickets[id].status === 'parked' ? x : parkTicket(x, id, { cause: 'situation', reason }, deps.now())));
       ctx.did(`parked ${id}: ${reason}`, { kind: 'park', ticket: id, reason: 'ci-claim-refused', cause: 'situation', actor: 'a person', head: head12(rv.head), review: rv.n });
     }
     return 'hold';
   }
-  if (j.pending.length) { ctx.waitOn(`ciclaim:${id}:${rv.head}`, deps.options.stallMs); return 'hold'; } // the job is still running: delivery waits for CI anyway
-  ctx.once(`${id}: the CI claim of review ${rv.n} is borne out by the forge — ${j.verified.join(', ')} green on ${rv.head.slice(0, 12)}`, { kind: 'criteria-ci', ...ev, reason: 'verified', jobs: j.verified });
+  const noRun = verdicts.filter((x) => x.verdict === 'hold-no-run');
+  if (noRun.length) { // R3: no Actions run for this head — the ci-missing rule re-delivers it BEFORE any local run
+    ctx.once(`${id}: head ${rv.head.slice(0, 12)} has no CI run — the approval waits for the ci-missing re-delivery, not for a local run`, { kind: 'criteria-ci', ...ev, reason: 'no-run', reads: noRun.map((x) => `${x.k}=${x.read}`) });
+    ctx.waitOn(`cirun:${id}:${rv.head}`, deps.options.stallMs);
+    return 'hold';
+  }
+  if (j.pending.length || verdicts.some((x) => x.verdict === 'hold-pending')) { ctx.waitOn(`ciclaim:${id}:${rv.head}`, deps.options.stallMs); return 'hold'; } // the job is still running: delivery waits for CI anyway
+  if (claims.length) ctx.once(`${id}: the CI claim of review ${rv.n} is borne out by the forge — ${j.verified.join(', ')} green on ${rv.head.slice(0, 12)}`, { kind: 'criteria-ci', ...ev, reason: 'verified', jobs: j.verified });
   return 'ok';
 }
