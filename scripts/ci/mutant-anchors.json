@@ -264,6 +264,9 @@
    "lists": [
     "MUTANTS"
    ]
+  },
+  "scripts/fanout-ci-read-mutants.mjs": {
+   "check": "own"
   }
  },
  "exempt": {

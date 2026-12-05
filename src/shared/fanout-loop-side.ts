@@ -48,6 +48,8 @@ export interface LoopSide {
   freed?: Record<string, { wait: string; since: string; held: number; asks: number; askedAt?: string; lastAskAt?: string; stillAt?: string; freedAt?: string }>;
   /** #775 — ticket → the head with ZERO Actions runs: since when the loop has seen it so (the clock restarts at an external pause's lift), the re-deliveries tried (`lastAt` = the last, BEFORE the call), whether `detected` / `unrecovered` was journaled. Absent = every head has runs. */
   ciMissing?: Record<string, { head: string; since: string; attempts: number; lastAt?: string; detected?: true; unrecovered?: true }>;
+  /** #794 — ticket → what the LOOP read in the CI log of the head for each criterion test file (conclusive reads only: a pending / no-run read is made again): `head`, when, and per file the read (`ci` = a job's log holds `PASS <file>` (job + id + line), `ci-red` = `FAIL`, `absent` = jobs ran the suite and the file is not in them, `job-skipped` = a filter kept the suite off). Absent = never read. */
+  ciReads?: Record<string, { head: string; at: string; reads: Record<string, { read: 'ci' | 'ci-red' | 'absent' | 'job-skipped'; job?: string; jobId?: string; line?: string; doneAt?: string }> }>;
   /** #775 — the forge's own outage (githubstatus) the loop has journaled as an EXTERNAL pause, since when. Absent = none open. */
   external?: { since: string; what: string };
   /** #788 — the run is over: when the loop released its members (ISO), the exit code, and each member with its transcript directory. `fanout audit` counts what a member did AFTER `at` (must be 0). Cleared when the loop runs again. */

@@ -19,14 +19,14 @@ const AU = 'src/shared/fanout-audit.ts', LP = 'src/shared/fanout-loop.ts', HO = 
 export const MUTANTS = [
   // R1 — a criterion test is proven by `ran` or by `ci` (the head's own CI, cited and checked by the loop); `not-runnable` stays a finding
   ['M01-ci-proof-without-a-job', CT, [["if (typeof e.job !== 'string' || !e.job.trim() || e.job.length > 120 ||", "if (false as boolean ||"]]],
-  ['M02-ci-line-need-not-name-the-test', CT, [["|| !e.line.includes(name)) return refuse(", "|| false as boolean) return refuse("]]],
+  ['M02-ci-line-need-not-name-the-test', CT, [["|| !(e.line.includes(name) || e.line.includes(file.split('/').pop()!))) return refuse(", "|| false as boolean) return refuse("]]],
   ['M03-not-runnable-makes-no-finding', CT, [["else if (t.source === 'not-runnable') out[notRunnableFindingId(k)]", "else if (false as boolean) out[notRunnableFindingId(k)]"]]],
   ['M04-not-runnable-finding-is-only-major', CT, [["out[notRunnableFindingId(k)] = { severity: 'BLOCKING'", "out[notRunnableFindingId(k)] = { severity: 'MAJOR'"]]],
   ['M05-loop-never-checks-the-claim', LP, [["if ((await gateCiClaims(ctx, id)) === 'hold') continue;", ""]]],
   ['M06-job-not-looked-up-by-name', CC, [["const c = checks.find((x) => x.name === job);", "const c = checks[0];"]]],
   ['M07-a-red-job-bears-the-claim-out', CC, [["else if (c.status === 'red') out.refused.push({ job, why: 'job-red' });", ""]]],
   ['M08-a-green-that-ran-nothing-bears-it-out', CC, [["else if (!(c.steps && c.steps > 0)) out.refused.push({ job, why: 'job-ran-nothing' });", "else if (false as boolean) out.refused.push({ job, why: 'job-ran-nothing' });"]]],
-  ['M09-a-refused-claim-does-not-hold-the-approval', CC, [["    return 'hold';\n  }\n  if (j.pending.length)", "    return 'ok';\n  }\n  if (j.pending.length)"]]],
+  ['M09-a-refused-claim-does-not-hold-the-approval', CC, [["    return 'hold';\n  }\n  const noRun = ", "    return 'ok';\n  }\n  const noRun = "]]],
   ['M10-reviewer-given-no-room-to-record-again', CC, [["ctx.update((x) => recordReread(x, id, { head: rv.head, text, now: deps.now() }));", ""]]],
   ['M11-verified-claim-journaled-as-refused', CC, [["{ kind: 'criteria-ci', ...ev, reason: 'verified', jobs: j.verified }", "{ kind: 'criteria-ci', ...ev, reason: 'refused', jobs: j.verified }"]]],
   ['M12-audit-ci-proofs-not-counted', AU, [["x.ci += Number(e.ci) || 0; ", ""]]],

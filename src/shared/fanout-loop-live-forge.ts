@@ -1,7 +1,8 @@
 // #614 (spec #601, ledger #613) — the LIVE ForgePort of the Boucle: the pull-request host through `gh` (argv, never a shell), behind an injected runner.
 // A MERGE never goes around the shipped `deliver`: production wires `deliver` here, so every refusal of that verb (review verdict, CI, upstream order, acceptance, follow-up) is the loop's refusal. The bare `gh pr merge` below is
 // only the fallback of a rig that has no run state; the CLI (src/cli/fanout-run-live.ts) never uses it.
-import type { ForgeCheck, ForgePort } from './fanout-loop-ports.ts';
+import type { CiJobLog, ForgeCheck, ForgePort } from './fanout-loop-ports.ts';
+import { scanTestLog } from './fanout-loop-ci-read.ts';
 import type { ExecResult } from './fanout-loop-live-git.ts';
 import { FanoutStateError } from './fanout-state.ts';
 import { classifyMergeFailure, isMergeConflict, isUserStep, normaliseRollupItem, parseActionsJobUrl, type RollupItem } from './fanout-deliver.ts';
@@ -60,7 +61,7 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
 
   /** Review 614 BLOCKING-1: a green Actions job carries the count of USER steps that succeeded (`gh run view --json jobs`): the loop's `decideDelivery` refuses a green that proves nothing ran. An external status has no steps to count (undefined: refused too).
    *  The jobs of a run are read ONCE (the promise is shared by the N jobs asked at once); a job the cached list does not hold (a re-run made new jobs of the same run) re-reads it. */
-  type JobRow = { databaseId?: number; steps?: Array<{ name?: string; conclusion?: string }> };
+  type JobRow = { databaseId?: number; name?: string; status?: string; conclusion?: string; completedAt?: string; steps?: Array<{ name?: string; conclusion?: string }> };
   const runJobs = new Map<string, Promise<JobRow[]>>();
   const jobsOf = (run: string, fresh = false): Promise<JobRow[]> => {
     const have = runJobs.get(run);
@@ -179,6 +180,24 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
       const v = await view(n);
       if (!(v.headRefOid.startsWith(head) || head.startsWith(v.headRefOid))) return null;
       return (await json<unknown[]>(['run', 'list', '--commit', v.headRefOid, '--json', 'databaseId', '--limit', '5', ...repoArgs])).length;
+    },
+
+    /** #794 — the Actions of EXACTLY this head and, per job, what its log says of each asked test file (`gh run list --commit`, `gh run view --json jobs`, `gh run view --job --log`). A head the PR has moved off is unknown. A job still running is `pending` (its log is not read); a log that cannot be read is an error (the loop waits, never reads « absent »). */
+    async ciTestLog(n, head, files) {
+      const v = await view(n);
+      if (!(v.headRefOid.startsWith(head) || head.startsWith(v.headRefOid))) { return null; }
+      const runs = await json<Array<{ databaseId: number }>>(['run', 'list', '--commit', v.headRefOid, '--json', 'databaseId', '--limit', '20', ...repoArgs]);
+      const out: CiJobLog[] = [];
+      for (const run of runs) for (const j of await jobsOf(String(run.databaseId), true)) {
+        const user = (j.steps ?? []).filter((st) => isUserStep(st.name));
+        const steps = user.filter((st) => (st.conclusion ?? '').toLowerCase() === 'success').length, skippedSteps = user.filter((st) => (st.conclusion ?? '').toLowerCase() === 'skipped').length;
+        const done = (j.status ?? 'completed').toLowerCase() === 'completed', concl = (j.conclusion ?? '').toLowerCase();
+        const status: CiJobLog['status'] = !done ? 'pending' : concl === 'skipped' ? 'skipped' : concl === 'success' || concl === 'neutral' ? 'green' : 'red';
+        let scanned: ReturnType<typeof scanTestLog> = { results: 0, files: {} };
+        if (done && status !== 'skipped' && j.databaseId !== undefined) scanned = scanTestLog(await gh(['run', 'view', String(run.databaseId), '--job', String(j.databaseId), '--log', ...repoArgs]), files);
+        out.push({ name: j.name ?? 'unnamed-job', jobId: String(j.databaseId ?? ''), status, steps, skippedSteps, results: scanned.results, ...(j.completedAt && !j.completedAt.startsWith('0001') ? { doneAt: j.completedAt } : {}), files: scanned.files });
+      }
+      return { runs: runs.length, jobs: out };
     },
 
     /** #775 — dispatch the head's workflows again with NO new sha: close + reopen the PR (the workflow's `pull_request` listens to `reopened`). A reopen that fails is tried once more at once — a PR left closed is the next pass's `reopenClosed`, never the end of the ticket. */
