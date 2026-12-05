@@ -13368,6 +13368,7 @@
    "group": 1,
    "paths": [
     "scripts/fanout-run-end-mutants.mjs",
+    "scripts/mutant-rig-copy.mjs",
     "src/cli/fanout-audit.ts",
     "src/cli/fanout-loop-help.ts",
     "src/cli/fanout-state.ts",
@@ -13795,6 +13796,7 @@
    "wallSec": 240,
    "paths": [
     "scripts/fanout-reprise-mutants.mjs",
+    "scripts/mutant-rig-copy.mjs",
     "src/main/bus-binding.ts",
     "src/main/bus-pause-records.ts",
     "src/main/bus-pause.ts",
@@ -14646,6 +14648,7 @@
    "timeoutMin": 20,
    "wallSec": 25,
    "paths": [
+    "scripts/mutant-rig-copy.mjs",
     "scripts/turn-error-retry-mutants.mjs",
     "src/main/agent-sdk.ts",
     "src/main/bus-binding.ts",
