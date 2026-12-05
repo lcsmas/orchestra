@@ -9,7 +9,7 @@ import type { LoopState } from './fanout-loop-side.ts';
 import { readLoopState, withLoop } from './fanout-loop-side.ts';
 import { head12 } from './fanout-loop-events.ts';
 import { idleNow, withPreface } from './fanout-loop-idle.ts';
-import { busWakePending } from './fanout-loop-deliver.ts';
+import { busWakePending, receiptOf } from './fanout-loop-deliver.ts';
 import { batchTextOf } from './fanout-loop-corrections.ts';
 import { countsThrough, reviewOn } from './fanout-record.ts';
 import { parkTicket, type TicketStatus } from './fanout-state.ts';
@@ -143,10 +143,10 @@ export async function stepLadder(ctx: LoopCtx, h: LadderHarness): Promise<void> 
     if (!w || w.fp !== fp) { ctx.update((x) => withLoop(x, { ...x.loop, ladder: { ...x.loop.ladder, [id]: { fp, state: cls.state, since: now, rung: 0 } } })); return; }
     const ws = actorOf(s, id, rule.actor);
     const live = ws ? deps.fleet.live(ws) : true;
-    const alive = id in s.loop.held || (!!ws && live && (idleNow(ctx, ws) === null || busWakePending(ctx, ws))); // an Admission hold, a running / queued turn or a test process: the actor is at work
+    const alive = id in s.loop.held || (!!ws && live && (idleNow(ctx, ws) === null || (busWakePending(ctx, ws) && receiptOf(ctx, ws) !== 'unread'))); // #782: an order the member has not acked is no life (its ack is, `receiptOf` → `noteLife`); an Admission hold, a running / queued turn or a test process: the actor is at work
     if (alive) { if (w.lifeAt !== now) ctx.update((x) => withLoop(x, { ...x.loop, ladder: { ...x.loop.ladder, [id]: { ...x.loop.ladder![id], lifeAt: now } } })); return; }
     if (ws && !live) return; // a dead actor is the loop's own replacement path (counted, bounded by `maxReplacements`)
-    const quietFrom = Math.max(...[w.since, w.lifeAt, w.rungAt, s.loop.life?.[id]?.at].filter((x): x is string => !!x).map((x) => Date.parse(x)));
+    const quietFrom = Math.max(...[w.since, w.lifeAt, w.rungAt, ctx.st().loop.life?.[id]?.at].filter((x): x is string => !!x).map((x) => Date.parse(x)));
     const quiet = Date.parse(now) - quietFrom;
     const deadline = deadlineMsOf(cls.state, deps.options);
     const replaced = s.loop.replaced[`ladder:${id}`] ?? 0;

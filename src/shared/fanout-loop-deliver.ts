@@ -8,6 +8,7 @@ import type { LoopCtx } from './fanout-loop.ts';
 import { appendEvent, eventsFile } from './fanout-loop-events.ts';
 import { REWAKE_BOUND_MS } from './bus-wake.ts';
 import type { LoopState } from './fanout-loop-side.ts';
+import { noteLife } from './fanout-loop-ladder.ts';
 
 /** The host wakes a member again at most once per REWAKE_BOUND_MS (+ a sweep): an order sent by the bus is owed no turn before then. */
 export const BUS_WAKE_GRACE_MS = REWAKE_BOUND_MS + 30_000;
@@ -69,6 +70,7 @@ export function receiptOf(ctx: LoopCtx, ws: string, sinceIso?: string): 'unread'
       m.receipts.add(key);
       const who = memberOf(ctx.st(), ws);
       ctx.event({ kind: 'receipt', ...(who ? { ticket: who.ticket, role: who.role } : {}), actor: ws, reason: 'acked', seq: d.seq, afterMin: Math.round(Math.max(0, Date.parse(ctx.deps.now()) - d.ms) / 60_000) });
+      if (who) noteLife(ctx, who.ticket, `ack:${ws}:${d.seq}`); // #782: the member's ack of an order is a sign of life — the ticket's #771 deadline runs from it
     }
     return 'read';
   }

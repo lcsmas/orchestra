@@ -132,8 +132,10 @@ test('fanout audit counts the receipts and the waits for an ack, and the escalat
   const sum = async (sc: Scenario) => { const { read } = await go(sc); return summarize({ run: sc.run!, file: '-', events: read.events, bad: read.bad, tickets: [{ id: 'T1', title: null, status: 'merged' }, { id: 'T2', title: null, status: 'merged' }] }); };
   const a = await sum(load('order-unacked'));
   assert.deepEqual(a.receipts, { total: 1, unackedWaits: 1, escalated: 0 });
-  const b = await sum(load('order-unacked', (raw) => { raw.run = 'order-unacked-long-audit'; (raw.orders as Record<string, unknown>).lotHides = { T2: 6 }; }));
-  assert.deepEqual(b.receipts, { total: 1, unackedWaits: 1, escalated: 1 });
+  const long = (raw: Record<string, unknown>) => { raw.run = 'order-unacked-long-audit'; (raw.orders as Record<string, unknown>).lotHides = { T2: 6 }; };
+  const b = await sum(load('order-unacked', long));
+  assert.deepEqual(b.receipts, { total: 1, unackedWaits: 2, escalated: 1 }, '#782: past its deadline an unacked order is asked (a ladder ask, itself a bus send waiting for an ack)');
+  assert.equal(b.ladder.total, 1);
 });
 
 // ── the SYNC / FIX order step reads the receipt too ──────────────────────────────────────────────────────────────
