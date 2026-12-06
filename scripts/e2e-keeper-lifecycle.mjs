@@ -80,6 +80,8 @@ const home = path.join(base, 'home');
 fs.mkdirSync(path.join(home, 'bin'), { recursive: true });
 process.env.ORCHESTRA_HOME = home;
 process.env.HOME = home;
+// A delete reaches Docker (#696: `docker context inspect` up to 3 s, then the host daemon): pin a socket that never exists so no arm's latency or kill count depends on the host's Docker (#780)
+process.env.ORCHESTRA_DOCKER_SOCKET = path.join(base, 'no-docker.sock');
 
 // The daemon bundle: rebuild when missing/stale, then install where installKeeper() puts it.
 const KEEPER_JS = path.join(REPO, 'dist-electron', 'keeper.js');

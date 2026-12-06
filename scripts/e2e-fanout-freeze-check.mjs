@@ -147,8 +147,10 @@ function scenarios(cliPath) {
     // 5 — a timeout, and the hung process is gone afterwards (the whole process group was killed)
     const pidFile = path.join(W.dir, 'hang.pid');
     const h = W.freeze('hang', [], { ORCHESTRA_FREEZE_CHECK_TIMEOUT_MS: '2000', PIDFILE: pidFile });
-    let alive = true;
-    try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 0); } catch { alive = false; }
+    // gone = ESRCH or an unreaped zombie; the group SIGTERM lands just before `timeout` exits, so wait for the victim to be gone (#780)
+    const isAlive = () => { try { const p = Number(fs.readFileSync(pidFile, 'utf8')); process.kill(p, 0); return fs.readFileSync(`/proc/${p}/stat`, 'utf8').replace(/^.*\) /, '')[0] !== 'Z'; } catch { return false; } };
+    let alive = isAlive();
+    for (const t0 = Date.now(); alive && Date.now() - t0 < 10_000; alive = isAlive()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     if (alive) { try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* gone */ } } // a mutant that leaves it running must not leave it behind
     arm('A5 must-FAIL a timeout: exit 2 "timeout", nothing recorded', h.code === 2 && /timeout/.test(h.stderr) && !W.ticket('hang').acceptance, J(h));
     arm('A5b must-PASS the hung test process (a grandchild of the runner) is gone after the freeze', fs.existsSync(pidFile) && !alive, `pidfile=${fs.existsSync(pidFile)} alive=${alive}`);

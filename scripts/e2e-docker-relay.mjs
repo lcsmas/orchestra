@@ -440,28 +440,30 @@ const runArm = {
     const m = await member();
     let r = await m.c.sh(`docker run ${LBL} -d --name ${PFX}-k1 ${IMG} sleep 300`);
     check('baseline create labelled', r.code === 0 && stamped(`${PFX}-k1`), r.err);
-    const ino0 = fs.statSync(m.relaySock).ino;
+    // proof of a NEW listener = the keeper's own `restarted` line, never the socket inode (ext4 hands a freed inode straight back to the next bind: #780)
+    const restarts = () => (fs.readFileSync(m.logFile, 'utf8').match(/docker relay: restarted/g) ?? []).length;
+    const restarts0 = restarts();
     process.kill(m.keeperPid(), 'SIGUSR2'); // the relay "crashes"
     let ok = false;
     for (let i = 0; i < 50 && !ok; i++) {
       await sleep(100);
       r = await m.c.sh(`docker ps -q >/dev/null`);
-      ok = r.code === 0;
+      ok = r.code === 0 && restarts() > restarts0;
     }
     check('docker works again within 5 s of the kill', ok, r.err);
-    check('the relay is a NEW listener (socket inode changed)', fs.existsSync(m.relaySock) && fs.statSync(m.relaySock).ino !== ino0);
+    check('the relay is a NEW listener (the keeper logged a restart)', fs.existsSync(m.relaySock) && restarts() > restarts0);
     r = await m.c.sh(`docker run ${LBL} -d --name ${PFX}-k2 ${IMG} sleep 300`);
     check('a create AFTER the kill is labelled', r.code === 0 && stamped(`${PFX}-k2`), r.err);
     // the socket file removed under a live relay
-    const ino1 = fs.statSync(m.relaySock).ino;
+    const restarts1 = restarts();
     fs.unlinkSync(m.relaySock);
     ok = false;
     for (let i = 0; i < 50 && !ok; i++) {
       await sleep(100);
       r = await m.c.sh(`docker ps -q >/dev/null`);
-      ok = r.code === 0;
+      ok = r.code === 0 && restarts() > restarts1;
     }
-    check('a deleted relay socket is restored and docker works', ok && fs.existsSync(m.relaySock) && fs.statSync(m.relaySock).ino !== ino1, r.err);
+    check('a deleted relay socket is restored and docker works', ok && fs.existsSync(m.relaySock) && restarts() > restarts1, r.err);
     r = await m.c.sh(`docker run ${LBL} -d --name ${PFX}-k3 ${IMG} sleep 300`);
     check('a create after the socket restore is labelled', r.code === 0 && stamped(`${PFX}-k3`), r.err);
     check('the keeper logged the restarts', /docker relay: restarted/.test(fs.readFileSync(m.logFile, 'utf8')));

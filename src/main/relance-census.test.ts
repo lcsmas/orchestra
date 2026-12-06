@@ -25,13 +25,14 @@ function orphan(argv: string[]): number {
   return pid;
 }
 const settle = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-/** The orphan's argv is what the census reads: wait for the exec (the shell's `$!` is the pid BEFORE `setsid` exec'd node — under load the first read can still say `sh`). */
-async function execed(pid: number, needle: string): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    try { if (fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(needle)) return; } catch { /* not yet */ }
+/** The census reads the orphan's argv: wait for the exec to have HAPPENED — argv[0] is the program asked for. A `needle in cmdline` check is met at once by `setsid`'s own argv
+ *  (`setsid sleep 700`), while the pid is still `setsid` (#780: the census then lists cmd `setsid`, not the keeper / `sleep NNN`). */
+async function execed(pid: number, argv: string[]): Promise<void> {
+  for (let i = 0; i < 400; i++) {
+    try { if (path.basename(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0]) === path.basename(argv[0])) return; } catch { /* not yet */ }
     await settle(25);
   }
-  assert.fail(`pid ${pid} never showed ${needle} in its cmdline`);
+  assert.fail(`pid ${pid} never exec'd ${argv[0]}`);
 }
 
 const isAlive = (pid: number): boolean => {
@@ -65,8 +66,8 @@ test('positive control: the REAL detached orphans of the member\'s scope are its
   const a = orphan(['sleep', '700']);
   const b = orphan(['sleep', '701']);
   const bystander = orphan(['sleep', '702']);
-  await execed(a, 'sleep');
-  await execed(b, 'sleep');
+  await execed(a, ['sleep']);
+  await execed(b, ['sleep']);
   tr.scope('m1', 'aaaaaa', [a, b]);
   const c = censusReliquatsOf('m1', tr.env);
   assert.notEqual(c, 'unknown');
@@ -160,13 +161,15 @@ test('a listed process the verdict REFUSES (here: the host process itself, a pro
 
 test('the member\'s OWN keeper listed as a Reliquat (its pid file is not published yet: its CLI and MCP servers read `reliquat` too) makes the census UNKNOWN; another workspace\'s keeper does not', async (t) => {
   const tr = tree(t);
-  const own = orphan(['node', '-e', 'setTimeout(() => {}, 600000)', '/x/keeper.js', 'm1', '/x/sock']);
-  await execed(own, 'keeper.js');
+  const ownArgv = ['node', '-e', 'setTimeout(() => {}, 600000)', '/x/keeper.js', 'm1', '/x/sock'];
+  const own = orphan(ownArgv);
+  await execed(own, ownArgv);
   tr.scope('m1', 'aaaaaa', [own]);
   assert.equal(censusReliquatsOf('m1', tr.env), 'unknown');
   const tr2 = tree(t);
-  const other = orphan(['node', '-e', 'setTimeout(() => {}, 600000)', '/x/keeper.js', 'someone-else', '/x/sock']);
-  await execed(other, 'keeper.js');
+  const otherArgv = ['node', '-e', 'setTimeout(() => {}, 600000)', '/x/keeper.js', 'someone-else', '/x/sock'];
+  const other = orphan(otherArgv);
+  await execed(other, otherArgv);
   tr2.scope('m1', 'aaaaaa', [other]);
   assert.notEqual(censusReliquatsOf('m1', tr2.env), 'unknown', 'a nested rig app\'s keeper (a supervisor) is spared, not an unknown');
 });
