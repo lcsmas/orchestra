@@ -339,9 +339,11 @@ test('relay killed mid-session (SIGUSR2): the keeper restarts it and the next cr
   const c = await start(ctx, { PATH: process.env.PATH, ORCHESTRA_DOCKER_SOCKET: ctx.daemon.sockPath }, true);
   c.send(line({ create: 1 }));
   await c.waitLine((l) => l.created === 201 && l.n === 1);
-  const before = fs.statSync(ctx.relaySock).ino;
+  const keeperLog = (): string => fs.readFileSync(ctx.logFile, 'utf8');
   process.kill(pidOf(ctx), 'SIGUSR2');
-  for (let i = 0; i < 100 && fs.existsSync(ctx.relaySock) && fs.statSync(ctx.relaySock).ino === before; i++) await sleep(10);
+  // Wait on the keeper's own event, never on the socket's inode: ext4 hands a freed inode straight back to the next bind (#780: `8780919 === 8780919` on CI)
+  for (let i = 0; i < 500 && !/docker relay: restarted/.test(keeperLog()); i++) await sleep(10);
+  assert.match(keeperLog(), /docker relay: killed[\s\S]*docker relay: unhealthy — restarting[\s\S]*docker relay: restarted/, 'the keeper must log kill → unhealthy → restarted');
   c.send(line({ create: 2 }));
   // calls racing the restart may fail once (connection refused); the keeper must have it back within ~1 s
   for (let k = 3; k < 40 && !c.lines().some((l) => l.created === 201 && Number(l.n) >= 2); k++) {
@@ -349,9 +351,7 @@ test('relay killed mid-session (SIGUSR2): the keeper restarts it and the next cr
     c.send(line({ create: k }));
   }
   assert.ok(c.lines().some((l) => l.created === 201 && Number(l.n) >= 2), `no create succeeded after the kill: ${JSON.stringify(c.lines())}`);
-  assert.notEqual(fs.statSync(ctx.relaySock).ino, before, 'the socket must be a NEW listener');
   assert.deepEqual(lastBody(ctx).Labels, { 'orchestra.ws': ctx.wsId, 'orchestra.run': 'run-7', 'orchestra.cpu-reserve': '500000000' });
-  assert.match(fs.readFileSync(ctx.logFile, 'utf8'), /docker relay: restarted/);
 });
 
 test('a SLOW `docker context inspect` does not stop the keeper answering probes, and the relay still comes up from its answer', async () => {
