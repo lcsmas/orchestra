@@ -191,6 +191,22 @@ export function tapFails(log: string): string[] {
   return [...stripAnsi(log).matchAll(/^\s*not ok \d+ - (.*?)(?: # .*)?$/gm)].map((m) => m[1].trim());
 }
 
+/** For each failed test (`not ok N - name`) the YAML block node prints under it (duration, location, error, expected / actual, stack) — what a red shard's job log
+ *  must carry so a rerun is never the diagnosis (#780: the log used to keep only the names; the full TAP lived 3 days in an artifact). Capped per test and per line. */
+export function tapFailBlocks(log: string, o: { maxLines?: number; maxLine?: number } = {}): { name: string; block: string }[] {
+  const maxLines = o.maxLines ?? 30, maxLine = o.maxLine ?? 400;
+  const lines = stripAnsi(log).split('\n');
+  const out: { name: string; block: string }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*not ok \d+ - (.*?)(?: # .*)?$/.exec(lines[i]);
+    if (!m) continue;
+    const body: string[] = [];
+    for (let j = i + 1; j < lines.length && body.length < maxLines && !/^\s*(?:ok|not ok) \d+ - |^\s*# Subtest/.test(lines[j]); j++) body.push(lines[j].slice(0, maxLine));
+    out.push({ name: m[1].trim(), block: body.join('\n') });
+  }
+  return out;
+}
+
 const PASS_DEFAULT = /^\s*(?:✓|✔|\[?PASS\]?(?![-\w])|ok\b)|\bPASS\b|"ok":\s*true|\bKILLED\b|\bGREEN\b/;
 /** A rig that did not measure (VOID / BROKEN / not exercised) prints one of these and may still exit 0 with some PASS lines elsewhere: it counts as SKIPPED, which fails the job. */
 const VOID_RE = /(: VOID\b(?! instrument)|^\s*VOID\b|\bBROKEN no\b|NOT EXERCISED)/;

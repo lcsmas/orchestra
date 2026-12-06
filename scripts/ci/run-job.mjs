@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { judge, judgeTimeout, parseRigCounts, parseTapSummary, readRigFile, stripAnsi, tapSkips } from '../../src/shared/ci-rigs.ts';
+import { judge, judgeTimeout, parseRigCounts, parseTapSummary, readRigFile, stripAnsi, tapFailBlocks, tapSkips } from '../../src/shared/ci-rigs.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const [kind, arg] = process.argv.slice(2);
@@ -45,6 +45,8 @@ if (kind === 'suite') {
   // a digest, not the 2.8 MB stream (the full TAP file is uploaded as an artifact): failing/skipped tests + the last lines.
   const digest = stripAnsi(log).split('\n').filter((l) => /^\s*(not ok|ok \d+ - .*# (SKIP|TODO)|# (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms))/.test(l)).join('\n');
   console.log(`::group::pnpm run test — digest (${log.length} bytes of TAP)\n${digest}\n::endgroup::`);
+  const failBlocks = tapFailBlocks(log); // #780: the error block of each failed test, in the job log (not only its name)
+  if (failBlocks.length) console.log(`::group::pnpm run test — ${failBlocks.length} failed test(s): error blocks\n${failBlocks.map((f) => `>> ${f.name}\n${f.block}`).join('\n')}\n::endgroup::`);
   console.log(`::group::pnpm run test — last 120 lines\n${stripAnsi(log).split('\n').slice(-120).join('\n')}\n::endgroup::`);
 } else {
   // A contained rig whose headless sway never came up ("[rig] ABORT: could not set the marker…" / "my sway never created…") ran NO arm: that is runner startup flake, retried (max 3 attempts).
