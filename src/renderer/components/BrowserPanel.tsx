@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { shouldSyncUrlBar } from '../../shared/browser-url-bar';
 import type { BrowserPanelState, BrowserProfile, BrowserTabResult } from '../../shared/types';
 import { tabLabel } from '../../shared/browser-tab-state';
 import { useStore } from '../store';
@@ -44,16 +45,18 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
   const [urlInput, setUrlInput] = useState('');
   const urlFocused = useRef(false);
   // The LATEST url main pushed — read by onBlur (a ref, so it is not a render behind like `state.url` in a closure).
-  // KNOWN PRE-EXISTING DEFECT, NOT FIXED here: after the first navigation of a blank tab the bar can stay EMPTY (seat 3: 8/26 on this
-  // code vs 3/26 on the code before it — not distinguishable). Trace: submit -> the input blurs 10-38 ms later -> onBlur resets the bar
-  // to latestUrl, still '' because main has not pushed the url yet -> the input is refocused 1-11 ms later -> the url event is skipped
-  // (urlFocused) -> '' stays. A ref cannot help: both are '' at blur. Ledger #405 (#393 verifier report, F1).
+  // `urlDirty` = the user typed since the bar last took a url: only a typed draft is protected from main's url events (a bare focus is not — #780,
+  // the first navigation of a blank tab used to leave the bar EMPTY: submit → blur → refocus → the url event skipped; ledger #405 F1).
   const latestUrl = useRef('');
+  const urlDirty = useRef(false);
   /** Take a state from main: remember its url for onBlur, and let the bar follow it unless the user is typing. */
   const applyState = useCallback((s: BrowserPanelState, force = false) => {
     latestUrl.current = s.url;
     setState(s);
-    if (force || !urlFocused.current) setUrlInput(s.url);
+    if (shouldSyncUrlBar({ force, focused: urlFocused.current, dirty: urlDirty.current })) {
+      urlDirty.current = false;
+      setUrlInput(s.url);
+    }
   }, []);
   const urlInputRef = useRef<HTMLInputElement>(null);
   // A refused tab operation (the cap of 8) is shown, not swallowed: the user must be told why nothing opened.
@@ -317,6 +320,7 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
     e.preventDefault();
     const v = urlInput.trim();
     if (!v) return;
+    urlDirty.current = false; // submitted: the bar now follows main
     void window.orchestra.browserNavigate(workspaceId, v);
   };
 
@@ -416,9 +420,13 @@ export function BrowserPanel({ workspaceId, isActive }: Props) {
             }}
             onBlur={() => {
               urlFocused.current = false;
+              urlDirty.current = false;
               setUrlInput(latestUrl.current);
             }}
-            onChange={(e) => setUrlInput(e.target.value)}
+            onChange={(e) => {
+              urlDirty.current = true;
+              setUrlInput(e.target.value);
+            }}
           />
           {state.loading && <span className="browser-spinner" aria-label="Loading" />}
         </form>
