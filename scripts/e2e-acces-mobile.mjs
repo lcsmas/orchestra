@@ -1438,6 +1438,8 @@ try {
   await phone.eval(`location.hash = ''; true`);
   await waitFor(() => phone.eval(`document.getElementById('live').dataset.live === 'on' && !document.getElementById('home').hidden`), 30000, 'the phone back online after the desktop relaunch');
   const info1 = await appInfo();
+  // the open phone page still shows the OLD app's banner until its next poll answers from the relaunched one (2-CPU run: hidden=false right at `live on`, #780): wait for the banner to follow, bounded — a banner that never goes is still red
+  await waitFor(() => phone.eval(`document.getElementById('appUpdate').hidden`), 30000, 'the phone banner to follow the relaunched app').catch(() => null);
   const noBanner = await phone.eval(`document.getElementById('appUpdate').hidden`);
   const loadedAt = await phone.eval(`performance.timeOrigin`);
   const pidA = appPid;
