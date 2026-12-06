@@ -103,6 +103,7 @@ test('createWorkspace: the branch-NAME pick is serialised per REAL repo path and
   assert.ok(picked, 'control: found the locked section');
   assert.match(picked, /freeBranchName\(input\.repoPath, requested, '', \{ reserved: new Set\(taken\), avoidFolders: naming\?\.exactName === true \}\)/, 'the pick sees a SNAPSHOT (taken before the listing await) of in-flight names, and (agent route) git folder conflicts');
   assert.match(picked, /taken\.add\(chosen\);/, 'the pick is RESERVED before the lock is released');
+  assert.match(picked, /const chosen = free \|\| \(await freeBranchName\(input\.repoPath, randomBranchName\(\), '', \{ reserved: new Set\(taken\) \}\)\) \|\| randomBranchName\(\);/, 'the RANDOM fallback is deduped by the same picker (a bare random name collided with an existing branch, #780)');
   assert.match(picked, /if \(requested && !free && naming\?\.exactName\) \{[\s\S]*?throw new Error\(/, 'an exact name with every slot taken REFUSES');
   assert.doesNotMatch(picked, /createWorktree/, 'the slow checkout is NOT under the lock (a fan-out stays parallel; a hung checkout blocks only itself)');
   assert.match(body, /try \{\s*await createWorktree\(input\.repoPath, branch, baseBranch, worktreePath, naming\?\.reuseBranch \? \{ reuse: true \} : undefined\);\s*\} finally \{\s*taken\.delete\(branch\);/, 'created or failed, the reservation is released');

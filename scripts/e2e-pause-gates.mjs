@@ -175,6 +175,7 @@ const rec = (k, v) => { out[k] = v; return v; };
 // ═════════════════════════════════════════════════════════════════════════════
 if (ARM === 'spawn') {
   // rows 20/21 — `orchestra spawn` from inside a paused run (or under a paused ancestor run) is refused BEFORE the worktree exists.
+  Math.random = () => 0; // every random branch name is 'brave-otter': the three spawns below COLLIDE on purpose (a birthday collision of 32×32 names reddened CI twice, #780)
   useFakeSeam();
   await seedFleet();
   const repoDir = path.join(tmpHome, 'repo');

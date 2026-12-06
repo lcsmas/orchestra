@@ -416,6 +416,8 @@ const ARM_FNS = {
       const signed = await softWait(async () => (await op.eval(`document.getElementById('status').textContent`)) === 'signed-in tok-hold', 15000, 'the OAuth popup to post its token back');
       clause(A, 'oauth-popup-posts-the-token-back-to-window-opener', !!signed, `opener #status=${JSON.stringify(await op.eval(`document.getElementById('status').textContent`))} after the agent's click (${hold && show(hold)}); a same-view handler makes window.open return null → "no-window"`);
       const child = (await ctx.targets()).filter((t) => t.type === 'page' && /popups-oauth\.html/.test(t.url));
+      // sway maps the popup's window AFTER the page has posted its token: wait for that event, then count (CI read `1 → 1` once, #780)
+      await softWait(async () => swayWindows(ctx.app.pid).length >= winsBase + 1, 10000, 'the native popup window to be mapped by sway');
       const tabsNow = (await reg(ctx, W1)).length, winsNow = swayWindows(ctx.app.pid).length;
       clause(A, 'oauth-popup-is-a-native-window-not-a-tab', child.length === 1 && tabsNow === tabsBase && winsNow === winsBase + 1, `popup targets ${child.length}; tabs ${tabsBase} → ${tabsNow}; app windows in my sway ${winsBase} → ${winsNow}`);
       if (child[0]) { const cc = await Cdp.connect(child[0].webSocketDebuggerUrl); await cc.send('Runtime.evaluate', { expression: 'window.close()' }, 3000).catch(() => {}); cc.close(); }

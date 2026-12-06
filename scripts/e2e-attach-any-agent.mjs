@@ -143,7 +143,7 @@ const midShot = await shot('02-dragging-B-over-C-attach-highlight');
 await cdp.eval('(() => { const { fire, src, dst } = window.__dnd; fire(dst, "drop"); fire(src, "dragend"); })()');
 await waitFor('B attached under C', async () => (await parentOf(ID.B)) === ID.C, 15000);
 check('arm1 post: B.parentId = C (drop on a never-promoted row accepted)', (await parentOf(ID.B)) === ID.C, `null -> ${await parentOf(ID.B)}`);
-await sleep(800);
+await waitFor('B\'s unread note filed in C\'s run (the host re-derives the bus AFTER the store move)', async () => mailFor(ID.C, ID.B).length === 1, 15000);
 check('arm1 post: C (target) owns its run row, B still has its (now empty) row open', runRow(ID.C)?.closed === null && runRow(ID.B)?.closed === null, JSON.stringify([runRow(ID.C), runRow(ID.B)]));
 const chkB = orch(ID.B, ID.C, ['check']);
 const lotB = JSON.parse(chkB.out || '{"count":-1}');
@@ -164,6 +164,8 @@ check('arm2 pre: D is A\'s member', (await parentOf(ID.D)) === ID.A, ID.A);
 await dragOnto('att-d', 'att-c');
 await waitFor('D attached under C', async () => (await parentOf(ID.D)) === ID.C, 15000);
 check('arm2 post: D.parentId = C', true, `${ID.A} -> ${await parentOf(ID.D)}`);
+// the host moves the bus mail AFTER the store's parentId flips: wait for the copy in C's run, never read it at the flip (CI read lot null / count 0, #780)
+await waitFor('D\'s unread status filed in C\'s run', async () => mailFor(ID.C, ID.D).length === 1, 15000);
 const lotD = JSON.parse(orch(ID.D, ID.C, ['check']).out || '{"count":-1}');
 check('arm2: D\'s unread status from A follows it into C\'s run, once', lotD.count === 1 && lotD.messages?.[0]?.body === 'note-D-unread', JSON.stringify(lotD).slice(0, 160));
 orch(ID.D, ID.C, ['ack', String(lotD.lot)]);

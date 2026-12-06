@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assignGroups, isMutantRig, judgeTimeout, mutantParts, mutantVerdict, groupsOf, jobCount, judgeArm, judgeShards, tapFails, judge, MAX_JOBS, parseRigCounts, parseTapSummary, readRigFile, requiredRigIds, suiteShardsOf, tapSkips, validateRigs, type RigFile, type ShardResult } from './ci-rigs.ts';
+import { assignGroups, isMutantRig, judgeTimeout, mutantParts, mutantVerdict, groupsOf, jobCount, judgeArm, judgeShards, tapFails, tapFailBlocks, judge, MAX_JOBS, parseRigCounts, parseTapSummary, readRigFile, requiredRigIds, suiteShardsOf, tapSkips, validateRigs, type RigFile, type ShardResult } from './ci-rigs.ts';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -304,6 +304,15 @@ test('#780 no quarantine: ci-skips.json lists no tolerated failure, and a shard 
   assert.deepEqual(tapFails(tap), ['relay killed mid-session (SIGUSR2): the keeper restarts it and the next create is labelled']);
   const red = runShardVerdict(tap, { SUITE_SHARD: '1', SUITE_SHARDS: String(n), SUITE_OUTCOME: 'failure' });
   assert.equal(red.status, 1); assert.equal(red.result?.ok, false);
+});
+
+test('#780 tapFailBlocks: the error block under each failed test is kept (name, expected / actual), bounded; a passing test adds none', () => {
+  const tap = `ok 1 - fine\n  ---\n  duration_ms: 1\n  ...\nnot ok 2 - relay killed\n  ---\n  error: 'the socket must be a NEW listener'\n  expected: 8780919\n  actual: 8780919\n  ...\nok 3 - after\n# tests 3\n`;
+  const b = tapFailBlocks(tap);
+  assert.deepEqual(b.map((x) => x.name), ['relay killed']);
+  assert.match(b[0].block, /expected: 8780919/); assert.match(b[0].block, /actual: 8780919/); assert.doesNotMatch(b[0].block, /duration_ms/);
+  assert.equal(tapFailBlocks(`not ok 1 - x\n${'  line\n'.repeat(100)}`, { maxLines: 5 })[0].block.split('\n').length, 5);
+  assert.deepEqual(tapFailBlocks('ok 1 - a\n'), []);
 });
 
 test('groups: every RUNS_IN_CI rig is in exactly one non-empty group, balanced by measured wall; an out-of-range group is refused', () => {

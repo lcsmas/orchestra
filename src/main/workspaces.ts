@@ -423,7 +423,8 @@ export async function createWorkspace(
       // Every other caller keeps the random fallback (pinned-Linear, accès mobile); an AGENT's name is its human label — never silently swapped.
       throw new Error(`refusing to spawn: the name "${requested}" and all its suffixes (-2 … -99) are taken — pick another name. Nothing was created.`);
     }
-    const chosen = free || randomBranchName();
+    // The random fallback goes through the SAME picker: a bare random 'adjective-noun' (32×32 names) collided with an existing branch → `fatal: 'x' is already used by worktree` (#780: red in CI twice).
+    const chosen = free || (await freeBranchName(input.repoPath, randomBranchName(), '', { reserved: new Set(taken) })) || randomBranchName();
     taken.add(chosen); // visible to the next pick BEFORE the lock is released
     return chosen;
   });
