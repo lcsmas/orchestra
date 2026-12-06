@@ -248,3 +248,22 @@ test('swipe: a coordinator says how many agents go with it; a refresh during the
   assert.notEqual(page.row('root'), li, 'drawn at touchend');
   assert.ok(page.row('root')!.has('swiped'));
 });
+
+// ───────────────────────── wide screen: the same PWA in a computer's browser ─────────────────────────
+
+test('wide screen: the open conversation\'s row is marked in the list that stays beside it', async () => {
+  const page = await drawList([row('a'), row('b')], { wide: true });
+  page.open('a');
+  assert.ok(page.row('a')!.has('sel') && !page.row('b')!.has('sel'), 'the opened row is marked at once (the list is on screen)');
+  page.open('b');
+  assert.ok(page.row('b')!.has('sel') && !page.row('a')!.has('sel'), 'opening another row moves the mark');
+  assert.equal(page.els.home.hidden, true, 'route() still hides #home — the wide stylesheet, not the script, keeps it on screen');
+});
+
+test('phone: opening a conversation does not redraw the list behind it (control for the wide redraw)', async () => {
+  const page = await drawList([row('a'), row('b')]);
+  const before = page.row('a');
+  page.open('a');
+  assert.equal(page.row('a'), before, 'same row node: no render');
+  assert.ok(!page.row('a')!.has('sel'));
+});

@@ -100,7 +100,7 @@ export function AccesMobileSettings({ onClose }: Props) {
       <div className="modal sound-settings acces-mobile-settings" role="dialog" aria-label="Accès mobile">
         <h2>Accès mobile</h2>
         <div className="sound-hint">
-          Talk to your workspaces from your phone, through <code>tailscale serve</code> only. Every request needs your Tailscale login{' '}
+          Talk to your workspaces from your phone — or from a browser on another computer of your tailnet — through <code>tailscale serve</code> only. Every request needs your Tailscale login{' '}
           <strong>and</strong> the pairing token. Off by default.
         </div>
 
@@ -188,8 +188,8 @@ export function AccesMobileSettings({ onClose }: Props) {
             <div className="field-head">
               <span className="field-label">Pairing</span>
               <span className="field-hint">
-                Scan with the phone camera, open the link in Safari, then Share → Add to Home Screen. The token rides in the #fragment: no server
-                or log ever sees it.
+                Scan with the phone camera, open the link in Safari, then Share → Add to Home Screen. On a computer: « Copy link », open it in
+                the browser (installable as an app from the address bar). The token rides in the #fragment: no server or log ever sees it.
               </span>
             </div>
             {!s?.tailnetHost ? (

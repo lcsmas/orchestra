@@ -42,6 +42,7 @@ export const INDEX_HTML = `<!doctype html>
 </div>
 <div id="conv" class="col" hidden></div>
 <div id="launch" class="col" hidden></div>
+<div id="empty" class="empty">Choisis un workspace dans la liste.</div>
 <script src="/conversation.js"></script>
 <script src="/launch.js"></script>
 <script src="/app.js"></script>
@@ -163,6 +164,8 @@ export const APP_JS = `(function () {
   // « À traiter » = blocked on the human only (en attente). A non lu row stays in its repo, bold with its glyph: a vague's workers
   // finishing one after another made a separate « Non lu » section pure noise (Lucas, 2026-10-12).
   function needs(w) { return w.status === 'waiting'; }
+  // Wide screen (a computer's browser): the list stays beside the conversation (CONVERSATION_CSS « wide »), its open row is marked.
+  var wide = window.matchMedia ? window.matchMedia('(min-width:900px)') : null, selId = null;
   var open = Object.create(null); // node id -> its fold is open (kept across list refreshes: render() never resets it)
   // Swipe left on a row ⇒ « Archiver » (the header button's archive, without its confirmation: the swipe + the tap ARE the two steps).
   // One row open at a time; the open row, a request in flight and a refusal survive render() like the folds.
@@ -233,6 +236,7 @@ export const APP_JS = `(function () {
       location.hash = 'w=' + encodeURIComponent(w.id);
     });
     if (swiped === w.id) li.className += ' swiped';
+    if (selId === w.id) li.className += ' sel';
     swipeable(li, w.id);
     var sw = el('button', 'sw-archive'); sw.type = 'button'; sw.dataset.id = w.id; sw.disabled = !!swBusy[w.id];
     sw.setAttribute('aria-label', 'Archiver ' + (w.displayName || w.name));
@@ -357,8 +361,15 @@ export const APP_JS = `(function () {
       var w = last.filter(function (x) { return x.id === m2[1]; })[0] || (launch && launch.meta(m2[1]));
       if (launch) launch.close();
       home.hidden = true; conv.open(m2[1], w || { name: m2[1] }, last.filter(function (x) { return x.status === 'waiting' && x.id !== m2[1]; }).length, below(m2[1]));
-    } else if (location.hash === '#new' && launch) { conv.close(); home.hidden = true; launch.open(); }
-    else { conv.close(); if (launch) launch.close(); home.hidden = false; load(); }
+      sel(m2[1]);
+    } else if (location.hash === '#new' && launch) { conv.close(); home.hidden = true; launch.open(); sel(null); }
+    else { conv.close(); if (launch) launch.close(); home.hidden = false; selId = null; load(); }
+  }
+  /** The open row's mark; on a wide screen the list is on screen beside the conversation, so it is redrawn (and loaded if never). */
+  function sel(id) {
+    selId = id;
+    if (!wide || !wide.matches) return;
+    if (last.length) render(); else load();
   }
   // The listed rows under \`id\` (parentId = nearest listed ancestor): what an archive takes with it. Cycle-safe (a walk stops at a repeat).
   function below(id) {

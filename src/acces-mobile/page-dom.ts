@@ -41,7 +41,7 @@ export const row = (id: string, over: Partial<Row> = {}): Row => ({ id, name: id
 /** Run the real page against `rows` (what /api/workspaces answers) and return the DOM it drew, plus a way to tap and re-render. */
 export interface Post { url: string; auth: string; answer: (status: number, body: unknown) => void; fail: () => void }
 
-export async function drawList(rows: Row[]) {
+export async function drawList(rows: Row[], opts: { wide?: boolean } = {}) {
   let current = rows;
   let stream: ((m: unknown) => void) | null = null;
   const els: Record<string, El> = {};
@@ -54,6 +54,8 @@ export async function drawList(rows: Row[]) {
     location,
     window: {
       addEventListener: (t: string, h: () => void) => { listeners[t] = h; },
+      // a computer's browser: only the page's own `(min-width:…)` question is answered yes
+      ...(opts.wide ? { matchMedia: (q: string) => ({ matches: /min-width/.test(q) }) } : {}),
       OrchestraConversation: { open: (...a: unknown[]) => { opened.push(a); }, close: () => {}, onStream: (h: (m: unknown) => void) => { stream = h; }, connect: () => {} },
     },
     history: { replaceState: () => {} },

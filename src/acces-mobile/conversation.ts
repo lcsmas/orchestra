@@ -556,6 +556,13 @@ export const CONVERSATION_JS = `(function () {
     function syncBtn() { btn.className = 'conv-send send' + (canSend() ? ' on' : ''); }
     var ac = kit.slashMenu(ta, function () { return '/api/skills?id=' + encodeURIComponent(id); });
     ta.addEventListener('input', function () { syncBtn(); ac.draw(); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; });
+    // A computer's keyboard: Enter sends, Shift+Enter breaks the line. A touch-first device (pointer: coarse — a phone) keeps Enter as a line break.
+    var desk = !!window.matchMedia && !window.matchMedia('(pointer:coarse)').matches;
+    ta.addEventListener('keydown', function (e) {
+      if (!desk || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      if (form.requestSubmit) form.requestSubmit(); else btn.click();
+    });
     fld.appendChild(atts.add); fld.appendChild(ta); fld.appendChild(btn);
     form.appendChild(err); form.appendChild(atts.tray); form.appendChild(ac.el); form.appendChild(fld); form.appendChild(atts.file);
     form.addEventListener('submit', function (ev) {
@@ -850,4 +857,21 @@ body.v1{background:var(--surface);color:var(--text);font:15px/1.4 -apple-system,
 .v1 .scan p{color:#ddd;font-size:15px;text-align:center}
 .v1 .toast{margin:0 0 8px;padding:10px 13px;border-radius:12px;background:rgba(255,107,107,.12);border:1px solid rgba(255,107,107,.45);color:#f1c9c9;font-size:13.5px;line-height:1.3}
 .v1 .toast:empty{display:none}
+/* Wide screen (a computer's browser, same PWA): the list is a fixed left column that stays beside the conversation — route() still
+   sets #home[hidden], this layer overrides it; the conversation keeps the DOCUMENT scroll (its follow-the-end logic is unchanged). */
+.v1 .empty{display:none}
+.v1 #list .row.sel{background-color:rgba(110,168,255,.12);box-shadow:inset 3px 0 0 var(--accent)}
+@media (hover:hover){.v1 #list .row:hover{background-color:rgba(255,255,255,.04)} .v1 #list .row.sel:hover{background-color:rgba(110,168,255,.16)} .v1 #list .fold:hover{color:var(--text)}}
+@media (min-width:900px){
+.v1{--side:clamp(320px,26vw,400px)}
+.v1 #home,.v1 #home[hidden]{display:flex!important;position:fixed;z-index:3;top:0;left:0;bottom:0;width:var(--side);min-height:0;overflow-y:auto;border-right:1px solid var(--hair);background:var(--sunken);scrollbar-width:thin;scrollbar-color:var(--hair2) transparent}
+.v1 #conv,.v1 #launch,.v1 #empty{margin-left:var(--side)}
+.v1 #conv[hidden]+#launch[hidden]+#empty{display:grid;place-items:center;min-height:100vh;color:var(--faint);font-size:15px}
+.v1 #conv .back,.v1 #conv .bk{display:none}
+.v1 #conv .ch{padding-left:24px;padding-right:24px}
+.v1 #conv .stream,.v1 #conv .conv-asks,.v1 #conv .working,.v1 #conv .rw-note,.v1 #conv .cmp>*{width:100%;max-width:900px;margin-left:auto;margin-right:auto}
+.v1 #conv .working,.v1 #conv .rw-note{padding-left:20px;padding-right:20px}
+.v1 #conv .msg.u{max-width:72%}
+.v1 #launch{max-width:820px}
+}
 `;

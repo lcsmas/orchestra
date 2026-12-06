@@ -89,3 +89,16 @@ test('Markdown lists (iPhone 2026-10-19): the list reset of `.v1 ul` does not er
   assert.equal(decl('.v1 .md ol')['list-style'], 'decimal');
   assert.equal(decl('.v1 .md li')['white-space'], 'pre-wrap');
 });
+
+test('wide screen: the list stays on screen beside the conversation — only inside the min-width layer, the phone rules untouched', () => {
+  const css = CONVERSATION_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  const at = css.indexOf('@media (min-width:900px){');
+  assert.ok(at > 0, 'the wide layer exists');
+  const layer = css.slice(at);
+  assert.match(layer, /\.v1 #home,\.v1 #home\[hidden\]\{display:flex!important;position:fixed;/, 'route() sets #home[hidden]; the layer overrides it');
+  assert.match(layer, /\.v1 #conv,\.v1 #launch,\.v1 #empty\{margin-left:var\(--side\)\}/);
+  assert.match(layer, /\.v1 #conv \.back,\.v1 #conv \.bk\{display:none\}/, 'no back button: the list is there');
+  const phone = css.slice(0, at);
+  assert.ok(!/#home\[hidden\]/.test(phone), 'outside the layer nothing un-hides #home: the phone keeps one screen');
+  assert.match(phone, /\.v1 \.empty\{display:none\}/, 'the empty-pane placeholder is a wide-screen thing');
+});
