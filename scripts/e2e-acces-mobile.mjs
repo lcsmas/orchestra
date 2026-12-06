@@ -406,8 +406,11 @@ try {
   const chromePort = await freePort();
   // the phone's CAMERA is a file (in-app QR pairing): rewritten before each scan, reopened by every getUserMedia
   const cameraFile = path.join(world.d, 'camera.y4m'); fs.writeFileSync(cameraFile, qrY4m('nothing yet'));
-  chrome = spawn(CHROMIUM, ['--headless=new', `--remote-debugging-port=${chromePort}`, `--user-data-dir=${chromeDir}`, '--no-first-run', '--no-default-browser-check', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${cameraFile}`, 'about:blank'], { env: { PATH: process.env.PATH, HOME: world.fakeHome }, stdio: 'ignore', detached: true });
-  const ptarget = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${chromePort}/json`)).json()).find((x) => x.type === 'page') || null, 30000, 'chromium page');
+  chrome = spawn(CHROMIUM, ['--headless=new', `--remote-debugging-port=${chromePort}`, `--user-data-dir=${chromeDir}`, '--no-first-run', '--no-default-browser-check', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${cameraFile}`, 'about:blank'], { env: { PATH: process.env.PATH, HOME: world.fakeHome }, stdio: ['ignore', 'ignore', fs.openSync(path.join(world.d, 'chromium.err'), 'a')], detached: true });
+  // #780: a phone that never answers CDP used to read `fetch failed` for 30 s with no cause: say how chromium ended + its stderr (CI red twice on 2026-11-24/30, cause never captured)
+  let chromeEnd = null; chrome.on('exit', (code, sig) => { chromeEnd = `exited code=${code} signal=${sig}`; });
+  const chromeWhy = () => `${chromeEnd ?? 'still running'}; stderr: ${(() => { try { return fs.readFileSync(path.join(world.d, 'chromium.err'), 'utf8').trim().slice(-600); } catch { return '(none)'; } })()}`;
+  const ptarget = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${chromePort}/json`)).json()).find((x) => x.type === 'page') || null, 30000, 'chromium page').catch((e) => { throw new Error(`${e.message} — chromium ${chromeWhy()}`); });
   phone = await Cdp.connect(ptarget.webSocketDebuggerUrl);
   await phone.send('Page.enable'); await phone.send('Network.enable');
   await phone.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
