@@ -98,7 +98,17 @@ test('the target tip is FETCHED FRESH: a tip that moved on origin after the writ
   assert.match(res.stderr, new RegExp(`master@${git(other)('rev-parse', 'HEAD').slice(0, 12)}`));
 });
 
-test('a wall-clock timeout is an ERROR and the hung process group is gone afterwards', (t) => {
+/** Gone = ESRCH, or a zombie awaiting its reaper (kill(pid,0) still succeeds on one). The group SIGTERM is delivered by `timeout` just before it exits, so the victim dies a moment AFTER the freeze returned: wait for that event. */
+async function waitGone(pid: number, ms: number): Promise<boolean> {
+  for (const t0 = Date.now(); ; ) {
+    try { process.kill(pid, 0); } catch { return true; }
+    try { if (fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /, '')[0] === 'Z') return true; } catch { return true; }
+    if (Date.now() - t0 > ms) return false;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+test('a wall-clock timeout is an ERROR and the hung process group is gone afterwards', async (t) => {
   const r = world(t, BODIES.hang);
   const pidFile = path.join(r.root, 'hang.pid');
   process.env.PIDFILE = pidFile; // the runner inherits the real environment
@@ -107,7 +117,7 @@ test('a wall-clock timeout is an ERROR and the hung process group is gone afterw
   assert.equal(res.code, 2, res.stdout + res.stderr);
   assert.match(res.stderr, /timeout/);
   const pid = Number(fs.readFileSync(pidFile, 'utf8'));
-  assert.throws(() => process.kill(pid, 0), /ESRCH/, `the hung test process ${pid} must not survive the freeze`);
+  assert.ok(await waitGone(pid, 10_000), `the hung test process ${pid} must not survive the freeze`);
 });
 
 test('unclassifiable output fails closed; only the coordinator may record the escape; it never lifts a classified ERROR', (t) => {
