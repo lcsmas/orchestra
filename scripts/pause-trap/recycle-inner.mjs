@@ -75,6 +75,9 @@ try {
   };
   const before = real.readTable().filter((x) => x.ppid === cliPid).length;
   const rep = await killToolTrees({ pid: cliPid, startTicks: cliId.startTicks }, process.pid, wrapped, { termGraceMs: 500, maxRounds: 1 });
+  // A signal the killer SENT may still be pending (the target not yet scheduled: 1-2 vCPU runner): read the sidecar only once the kernel has delivered SIGTERM/SIGKILL, or it reads "alive" while already doomed (#780).
+  const pendingKill = (pid) => { try { const f = (k) => BigInt('0x' + (fs.readFileSync(`/proc/${pid}/status`, 'utf8').match(new RegExp(`^${k}:\\s*([0-9a-f]+)`, 'm'))?.[1] ?? '0')); return ((f('SigPnd') | f('ShdPnd')) & 0x4100n) !== 0n; } catch { return false; } };
+  if (sidecarPid !== null) for (const end = Date.now() + 5000; pendingKill(sidecarPid) && Date.now() < end; ) block(10);
   const side = sidecarPid === null ? 'gone' : real.read(sidecarPid);
   const sideAlive = side !== 'gone' && side !== 'unreadable' && side.state !== 'Z';
   check('recycle_is_real_control', sidecarPid === R, `planned tool pid ${R}; the innocent sidecar the CLI spawned next got pid ${sidecarPid} (children of the CLI before: ${before})`);
