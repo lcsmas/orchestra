@@ -37,7 +37,7 @@
 //                the phone is back on its list without them, the desktop leaves the archived pane; an archived / unknown id is refused
 //                swipe: TRUSTED touches — a vertical drag scrolls, a left swipe reveals « Archiver » (no sideways scroll), its tap archives
 // Usage: scripts/e2e-acces-mobile.sh <app-dir> [--out <dir>]
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -410,7 +410,9 @@ try {
   // #780: a phone that never answers CDP used to read `fetch failed` for 30 s with no cause: say how chromium ended + its stderr (CI red twice on 2026-11-24/30, cause never captured)
   let chromeEnd = null; chrome.on('exit', (code, sig) => { chromeEnd = `exited code=${code} signal=${sig}`; });
   const chromeWhy = () => `${chromeEnd ?? 'still running'}; stderr: ${(() => { try { return fs.readFileSync(path.join(world.d, 'chromium.err'), 'utf8').trim().slice(-600); } catch { return '(none)'; } })()}`;
-  const ptarget = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${chromePort}/json`)).json()).find((x) => x.type === 'page') || null, 30000, 'chromium page').catch((e) => { throw new Error(`${e.message} — chromium ${chromeWhy()}`); });
+  const chromeVer = spawnSync(CHROMIUM, ['--version'], { encoding: 'utf8', timeout: 20000 });
+  console.log(`chromium: ${CHROMIUM} -> ${(() => { try { return fs.realpathSync(CHROMIUM); } catch { return 'MISSING'; } })()} · --version rc=${chromeVer.status} ${(chromeVer.stdout || chromeVer.stderr || String(chromeVer.error ?? '')).trim().slice(0, 160)} · cpus ${os.availableParallelism()} · load ${os.loadavg().map((x) => x.toFixed(1)).join('/')} · free ${Math.round(os.freemem() / 1048576)} MB`);
+  const ptarget = await waitFor(async () => { if (chromeEnd) throw new Error(`chromium ${chromeEnd} before its CDP page (no point waiting)`); return (await (await fetch(`http://127.0.0.1:${chromePort}/json`)).json()).find((x) => x.type === 'page') || null; }, 30000, 'chromium page').catch((e) => { throw new Error(`${e.message} — chromium ${chromeWhy()}`); });
   phone = await Cdp.connect(ptarget.webSocketDebuggerUrl);
   await phone.send('Page.enable'); await phone.send('Network.enable');
   await phone.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
