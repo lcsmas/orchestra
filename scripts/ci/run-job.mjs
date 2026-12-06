@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { judge, judgeTimeout, parseRigCounts, parseTapSummary, readRigFile, stripAnsi, tapFails, tapSkips } from '../../src/shared/ci-rigs.ts';
+import { judge, judgeTimeout, parseRigCounts, parseTapSummary, readRigFile, stripAnsi, tapSkips } from '../../src/shared/ci-rigs.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const [kind, arg] = process.argv.slice(2);
@@ -85,13 +85,9 @@ if (kind === 'typecheck') {
     const bad = allow.filter((s) => !s.name?.trim() || !s.reason?.trim());
     const skips = tapSkips(log);
     const allowed = skips.filter((s) => allow.some((a) => a.name === s.name && a.reason?.trim()));
-    // knownFail: tests that are red on the runner for a reason of the runner (listed with it); tolerated ONLY when every failed test is listed and none other failed.
-    const known = JSON.parse(fs.readFileSync(path.join(root, '.github', 'ci-skips.json'), 'utf8')).knownFail ?? [];
-    const fails = tapFails(log);
-    const tolerated = fails.length > 0 && fails.length === counts.fail && fails.every((f) => known.some((k) => k.name === f && k.reason?.trim()));
-    if (tolerated) { var toleratedNames = fails; counts = { ...counts, pass: counts.pass, fail: 0, source: `TAP summary (${fails.length} known-fail tolerated)` }; skipNote += `\n\nKnown-fail tests tolerated (.github/ci-skips.json knownFail):\n` + fails.map((f) => `- ${f}`).join('\n'); }
+    // #780: no quarantine — a red test fails the shard (the old knownFail tolerance hid a flaky relay test and 4 uid-1000 tests for 12 days).
     const wantShards = readRigFile(root).suiteShards ?? 1;
-    verdict = bad.length ? { ok: false, why: `ci-skips.json entry without name/reason` } : typeof shards === 'number' && shards !== wantShards ? { ok: false, why: `the workflow ran ${shards} shards but .github/ci-rigs.json says suiteShards = ${wantShards}` } : judge(timedOut ? 124 : tolerated && exit === 1 ? 0 : exit, counts, { skippedAllowed: allowed.length });
+    verdict = bad.length ? { ok: false, why: `ci-skips.json entry without name/reason` } : typeof shards === 'number' && shards !== wantShards ? { ok: false, why: `the workflow ran ${shards} shards but .github/ci-rigs.json says suiteShards = ${wantShards}` } : judge(timedOut ? 124 : exit, counts, { skippedAllowed: allowed.length });
     if (skips.length) skipNote = '\n\nSkipped tests:\n' + skips.map((s) => `- ${allowed.includes(s) ? '(allow-listed) ' : ''}${s.name}${s.reason ? ` — ${s.reason}` : ''}`).join('\n');
   }
 } else {

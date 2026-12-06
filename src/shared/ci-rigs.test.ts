@@ -296,15 +296,14 @@ test('ci-skips.json: every entry has a name + reason, and matches the way node -
   assert.ok(!skips.some((s) => s.name === 'some new skipped test'));
 });
 
-test('ci-skips.json knownFail: names match what node --test prints for a failed test, and tapFails reads them (must-FAIL: an unlisted failure is not tolerated)', () => {
-  const { knownFail } = JSON.parse(fs.readFileSync(path.join(root, '.github', 'ci-skips.json'), 'utf8')) as { knownFail: { name: string; reason: string }[] };
-  assert.equal(knownFail.length, 5);
-  for (const k of knownFail) assert.ok(k.reason.trim());
-  const log = knownFail.map((k, i) => `not ok ${2691 + i} - ${k.name}\n  ---\n  type: 'test'\n`).join('') + 'not ok 9 - some other test\n';
-  const got = tapFails(log);
-  assert.equal(got.length, 6);
-  assert.ok(knownFail.every((k) => got.includes(k.name)));
-  assert.ok(!knownFail.some((k) => k.name === 'some other test'));
+test('#780 no quarantine: ci-skips.json lists no tolerated failure, and a shard with ONE failed test is red whatever the test (must-FAIL: the removed knownFail tolerance)', () => {
+  const doc = JSON.parse(fs.readFileSync(path.join(root, '.github', 'ci-skips.json'), 'utf8')) as Record<string, unknown>;
+  assert.equal('knownFail' in doc, false, 'a red test is fixed or removed, not listed');
+  const n = suiteShardsOf(readRigFile(root));
+  const tap = `not ok 711 - relay killed mid-session (SIGUSR2): the keeper restarts it and the next create is labelled\n  ---\n  type: 'test'\n# tests 7\n# suites 1\n# pass 6\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n`;
+  assert.deepEqual(tapFails(tap), ['relay killed mid-session (SIGUSR2): the keeper restarts it and the next create is labelled']);
+  const red = runShardVerdict(tap, { SUITE_SHARD: '1', SUITE_SHARDS: String(n), SUITE_OUTCOME: 'failure' });
+  assert.equal(red.status, 1); assert.equal(red.result?.ok, false);
 });
 
 test('groups: every RUNS_IN_CI rig is in exactly one non-empty group, balanced by measured wall; an out-of-range group is refused', () => {
