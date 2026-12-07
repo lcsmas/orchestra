@@ -194,6 +194,9 @@
   "scripts/fanout-run-end-mutants.mjs": {
    "check": "own"
   },
+  "scripts/fanout-close-prs-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/fanout-ladder-mutants.mjs": {
    "check": "own"
   },
