@@ -19,6 +19,16 @@ export function repoTree(root: string): Tree {
   return { files, read: (p) => { try { return fs.readFileSync(path.join(root, p), 'utf8'); } catch { return ''; } } };
 }
 
+/** #805: the tracked tree (index included: a staged file is listed) PLUS the untracked, non-ignored files on disk — what `rigs.mjs paths --check` walks to name an import the push would lack. */
+export function repoTreeWithUntracked(root: string): { tree: Tree; untracked: string[] } {
+  const base = repoTree(root);
+  let untracked: string[];
+  try { untracked = execFileSync('git', ['ls-files', '-z', '--others', '--exclude-standard'], { cwd: root, maxBuffer: 1 << 26 }).toString().split('\0').filter(Boolean); }
+  catch { untracked = []; }
+  untracked = untracked.filter((f) => fs.existsSync(path.join(root, f)));
+  return { tree: { files: [...base.files, ...untracked], read: base.read }, untracked };
+}
+
 // What a built artifact is made from: a rig reading one of these runs against the bundle, so the bundle's inputs are the rig's files.
 const BUNDLE_BUILDS: { artifact: RegExp; script: string }[] = [
   { artifact: /dist-electron\/cli\.js/, script: 'build:cli' },

@@ -1,0 +1,6 @@
+#!/bin/sh
+# #805: refuse a push whose rig imports are missing from .github/ci-rigs.json (the PR then goes red on ci-paths.test.ts). Skip once: git push --no-verify.
+# Install: `pnpm run hooks:install` (also run by `pnpm install`, via `prepare`).
+root="$(git rev-parse --show-toplevel)" || exit 0
+[ -f "$root/scripts/ci/rigs.mjs" ] || exit 0
+cd "$root" && exec node --experimental-strip-types --no-warnings scripts/ci/rigs.mjs paths --check

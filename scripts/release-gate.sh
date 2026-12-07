@@ -12,7 +12,7 @@
 # #595: rg_full_ci_check — the tag's tree also needs a green FULL rig run (a green ci.yml dispatch, or a ci.yml push run + mutants.yml run, on a commit with the same tree; else it dispatches one); release.sh refuses without it. Rig: verify-release-gate.sh `ci_*` arms.
 
 # Bump this when the gate's checks change meaning: every receipt of another version stops counting (#484).
-RG_GATE_VERSION=1
+RG_GATE_VERSION=2
 
 # Sum the node --test summary counters (TAP `# key N` or spec `ℹ key N`) over the whole log.
 # Prints `tests=N pass=N fail=N cancelled=N skipped=N todo=N`; rc 3 if a required key is absent.
@@ -190,6 +190,15 @@ rg_run_gate() {
   head0="$(git rev-parse HEAD)"
   local dirt; dirt="$(_rg_tree_dirt)"
   if [ -n "$dirt" ]; then _rg_refuse tree "$dirt"; return 1; fi
+  # #805 (gate 0, no renumbering): a rig import missing from .github/ci-rigs.json reddens ci-paths.test.ts on the tag's PR. Absent script (the rig's sandbox) = skipped.
+  if [ -f scripts/ci/rigs.mjs ]; then
+    echo "  gate 0/5: rigs.mjs paths --check (every rig import declared in .github/ci-rigs.json)"
+    if ! node --experimental-strip-types --no-warnings scripts/ci/rigs.mjs paths --check >"$dir/rigs-paths.log" 2>&1; then
+      _rg_refuse rigs-paths "'rigs.mjs paths --check' exited nonzero. $(head -c 600 "$dir/rigs-paths.log" | tr '\n' ' ')"
+      return 1
+    fi
+    echo "  ok: $(tail -1 "$dir/rigs-paths.log")"
+  fi
   echo "  gate 1/5: npx tsc --noEmit"
   if ! npx tsc --noEmit >"$dir/tsc.log" 2>&1; then
     _rg_refuse tsc "'npx tsc --noEmit' exited nonzero. Log: $dir/tsc.log"
