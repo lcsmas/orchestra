@@ -201,6 +201,24 @@ export function recallProblems(file: RigFile, tree: Tree, pkgScripts: Record<str
   return out;
 }
 
+/** The command that regenerates every rig's `paths` (the fix every #805 refusal prints). */
+export const PATHS_REGEN_CMD = 'node --experimental-strip-types scripts/ci/rigs.mjs paths --write';
+
+/**
+ * #805 pre-push check. `tree` = tracked + staged + untracked files, `untracked` = the ones git does not track. Refuses (1) a tracked rig import missing from a
+ * rig's declared paths (`recallProblems`), (2) an UNTRACKED file a rig's own command reaches — `paths --write` run before `git add` leaves it out for good.
+ */
+export function prepushProblems(file: RigFile, tree: Tree, untracked: readonly string[], pkgScripts: Record<string, string>): string[] {
+  const un = new Set(untracked);
+  const trackedTree: Tree = { files: tree.files.filter((f) => !un.has(f)), read: tree.read };
+  const out = recallProblems(file, trackedTree, pkgScripts);
+  const w = createWalker(tree, pkgScripts); const by = new Map<string, string[]>();
+  for (const r of file.rigs) for (const f of w.closure(r.command).files) if (un.has(f)) by.set(f, [...(by.get(f) ?? []), r.id]);
+  for (const [f, ids] of [...by].sort(([a], [b]) => a.localeCompare(b))) out.push(`${f}: untracked, but imported by ${ids.length} rig(s) (${ids.slice(0, 3).join(', ')}${ids.length > 3 ? ', …' : ''}) — \`git add ${f}\` first, then regenerate their paths`);
+  if (out.length) out.push(`fix: git add the new files, then run \`${PATHS_REGEN_CMD}\` and commit .github/ci-rigs.json`);
+  return out;
+}
+
 /** The generated `pathSets` (one per built bundle) and each rig's `paths` = the sets its closure contains + the compressed rest. Pure: the CLI writes the result. */
 export function generatePaths(file: RigFile, tree: Tree, pkgScripts: Record<string, string>): { pathSets: Record<string, string[]>; paths: Record<string, string[]> } {
   const w = createWalker(tree, pkgScripts);

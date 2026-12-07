@@ -30,6 +30,8 @@
     "build:keeper": "vite build --config vite.keeper.config.ts",
     "build:acces-mobile": "vite build --config vite.acces-mobile.config.ts",
     "disk-guard": "node scripts/disk-guard.cjs",
+    "hooks:install": "sh scripts/install-git-hooks.sh",
+    "prepare": "sh scripts/install-git-hooks.sh",
     "test:resource-service": "pnpm --dir packages/resource-service run test",
     "test:resource-service-mutants": "pnpm --dir packages/resource-service run test:mutants",
     "test:disk-guard": "node scripts/verify-disk-guard.mjs",

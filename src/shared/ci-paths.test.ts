@@ -1,11 +1,13 @@
 // #595 — path selection: a changed-file list in → the rigs to run + why out; the recall check (every rig's declared paths cover what its own command reaches), each with a must-FAIL arm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createWalker, repoTree, walkedDirs, type Tree } from './ci-closure.ts';
-import { compressPaths, expandPaths, generatePaths, matchPaths, omittedGlobs, recallProblems, renderSelection, selectRigs, toWire, validatePatterns } from './ci-paths.ts';
+import { createWalker, repoTree, repoTreeWithUntracked, walkedDirs, type Tree } from './ci-closure.ts';
+import { compressPaths, expandPaths, generatePaths, matchPaths, omittedGlobs, PATHS_REGEN_CMD, prepushProblems, recallProblems, renderSelection, selectRigs, toWire, validatePatterns } from './ci-paths.ts';
 import { readRigFile, validateRigs, requiredRigIds, type RigFile } from './ci-rigs.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -253,4 +255,53 @@ test('#644: a fanout-only change selects the fanout rigs, never an app-booting U
   }
   assert.ok(selectRigs(real, ['src/shared/bloc-html-document.ts']).ran.some((r) => r.id === 'test:bloc-html-chrome'), 'its own closure still selects it');
   assert.ok(omittedGlobs(appRig?.paths).length > 0 && omittedGlobs(['@bundle:app']).length === 0);
+});
+
+// ---- #805: the pre-push check (`rigs.mjs paths --check`, .githooks/pre-push, the release gate) ----------------------------------------------------------
+test('#805 prepushProblems: an untracked file a rig imports is refused with its name and the fix; once tracked + regenerated it passes', () => {
+  const un = ['src/x/new.ts'];
+  const withNew: Tree = { files: [...mini.files, ...un], read: (p) => (p === 'scripts/e2e-x.mjs' ? `${mini.read(p)}import '../src/x/new.ts';\n` : mini.read(p)) };
+  const stale = generatePaths(miniRig(), mini, {}); // `paths --write` ran BEFORE the new file existed
+  const file: RigFile = { ...miniRig(stale.paths['scripts/e2e-x.mjs']), pathSets: stale.pathSets };
+  const refused = prepushProblems(file, withNew, un, {});
+  assert.ok(refused.some((m) => m.startsWith('src/x/new.ts: untracked') && m.includes('scripts/e2e-x.mjs') && m.includes('git add src/x/new.ts')), refused.join('\n'));
+  assert.ok(refused.some((m) => m.includes(PATHS_REGEN_CMD)), 'the exact command is printed');
+  // tracked now (staged) but paths not regenerated: the recall problem names the import
+  const staged = prepushProblems(file, withNew, [], {});
+  assert.ok(staged.some((m) => /scripts\/e2e-x\.mjs.*src\/x\/new\.ts/.test(m)), staged.join('\n'));
+  // regenerated on the tracked tree: clean
+  const gen = generatePaths(miniRig(), withNew, {});
+  assert.deepEqual(prepushProblems({ ...miniRig(gen.paths['scripts/e2e-x.mjs']), pathSets: gen.pathSets }, withNew, [], {}), []);
+});
+
+test('#805 prepushProblems: an untracked file NO rig reaches is not a refusal', () => {
+  const t: Tree = { files: [...mini.files, 'notes/scratch.md'], read: mini.read };
+  const gen = generatePaths(miniRig(), mini, {});
+  assert.deepEqual(prepushProblems({ ...miniRig(gen.paths['scripts/e2e-x.mjs']), pathSets: gen.pathSets }, t, ['notes/scratch.md'], {}), []);
+});
+
+test('#805 repoTreeWithUntracked + the real `rigs.mjs paths --check` verbs, on a throwaway git repo: staged counts as tracked, untracked is listed, ignored is not', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prepush-805-'));
+  const git = (...a: string[]) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' });
+  try {
+    git('init', '-q'); fs.writeFileSync(path.join(dir, '.gitignore'), 'ignored.ts\n');
+    fs.mkdirSync(path.join(dir, 'src')); for (const f of ['src/staged.ts', 'src/loose.ts', 'ignored.ts']) fs.writeFileSync(path.join(dir, f), '');
+    git('add', '.gitignore', 'src/staged.ts');
+    const { tree, untracked } = repoTreeWithUntracked(dir);
+    assert.deepEqual(untracked, ['src/loose.ts']);
+    assert.ok(tree.files.includes('src/staged.ts') && tree.files.includes('src/loose.ts') && !tree.files.includes('ignored.ts'));
+    assert.ok(repoTree(dir).files.includes('src/staged.ts') && !repoTree(dir).files.includes('src/loose.ts'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the repo (#805): `paths --check` passes on this tree, the pre-push hook runs it and is executable, the release gate runs it before tsc, `prepare` installs the hooks', () => {
+  const { tree, untracked } = repoTreeWithUntracked(root);
+  assert.deepEqual(prepushProblems(real, tree, untracked, pkgScripts), []);
+  const hook = path.join(root, '.githooks', 'pre-push');
+  assert.ok(fs.statSync(hook).mode & 0o111, 'executable');
+  assert.match(fs.readFileSync(hook, 'utf8'), /scripts\/ci\/rigs\.mjs paths --check/);
+  const gate = fs.readFileSync(path.join(root, 'scripts', 'release-gate.sh'), 'utf8');
+  assert.ok(gate.indexOf('rigs.mjs paths --check') > 0 && gate.indexOf('rigs.mjs paths --check') < gate.indexOf('npx tsc --noEmit >'), 'gate 0 runs before tsc');
+  assert.match(pkgScripts.prepare, /install-git-hooks\.sh/);
+  assert.match(fs.readFileSync(path.join(root, 'scripts', 'install-git-hooks.sh'), 'utf8'), /core\.hooksPath \.githooks/);
 });
