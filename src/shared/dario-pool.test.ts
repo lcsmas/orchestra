@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PoolUsage } from './accounts.ts';
-import { poolText, readDarioPool } from './dario-pool.ts';
+import { poolText, readDarioPool, readDarioUsers } from './dario-pool.ts';
 import { gatewayText, gatingWindows } from './usage-gateway.ts';
 
 // #766 part 2 — the pool behind a Dario gateway. RECORDED-SHAPE fixtures: the field set of askalf/dario v6.25.2 `GET /accounts` (src/proxy.ts), values invented to cover each verdict; the real gateway is never called.
@@ -32,9 +32,9 @@ test('the pool: serviceable seats, seats at the limit, the least-used serviceabl
   assert.equal(p.seats, 5);
   assert.equal(p.serviceable, 3); // a, b, d (unknown = no observation, still routable)
   assert.equal(p.overLimit, 1); // c
-  assert.equal(p.best?.alias, 'd'); // heat 0 beats b (0.15) and a (0.4)
+  assert.equal(p.best?.alias, 'b'); // the gateway's bestAccount, over d (heat 0)
   assert.equal(p.paid, false);
-  assert.equal(poolText(p), 'pool · 3/5 seats serviceable · 1 at limit · best d');
+  assert.equal(poolText(p), 'pool · 3/5 seats serviceable · 1 at limit · best b');
 });
 
 test('the best seat is the COOLEST serviceable one; ratios become percent, clamped', () => {
@@ -52,10 +52,19 @@ test('a seat with no five-hour window shows none, never a made-up 0%', () => {
   assert.equal(p?.best?.sevenDay.utilization, 25);
 });
 
-test('an explicit `serviceable` from the gateway overrides the status-derived verdict', () => {
-  const p = readDarioPool({ mode: 'pool', accounts: [seat('a', { serviceable: false }), seat('b', { status: 'rejected', serviceable: true })] }, null);
+test('an explicit `serviceable` may veto a seat, never revive one at its limit (dario 6.25.2 says true on a rejected seat, 2026-12-07)', () => {
+  const p = readDarioPool({ mode: 'pool', accounts: [seat('a', { serviceable: false }), seat('b', { status: 'rejected', serviceable: true }), seat('c', { status: 'unknown', serviceable: true })] }, null);
   assert.equal(p?.serviceable, 1);
-  assert.equal(p?.best?.alias, 'b');
+  assert.equal(p?.overLimit, 1);
+  assert.equal(p?.best?.alias, 'c');
+});
+
+test("the best seat is the gateway's own pick (`bestAccount`) when it names a serviceable seat, not the coolest one", () => {
+  const accounts = [seat('never-read', { status: 'unknown' }), seat('serving', { util7d: 0.87 }), seat('full', { util7d: 1, status: 'rejected' })];
+  assert.equal(readDarioPool({ mode: 'pool', bestAccount: 'serving', accounts }, null)?.best?.alias, 'serving');
+  assert.equal(readDarioPool({ mode: 'pool', bestAccount: 'serving', accounts }, null)?.best?.sevenDay.utilization, 87);
+  assert.equal(readDarioPool({ mode: 'pool', bestAccount: 'full', accounts }, null)?.best?.alias, 'never-read'); // a pick at its limit falls back to the coolest
+  assert.equal(readDarioPool({ mode: 'pool', accounts }, null)?.best?.alias, 'never-read');
 });
 
 test('served by paid fallback: no serviceable seat + a paid route ready, or the last call routed paid', () => {
@@ -87,4 +96,37 @@ test('the pool is display-only: it never gates, and gatewayText says the pool', 
   assert.equal(gatingWindows({ data: null, ...({ pool: dead } as object) }), null);
   assert.equal(gatewayText({ gateway: { account: 'gcn-01', routing: 'paid' }, pool: dead }), 'pool · 0/2 seats serviceable · 2 at limit');
   assert.equal(gatewayText({ gateway: { account: 'gcn-01', routing: 'paid' } }), 'via gateway · gcn-01 · paid');
+});
+
+test('every seat is listed, coolest 7-day window first; a seat at its limit is flagged', () => {
+  const p = readDarioPool(POOL, 'subscription');
+  assert.deepEqual(p?.seatList, [
+    { alias: 'd', sevenDay: 0, atLimit: false },
+    { alias: 'e', sevenDay: 0, atLimit: false },
+    { alias: 'b', sevenDay: 15, atLimit: false },
+    { alias: 'a', sevenDay: 20, atLimit: false },
+    { alias: 'c', sevenDay: 100, atLimit: true },
+  ]);
+});
+
+// Recorded shape of a live gateway's `GET /analytics` perClient (2026-12-07): keyed by address, `user` = Tailscale login, costs per model.
+test('per-user spend: one row per person (two addresses merge), costs summed across models, most expensive first', () => {
+  const users = readDarioUsers({
+    perClient: {
+      '100.1.1.1': { requests: 10, user: 'ann@x.io', perModelCost: { opus: 3, sonnet: 1.5 } },
+      '100.1.1.2': { requests: 5, user: 'ann@x.io', perModelCost: { opus: 0.5 } },
+      '100.2.2.2': { requests: 40, user: 'bob@x.io', perModelCost: { sonnet: 2, unknown: 0 } },
+      '100.3.3.3': { requests: 1, perModelCost: {} },
+    },
+  });
+  assert.deepEqual(users, [
+    { user: 'ann@x.io', requests: 15, cost: 5 },
+    { user: 'bob@x.io', requests: 40, cost: 2 },
+    { user: '100.3.3.3', requests: 1, cost: 0 },
+  ]);
+});
+
+test('per-user spend: no perClient (an older gateway, or the route refused) → null, never an empty list read as « nobody »', () => {
+  assert.equal(readDarioUsers(null), null);
+  assert.equal(readDarioUsers({ window: {} }), null);
 });

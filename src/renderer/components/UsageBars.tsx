@@ -146,6 +146,44 @@ function MiniBar({
   );
 }
 
+// Behind a Dario gateway: every seat's 7-day window, then each person's share of the gateway's recent spend (#766 follow-up).
+function PoolBreakdown({ pool }: { pool: PoolUsage }) {
+  const users = pool.users ?? [];
+  const total = users.reduce((t, u) => t + u.cost, 0);
+  const top = users[0]?.cost ?? 0;
+  const requests = users.reduce((t, u) => t + u.requests, 0);
+  return (
+    <div className="usage-pool">
+      {pool.seatList?.map((s) => {
+        const pct = clampPct(s.sevenDay);
+        return (
+          <div key={s.alias} className="usage-pool-line" title={s.atLimit ? `${s.alias} — at its limit` : undefined}>
+            <span className="usage-pool-name">{s.alias}</span>
+            <div className="usage-bar-track">
+              <div className="usage-bar-fill" style={{ width: `${pct}%`, background: s.atLimit ? 'var(--red)' : severityVar(pct) }} />
+            </div>
+            <span className="usage-row-pct">{pct}%</span>
+          </div>
+        );
+      })}
+      {users.length > 0 && (
+        <>
+          <div className="usage-pool-sub">users · last {requests.toLocaleString()} requests</div>
+          {users.map((u) => (
+            <div key={u.user} className="usage-pool-line" title={`${u.user} — ${u.requests.toLocaleString()} requests · $${Math.round(u.cost)} API-equivalent`}>
+              <span className="usage-pool-name">{u.user.replace(/@.*$/, '')}</span>
+              <div className="usage-bar-track">
+                <div className="usage-bar-fill" style={{ width: `${top > 0 ? (u.cost / top) * 100 : 0}%`, background: 'var(--text-dim)' }} />
+              </div>
+              <span className="usage-row-pct">{total > 0 ? Math.round((u.cost / total) * 100) : 0}%</span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
 // State of one account in the all-accounts panel, derived from its usage slice.
 type RowState =
   | {
@@ -206,7 +244,9 @@ function UsageRowView({ row, now }: { row: UsageRow; now: number }) {
           </span>
         )}
       </div>
-      {row.state.kind === 'gateway' && row.state.pool?.best && (
+      {row.state.kind === 'gateway' && row.state.pool?.seatList ? (
+        <PoolBreakdown pool={row.state.pool} />
+      ) : row.state.kind === 'gateway' && row.state.pool?.best && (
         <>
           {row.state.pool.best.fiveHour && <MiniBar label="5h" window={row.state.pool.best.fiveHour} now={now} />}
           <MiniBar label="7d" window={row.state.pool.best.sevenDay} now={now} />

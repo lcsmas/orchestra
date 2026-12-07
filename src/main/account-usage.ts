@@ -18,7 +18,7 @@ import {
   type PoolUsage,
   type RawUsageResponse,
 } from '../shared/accounts';
-import { readDarioPool } from '../shared/dario-pool';
+import { readDarioPool, readDarioUsers } from '../shared/dario-pool';
 import { probeStatus, readUsageProbe } from '../shared/usage-gateway';
 import { getAccountApiCredentials } from './secrets';
 import { accountKeyMissingMessage } from '../shared/secrets-state';
@@ -224,17 +224,26 @@ async function fetchUsage(accountId: string, token: string, fetchedAt: number): 
 }
 
 /** #766 part 2: the pool behind a Dario gateway, `GET <base>/accounts` with the account's key. Display-only, best effort: a gateway that is not a Dario (404 / not a pool body) or any failure → null (the « via gateway » line stays). */
-async function fetchDarioPool(apiKey: string, baseUrl: string | undefined, routing: string | null, signal: AbortSignal): Promise<PoolUsage | null> {
+async function fetchDarioJson(apiKey: string, baseUrl: string | undefined, path: string, signal: AbortSignal): Promise<unknown> {
   try {
-    const res = await fetch(new URL('/accounts', baseUrl?.trim() || 'https://api.anthropic.com'), {
+    const res = await fetch(new URL(path, baseUrl?.trim() || 'https://api.anthropic.com'), {
       headers: { 'x-api-key': apiKey, 'User-Agent': userAgent() },
       signal,
     });
-    if (!res.ok) return null;
-    return readDarioPool(await res.json(), routing);
+    return res.ok ? await res.json() : null;
   } catch {
     return null;
   }
+}
+
+/** The pool (`/accounts`) and who spends it (`/analytics` perClient), fetched together. */
+async function fetchDarioPool(apiKey: string, baseUrl: string | undefined, routing: string | null, signal: AbortSignal): Promise<PoolUsage | null> {
+  const [accounts, analytics] = await Promise.all([
+    fetchDarioJson(apiKey, baseUrl, '/accounts', signal),
+    fetchDarioJson(apiKey, baseUrl, '/analytics', signal),
+  ]);
+  const pool = readDarioPool(accounts, routing);
+  return pool ? { ...pool, users: readDarioUsers(analytics) } : null;
 }
 
 /** Usage for an API-KEY account. `/api/oauth/usage` requires an OAuth token

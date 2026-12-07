@@ -206,6 +206,26 @@ export interface PoolUsage {
   best: { alias: string; fiveHour: UsageWindowDetail | null; sevenDay: UsageWindowDetail } | null;
   /** The pool is served through a PAID fallback (billed per token) — no seat serves, or the last call was routed `paid`. */
   paid: boolean;
+  /** Every seat, coolest 7-day window first. A seat never routed to reads 0 (its window has not opened). */
+  seatList?: PoolSeat[];
+  /** Per-person spend over the gateway's in-memory request window (`GET /analytics` perClient); null = the route gave none. */
+  users?: PoolUser[] | null;
+}
+
+export interface PoolSeat {
+  alias: string;
+  /** 7-day window, percent 0–100. */
+  sevenDay: number;
+  /** Parked at its limit (`status: rejected`). */
+  atLimit: boolean;
+}
+
+export interface PoolUser {
+  /** The client's identity as the gateway names it (Tailscale login), else its address. */
+  user: string;
+  requests: number;
+  /** API-equivalent USD of those requests. */
+  cost: number;
 }
 
 /** The routing a gateway reported on a probe (`x-dario-account` / `x-dario-routing`); null = header absent. */

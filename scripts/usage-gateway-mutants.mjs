@@ -31,7 +31,9 @@ const MUTANTS = [
   ['P2 the best seat is the HOTTEST serviceable one', D, 'heat(a) - heat(b) || a.alias', 'heat(b) - heat(a) || a.alias'],
   ['P2 every seat counts as serviceable', D, 'const ok = seats.filter((s) => s.serviceable);', 'const ok = seats;'],
   ['P2 the status-derived verdict ignores `unknown`', D, "(status === 'allowed' || status === 'unknown')", "(status === 'allowed')"],
-  ['P2 an explicit `serviceable` is ignored', D, 'const serviceable = explicit ??', 'const serviceable = null ??'],
+  ['P2 an explicit `serviceable` is ignored', D, "status !== 'rejected' && (explicit ??", "status !== 'rejected' && (null ??"],
+  ['P2 an explicit `serviceable` revives a seat at its limit', D, "const serviceable = status !== 'rejected' && (", 'const serviceable = ('],
+  ["P2 the gateway's own best pick is ignored", D, 'ok.find((s) => s.alias === body.bestAccount) ??', ''],
   ['P2 seats at the limit are not counted', D, 'overLimit: seats.filter((s) => s.rejected).length,', 'overLimit: 0,'],
   ['P2 a no-5h seat reads as 0% five-hour', D, 'best.has5h && best.util5h !== null ? win(best.util5h) : null', 'win(best.util5h ?? 0)'],
   ['P2 « served by paid fallback » ignores the paid route', D, '(ok.length === 0 && paidReady) ||', 'false ||'],
@@ -42,6 +44,10 @@ const MUTANTS = [
   ['P2 the pool read is never attached', 'src/main/account-usage.ts', 'return pool ? { ...status, pool } : status;', 'return status;'],
   ['P2 the strip ignores the pool', 'src/renderer/components/UsageBars.tsx', 'else if (perAccountStatus?.pool?.best) {', 'else if (false) {'],
   ['P2 the panel row drops the pool bars', 'src/renderer/components/UsageBars.tsx', "row.state.kind === 'gateway' && row.state.pool?.best", 'false'],
+  ['P3 the panel row drops the per-seat / per-user breakdown', 'src/renderer/components/UsageBars.tsx', "row.state.pool?.seatList ? (", "false ? ("],
+  ['P3 the seat list is not sorted coolest first', D, '.sort((a, b) => a.sevenDay - b.sevenDay ||', '.sort((a, b) => b.sevenDay - a.sevenDay ||'],
+  ['P3 two addresses of one person are not merged', D, "const user = typeof raw.user === 'string' && raw.user ? raw.user : addr;", 'const user = addr;'],
+  ['P3 the per-user list is not fetched', 'src/main/account-usage.ts', '{ ...pool, users: readDarioUsers(analytics) }', '{ ...pool, users: null }'],
   ['R3 a direct 429 stops carrying its windows', G, 'return data ? { data, served, gateway: null, refusal: null } : null;', 'return null;'],
 ];
 
