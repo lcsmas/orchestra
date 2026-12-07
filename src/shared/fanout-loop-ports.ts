@@ -67,7 +67,8 @@ export interface ForgePort {
   rerun(n: number, names: string[]): Promise<void>;
   /** A MERGE COMMIT bound to `matchHead` (refused with `reason: 'head-moved'` when the PR head is another). */
   merge(n: number, matchHead: string, method: 'merge' | 'squash' | 'rebase'): Promise<{ ok: boolean; reason?: string; detail?: string }>;
-  close(n: number): Promise<void>;
+  /** `comment` (#788 follow-up) = the line the forge posts with the close (the run's end: names the run and why); absent = a bare close. */
+  close(n: number, comment?: string): Promise<void>;
   /** #715 — reopen a PR closed without merging (its branch still exists); absent = a port that cannot, the closed PR parks its ticket. Refuses (throws) when the forge does. */
   reopen?(n: number): Promise<void>;
   /** #775 — how many Actions runs the forge holds for `head` (any workflow, any state); null = unknown (never read as « none »). Absent = a port that cannot count: the missing-CI rule is not in force. */

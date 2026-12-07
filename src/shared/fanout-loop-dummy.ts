@@ -702,7 +702,7 @@ export class DummyWorld {
     p.state = 'open';
     this.ev('pr-reopen', p.ticket, { n });
   }
-  closePr(n: number): void { const p = this.prs.get(n); if (p && p.state === 'open') { p.state = 'closed'; this.ev('pr-close', p.ticket, { n }); } }
+  closePr(n: number, comment?: string): void { const p = this.prs.get(n); if (p && p.state === 'open') { p.state = 'closed'; this.ev('pr-close', p.ticket, { n, ...(comment ? { comment } : {}) }); } }
   rerun(n: number): void { const p = this.prs.get(n)!; this.runFor(p, this.branches.get(p.branch)!, true); }
   merge(n: number, matchHead: string, method: string): { ok: boolean; reason?: string; detail?: string } {
     const p = this.prs.get(n)!;
@@ -791,7 +791,7 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     async checks(n, head) { return w.checks(n, head); },
     async rerun(n) { w.rerun(n); },
     async merge(n, matchHead, method) { return w.merge(n, matchHead, method); },
-    async close(n) { w.closePr(n); },
+    async close(n, comment) { w.closePr(n, comment); },
     async reopen(n) { w.reopenPr(n); },
     ...(w.sc.faults?.ciLog ? { async prBody(n: number) { return w.prBody(n); }, async ciTestLog(n: number, head: string, files: string[]) { return w.ciTestLog(n, head, files); } } : {}), // #794: only a scenario that gives a CI log has a forge that reads one
     ...(w.sc.faults?.ciNeverDispatched || w.sc.faults?.githubOutage ? { // #775: only a scenario that declares a lost CI has a forge that counts runs and re-delivers (every other scenario is as it was)

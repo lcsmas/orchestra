@@ -1,6 +1,7 @@
 // #605 (spec #601, ledger #613) — the Boucle: `runLoop` leads a vague from its plan to its closing report through the shipped modules (start / review / record / deliver rules), under seatRecords=on, verifier=off.
 // Disposable by design (decision 12): every pass re-reads the state, git and the forge; the only thing carried between passes is the stall clock. The #606 / #607 / #608 steps are stubs here (see `stepCorrections`, `stepCi`,
 // `stepReconcile`): they fill their step, never reorder `LOOP_STEPS`.
+import { closeRunPrs } from './fanout-loop-close-prs.ts';
 import type { FleetPort, ForgePort, ForgeStatus, GitPort } from './fanout-loop-ports.ts';
 import { readLoopState, updateLoopState, withLoop, writeBeat, type LoopState } from './fanout-loop-side.ts';
 import { applyPlan, type Plan } from './fanout-plan.ts';
@@ -997,7 +998,11 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
       try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'kept', reason: `paused: members kept (${reason})`.slice(0, 200), exit, ts: deps.now(), pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
       return;
     }
-    if (!deps.fleet.endRun) return;
+    const closePrs = async (): Promise<void> => { // #788 follow-up: a run that ends unmerged leaves no open PR (comment names the run + why; the branches stay)
+      const r = await closeRunPrs({ home: deps.home, run: deps.run, at: deps.now(), forge: deps.forge, step: 'finish', pass: passes }, exit, reason);
+      if (r.closed.length || r.failed.length) deps.log(`run ended (exit ${exit}): ${r.closed.length} open PR(s) closed, branches kept${r.failed.length ? `; COULD NOT CLOSE ${r.failed.map((f) => `#${f.n}`).join(', ')}` : ''}`);
+    };
+    if (!deps.fleet.endRun) { await closePrs(); return; }
     let members: Awaited<ReturnType<NonNullable<FleetPort['endRun']>>> = [];
     let failed: string | null = null;
     try { members = await deps.fleet.endRun(); } catch (e) { failed = e instanceof Error ? e.message : String(e); }
@@ -1006,6 +1011,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'release', reason: failed ? `release-failed: ${failed}`.slice(0, 200) : reason.slice(0, 200), exit, members: members.length, released: members.filter((m) => m.archived).map((m) => m.ws), left, ts: at, pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
     try { updateLoopState(deps.home, deps.run, (cur) => withLoop(cur!, { ...cur!.loop, ended: { at, exit, members: members.map((m) => ({ ws: m.ws, role: m.role, ticket: m.ticket, dir: m.dir, live: m.live })) } })); } catch { /* an unwritable sidecar must not change the exit */ }
     deps.log(`run over (exit ${exit}): ${members.filter((m) => m.archived).length} member(s) released${left.length ? `, STILL LIVE: ${left.join(', ')}` : ''}${failed ? ` — the host could not release (${failed})` : ''}`);
+    await closePrs();
   };
   let lastProgress = loopMs(deps.now());
   const seen = new Map<string, number>();

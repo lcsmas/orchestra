@@ -4,6 +4,7 @@ import { dispatchFanoutAcceptance, type AcceptanceHostDeps, type AcceptanceHostR
 import { ackedThrough, send, getBus } from './bus.ts';
 import { closeRunsCoordinatedBy, reopenRunsCoordinatedBy } from './bus-run-close.ts';
 import { LOOP_REAP_EVERY_MS, reapDeadLoops } from '../shared/fanout-loop-reaper.ts';
+import { createLiveForge } from '../shared/fanout-loop-live-forge.ts';
 import { log } from './logger';
 import { orchestraHome } from './platform/index.ts';
 import { store } from './store';
@@ -155,6 +156,8 @@ export function startFanoutLoopReaper(): void {
       isLive: (id) => { const w = store.getWorkspace(id); return w !== undefined && !w.archived; },
       archive: (id) => archiveWorkspace(id), transcriptDirOf: (id) => { const w = store.getWorkspace(id); return w ? transcriptDirOfWorkspace(w) : null; },
       closeRun: (run) => { const db = getBus(); if (db) closeRunsCoordinatedBy(db, [run]); },
+      // #788 follow-up: `gh` from the coordinator's checkout (the run's repo, `st.repo` when it names one) closes the dead loop's open PRs
+      forgeOf: (run, repo) => { const cwd = store.getWorkspace(run)?.repoPath; return cwd || repo ? createLiveForge({ gh: (args) => new Promise((resolve) => execFile('gh', args, { cwd: cwd || undefined, timeout: 60_000, maxBuffer: 1 << 20 }, (err, stdout, stderr) => resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout: String(stdout), stderr: String(stderr) }))), ...(repo ? { repo } : {}) }) : null; },
       log: (l) => log.info(l),
     }).catch((e) => log.warn('fanout: the dead-loop reaper failed', e));
   };

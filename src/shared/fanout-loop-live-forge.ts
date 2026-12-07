@@ -163,10 +163,10 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
       return { ok: false, reason: classifyMergeFailure(r.stderr) === 'head-moved' ? 'head-moved' : isMergeConflict(r.stderr) ? 'merge-conflict' : 'gh-failed', detail: r.stderr.trim().slice(0, 300) };
     },
 
-    async close(n) {
+    async close(n, comment) {
       const v = await json<{ state: string }>(['pr', 'view', String(n), '--json', 'state', ...repoArgs]);
       if (v.state !== 'OPEN') return; // closing a merged / closed PR is a no-op, never an error
-      await gh(['pr', 'close', String(n), ...repoArgs]);
+      await gh(['pr', 'close', String(n), ...(comment ? ['--comment', comment] : []), ...repoArgs]); // never `--delete-branch`: the branch stays
     },
 
     async reopen(n) {

@@ -2,7 +2,8 @@
 // (a loop that was killed — SIGKILL, a reboot, the app quit — never ran its own release: a run whose loop stopped beating for `LOOP_DEAD_MS` and is neither paused nor ended is ended here, at app start and every 10 min).
 import fs from 'node:fs';
 import path from 'node:path';
-import type { EndedMember } from './fanout-loop-ports.ts';
+import type { EndedMember, ForgePort } from './fanout-loop-ports.ts';
+import { closeRunPrs, type CloseResult } from './fanout-loop-close-prs.ts';
 import { appendEvent, eventsFile } from './fanout-loop-events.ts';
 import { readBeat, readLoopState, updateLoopState, withLoop } from './fanout-loop-side.ts';
 import { pausedOf, stateFile } from './fanout-state.ts';
@@ -45,8 +46,12 @@ export const LOOP_DEAD_MS = 10 * 60_000;
 /** How often the host looks (and once at app start). */
 export const LOOP_REAP_EVERY_MS = 10 * 60_000;
 
-export interface ReapDeps extends EndRunDeps { now: () => number; deadMs?: number; log?: (line: string) => void }
-export interface Reaped { run: string; silentMs: number; members: EndedMember[]; closed: boolean }
+export interface ReapDeps extends EndRunDeps {
+  now: () => number; deadMs?: number; log?: (line: string) => void;
+  /** #788 follow-up: the forge of the run's repository (the host's `gh`); the dead loop's open PRs are closed through it. Absent / null = not closed (said in the journal). */
+  forgeOf?: (run: string, repo: string | null) => Pick<ForgePort, 'prState' | 'close'> | null;
+}
+export interface Reaped { run: string; silentMs: number; members: EndedMember[]; closed: boolean; prs?: CloseResult }
 
 /** #788 rule (killed loop) — end every run whose loop died: a beat exists (a loop led it), it is older than `deadMs`, the loop did not exit on purpose (`paused`), the run is not already ended and its state is not paused. Journal `end` / `release` (reason `loop-dead`), `loop.json` `ended` (the audit counts what the members did after it). Idempotent: the `ended` mark makes the next look skip it. */
 export async function reapDeadLoops(deps: ReapDeps): Promise<Reaped[]> {
@@ -68,7 +73,13 @@ export async function reapDeadLoops(deps: ReapDeps): Promise<Reaped[]> {
       try { appendEvent(eventsFile(deps.home, run), { kind: 'end', phase: 'release', reason: `loop-dead: no beat for ${Math.round(silentMs / 60_000)} min`, exit: -1, members: r.members.length, released: r.members.filter((m) => m.archived).map((m) => m.ws), left, ts: at, pass: null, step: 'reaper' }, true); } catch { /* the journal is evidence, not a gate */ }
       updateLoopState(deps.home, run, (cur) => withLoop(cur!, { ...cur!.loop, ended: { at, exit: -1, members: r.members.map((m) => ({ ws: m.ws, role: m.role, ticket: m.ticket, dir: m.dir, live: m.live })) } }));
       deps.log?.(`fanout run ${run}: its loop stopped beating ${Math.round(silentMs / 60_000)} min ago — run ended, ${r.members.filter((m) => m.archived).length} member(s) released${left.length ? `, STILL LIVE: ${left.join(', ')}` : ''}`);
-      out.push({ run, silentMs, ...r });
+      const forge = deps.forgeOf?.(run, st.repo ?? null) ?? null; // #788 follow-up: the dead loop's unmerged PRs are closed too (comment names the run + `loop-dead`; branches stay)
+      let prs: CloseResult | undefined;
+      if (forge) {
+        prs = await closeRunPrs({ home: deps.home, run, at, forge, step: 'reaper' }, -1, `loop-dead: no beat for ${Math.round(silentMs / 60_000)} min`);
+        if (prs.closed.length || prs.failed.length) deps.log?.(`fanout run ${run}: ${prs.closed.length} open PR(s) closed, branches kept${prs.failed.length ? `; COULD NOT CLOSE ${prs.failed.map((f) => `#${f.n}`).join(', ')}` : ''}`);
+      }
+      out.push({ run, silentMs, ...r, ...(prs ? { prs } : {}) });
     } catch (e) { deps.log?.(`fanout run ${run}: the reaper could not look at it (${e instanceof Error ? e.message : String(e)})`); }
   }
   return out;

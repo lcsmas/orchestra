@@ -162,7 +162,7 @@ const mutants = [
   ['MINOR-3: the #604 marker (state.loopPlan) does not turn the loop section on', [[BR, "input.loop ?? !!(state as { loopPlan?: unknown }).loopPlan", "input.loop ?? false"]]],
   ['round 2: an ask is listed uncut (recordChoice refuses it, the run ends)', [[L, "loopClean(m.body.split('\\n')[0]).slice(0, ASK_MAX);", "loopClean(m.body.split('\\n')[0]);"]]],
   ['round 2: a respawned author is not asked again (the ask is keyed by head alone)', [[L, " && s.loop.askedTo[id]?.[up] === t.implementer) {", ") {"]]],
-  ['round 2: the dummy forge close() closes nothing', [[DM, "async close(n) { w.closePr(n); },", "async close(_n) { /* nothing */ },"]]],
+  ['round 2: the dummy forge close() closes nothing', [[DM, "async close(n, comment) { w.closePr(n, comment); },", "async close(_n) { /* nothing */ },"]]],
   ['round 2: the dummy forge merges a closed PR', [[DM, "if (p.state !== 'open') return { ok: false,", "if (p.state === 'merged') return { ok: false,"]]],
   ['r3: a dead reviewer is replaced for ever (no cap)', [[L, "      if (died >= cap) {", "      if (false as boolean) {"]]],
   ['r3 OPS: the replacement is charged BEFORE the spawn (a failed spawn burns the cap)', [[L, "    const r = await deps.fleet.spawnReviewer(id, t.head);\n    if (last && loopSameSha(last.head, t.head)) ctx.update((x) => ({ ...x, loop: { ...x.loop, replaced: { ...x.loop.replaced, [key]: died + 1 } } }));", "    if (last && loopSameSha(last.head, t.head)) ctx.update((x) => ({ ...x, loop: { ...x.loop, replaced: { ...x.loop.replaced, [key]: died + 1 } } }));\n    const r = await deps.fleet.spawnReviewer(id, t.head);"]]],
