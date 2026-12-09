@@ -45,6 +45,8 @@ export function patchSlackBotSettings(current: SlackBotSettings, patch: Partial<
 /** What Settings reads: the view plus which tokens are stored (their value never crosses IPC). */
 export interface SlackBotSettingsView extends SlackBotView {
   tokens: { bot: boolean; app: boolean };
+  /** ms epoch the last demande slack ARRIVED (an owner event that reached start / send / answer), null = none yet (#817). */
+  lastDemandeAt: number | null;
 }
 export type SlackBotSetResult = { ok: true; view: SlackBotSettingsView } | { ok: false; error: string; view: SlackBotSettingsView };
 

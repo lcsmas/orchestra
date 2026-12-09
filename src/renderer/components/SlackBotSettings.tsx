@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { SlackBotSettingsView } from '../../shared/slack-bot';
+import { slackStatusCopy } from '../../shared/slack-state';
 import { useStore } from '../store';
 
 interface Props {
@@ -21,13 +22,17 @@ export function SlackBotSettings({ onClose }: Props) {
   const [botToken, setBotToken] = useState('');
   const [appToken, setAppToken] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [failures, setFailures] = useState(0);
 
   const refresh = useCallback(async () => {
     if (document.hidden) return;
     try {
       setView(await window.orchestra.slackBot());
+      setNow(Date.now());
+      setFailures(0);
     } catch {
-      /* keep the last good view */
+      setFailures((n) => n + 1); // a frozen « Connected » must not stay on screen: see `stale` below
     }
   }, []);
   useEffect(() => {
@@ -59,7 +64,10 @@ export function SlackBotSettings({ onClose }: Props) {
   };
 
   const h = view?.health;
-  const healthText = !h || h.state === 'off' ? 'Off — nothing runs, nothing connects.' : h.state === 'connected' ? 'Connected to Slack.' : `Not connected${h.reason ? ` — ${h.reason}` : ''}`;
+  // #817: connected / disconnected + the reason, and when the last demande slack arrived.
+  const stale = failures >= 3;
+  const copy = view && !stale ? slackStatusCopy(view, now) : null;
+  const healthText = stale ? 'Status unavailable.' : copy ? `${copy.headline}${copy.reason ? ` — ${copy.reason}` : ''}` : '…';
 
   return createPortal(
     <div
@@ -148,8 +156,11 @@ export function SlackBotSettings({ onClose }: Props) {
           <input type="checkbox" data-sb-toggle checked={s?.enabled ?? false} disabled={!s} onChange={(e) => void apply({ enabled: e.target.checked })} />
           <span>
             <span className="field-label">Bot slack on</span>
-            <span className="field-hint" data-sb-health={h?.state ?? 'off'}>
+            <span className="field-hint" data-sb-health={stale ? 'unavailable' : (h?.state ?? 'off')}>
               {healthText}
+            </span>
+            <span className="field-hint" data-sb-last-demande>
+              {copy?.lastDemande ?? '…'}
             </span>
           </span>
         </label>

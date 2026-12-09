@@ -271,13 +271,17 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           if ('error' in c) return { ok: false, error: c.error };
           const fl = resolveFilLie(c.key);
           if (!fl) return { ok: false, error: 'not linked' };
-          deps.onDemande?.(now());
+          // #817: « last demande » moves only when the message was answered or sent — thread chatter that ran nothing is not a demande.
           if (deps.answerFromSlack) {
             const r = await deps.answerFromSlack({ key: c.key, workspaceId: fl.workspaceId, text: c.prompt, ts: c.ts });
-            if (r.handled) return { ok: true, handled: true };
+            if (r.handled) {
+              deps.onDemande?.(now());
+              return { ok: true, handled: true };
+            }
           }
           if (body.fallbackSend !== true) return { ok: true, handled: false };
           const sent = await sendInto({ ...body, prompt: c.prompt }, false);
+          if (sent.ok) deps.onDemande?.(now());
           return { ...sent, handled: false };
         }
         case '/slack/response': {

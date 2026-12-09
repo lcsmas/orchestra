@@ -18,6 +18,7 @@ import { configureFilLie, filLieKeyOfWorkspace } from './slack-fil-lie';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
 import { setSlackReadDeps } from './slack-read-host';
 import { sessionKeys } from './session-identity-host';
+import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import { sdkSend } from './agent-sdk';
@@ -77,9 +78,10 @@ let untap: (() => void) | null = null;
 let routes: SlackRoutes | null = null;
 
 // Seams the later tickets plug into at CONNECT — each is a one-line registration, nothing here knows their modules:
-//   #817 `setSlackDemandeListener(recordSlackDemande)` (Settings' « last demande »); #818 `setSlackAnswerPort(bridge.answerFromSlack)`;
+//   #817 is the DEFAULT listener (`recordLastDemandeIn`, Settings' « last demande »); #818 `setSlackAnswerPort(bridge.answerFromSlack)`;
 //   #815 `askSlackProcess('read-thread', { key })` (the thread's messages, read by the Slack process).
-let demandeListener: ((at: number) => void) | null = null;
+// #817: the arrival of every owner demande is kept for Settings (« last demande »); a test or #818 may replace it.
+let demandeListener: ((at: number) => void) | null = (at) => recordLastDemandeIn(slackDir(), at);
 let answerPort: SlackRoutesDeps['answerFromSlack'] | null = null;
 export function setSlackDemandeListener(fn: ((at: number) => void) | null): void {
   demandeListener = fn;
@@ -280,7 +282,7 @@ export function slackBotView(): SlackBotView {
 }
 
 export async function slackBotSettingsView(): Promise<SlackBotSettingsView> {
-  return { ...slackBotView(), tokens: await slackTokensSet() };
+  return { ...slackBotView(), tokens: await slackTokensSet(), lastDemandeAt: readLastDemandeIn(slackDir()) };
 }
 
 export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Promise<SlackBotSetResult> {
