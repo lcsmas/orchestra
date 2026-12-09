@@ -91,6 +91,7 @@ import { noDisplayRefusal, runCommandRefusal } from '../shared/noagent.ts';
 import { fenceRunForHold } from '../shared/bus-fencing.ts';
 import { resolveBody, splitAtSeparator } from './body-args.ts';
 import { checkSpawnName } from '../shared/naming-policy.ts';
+import { parseSlackReadArgs } from '../shared/slack-thread-prompt.ts';
 import { browserChildEnv, mapBrowserFailure, prepareBrowserCommand, redactEndpoint } from '../shared/browser-cli.ts';
 import {
   annotateTabListJson,
@@ -1985,6 +1986,24 @@ async function main(argv: string[]): Promise<void> {
       } finally {
         db.close();
       }
+      return;
+    }
+
+    case 'slack': {
+      // #815: `orchestra slack read` — more of THIS workspace's fil lié thread. No argument names a channel or thread: the host resolves
+      // the workspace from {id, session key} and reads the thread its fil lié table links (shared/slack-thread-prompt.ts, main/slack-read-host.ts).
+      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>]');
+      const parsed = parseSlackReadArgs(args.slice(1));
+      if (!parsed.ok) fail(`orchestra slack read: ${parsed.error}`);
+      const id = selfWorkspaceId();
+      if (!id) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
+      const res = await request(
+        '/slackRead',
+        { id, key: process.env.ORCHESTRA_SESSION_KEY ?? '', limit: parsed.limit, ...(parsed.before ? { before: parsed.before } : {}) },
+        { timeoutMs: 30_000 },
+      );
+      if (!res.ok) fail(`orchestra slack read: ${res.error ?? 'this Orchestra app does not serve the Slack bot (an older build answers unknown routes with an empty reply) — update the app'}`);
+      process.stdout.write(`${String(res.text ?? '')}\n`);
       return;
     }
 

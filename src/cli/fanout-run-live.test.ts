@@ -176,3 +176,41 @@ test('#625: a plan refusal ([plan-refused-twice], exit 2) ends the run as a refu
   await assert.rejects(livePlanner({ cli: async () => { calls++; return { code: 1, stdout: '', stderr: 'no accepted plan after 45 min' }; }, run: 'r1', log: () => {}, attempts: 3 })(['T1']), /no accepted plan after 3 asks/);
   assert.equal(calls, 3);
 });
+
+// ── #821: the run takes its target repository itself ──
+import { repoOfRemoteUrl, resolveRunRepo, runLive } from './fanout-run-live.ts';
+test('#821: repoOfRemoteUrl reads owner/name from the GitHub remote forms, nothing else', () => {
+  for (const u of ['https://github.com/lcsmas/orchestra.git', 'https://github.com/lcsmas/orchestra', 'https://github.com/lcsmas/orchestra/', 'git@github.com:lcsmas/orchestra.git', 'ssh://git@github.com/lcsmas/orchestra.git', 'https://user:tok@github.com/lcsmas/orchestra.git', 'git://github.com/lcsmas/orchestra.git']) assert.equal(repoOfRemoteUrl(u), 'lcsmas/orchestra', u);
+  assert.equal(repoOfRemoteUrl('git@github.com:a.b/c_d-e.js.git'), 'a.b/c_d-e.js');
+  for (const u of ['', 'https://gitlab.com/o/r.git', 'https://github.com/o', 'https://github.com/o/r/extra', '/home/me/repos/orchestra', 'https://evil.com/github.com/o/r', 'https://github.com.evil.com/o/r.git']) assert.equal(repoOfRemoteUrl(u), null, u);
+});
+test('#821: resolveRunRepo — --repo wins and no git is run; else the workspace\'s origin; else [run-repo] naming --repo', async () => {
+  const calls: string[] = [];
+  assert.equal(await resolveRunRepo(execOf({}, calls), '/x', 'other/repo'), 'other/repo');
+  assert.deepEqual(calls, [], 'the flag overrides: the workspace is not asked');
+  assert.equal(await resolveRunRepo(execOf({ 'git remote get-url origin': { code: 0, stdout: 'git@github.com:lcsmas/orchestra.git\n' } }, calls), '/x', null), 'lcsmas/orchestra');
+  assert.deepEqual(calls, ['git remote get-url origin']);
+  for (const answers of [{}, { 'git remote get-url origin': { code: 0, stdout: 'https://gitlab.com/o/r.git\n' } }] as const) {
+    await assert.rejects(resolveRunRepo(execOf({ ...answers }), '/x', null), (e: Error) => e.constructor.name === 'SeatRefusal' && /run-repo|--repo <owner\/name>/.test(e.message) && /--repo/.test(e.message));
+  }
+  await assert.rejects(resolveRunRepo(execOf({}), '/x', 'not a repo'), /--repo/, 'a malformed --repo is refused, not passed on');
+});
+test('#821: livePlanner hands the run\'s repository to `fanout plan` (and none when it has none)', async () => {
+  const seen: string[][] = [];
+  await livePlanner({ cli: async (a) => { seen.push(a); return { code: 0, stdout: '', stderr: '' }; }, run: 'r1', log: () => {}, repo: 'lcsmas/orchestra' })(['T1']);
+  assert.deepEqual(seen[0], ['fanout', 'plan', '--tickets', 'T1', '--run', 'r1', '--repo', 'lcsmas/orchestra']);
+  seen.length = 0;
+  await livePlanner({ cli: async (a) => { seen.push(a); return { code: 0, stdout: '', stderr: '' }; }, run: 'r1', log: () => {} })(['T1']);
+  assert.ok(!seen[0].includes('--repo'));
+});
+test('#821 MUST-FAIL: no repo resolvable and no --repo → runLive refuses before any verb, host call or state (nothing is spawned)', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'run-repo-'));
+  let touched = 0;
+  const exec: Exec = async (cmd, args) => { touched++; return { code: 1, stdout: '', stderr: `${cmd} ${args[0]}: nope` }; };
+  const host = (async () => { touched += 1000; return { ok: false }; }) as never;
+  try {
+    await assert.rejects(runLive({ home, run: 'ws-1', caller: 'ws-1', env: {}, cwd: '/x', options: { tickets: ['1'] }, host, log: () => {}, exec }), (e: Error) => e.constructor.name === 'SeatRefusal' && /--repo/.test(e.message));
+    assert.ok(touched < 1000, 'the host was never asked');
+    assert.equal(readState(stateFile(home, 'ws-1')), null, 'no state was written');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

@@ -11,6 +11,22 @@ const FAKE_MCP_SERVER = fileURLToPath(new URL('./fake-mcp-server.mjs', import.me
 
 /** name -> { file suffix, regex (global), replace } */
 export const MUTANTS = {
+  // #818 (slack-question rig): each must turn the named clause of scripts/session-budget/slack-question.mjs RED.
+  'slack-q-no-owner': {
+    file: '/src/main/slack-question.ts',
+    find: /    if \(!ports\.ownerAllows\(op\)\) return \{ ok: true, handled: false, outcome: 'not-owner' \};\n/g,
+    replace: '',
+  },
+  'slack-q-post-twice': {
+    file: '/src/main/slack-question.ts',
+    find: /      ports\.postInThread\(key, formatSlackQuestion\(parsed\.questions\)\)\.catch/g,
+    replace: '      ports.postInThread(key, formatSlackQuestion(parsed.questions)); ports.postInThread(key, formatSlackQuestion(parsed.questions)).catch',
+  },
+  'slack-q-no-settled': {
+    file: '/src/main/slack-question.ts',
+    find: /      if \(gone\) settled\.set\(/g,
+    replace: '      if (false) settled.set(',
+  },
   // #466 (handoff-cache rig): the handoff is accepted and the summary delivered, but the context is never ended → the cache-read total must NOT drop.
   'handoff-noop-clear': {
     file: '/src/main/handoff-host.ts',

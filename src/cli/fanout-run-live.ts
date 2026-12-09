@@ -10,6 +10,7 @@ import { DEFAULT_OPTIONS, runLoop, type LoopOptions, type LoopResult } from '../
 import { tokensOfFiles, transcriptFilesIn, workspacesOfTicket } from '../shared/fanout-report.ts';
 import { FanoutStateError, SeatRefusal, readState, stateFile, type FanoutState } from '../shared/fanout-state.ts';
 import { deliver, realDeps, recordedStateFor, upstreamsFromState, verifierSwitchFromState, type DeliverDeps } from './fanout-deliver.ts';
+import { PLAN_REPO } from '../shared/fanout-plan-brief.ts';
 import { acceptanceFromState } from './fanout-acceptance.ts';
 import { followUpFromState } from './fanout-followup.ts';
 
@@ -31,6 +32,25 @@ export async function resolveRunTarget(exec: Exec, cwd: string, repo: string | n
   const m = ls.code === 0 ? /^ref:\s+refs\/heads\/(\S+)\s+HEAD\s*$/m.exec(ls.stdout) : null;
   if (m) return m[1];
   throw new SeatRefusal('run-target', 'cannot tell the default branch of this repository (no refs/remotes/origin/HEAD, `gh repo view` and `git ls-remote --symref origin HEAD` gave nothing): `git remote set-head origin -a` first — the loop never guesses the branch it merges into');
+}
+
+/** #821 — `owner/name` of a GitHub remote url (https / ssh / scp-like, `.git` or not); null for any other host or shape. */
+export function repoOfRemoteUrl(url: string): string | null {
+  const m = /^(?:(?:https?|ssh|git):\/\/(?:[^@/]+@)?github\.com(?::\d+)?\/|(?:[^@/]+@)?github\.com:)([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url.trim());
+  const repo = m ? `${m[1]}/${m[2]}` : null;
+  return repo && PLAN_REPO.test(repo) ? repo : null;
+}
+
+/** #821 — the repository the run targets: `--repo`, else the workspace's `origin`. None = `[run-repo]` naming `--repo`, before anything is spawned (the plan is checked against this repo's tree: without it `[plan-tree-missing]`). */
+export async function resolveRunRepo(exec: Exec, cwd: string, flag: string | null): Promise<string> {
+  if (flag !== null) {
+    if (!PLAN_REPO.test(flag)) throw new SeatRefusal('run-repo', `--repo must be owner/name (got ${JSON.stringify(flag.slice(0, 60))})`);
+    return flag;
+  }
+  const r = await exec('git', ['remote', 'get-url', 'origin'], { cwd });
+  const repo = r.code === 0 ? repoOfRemoteUrl(r.stdout) : null;
+  if (!repo) throw new SeatRefusal('run-repo', `cannot tell which GitHub repository this workspace targets (\`git remote get-url origin\` gave ${r.code === 0 ? JSON.stringify(r.stdout.trim().slice(0, 80)) : 'nothing'}): pass --repo <owner/name>`);
+  return repo;
 }
 
 export interface LiveRunInput {
@@ -91,10 +111,10 @@ export function liveCostOf(i: { run: string; caller: string; key?: string; host:
 }
 
 /** #625 — the planner port, live: the shipped `fanout plan --tickets … --run <id>` (it spawns the plan agent and waits for an accepted plan); its exit 1 `no accepted plan after N min` is asked again (a live agent is adopted, never duplicated), a refusal ([plan-…], exit 2) ends the run. */
-export function livePlanner(i: { cli: Cli; run: string; log: (l: string) => void; attempts?: number; noTreeCheck?: boolean }): (tickets: string[]) => Promise<void> {
+export function livePlanner(i: { cli: Cli; run: string; log: (l: string) => void; attempts?: number; noTreeCheck?: boolean; repo?: string | null }): (tickets: string[]) => Promise<void> {
   return async (tickets) => {
     for (let k = 0; k < (i.attempts ?? 6); k++) {
-      const r = await i.cli(['fanout', 'plan', '--tickets', tickets.join(','), '--run', i.run, ...(i.noTreeCheck ? ['--no-tree-check'] : [])]);
+      const r = await i.cli(['fanout', 'plan', '--tickets', tickets.join(','), '--run', i.run, ...(i.repo ? ['--repo', i.repo] : []), ...(i.noTreeCheck ? ['--no-tree-check'] : [])]);
       if (r.stderr.trim()) i.log(r.stderr.trim());
       if (r.code === 0) return;
       const text = (r.stderr || r.stdout).trim();
@@ -125,9 +145,11 @@ export async function runLive(i: LiveRunInput): Promise<LoopResult> {
   const cli: Cli = (args) => exec(process.execPath, [cliJs, ...args], { cwd: i.cwd });
   const git = createLiveGit({ git: (args) => exec('git', args, { cwd: i.cwd }) });
   const existing = readState(stateFile(i.home, i.run));
-  const target = existing?.target ?? i.options.target ?? await resolveRunTarget(exec, i.cwd, existing?.repo ?? i.options.repo ?? null);
+  if (existing?.repo && i.options.repo && existing.repo !== i.options.repo) throw new SeatRefusal('run-repo', `run ${i.run} already targets ${existing.repo}: --repo ${i.options.repo} would name another (drop --repo, or use a fresh run)`);
+  const repo = existing?.repo ?? await resolveRunRepo(exec, i.cwd, i.options.repo ?? null); // #821: before any verb, host call or state write — nothing is spawned without a repository
+  const target = existing?.target ?? i.options.target ?? await resolveRunTarget(exec, i.cwd, repo);
   const readNow = () => readState(stateFile(i.home, i.run));
-  const forge = createLiveForge({ gh: (args) => exec('gh', args, { cwd: i.cwd }), branchHead: (b) => git.head(b), ...(existing?.repo ? { repo: existing.repo } : {}), deliver: mergeThroughDeliver({ home: i.home, run: i.run, log: i.log }) });
+  const forge = createLiveForge({ gh: (args) => exec('gh', args, { cwd: i.cwd }), branchHead: (b) => git.head(b), repo, deliver: mergeThroughDeliver({ home: i.home, run: i.run, log: i.log }) });
   const key = i.env.ORCHESTRA_SESSION_KEY?.trim() || undefined;
   const fleet = await createLiveFleet({
     run: i.run, caller: i.caller, cli, host: i.host, readState: readNow, key, promptOrders: i.options.promptOrders === true, // #774 rule 5: the prompt path is a switch, default OFF
@@ -138,8 +160,8 @@ export async function runLive(i: LiveRunInput): Promise<LoopResult> {
     now: () => new Date().toISOString(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     log: i.log,
-    options: { ...DEFAULT_OPTIONS, ...i.options, target },
-    planner: livePlanner({ cli, run: i.run, log: i.log, noTreeCheck: i.options.noTreeCheck }),
+    options: { ...DEFAULT_OPTIONS, ...i.options, target, repo }, // #821: the state the loop creates carries the repository
+    planner: livePlanner({ cli, run: i.run, log: i.log, noTreeCheck: i.options.noTreeCheck, repo }),
     contractPlanner: liveContractPlanner({ cli, run: i.run, log: i.log }),
     githubStatus: i.githubStatus ?? createGithubStatus(), // #775: the HOST reads githubstatus (an outage of Actions is an external pause, not a stall)
   });
