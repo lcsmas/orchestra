@@ -222,7 +222,7 @@ export function prepushProblems(file: RigFile, tree: Tree, untracked: readonly s
 /** The generated `pathSets` (one per built bundle) and each rig's `paths` = the sets its closure contains + the compressed rest. Pure: the CLI writes the result. */
 export function generatePaths(file: RigFile, tree: Tree, pkgScripts: Record<string, string>): { pathSets: Record<string, string[]>; paths: Record<string, string[]> } {
   const w = createWalker(tree, pkgScripts);
-  const builds: Record<string, string> = { 'bundle:app': 'vite build', 'bundle:cli': 'pnpm run build:cli', 'bundle:keeper': 'pnpm run build:keeper', 'bundle:acces-mobile': 'pnpm run build:acces-mobile' };
+  const builds: Record<string, string> = { 'bundle:app': 'vite build', 'bundle:cli': 'pnpm run build:cli', 'bundle:keeper': 'pnpm run build:keeper', 'bundle:acces-mobile': 'pnpm run build:acces-mobile', 'bundle:slack-bot': 'pnpm run build:slack-bot' };
   const sets = Object.entries(builds).map(([name, cmd]) => ({ name, files: w.closure(cmd).files }));
   const pathSets: Record<string, string[]> = {};
   for (const s of sets) pathSets[s.name] = compressPaths(s.files, tree.files);
