@@ -8,6 +8,9 @@
 //   turn/*      the OWNER's mention ⇒ ONE new top-level workspace in the default repo (the repo's Compte, default permission mode), its first
 //               prompt reaches the REAL CLI, 👀 then ONE thread reply (result, duration, `#w=<id>` link) and ✅; no second reply
 //   colleague/* a colleague's mention ⇒ no workspace, no model request, nothing sent to Slack
+//   continue/*  (#814) a LATER mention in the fil lié: same workspace (no new one, prompt at the real CLI, one reply, ✅ on THAT mention); two
+//               in a row = two turns, two replies; archived ⇒ unarchived, same id; deleted ⇒ ONE new workspace whose first prompt carries the
+//               whole thread, fil lié re-pointed, its reply in the thread
 //   supervise/* SIGKILL the Slack process ⇒ the app lives, a new process comes back (backoff) and answers the next mention
 //   leak/*      neither token is in ANY file of the scratch world (secrets.json included: sealed `enc:true`, #813 f1) nor in the app log; the
 //               rig runs its own PRIVATE session bus + unlocked gnome-keyring (scratch HOME + XDG_RUNTIME_DIR) — never the human's keyring
@@ -70,8 +73,9 @@ function clause(name, ok, detail) { results.push({ name, ok: !!ok }); console.lo
 const OWNER = 'U0RIGOWNER', COLLEAGUE = 'U0RIGOTHER', CHAN = 'C0RIGCHAN1', TEAM = 'T0RIGTEAM';
 const TOKENS = { bot: 'xoxb-9999-rig-bot-token-SECRETAAAA', app: 'xapp-1-rig-app-token-SECRETBBBB' };
 const SENTINEL = 'SLACK-DEMANDE-SENTINELLE-5c1e';
+const THREAD_SENTINEL = 'FIL-CONTEXTE-SENTINELLE-9d2f';
 const FAKE_REPLY = 'Réponse du faux modèle pour Slack';
-const fakeApi = await startFakeApi({ markers: { slack: SENTINEL }, reply: () => ({ text: FAKE_REPLY }) });
+const fakeApi = await startFakeApi({ markers: { slack: SENTINEL, thread: THREAD_SENTINEL }, reply: () => ({ text: FAKE_REPLY }) });
 const fakeSlack = await startFakeSlack(TOKENS);
 const world = (() => {
   const d = path.join(RIG_DIR, 'world');
@@ -211,6 +215,44 @@ try {
   await mention(`${SENTINEL} encore une demande`, TS2);
   await waitFor(() => fakeSlack.posts().length >= 2, 120000, 'the second reply');
   clause('supervise/answers-after-restart', (await wsList()).length === wsN + 1 && fakeSlack.posts()[1].thread_ts === TS2, `workspaces ${wsN} -> ${(await wsList()).length}; second reply in thread ${fakeSlack.posts()[1].thread_ts}`);
+
+  // #814 — a later mention continues the fil lié
+  const onThread = (ts) => fakeSlack.posts().filter((x) => x.thread_ts === ts);
+  const replied = async (ts, n, what) => { await waitFor(() => onThread(TS1).length >= n, 150000, what); await sleep(1500); };
+  const wsBeforeC = (await wsList()).length, modelC0 = modelReqs(), repliesC0 = onThread(TS1).length;
+  const TS_C1 = '1700000201.000100';
+  await mention(`${SENTINEL} deuxième demande du fil`, TS_C1, OWNER, TS1);
+  await replied(TS1, repliesC0 + 1, 'the reply to the second mention');
+  await waitFor(() => fakeSlack.reactionsOn(CHAN, TS_C1).join() === 'white_check_mark', 30000, '✅ on the second mention');
+  clause('continue/second-mention-same-workspace', (await wsList()).length === wsBeforeC && filLie()[key1].workspaceId === w.id && modelReqs() > modelC0 && onThread(TS1).length === repliesC0 + 1, `workspaces ${wsBeforeC} -> ${(await wsList()).length}; fil lié still → ${filLie()[key1].workspaceId}; model requests ${modelC0} -> ${modelReqs()}; replies in the thread ${repliesC0} -> ${onThread(TS1).length}`);
+  // two mentions in a row: the second is queued behind the first turn (sdkSend's queue) — two turns, two replies, each ✅ on its own message
+  const repliesC1 = onThread(TS1).length, TS_C2 = '1700000202.000100', TS_C3 = '1700000203.000100';
+  await mention(`${SENTINEL} première de deux`, TS_C2, OWNER, TS1);
+  await mention(`${SENTINEL} seconde de deux`, TS_C3, OWNER, TS1);
+  await replied(TS1, repliesC1 + 2, 'two replies for two queued demandes');
+  await waitFor(() => [TS_C2, TS_C3].every((t) => fakeSlack.reactionsOn(CHAN, t).join() === 'white_check_mark'), 30000, '✅ on both');
+  clause('continue/two-in-a-row-two-turns-two-replies', onThread(TS1).length === repliesC1 + 2 && (await wsList()).length === wsBeforeC, `replies ${repliesC1} -> ${onThread(TS1).length}; both mentions ✅; no new workspace`);
+  // archived ⇒ unarchived, the SAME workspace, the demande delivered
+  await cdp.eval(`window.orchestra.archiveWorkspace(${JSON.stringify(w.id)})`);
+  await waitFor(async () => (await wsList()).find((x) => x.id === w.id)?.archived === true, 30000, 'the workspace to be archived');
+  const modelC2 = modelReqs(), repliesC2 = onThread(TS1).length, TS_C4 = '1700000204.000100';
+  await mention(`${SENTINEL} reprends`, TS_C4, OWNER, TS1);
+  await replied(TS1, repliesC2 + 1, 'the reply after the unarchive');
+  const wsAfterArch = await wsList();
+  clause('continue/archived-is-unarchived-same-workspace', wsAfterArch.find((x) => x.id === w.id)?.archived === false && wsAfterArch.length === wsBeforeC && filLie()[key1].workspaceId === w.id && modelReqs() > modelC2 && fakeSlack.reactionsOn(CHAN, TS_C4).join() === 'white_check_mark', `archived → ${wsAfterArch.find((x) => x.id === w.id)?.archived}; workspaces ${wsAfterArch.length}; fil lié → ${filLie()[key1].workspaceId}; model requests ${modelC2} -> ${modelReqs()}; reactions ${fakeSlack.reactionsOn(CHAN, TS_C4).join()}`);
+  // deleted ⇒ ONE new workspace with the whole thread, the fil lié re-pointed
+  fakeSlack.setThread(CHAN, [{ ts: TS1, user: OWNER, text: `${SENTINEL} lance les deux commandes` }, { ts: '1700000150.000100', user: COLLEAGUE, text: `${THREAD_SENTINEL} le contexte d'un collègue` }, { ts: '1700000205.000100', user: OWNER, text: `${SENTINEL} refais` }]);
+  await cdp.eval(`window.orchestra.deleteWorkspace(${JSON.stringify(w.id)})`);
+  await waitFor(async () => !(await wsList()).some((x) => x.id === w.id), 60000, 'the workspace to be deleted');
+  const wsBeforeD = await wsList(), repliesC3 = onThread(TS1).length, TS_C5 = '1700000205.000100';
+  await mention(`${SENTINEL} refais`, TS_C5, OWNER, TS1);
+  await waitFor(() => filLie()[key1]?.workspaceId && filLie()[key1].workspaceId !== w.id, 90000, 'the fil lié to be re-pointed');
+  const newId = filLie()[key1].workspaceId;
+  await replied(TS1, repliesC3 + 1, 'the reply from the re-created workspace');
+  const wsAfterD = await wsList(), newWs = wsAfterD.find((x) => x.id === newId);
+  const carried = fakeApi.requests.some((r) => r.type === 'model' && r.marks?.includes('thread'));
+  clause('continue/deleted-new-workspace-with-the-whole-thread', wsAfterD.length === wsBeforeD.length + 1 && newWs?.parentId === null && newWs?.repoPath === world.repo && carried && fakeSlack.reactionsOn(CHAN, TS_C5).join() === 'white_check_mark', `workspaces ${wsBeforeD.length} -> ${wsAfterD.length}; fil lié → ${newId} (was ${w.id}); a model request carries the thread's other message: ${carried}; ✅ ${fakeSlack.reactionsOn(CHAN, TS_C5).join()}`);
+  clause('continue/deleted-reply-in-the-thread-with-the-new-link', onThread(TS1).at(-1)?.text.includes(`#w=${newId}`), `last reply in the thread ends ${JSON.stringify(onThread(TS1).at(-1)?.text.split('\n').pop())}`);
 
   // leak scan: both tokens, EVERY file of the scratch world (secrets.json included)
   const secretsFile = path.join(storeDir, 'secrets.json');

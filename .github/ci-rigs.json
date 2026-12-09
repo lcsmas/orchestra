@@ -15208,6 +15208,7 @@
     "src/main/logger.ts",
     "src/main/platform/index.ts",
     "src/main/secrets.ts",
+    "src/main/slack-continue.ts",
     "src/main/slack-fil-lie.ts",
     "src/main/slack-routes.ts",
     "src/shared/acces-mobile-rpc.ts",

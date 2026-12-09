@@ -15,7 +15,7 @@ import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
 import { configureFilLie } from './slack-fil-lie';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
-import { dispatchSpawnRequest } from './workspaces';
+import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import { sdkSend } from './agent-sdk';
 import {
   patchSlackBotSettings,
@@ -107,10 +107,11 @@ function getRoutes(): SlackRoutes {
     send: async (id, text) => {
       await sdkSend(id, text, undefined, undefined, undefined, false, false, 'human');
     },
-    live: (id) => {
+    workspaceState: (id) => {
       const ws = store.getWorkspace(id);
-      return !!ws && !ws.archived;
+      return !ws ? 'gone' : ws.archived ? 'archived' : 'live';
     },
+    unarchive: (id) => unarchiveWorkspace(id), // reopens the run the workspace coordinates (#437)
     mobileBase,
     // Test-only: the fake Slack's base URL, read from MAIN's own environment, never from a setting.
     apiBase: () => process.env.ORCHESTRA_SLACK_API_BASE || undefined,
