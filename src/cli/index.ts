@@ -1998,7 +1998,7 @@ async function main(argv: string[]): Promise<void> {
       const id = selfWorkspaceId();
       if (!id) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
       const res = await request(
-        '/slack/read',
+        '/slackRead',
         { id, key: process.env.ORCHESTRA_SESSION_KEY ?? '', limit: parsed.limit, ...(parsed.before ? { before: parsed.before } : {}) },
         { timeoutMs: 30_000 },
       );

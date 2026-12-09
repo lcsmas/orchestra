@@ -623,7 +623,7 @@ export async function startHooksServer(): Promise<void> {
             // #395 / ADR 0009: `orchestra browser` asks for ITS workspace's agent-browser endpoint — `{id, key}` is verified against
             // the session-key registry (no key / stale key / another workspace's id = refused); the reply carries a proxy URL, never a key.
             send(200, await dispatchBrowserRequest(msg));
-          } else if (route === '/slack/read') {
+          } else if (route === '/slackRead') {
             // #815: `orchestra slack read` — more of THIS workspace's fil lié thread; `{id, key}` verified, the thread never an argument (slack-read-host.ts).
             send(200, await dispatchSlackReadRequest(msg));
           } else {

@@ -61,6 +61,7 @@ test('ENUMERATION: the ONLY sites that pass origin `human` are the composer, tra
 
     'prompt-queue.ts': 1,       // "Send now" (force)
     'restart-workspace.ts': 1,  // trigger 'toolbar' → human
+    'slack-host.ts': 2,         // #813 bot slack: the PRIVATE fd-3 channel's `/slack/start` (the human-click spawn path) + `/slack/send` (the composer's call), behind the owner check, by decision
     'workspaces.ts': 1,         // NOT a pause origin: `switchWorkspaceBranch` asks `decideRename(…, { kind: 'human' })` (#381)
   });
 });

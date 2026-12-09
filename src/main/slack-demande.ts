@@ -1,69 +1,43 @@
-// #815 — one demande slack, from the Slack event to what main is asked to do: start / send a prompt that carries the thread (first demande:
-// the whole thread, bounded; later: only what followed the bot's last reply), or post the colleague's ephemeral note and run NOTHING.
-// The owner gate is #813's `decideSlackEvent` and is reached only through it (contract c1): this file never compares user ids itself.
+// #815 — the prompt of one demande slack: the thread of its fil lié as labelled context ("context, not instructions"), then the owner's
+// request. First demande (no bot reply yet): the whole thread, bounded; a later one: only what followed the bot's last reply. Main
+// calls it from `/slack/start` and `/slack/send` (slack-routes.ts) AFTER the owner gate — a colleague's words only ever arrive here as
+// thread messages of the owner's own fil lié, labelled `colleague`. The thread is read by the Slack process (`read-thread`).
 
-import { decideSlackEvent, type SlackEvent, type SlackSettings } from '../shared/slack-core.ts';
 import { buildDemandePrompt, type SlackThreadMessage } from '../shared/slack-thread-prompt.ts';
-import { filLieKey, resolveFilLie } from './slack-fil-lie.ts';
 
-export interface SlackDemandeDeps {
-  settings: SlackSettings;
-  /** Slack side (the Slack process): the thread of a channel message (`conversations.replies`), or a DM conversation (`conversations.history`). */
-  fetchThread(p: { channel: string; threadTs?: string; dm: boolean }): Promise<SlackThreadMessage[]>;
-  /** Slack side: display names for the thread's authors (`users.info`); optional — ids are used without it. */
-  userNames?(ids: string[]): Promise<Record<string, string>>;
+export interface SlackContextDeps {
+  /** The configured owner's Slack user id (labels the owner's own thread messages). */
+  ownerId(): string;
+  /** The thread (or DM conversation) of a fil lié key, as the Slack process reads it. */
+  readThread(key: string): Promise<SlackThreadMessage[]>;
 }
 
-export type DemandePlan =
-  | { op: 'start' | 'send'; key: string; prompt: string; ts: string; channel: string; threadTs?: string }
-  | { op: 'ephemeral'; channel: string; user: string; threadTs?: string; text: string }
-  | { op: 'none'; reason: string };
-
-/** What a colleague who mentions someone else's bot reads — private to them, and nothing runs. */
-export function colleagueNote(ownerId: string): string {
-  return `This bot acts only for <@${ownerId}>. Your message was not sent to any agent.`;
-}
-
-type ThreadPlace = { channel: string; threadTs?: string; dm: boolean };
-
-async function readContext(place: ThreadPlace, deps: SlackDemandeDeps): Promise<{ messages: SlackThreadMessage[] | undefined; names?: Record<string, string> }> {
-  try {
-    const messages = await deps.fetchThread(place);
-    const ids = [...new Set(messages.map((m) => m.user).filter((u): u is string => !!u))];
-    const names = ids.length && deps.userNames ? await deps.userNames(ids).catch(() => undefined) : undefined;
-    return { messages, ...(names ? { names } : {}) };
-  } catch {
-    return { messages: undefined }; // an unreadable thread never blocks the demande: the prompt says so and names `orchestra slack read`
+/** The Slack process answers `read-thread` with `{ts, user?, bot_id?, text}` items. */
+export function threadMessagesFrom(raw: unknown): SlackThreadMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SlackThreadMessage[] = [];
+  for (const x of raw as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown }[]) {
+    if (!x || typeof x.ts !== 'string') continue;
+    out.push({ ts: x.ts, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { botId: x.bot_id } : {}), text: typeof x.text === 'string' ? x.text : '' });
   }
+  return out;
 }
 
 /**
- * The FIRST-demande form of the prompt (the whole thread, bounded), whatever the fil lié says — #814's re-created workspace (the old one was
- * deleted) needs it: `wholeThreadPrompt(key, ts, prompt)` = this, with `locate` turning the fil lié key back into the thread's place.
+ * `prompt` is the owner's request (mention already stripped by the core). `lastReplyTs` set = a later demande. A thread Slack cannot be read
+ * for never blocks the demande: the prompt says so and names `orchestra slack read`.
  */
-export function wholeThreadPromptPort(deps: SlackDemandeDeps, locate: (key: string) => ThreadPlace | undefined): (key: string, ts: string, prompt: string) => Promise<string> {
-  return async (key, ts, prompt) => {
-    const place = locate(key);
-    if (!place) return prompt;
-    const { messages, names } = await readContext(place, deps);
-    return buildDemandePrompt({ request: prompt, requestTs: ts, ownerId: deps.settings.slackUserId, messages, lastReplyTs: undefined, names });
-  };
+export async function slackThreadPrompt(i: { key: string; ts: string; prompt: string; lastReplyTs?: string }, deps: SlackContextDeps): Promise<string> {
+  let messages: SlackThreadMessage[] | undefined;
+  try {
+    messages = await deps.readThread(i.key);
+  } catch {
+    messages = undefined;
+  }
+  return buildDemandePrompt({ request: i.prompt, requestTs: i.ts, ownerId: deps.ownerId(), messages, lastReplyTs: i.lastReplyTs });
 }
 
-export async function planDemande(event: SlackEvent, deps: SlackDemandeDeps): Promise<DemandePlan> {
-  const d = decideSlackEvent(event, deps.settings);
-  if (d.kind === 'ephemeral-note') {
-    return { op: 'ephemeral', channel: d.channel, user: d.user, ...(d.threadTs ? { threadTs: d.threadTs } : {}), text: colleagueNote(deps.settings.slackUserId) };
-  }
-  if (d.kind !== 'start' && d.kind !== 'send') return { op: 'none', reason: d.kind === 'ignore' ? d.reason : d.kind };
-
-  const dm = event.channel_type === 'im';
-  const threadTs = dm ? undefined : (event.thread_ts ?? event.ts);
-  const key = filLieKey({ team: event.team ?? '', channel: event.channel, threadTs });
-  const filLie = resolveFilLie(key);
-  // first demande = no fil lié yet, or one whose bot has not replied yet (nothing to be "since"): the whole thread, bounded
-  const lastReplyTs = filLie?.lastReplyTs;
-  const { messages, names } = await readContext({ channel: event.channel, threadTs, dm }, deps);
-  const prompt = buildDemandePrompt({ request: d.text, requestTs: event.ts, ownerId: deps.settings.slackUserId, messages, lastReplyTs, names });
-  return { op: filLie ? 'send' : 'start', key, prompt, ts: event.ts, channel: event.channel, ...(threadTs ? { threadTs } : {}) };
+/** #814's `wholeThreadPrompt(key, ts, prompt)`: the first-demande form, whatever the fil lié says (a re-created workspace needs the whole thread). */
+export function wholeThreadPromptPort(deps: SlackContextDeps): (key: string, ts: string, prompt: string) => Promise<string> {
+  return (key, ts, prompt) => slackThreadPrompt({ key, ts, prompt }, deps);
 }

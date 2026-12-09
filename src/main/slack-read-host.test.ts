@@ -81,11 +81,11 @@ test('with the bot off (no seam registered) the route answers "not running", not
   assert.ok(!r.ok && /not running/.test(r.error));
 });
 
-test('wiring: the hooks socket serves /slack/read through dispatchSlackReadRequest (and only there); the CLI verb sends no thread argument', () => {
+test('wiring: the hooks socket serves /slackRead through dispatchSlackReadRequest (and only there); the CLI verb sends no thread argument', () => {
   const hooks = fs.readFileSync(new URL('./hooks-server.ts', import.meta.url), 'utf8');
-  assert.match(hooks, /route === '\/slack\/read'[\s\S]{0,400}dispatchSlackReadRequest\(msg\)/);
+  assert.match(hooks, /route === '\/slackRead'[\s\S]{0,400}dispatchSlackReadRequest\(msg\)/);
   const cli = fs.readFileSync(new URL('../cli/index.ts', import.meta.url), 'utf8');
   const verb = cli.slice(cli.indexOf("case 'slack': {"), cli.indexOf("case 'browser': {"));
-  assert.match(verb, /'\/slack\/read',\s*\{ id, key: process\.env\.ORCHESTRA_SESSION_KEY \?\? '', limit: parsed\.limit/);
+  assert.match(verb, /'\/slackRead',\s*\{ id, key: process\.env\.ORCHESTRA_SESSION_KEY \?\? '', limit: parsed\.limit/);
   assert.doesNotMatch(verb, /--channel|--thread|threadTs/);
 });
