@@ -47,7 +47,7 @@ async function harness(): Promise<H> {
   routes = createSlackRoutes({
     settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
     tokens: async () => TOKENS,
-    repos: () => [{ path: REPO }],
+    repos: () => [{ name: 'repo', path: REPO, hasAccount: true }], // #816's row shape, met on integration
     threadPrompt: (i) => slackThreadPrompt(i, ctx),
     spawn: async (i) => { spawns.push(i); const id = `ws-${++n}`; live.add(id); return { ok: true, id }; },
     send: async (id, text) => void sends.push({ id, text }),

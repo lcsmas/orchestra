@@ -70,7 +70,7 @@ async function harness(): Promise<H> {
   routes = createSlackRoutes({
     settings: () => settings,
     tokens: async () => TOKENS,
-    repos: () => [{ path: REPO }],
+    repos: () => [{ name: 'repo', path: REPO, hasAccount: true }], // #816's row shape, met on integration
     spawn: async () => ({ ok: true, id: 'ws-1' }),
     send: async (id, text) => void sends.push({ id, text }),
     workspaceState: () => 'live',

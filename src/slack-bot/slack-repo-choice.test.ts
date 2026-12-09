@@ -159,7 +159,8 @@ test("a colleague's mention naming an unknown repo gets no reply: the owner chec
     await h.mention(COLLEAGUE, 'in api-v3, go', '1700000108.000100');
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(h.spawns.length, 0);
-    assert.deepEqual(h.fake.calls.filter((c) => c.method !== 'apps.connections.open'), []);
+    // #815 (met on integration): the colleague gets only the private note — no repo refusal, no reaction, no thread reply.
+    assert.deepEqual(h.fake.calls.filter((c) => c.method !== 'apps.connections.open').map((c) => c.method), ['chat.postEphemeral']);
   } finally {
     await h.stop();
   }

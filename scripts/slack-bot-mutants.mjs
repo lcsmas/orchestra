@@ -27,7 +27,7 @@ const MUTANTS = [
   ['M12-token-plaintext-fallback', 'src/main/secrets.ts', [["if (trimmed && !platform.isEncryptionAvailable()) throw new Error(NO_KEYRING_ERROR);", '']], 'no keyring ⇒ the Slack token is written in clear to secrets.json (the refusal removed)'],
   ['M13-token-in-plain-file', 'src/main/slack-routes.ts', [["const apiBase = deps.apiBase?.();", "recordFilLie('T0LEAK:C0LEAK:1.1', t.bot);\n          const apiBase = deps.apiBase?.();"]], 'a token lands in a plain file beside the fil lié table'],
   ['M14-pending-not-persisted', 'src/main/slack-fil-lie.ts', [["pending: Object.fromEntries(pendingTable) };", "pending: {} };"]], 'the pending demandes are memory-only ⇒ a turn that outlives an app restart posts nothing'],
-  ['M15-failed-send-stays-owed', 'src/main/slack-routes.ts', [["filter((x) => x.ts !== entry.ts)", "filter((x) => x !== entry)"]], 'a failed send keeps its pending entry (copies never match) ⇒ a later turn end posts a reply nobody asked for'],
+  ['M15-failed-send-stays-owed', 'src/main/slack-routes.ts', [["filter((x) => x.ts !== ts); // by ts", "filter((x) => x !== ({ ts } as never)); // by ts"]], 'a failed send keeps its pending entry (copies never match) ⇒ a later turn end posts a reply nobody asked for'],
 ];
 
 const run = () => spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=ExperimentalWarning', ...TESTS], { cwd: root, encoding: 'utf8', timeout: 240_000 });

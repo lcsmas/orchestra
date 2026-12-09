@@ -16,7 +16,7 @@ const B = 'src/slack-bot/bot.ts';
 const C = 'src/shared/slack-core.ts'; // #813's owner gate
 const MUTANTS = [
   // --- colleague text is never a demande
-  ['a colleague\'s mention gets no private note', B, 'if (!ev.dm) {', 'if (false) {'],
+  ['a colleague\'s mention gets no private note', B, "} else {\n        const r = await d.api.call('chat.postEphemeral'", "} else if (false) {\n        const r = await d.api.call('chat.postEphemeral'"],
   ['the thread context is not given to a started workspace', R, 'const task = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt }) : c.prompt;', 'const task = c.prompt;'],
   ['a later demande ignores the bot\'s last reply (routes)', R, 'lastReplyTs: fl.lastReplyTs', 'lastReplyTs: undefined'],
   ['the owner gate is gone: a colleague\'s mention starts a workspace', C, 'if (event.user !== ownerUserId) {', 'if (false) {'],
