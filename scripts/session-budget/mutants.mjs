@@ -201,11 +201,11 @@ export const MUTANTS = {
 };
 
 /** Mutants of the KEEPER bundle (`dist-electron/keeper.js`, a separate process outside `src/` loading): the runner applies one to the
- *  scratch COPY it installs (`mutateKeeperBundle`), never to the built file. #210: the keeper holds 256 MB — the tree-memory budget's must-FAIL. */
+ *  scratch COPY it installs (`mutateKeeperBundle`), never to the built file. #210: the keeper holds 384 MB — the tree-memory budget's must-FAIL. 384, not 256: CLI 2.1.340 runs the baseline at ~410 MB, so 256 fell short of minBurst 700. */
 export const KEEPER_MUTANTS = {
   'keeper-rss-ballast': {
     find: /^(#!\/usr\/bin\/env node\n"use strict";\n)/g,
-    replace: '$1globalThis.__sbBallast = Buffer.alloc(256 * 1024 * 1024, 1);\n',
+    replace: '$1globalThis.__sbBallast = Buffer.alloc(384 * 1024 * 1024, 1);\n',
   },
 };
 

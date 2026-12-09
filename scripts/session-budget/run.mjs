@@ -16,7 +16,7 @@
 //                        (the app process's traffic goes through the recording proxy too).
 //   browser-mcp-registered  the removed in-process `browser` MCP server re-registered at the launch site (#399): MUST FAIL naming browserMcp.initServers
 //   mcp-process-extra    (#210) an app edit registers ONE extra stdio MCP server: 5 mcp children vs 4 configured. MUST FAIL naming session.processes.atFirstReply.mcp
-//   keeper-rss-ballast   (#210) the keeper bundle's scratch copy holds 256 MB: MUST FAIL naming session.processes.atFirstReply.memoryMB
+//   keeper-rss-ballast   (#210) the keeper bundle's scratch copy holds 384 MB: MUST FAIL naming session.processes.atFirstReply.memoryMB
 //   census-selftest    the pid-namespace census is exactly the runner's tree.
 //   smoke-flag-path    the optional real-API smoke's flag path, real CLI vs the fake API.
 // Exit: 0 all arms as expected · 1 an arm broke expectation or the run raised · 3 an arm was VOID (nothing measured:
