@@ -484,6 +484,7 @@ test('#820 rigWeight: pooling is CPU-bound (poolSpeedup caps the divisor), a hea
   assert.equal(rigWeight(f, { wallSec: 600, parallel: true, slots: 3 }), 300, 'slots 3 of 6 = 2 wide');
   assert.equal(rigWeight({ ...f, poolSpeedup: 1.8 }, { wallSec: 600 }), 600, 'an alone rig weighs its time when nothing overlaps it');
   assert.ok(Math.abs(rigWeight({ ...f, poolSpeedup: 1.8, rigOverlap: 1 }, { wallSec: 600 }) - 600 * (1 - 0.85 / 1.8)) < 1e-9, 'overlapped alone rig');
+  assert.equal(rigWeight({ ...f, poolSpeedup: 1.8, rigOverlap: 1 }, { id: 'scripts/e2e-browser-tabs-mutants.mjs', wallSec: 600 }), 600, 'an alone MUTANT rig is never overlapped');
   const file = readRigFile(root);
   assert.ok((file.poolSpeedup ?? 0) >= 1 && (file.poolSpeedup ?? 99) <= (file.rigConcurrency ?? 1));
   assert.deepEqual(validateRigs(file, requiredRigIds(root).ids), [], 'no rig problem (slots need parallel and 1..rigConcurrency)');

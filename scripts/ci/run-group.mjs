@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assignGroups, mutantParts, readRigFile } from '../../src/shared/ci-rigs.ts';
+import { assignGroups, isMutantRig, mutantParts, readRigFile } from '../../src/shared/ci-rigs.ts';
 import { currentSelection, pathSelectionOn } from './selection.mjs';
 import { makeRigCopy, makeRigSnapshot } from './rig-copy.mjs';
 
@@ -81,15 +81,15 @@ const slotsOf = (id) => Math.min(C, Math.max(1, byId.get(id)?.slots ?? 1));
 const OV = Math.max(0, Math.min(C, Number(process.env.CI_RIG_OVERLAP ?? file.rigOverlap ?? 0) || 0));
 const snapshot = C > 1 && pooled.length > 0 && OV > 0 && alone.length > 0 ? (() => { try { return makeRigSnapshot(root); } catch { return null; } })() : null;
 const queue = [...pooled].sort((a, b) => slotsOf(b) - slotsOf(a));
-let cap = snapshot ? OV : C, free = cap, running = 0, aloneDone = alone.length === 0 || !snapshot;
+let free = 0, overlapOpen = false, running = 0, aloneDone = alone.length === 0 || !snapshot;
 let poolDone; const poolEnd = new Promise((r) => { poolDone = r; });
 const pump = () => {
   for (;;) { const i = queue.findIndex((id) => slotsOf(id) <= free); if (i < 0) break; const [id] = queue.splice(i, 1), need = slotsOf(id); free -= need; running++; runOne(id).then(() => { free += need; running--; pump(); }); }
   if (!queue.length && !running && aloneDone) poolDone();
 };
-if (snapshot) pump(); // the overlap starts first, beside the alone rigs
-for (const id of alone) await runOne(id);
-aloneDone = true; free += C - cap; cap = C; pump();
+// an alone MUTANT rig is CPU-bound itself (1098 s instead of 554 s with a pooled rig beside it): it runs first, before the pool opens; the desktop rigs then run with the overlap
+for (const id of [...alone.filter((x) => isMutantRig(x)), ...alone.filter((x) => !isMutantRig(x))]) { if (snapshot && !isMutantRig(id) && !overlapOpen) { overlapOpen = true; free += OV; pump(); } await runOne(id); }
+aloneDone = true; free += C - (overlapOpen ? OV : 0); pump();
 await poolEnd;
 if (snapshot) try { fs.rmSync(path.dirname(snapshot), { recursive: true, force: true }); } catch { /* best effort */ }
 clearInterval(sampler);
