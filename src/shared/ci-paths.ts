@@ -87,7 +87,7 @@ function packageJsonDelta(file: RigFile, before: string | null, after: string | 
   return { ids, why: `package.json script${changed.length > 1 ? 's' : ''} ${few(changed)} changed` };
 }
 
-const RIG_RUN_FIELDS = ['command', 'pre', 'passPattern', 'failPattern', 'timeoutMin', 'class', 'parallel', 'netns'] as const;
+const RIG_RUN_FIELDS = ['command', 'pre', 'passPattern', 'failPattern', 'timeoutMin', 'class', 'parallel'] as const;
 function rigsJsonDelta(before: string | null, after: string | null): Delta {
   const b = parse(before); const a = parse(after);
   if (!b || !a) return { full: '.github/ci-rigs.json is unreadable at the base or the head' };

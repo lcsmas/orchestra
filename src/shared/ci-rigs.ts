@@ -27,8 +27,6 @@ export interface RigEntry {
   wallSec?: number;
   /** #820: the rig works ONLY in its own scratch copy (own mkdtemp, nothing written in the repo, no build, no fixed port, no compositor/Electron/Docker): its group runs `rigConcurrency` of them at a time. Guard: ci-rigs.test.ts. */
   parallel?: boolean;
-  /** #820: with `parallel`, the rig also gets its own network namespace (own loopback: a fixed port or a CDP port collides with nobody) and a private XDG_RUNTIME_DIR — for the Electron / compositor / browser rigs. */
-  netns?: boolean;
   /** #595: repo-root-relative globs this rig covers (src/shared/ci-paths.ts: `**`, `*`, `?`, a leading `!` negates, the last match wins). A PR runs the rig when it touches one; absent ⇒ runs always. LOCAL_ONLY rigs declare them too (the summary names the ones a change touches). */
   paths?: string[];
   /** #595: hand-owned `paths` entries the closure walk cannot see (a path built at run time); `rigs.mjs paths --write` appends them to the generated list. */
@@ -41,8 +39,6 @@ export interface RigFile {
   lateGroups?: number;
   /** #820: how many `parallel` rigs one group runs at once (a hosted runner has 4 vCPUs; a mutant sweep sits at ~1.4 of them, waiting on timers). Default 1 = strictly sequential. */
   rigConcurrency?: number;
-  /** #820: how many `netns` (Electron / compositor / browser) rigs one group runs at once — fewer than `rigConcurrency`: four Electron apps on 4 vCPUs starved each other's CDP (`Page.enable timed out after 20000ms`). Default = `rigConcurrency`. */
-  netnsConcurrency?: number;
   /** How many jobs the RUNS_IN_CI rigs are spread over (D5, ledger #569). Each job installs once and runs its rigs in sequence. */
   groups?: number;
   /** #594: how many jobs the suite (`node --test --test-shard=i/n`) is split over; the check named `suite` is red unless ALL of them reported (`judgeShards`). */
@@ -124,7 +120,6 @@ export function validateRigs(file: RigFile, required: string[]): string[] {
     if (r.class !== 'RUNS_IN_CI' && r.class !== 'LOCAL_ONLY') problems.push(`${r.id}: class must be RUNS_IN_CI or LOCAL_ONLY, got ${JSON.stringify(r.class)}`);
     if (!r.command?.trim()) problems.push(`${r.id}: empty command`);
     if (r.class === 'LOCAL_ONLY' && !r.reason?.trim()) problems.push(`${r.id}: LOCAL_ONLY without a reason`);
-    if (r.netns && !r.parallel) problems.push(`${r.id}: netns needs parallel`);
     if (r.group !== undefined && !(Number.isInteger(r.group) && r.group >= 1 && r.group <= (file.groups ?? DEFAULT_GROUPS))) problems.push(`${r.id}: group ${r.group} is outside 1..${file.groups ?? DEFAULT_GROUPS}`);
     if (r.paths !== undefined) {
       problems.push(...validatePatterns(`${r.id}: paths`, r.paths));
@@ -159,7 +154,7 @@ export const suiteShardsOf = (file: Pick<RigFile, 'suiteShards'>): number => fil
 export const jobCount = (file: Pick<RigFile, 'groups' | 'suiteShards' | 'lateGroups'>): number => 1 + suiteShardsOf(file) + groupsOf(file) - (file.lateGroups ?? 0);
 const DEFAULT_WEIGHT_SEC = 300;
 /** The balance weight of a rig (seconds of its group's wall): `wallSec`, divided by `rigConcurrency` when the rig runs pooled (#820). */
-export const rigWeight = (file: Pick<RigFile, 'rigConcurrency' | 'netnsConcurrency'>, r: Pick<RigEntry, 'wallSec' | 'parallel' | 'netns'>): number => (r.wallSec ?? DEFAULT_WEIGHT_SEC) / (r.parallel ? Math.max(1, (r.netns ? file.netnsConcurrency ?? file.rigConcurrency : file.rigConcurrency) ?? 1) : 1);
+export const rigWeight = (file: Pick<RigFile, 'rigConcurrency'>, r: Pick<RigEntry, 'wallSec' | 'parallel'>): number => (r.wallSec ?? DEFAULT_WEIGHT_SEC) / (r.parallel ? Math.max(1, file.rigConcurrency ?? 1) : 1);
 
 /** RUNS_IN_CI rig ids per group (1-based, index 0 = group 1): an explicit `group` is honoured, the rest go longest-first (by `wallSec`) onto the lightest group. Deterministic. */
 export function assignGroups(file: RigFile): string[][] {

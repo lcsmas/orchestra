@@ -46,9 +46,8 @@ const t0 = Date.now();
 // A rig's output is buffered and printed whole under its own ::group:: (no interleaving); each rig still goes through run-job.mjs (same retry / timeout / judge).
 const byId = new Map(file.rigs.map((r) => [r.id, r]));
 const C = Math.max(1, Math.min(8, Number(process.env.CI_RIG_CONCURRENCY) || file.rigConcurrency || 1));
-const NC = Math.max(1, Math.min(C, Number(process.env.CI_NETNS_CONCURRENCY) || file.netnsConcurrency || C));
 const par = (id) => C > 1 && byId.get(id)?.parallel === true;
-const alone = ids.filter((id) => !par(id)); const pooled = ids.filter((id) => par(id) && !byId.get(id).netns); const desktop = ids.filter((id) => par(id) && byId.get(id).netns);
+const alone = ids.filter((id) => !par(id)); const pooled = ids.filter(par);
 let started = 0;
 const runOne = (id) => new Promise((resolve) => {
   const k = ++started; const chunks = [];
@@ -56,18 +55,9 @@ const runOne = (id) => new Promise((resolve) => {
   let copy = null;
   if (par(id)) { try { copy = makeRigCopy(root); } catch (e) { chunks.push(Buffer.from(`::warning::${id}: no private copy (${e.message}), running in the shared tree\n`)); } }
   const at = copy ?? root;
-  const jobArgs = ['--experimental-strip-types', '--no-warnings', path.join(at, 'scripts/ci/run-job.mjs'), 'rig', id];
+  const argv = ['--experimental-strip-types', '--no-warnings', path.join(at, 'scripts/ci/run-job.mjs'), 'rig', id];
   const env = { ...process.env, CI_GROUP: '1', CI_DISCOVERY: '1' };
-  let cmd = process.execPath, argv = jobArgs;
-  // `netns`: the rig (Electron / sway / fixed ports) gets a NETWORK NAMESPACE with its own loopback (nothing it listens on is seen by a sibling) and a private XDG_RUNTIME_DIR (its compositor / bus sockets);
-  // still the runner user: `unshare --net` as root, `lo` up, then setpriv back to uid/gid (Electron refuses to run as root without --no-sandbox).
-  if (copy && byId.get(id)?.netns === true) {
-    const xdg = path.join(copy, '.xdg'); fs.mkdirSync(xdg, { mode: 0o700 }); env.XDG_RUNTIME_DIR = xdg;
-    // sudoers refuses `-E` on the runner: the environment is handed over as `env K=V…` (valid names only), and `setpriv` is given the uid / gid as $0 / $1, `shift` leaves the command in "$@".
-    const kv = Object.entries(env).filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k)).map(([k, v]) => `${k}=${v}`);
-    cmd = 'sudo'; argv = ['env', '-i', ...kv, 'unshare', '--net', '--', 'sh', '-c', 'ip link set lo up && U=$0 && G=$1 && shift && exec setpriv --reuid "$U" --regid "$G" --init-groups -- "$@"', String(process.getuid()), String(process.getgid()), process.execPath, ...jobArgs];
-  }
-  const child = spawn(cmd, argv, { cwd: at, stdio: ['ignore', 'pipe', 'pipe'], env });
+  const child = spawn(process.execPath, argv, { cwd: at, stdio: ['ignore', 'pipe', 'pipe'], env });
   child.stdout.on('data', (b) => chunks.push(b)); child.stderr.on('data', (b) => chunks.push(b));
   child.on('close', (status) => {
     if (copy) fs.rmSync(copy, { recursive: true, force: true });
@@ -88,9 +78,8 @@ sample(); const sampler = setInterval(sample, 15_000);
 for (const id of alone) await runOne(id);
 const drain = async (list, width) => { const queue = [...list]; await Promise.all(Array.from({ length: Math.min(width, queue.length) }, async () => { while (queue.length) await runOne(queue.shift()); })); };
 await drain(pooled, C);
-await drain(desktop, NC); // Electron / compositor rigs: fewer at once (NC), after the light pool
 clearInterval(sampler);
-const cpuLine = cpu.length ? `cpu ${Math.round(cpu.reduce((a, b) => a + b, 0) / cpu.length)}% mean, ${Math.round([...cpu].sort((a, b) => a - b)[Math.floor(cpu.length * 0.9)])}% p90 over ${cpu.length} samples; ${alone.length} rig(s) alone + ${pooled.length} pooled at ${C} + ${desktop.length} desktop at ${NC}` : '';
+const cpuLine = cpu.length ? `cpu ${Math.round(cpu.reduce((a, b) => a + b, 0) / cpu.length)}% mean, ${Math.round([...cpu].sort((a, b) => a - b)[Math.floor(cpu.length * 0.9)])}% p90 over ${cpu.length} samples; ${alone.length} rig(s) alone + ${pooled.length} pooled at ${C}` : '';
 if (cpuLine) console.log(`[group ${n}] ${cpuLine}`);
 const bad = rows.filter((r) => !r.ok);
 // #758: a rig killed at its cap with every finished arm green and no mutant surviving reads ⏱ TIMEOUT, not ❌ red (the step is still red: arms did not run).
