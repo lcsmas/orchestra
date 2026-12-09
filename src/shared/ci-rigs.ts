@@ -27,6 +27,8 @@ export interface RigEntry {
   wallSec?: number;
   /** #820: the rig works ONLY in its own scratch copy (own mkdtemp, nothing written in the repo, no build, no fixed port, no compositor/Electron/Docker): its group runs `rigConcurrency` of them at a time. Guard: ci-rigs.test.ts. */
   parallel?: boolean;
+  /** #820: how many of the group's `rigConcurrency` pool slots a `parallel` rig holds while it runs (default 1; a heavy one — several children on the 4 vCPUs — holds 3, so two run at once). */
+  slots?: number;
   /** #595: repo-root-relative globs this rig covers (src/shared/ci-paths.ts: `**`, `*`, `?`, a leading `!` negates, the last match wins). A PR runs the rig when it touches one; absent ⇒ runs always. LOCAL_ONLY rigs declare them too (the summary names the ones a change touches). */
   paths?: string[];
   /** #595: hand-owned `paths` entries the closure walk cannot see (a path built at run time); `rigs.mjs paths --write` appends them to the generated list. */
@@ -115,6 +117,7 @@ export function validateRigs(file: RigFile, required: string[]): string[] {
   for (const r of file.rigs) ids.set(r.id, (ids.get(r.id) ?? 0) + 1);
   for (const [id, n] of ids) if (n > 1) problems.push(`duplicate entry: ${id} (${n}x)`);
   for (const id of required) if (!ids.has(id)) problems.push(`rig not classified: ${id} — add it to .github/ci-rigs.json as RUNS_IN_CI, or LOCAL_ONLY with a reason`);
+  for (const r of file.rigs) if (r.slots !== undefined && (!r.parallel || !Number.isInteger(r.slots) || r.slots < 1 || r.slots > (file.rigConcurrency ?? 1))) problems.push(`${r.id}: slots ${r.slots} needs parallel and an integer in 1..rigConcurrency`);
   for (const r of file.rigs) {
     if (!required.includes(r.id)) problems.push(`stale entry (no such script/file): ${r.id}`);
     if (r.class !== 'RUNS_IN_CI' && r.class !== 'LOCAL_ONLY') problems.push(`${r.id}: class must be RUNS_IN_CI or LOCAL_ONLY, got ${JSON.stringify(r.class)}`);
@@ -154,7 +157,7 @@ export const suiteShardsOf = (file: Pick<RigFile, 'suiteShards'>): number => fil
 export const jobCount = (file: Pick<RigFile, 'groups' | 'suiteShards' | 'lateGroups'>): number => 1 + suiteShardsOf(file) + groupsOf(file) - (file.lateGroups ?? 0);
 const DEFAULT_WEIGHT_SEC = 300;
 /** The balance weight of a rig (seconds of its group's wall): `wallSec`, divided by `rigConcurrency` when the rig runs pooled (#820). */
-export const rigWeight = (file: Pick<RigFile, 'rigConcurrency'>, r: Pick<RigEntry, 'wallSec' | 'parallel'>): number => (r.wallSec ?? DEFAULT_WEIGHT_SEC) / (r.parallel ? Math.max(1, file.rigConcurrency ?? 1) : 1);
+export const rigWeight = (file: Pick<RigFile, 'rigConcurrency'>, r: Pick<RigEntry, 'wallSec' | 'parallel' | 'slots'>): number => { const c = Math.max(1, file.rigConcurrency ?? 1); return (r.wallSec ?? DEFAULT_WEIGHT_SEC) * (r.parallel ? Math.min(c, Math.max(1, r.slots ?? 1)) / c : 1); };
 
 /** RUNS_IN_CI rig ids per group (1-based, index 0 = group 1): an explicit `group` is honoured, the rest go longest-first (by `wallSec`) onto the lightest group. Deterministic. */
 export function assignGroups(file: RigFile): string[][] {

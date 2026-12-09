@@ -76,7 +76,9 @@ const cpu = []; let prev = null;
 const sample = () => { try { const v = fs.readFileSync('/proc/stat', 'utf8').split('\n')[0].trim().split(/\s+/).slice(1).map(Number); const idle = v[3] + v[4], tot = v.reduce((a, b) => a + b, 0); if (prev) cpu.push(100 * (1 - (idle - prev.idle) / Math.max(1, tot - prev.tot))); prev = { idle, tot }; } catch { /* not Linux */ } };
 sample(); const sampler = setInterval(sample, 15_000);
 for (const id of alone) await runOne(id);
-const drain = async (list, width) => { const queue = [...list]; await Promise.all(Array.from({ length: Math.min(width, queue.length) }, async () => { while (queue.length) await runOne(queue.shift()); })); };
+// #820: slot-weighted pool — a rig holds `slots` (default 1) of the `width` slots; the heaviest start first, a lighter one fills what is left.
+const slotsOf = (id) => Math.min(C, Math.max(1, byId.get(id)?.slots ?? 1));
+const drain = (list, width) => new Promise((resolve) => { const queue = [...list].sort((a, b) => slotsOf(b) - slotsOf(a)); let free = width, running = 0; const pump = () => { while (queue.length && slotsOf(queue[0]) <= free) { const id = queue.shift(), need = slotsOf(id); free -= need; running++; runOne(id).then(() => { free += need; running--; pump(); }); } if (!queue.length && !running) resolve(); }; pump(); });
 await drain(pooled, C);
 clearInterval(sampler);
 const cpuLine = cpu.length ? `cpu ${Math.round(cpu.reduce((a, b) => a + b, 0) / cpu.length)}% mean, ${Math.round([...cpu].sort((a, b) => a - b)[Math.floor(cpu.length * 0.9)])}% p90 over ${cpu.length} samples; ${alone.length} rig(s) alone + ${pooled.length} pooled at ${C}` : '';

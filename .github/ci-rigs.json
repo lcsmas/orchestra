@@ -1,6 +1,6 @@
 {
  "_doc": "Every rig is RUNS_IN_CI or LOCAL_ONLY + reason (#568). Guard: src/shared/ci-rigs.test.ts. Read by the matrix + summary of .github/workflows/ci.yml.",
- "groups": 34,
+ "groups": 37,
  "prGroups": 14,
  "suiteShards": 2,
  "sharedPaths": [
@@ -901,12 +901,12 @@
    "id": "test:disk-guard",
    "command": "pnpm run test:disk-guard",
    "class": "RUNS_IN_CI",
-   "wallSec": 0,
+   "wallSec": 1,
    "paths": [
     "scripts/disk-guard.cjs",
     "scripts/verify-disk-guard.mjs"
    ],
-   "group": 6
+   "group": 7
   },
   {
    "id": "test:disk-guard-ui",
@@ -1731,7 +1731,7 @@
    "id": "test:hung-cli",
    "command": "pnpm run test:hung-cli",
    "class": "RUNS_IN_CI",
-   "wallSec": 118,
+   "wallSec": 116,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-hung-cli-teardown.mjs",
@@ -1741,13 +1741,13 @@
     "src/main/session-watchdog.ts",
     "src/main/store.ts"
    ],
-   "group": 7
+   "group": 9
   },
   {
    "id": "test:claude-code-update",
    "command": "pnpm run build:bundles && bash scripts/e2e-claude-code-update.sh .",
    "class": "RUNS_IN_CI",
-   "wallSec": 93,
+   "wallSec": 101,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -1766,13 +1766,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 3
+   "group": 14
   },
   {
    "id": "test:liveness-failed-call",
    "command": "pnpm run test:liveness-failed-call",
    "class": "RUNS_IN_CI",
-   "wallSec": 12,
+   "wallSec": 10,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-liveness-failed-call.mjs",
@@ -1784,7 +1784,7 @@
     "src/main/workspaces.ts",
     "src/shared/bus-liveness.ts"
    ],
-   "group": 12
+   "group": 5
   },
   {
    "id": "test:session-debug-log",
@@ -1800,7 +1800,7 @@
     "src/main/session-debug-log-fs.ts",
     "src/main/store.ts"
    ],
-   "group": 14
+   "group": 2
   },
   {
    "id": "test:context-seed",
@@ -1815,7 +1815,7 @@
     "src/main/platform/index.ts",
     "src/main/store.ts"
    ],
-   "group": 6
+   "group": 14
   },
   {
    "id": "test:session-budget",
@@ -1859,7 +1859,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 8
+   "group": 14
   },
   {
    "id": "test:fanout-open",
@@ -1870,31 +1870,31 @@
     "@bundle:cli",
     "scripts/e2e-fanout-open.mjs"
    ],
-   "group": 7
+   "group": 14
   },
   {
    "id": "test:fanout-open-mutants",
    "command": "pnpm run test:fanout-open-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 38,
+   "wallSec": 36,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-open.mjs"
    ],
    "parallel": true,
-   "group": 11
+   "group": 18
   },
   {
    "id": "test:fanout-followup",
    "command": "pnpm run test:fanout-followup",
    "class": "RUNS_IN_CI",
-   "wallSec": 19,
+   "wallSec": 20,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-followup.mjs"
    ],
-   "group": 12
+   "group": 7
   },
   {
    "id": "test:fanout-followup-mutants",
@@ -1910,12 +1910,12 @@
    "id": "test:spec-sentence",
    "command": "pnpm run test:spec-sentence",
    "class": "RUNS_IN_CI",
-   "wallSec": 15,
+   "wallSec": 13,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-spec-sentence.mjs"
    ],
-   "group": 10
+   "group": 9
   },
   {
    "id": "test:spec-sentence-mutants",
@@ -1931,7 +1931,7 @@
    "id": "test:fanout-closeout",
    "command": "pnpm run test:fanout-closeout",
    "class": "RUNS_IN_CI",
-   "wallSec": 8,
+   "wallSec": 7,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-closeout.mjs"
@@ -1943,13 +1943,13 @@
    "command": "pnpm run test:fanout-closeout-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 269,
+   "wallSec": 286,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-closeout.mjs"
    ],
    "parallel": true,
-   "group": 23
+   "group": 31
   },
   {
    "id": "test:fanout-acceptance",
@@ -1975,57 +1975,57 @@
    "id": "test:fanout-jest-config",
    "command": "pnpm run test:fanout-jest-config",
    "class": "RUNS_IN_CI",
-   "wallSec": 11,
+   "wallSec": 12,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-jest-config.mjs"
    ],
-   "group": 13
+   "group": 10
   },
   {
    "id": "test:fanout-jest-config-mutants",
    "command": "pnpm run test:fanout-jest-config-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 210,
+   "wallSec": 212,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-jest-config.mjs"
    ],
    "parallel": true,
-   "group": 19
+   "group": 22
   },
   {
    "id": "test:fanout-tree-verdict",
    "command": "pnpm run test:fanout-tree-verdict",
    "class": "RUNS_IN_CI",
-   "wallSec": 20,
+   "wallSec": 22,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-tree-verdict.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 13
+   "group": 9
   },
   {
    "id": "test:fanout-tree-verdict-mutants",
    "command": "pnpm run test:fanout-tree-verdict-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 194,
+   "wallSec": 157,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-tree-verdict.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
    "parallel": true,
-   "group": 11
+   "group": 31
   },
   {
    "id": "test:fanout-switches",
    "command": "pnpm run test:fanout-switches",
    "class": "RUNS_IN_CI",
-   "wallSec": 8,
+   "wallSec": 6,
    "paths": [
     "scripts/e2e-fanout-switches.mjs",
     "src/cli/fanout-acceptance.ts",
@@ -2109,13 +2109,13 @@
     "src/shared/fanout-demonstration.test.ts",
     "src/shared/fanout-role-texts.test.ts"
    ],
-   "group": 5
+   "group": 9
   },
   {
    "id": "test:fanout-loop-skill-mutants",
    "command": "pnpm run test:fanout-loop-skill-mutants",
    "class": "RUNS_IN_CI",
-   "wallSec": 192,
+   "wallSec": 170,
    "timeoutMin": 15,
    "paths": [
     "scripts/fanout-loop-skill-mutants.mjs",
@@ -2184,14 +2184,14 @@
     "src/shared/fanout-role-texts.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 36
   },
   {
    "id": "test:fanout-review-mutants",
    "command": "pnpm run test:fanout-review-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 73,
+   "wallSec": 48,
    "paths": [
     "scripts/fanout-review-mutants.mjs",
     "src/cli/fanout-loop-help.ts",
@@ -2253,7 +2253,7 @@
     "src/cli/fanout-review.test.ts"
    ],
    "parallel": true,
-   "group": 10
+   "group": 19
   },
   {
    "id": "test:fanout-park-mutants",
@@ -2266,9 +2266,9 @@
     "src/cli/fanout-park.test.ts",
     "src/shared/fanout-park.test.ts"
    ],
-   "wallSec": 412,
+   "wallSec": 339,
    "parallel": true,
-   "group": 5
+   "group": 26
   },
   {
    "id": "test:fanout-plan",
@@ -2289,13 +2289,13 @@
     "src/shared/fanout-plan.test.ts",
     "src/shared/fanout-state-migrate.test.ts"
    ],
-   "group": 3
+   "group": 12
   },
   {
    "id": "test:fanout-plan-mutants",
    "command": "pnpm run test:fanout-plan-mutants",
    "class": "RUNS_IN_CI",
-   "wallSec": 601,
+   "wallSec": 472,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-plan.mjs",
@@ -2312,7 +2312,7 @@
    ],
    "parallel": true,
    "timeoutMin": 31,
-   "group": 27
+   "group": 31
   },
   {
    "id": "test:fanout-switches-mutants",
@@ -2508,14 +2508,14 @@
     "src/shared/watcher-status.ts",
     "src/cli/fanout-record.test.ts"
    ],
-   "group": 5
+   "group": 8
   },
   {
    "id": "test:fanout-record-mutants",
    "command": "pnpm run test:fanout-record-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 82,
+   "wallSec": 79,
    "paths": [
     "scripts/e2e-fanout-record.mjs",
     "src/cli/bus-verbs.ts",
@@ -2617,7 +2617,7 @@
     "src/cli/fanout-record.test.ts"
    ],
    "parallel": true,
-   "group": 29
+   "group": 13
   },
   {
    "id": "test:fanout-checks",
@@ -2654,14 +2654,14 @@
     "src/shared/verified-fanout-skill.ts",
     "src/cli/fanout-check.test.ts"
    ],
-   "group": 8
+   "group": 13
   },
   {
    "id": "test:fanout-checks-mutants",
    "command": "pnpm run test:fanout-checks-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 142,
+   "wallSec": 198,
    "paths": [
     ".orchestra/pre-nomination-checks.json",
     "scripts/e2e-fanout-checks.mjs",
@@ -2693,7 +2693,7 @@
     "src/cli/fanout-check.test.ts"
    ],
    "parallel": true,
-   "group": 20
+   "group": 24
   },
   {
    "id": "test:fanout-seat-records",
@@ -2736,7 +2736,7 @@
    "id": "test:fanout-seat-records-mutants",
    "command": "pnpm run test:fanout-seat-records-mutants",
    "class": "RUNS_IN_CI",
-   "wallSec": 122,
+   "wallSec": 163,
    "paths": [
     "scripts/e2e-fanout-seat-records.mjs",
     "src/cli/fanout-loop-help.ts",
@@ -2769,13 +2769,13 @@
    ],
    "parallel": true,
    "timeoutMin": 10,
-   "group": 9
+   "group": 34
   },
   {
    "id": "test:fanout-start",
    "command": "pnpm run test:fanout-start",
    "class": "RUNS_IN_CI",
-   "wallSec": 2,
+   "wallSec": 122,
    "paths": [
     "scripts/e2e-fanout-start.mjs",
     "src/cli/fanout-loop-help.ts",
@@ -2846,13 +2846,13 @@
     "src/main/fanout-start-wiring.test.ts",
     "src/main/git-reuse-branch.test.ts"
    ],
-   "group": 1
+   "group": 10
   },
   {
    "id": "test:fanout-start-mutants",
    "command": "pnpm run test:fanout-start-mutants",
    "class": "RUNS_IN_CI",
-   "wallSec": 266,
+   "wallSec": 231,
    "paths": [
     "scripts/e2e-fanout-start.mjs",
     "src/cli/fanout-loop-help.ts",
@@ -2925,13 +2925,13 @@
    ],
    "parallel": true,
    "timeoutMin": 14,
-   "group": 22
+   "group": 28
   },
   {
    "id": "test:fanout-run",
    "command": "pnpm run test:fanout-run",
    "class": "RUNS_IN_CI",
-   "wallSec": 39,
+   "wallSec": 37,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -2955,14 +2955,14 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 10
+   "group": 9
   },
   {
    "id": "test:fanout-run-mutants",
    "command": "pnpm run test:fanout-run-mutants",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 685,
+   "timeoutMin": 41,
+   "wallSec": 802,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -2986,14 +2986,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 16
+   "parallel": true,
+   "slots": 3,
+   "group": 21
   },
   {
    "id": "test:fanout-run-mutants-2",
    "command": "pnpm run test:fanout-run-mutants-2",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 618,
+   "timeoutMin": 39,
+   "wallSec": 777,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -3017,14 +3019,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 17
+   "parallel": true,
+   "slots": 3,
+   "group": 22
   },
   {
    "id": "test:fanout-run-mutants-3",
    "command": "pnpm run test:fanout-run-mutants-3",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 331,
+   "timeoutMin": 34,
+   "wallSec": 676,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -3048,14 +3052,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 34
+   "parallel": true,
+   "slots": 3,
+   "group": 30
   },
   {
    "id": "test:fanout-run-mutants-4",
    "command": "pnpm run test:fanout-run-mutants-4",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 551,
+   "timeoutMin": 39,
+   "wallSec": 774,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -3079,14 +3085,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 22
+   "parallel": true,
+   "slots": 3,
+   "group": 24
   },
   {
    "id": "test:fanout-run-mutants-5",
    "command": "pnpm run test:fanout-run-mutants-5",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 539,
+   "timeoutMin": 44,
+   "wallSec": 862,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -3110,14 +3118,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 24
+   "parallel": true,
+   "slots": 3,
+   "group": 18
   },
   {
    "id": "test:fanout-run-mutants-6",
    "command": "pnpm run test:fanout-run-mutants-6",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 420,
+   "timeoutMin": 41,
+   "wallSec": 803,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -3141,14 +3151,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 30
+   "parallel": true,
+   "slots": 3,
+   "group": 20
   },
   {
    "id": "test:fanout-run-mutants-7",
    "command": "pnpm run test:fanout-run-mutants-7",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 534,
+   "wallSec": 406,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -3172,14 +3184,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 25
+   "parallel": true,
+   "slots": 3,
+   "group": 37
   },
   {
    "id": "test:fanout-run-mutants-8",
    "command": "pnpm run test:fanout-run-mutants-8",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 531,
+   "timeoutMin": 37,
+   "wallSec": 731,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -3203,7 +3217,9 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 26
+   "parallel": true,
+   "slots": 3,
+   "group": 28
   },
   {
    "id": "test:acceptance-forced",
@@ -3217,27 +3233,27 @@
    ],
    "parallel": true,
    "timeoutMin": 10,
-   "group": 12
+   "group": 5
   },
   {
    "id": "test:acceptance-forced-mutants",
    "command": "pnpm run test:acceptance-forced-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 311,
+   "wallSec": 260,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-acceptance-forced.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
    "parallel": true,
-   "group": 28
+   "group": 37
   },
   {
    "id": "test:harness-brief",
    "command": "pnpm run test:harness-brief",
    "class": "RUNS_IN_CI",
-   "wallSec": 4,
+   "wallSec": 5,
    "paths": [
     "@bundle:cli",
     "pnpm-lock.yaml",
@@ -3245,53 +3261,53 @@
    ],
    "parallel": true,
    "timeoutMin": 10,
-   "group": 5
+   "group": 3
   },
   {
    "id": "test:harness-brief-mutants",
    "command": "pnpm run test:harness-brief-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 75,
+   "wallSec": 79,
    "paths": [
     "@bundle:cli",
     "pnpm-lock.yaml",
     "scripts/e2e-fanout-harness-brief.mjs"
    ],
    "parallel": true,
-   "group": 19
+   "group": 14
   },
   {
    "id": "test:freeze-check",
    "command": "pnpm run test:freeze-check",
    "class": "RUNS_IN_CI",
-   "wallSec": 23,
+   "wallSec": 26,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-freeze-check.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 9
+   "group": 12
   },
   {
    "id": "test:freeze-check-mutants",
    "command": "pnpm run test:freeze-check-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 287,
+   "wallSec": 289,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-freeze-check.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
    "parallel": true,
-   "group": 32
+   "group": 34
   },
   {
    "id": "test:harness-amend",
    "command": "pnpm run test:harness-amend",
    "class": "RUNS_IN_CI",
-   "wallSec": 19,
+   "wallSec": 20,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-harness-amend.mjs",
@@ -3299,40 +3315,40 @@
    ],
    "parallel": true,
    "timeoutMin": 10,
-   "group": 4
+   "group": 12
   },
   {
    "id": "test:harness-amend-mutants",
    "command": "pnpm run test:harness-amend-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 157,
+   "wallSec": 249,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-harness-amend.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
    "parallel": true,
-   "group": 9
+   "group": 23
   },
   {
    "id": "test:role-guard-cli",
    "command": "pnpm run test:role-guard-cli",
    "class": "RUNS_IN_CI",
-   "wallSec": 10,
+   "wallSec": 8,
    "paths": [
     "scripts/role-guard/e2e-role-guard-cli.mjs",
     "scripts/session-budget/fake-anthropic-api.mjs",
     "scripts/session-budget/scratch-guard.mjs",
     "src/shared/role-guard.ts"
    ],
-   "group": 6
+   "group": 1
   },
   {
    "id": "test:session-identity",
    "command": "pnpm run test:session-identity",
    "class": "RUNS_IN_CI",
-   "wallSec": 21,
+   "wallSec": 17,
    "paths": [
     "@bundle:cli",
     "@bundle:keeper",
@@ -3376,7 +3392,7 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 11
+   "group": 1
   },
   {
    "id": "test:pause-ui-render",
@@ -3427,13 +3443,13 @@
     "src/shared/watcher-status.ts",
     "src/renderer/components/pause/**"
    ],
-   "group": 11
+   "group": 12
   },
   {
    "id": "test:memcap-render",
    "command": "pnpm run test:memcap-render",
    "class": "RUNS_IN_CI",
-   "wallSec": 0,
+   "wallSec": 1,
    "paths": [
     "scripts/memcap-settings-render-smoke.mjs",
     "src/renderer/active-fallback.ts",
@@ -3494,7 +3510,7 @@
     "src/shared/vague-human.ts",
     "src/shared/watcher-status.ts"
    ],
-   "group": 6
+   "group": 11
   },
   {
    "id": "test:memcap-shot",
@@ -3596,13 +3612,13 @@
     "src/shared/vague-human.ts",
     "src/shared/watcher-status.ts"
    ],
-   "group": 10
+   "group": 13
   },
   {
    "id": "test:memory-cap-row-shot",
    "command": "pnpm run test:memory-cap-row-shot",
    "class": "RUNS_IN_CI",
-   "wallSec": 7,
+   "wallSec": 6,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -3627,13 +3643,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 9
+   "group": 1
   },
   {
    "id": "test:watchers-strip-render",
    "command": "pnpm run test:watchers-strip-render",
    "class": "RUNS_IN_CI",
-   "wallSec": 0,
+   "wallSec": 1,
    "paths": [
     "scripts/watchers-strip-render-smoke.mjs",
     "src/renderer/active-fallback.ts",
@@ -3673,7 +3689,7 @@
     "src/shared/vague-human.ts",
     "src/shared/watcher-status.ts"
    ],
-   "group": 6
+   "group": 1
   },
   {
    "id": "test:pause-ui-mutants",
@@ -3807,7 +3823,7 @@
    "id": "test:pause-ui-g3",
    "command": "pnpm run build:bundles && bash scripts/pause-ui/e2e-pause-ui.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 32,
+   "wallSec": 25,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -3830,7 +3846,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 6
+   "group": 4
   },
   {
    "id": "test:migrate-transcripts",
@@ -3845,14 +3861,14 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 14
+   "group": 6
   },
   {
    "id": "test:migrate-transcripts-mutants",
    "command": "pnpm run test:migrate-transcripts-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 38,
+   "wallSec": 24,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-migrate-transcripts.mjs",
@@ -3866,7 +3882,7 @@
     "src/main/transcript-move.test.ts"
    ],
    "parallel": true,
-   "group": 17
+   "group": 19
   },
   {
    "id": "test:pause-trap",
@@ -3957,7 +3973,7 @@
    "id": "test:pause-reliquats",
    "command": "pnpm run test:pause-reliquats",
    "class": "RUNS_IN_CI",
-   "wallSec": 46,
+   "wallSec": 43,
    "paths": [
     "@bundle:cli",
     "@bundle:keeper",
@@ -4037,7 +4053,7 @@
     "src/shared/session-budget.test.ts",
     "src/shared/tool-input-summary.test.ts"
    ],
-   "group": 2
+   "group": 13
   },
   {
    "id": "test:browser-reliquats",
@@ -4212,7 +4228,7 @@
     "!**/*.test.tsx",
     "!**/*.test.mjs"
    ],
-   "group": 4
+   "group": 8
   },
   {
    "id": "test:browser-reliquats-mutants",
@@ -4460,7 +4476,7 @@
    "command": "pnpm run test:pause-trap-recycle",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 14,
+   "wallSec": 13,
    "paths": [
     "@bundle:cli",
     "@bundle:keeper",
@@ -4540,7 +4556,7 @@
     "src/shared/session-budget.test.ts",
     "src/shared/tool-input-summary.test.ts"
    ],
-   "group": 11
+   "group": 4
   },
   {
    "id": "test:pause-trap-mutants",
@@ -4733,13 +4749,13 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 3
+   "group": 13
   },
   {
    "id": "test:admission-wake",
    "command": "pnpm run test:admission-wake",
    "class": "RUNS_IN_CI",
-   "wallSec": 18,
+   "wallSec": 17,
    "paths": [
     "README.md",
     "scripts/.r2-register.mjs",
@@ -4769,14 +4785,14 @@
     "src/shared/bus-wake.ts",
     "src/shared/keeper-protocol.ts"
    ],
-   "group": 8
+   "group": 14
   },
   {
    "id": "test:top-level-run-mutants",
    "command": "pnpm run test:top-level-run-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 55,
+   "wallSec": 70,
    "paths": [
     "src/cli/**",
     "scripts/top-level-run-mutants.mjs",
@@ -5162,14 +5178,14 @@
     "src/shared/bus-switches.test.ts"
    ],
    "parallel": true,
-   "group": 21
+   "group": 3
   },
   {
    "id": "test:mail-strangers-mutants",
    "command": "pnpm run test:mail-strangers-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 127,
+   "wallSec": 64,
    "paths": [
     "src/cli/**",
     "scripts/mail-strangers-mutants.mjs",
@@ -5333,14 +5349,14 @@
     "src/main/mail-between-strangers.test.ts"
    ],
    "parallel": true,
-   "group": 34
+   "group": 1
   },
   {
    "id": "test:fanout-star-mutants",
    "command": "pnpm run test:fanout-star-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 156,
+   "wallSec": 72,
    "paths": [
     "scripts/fanout-star-mutants.mjs",
     "src/cli/bus-verbs.ts",
@@ -5499,14 +5515,14 @@
     "src/shared/fanout-star.test.ts"
    ],
    "parallel": true,
-   "group": 7
+   "group": 32
   },
   {
    "id": "test:subagent-model-mutants",
    "command": "pnpm run test:subagent-model-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 10,
-   "wallSec": 77,
+   "wallSec": 55,
    "paths": [
     "scripts/fanout-model-trace.mjs",
     "scripts/subagent-model-mutants.mjs",
@@ -5627,13 +5643,13 @@
     "src/shared/subagent-model.test.ts"
    ],
    "parallel": true,
-   "group": 6
+   "group": 2
   },
   {
    "id": "test:old-channel-closed",
    "command": "pnpm run test:old-channel-closed",
    "class": "RUNS_IN_CI",
-   "wallSec": 7,
+   "wallSec": 4,
    "paths": [
     "@bundle:cli",
     "scripts/.r2-register.mjs",
@@ -5645,14 +5661,14 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 10
+   "group": 11
   },
   {
    "id": "test:old-channel-closed-mutants",
    "command": "pnpm run test:old-channel-closed-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 99,
+   "wallSec": 126,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-old-channel-closed.mjs",
@@ -5740,14 +5756,14 @@
     "src/shared/peer-messages.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 6
   },
   {
    "id": "test:run-close-mutants",
    "command": "pnpm run test:run-close-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 203,
+   "wallSec": 265,
    "paths": [
     "src/cli/**",
     "scripts/run-close-mutants.mjs",
@@ -5919,7 +5935,7 @@
     "src/main/bus-run-close.test.ts"
    ],
    "parallel": true,
-   "group": 18
+   "group": 16
   },
   {
    "id": "test:git-identity-mutants",
@@ -6180,14 +6196,14 @@
     "src/shared/member-memory.ts",
     "src/shared/resources.ts"
    ],
-   "group": 7
+   "group": 6
   },
   {
    "id": "test:reliquats-memory-mutants",
    "command": "pnpm run test:reliquats-memory-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 557,
+   "wallSec": 613,
    "paths": [
     "@bundle:keeper",
     "src/renderer/**",
@@ -6356,13 +6372,13 @@
     "src/shared/resource-monitor.test.ts",
     "src/shared/resources.test.ts"
    ],
-   "group": 21
+   "group": 15
   },
   {
    "id": "test:container-memory",
    "command": "pnpm run test:container-memory",
    "class": "RUNS_IN_CI",
-   "wallSec": 61,
+   "wallSec": 56,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-container-memory.mjs",
@@ -6382,7 +6398,7 @@
     "src/shared/container-accounting.ts",
     "src/shared/resources.ts"
    ],
-   "group": 11
+   "group": 8
   },
   {
    "id": "test:container-memory-mutants",
@@ -6485,7 +6501,7 @@
    "id": "test:container-memory-shot",
    "command": "pnpm run test:container-memory-shot",
    "class": "RUNS_IN_CI",
-   "wallSec": 13,
+   "wallSec": 6,
    "paths": [
     "src/renderer/**",
     "index.html",
@@ -6633,7 +6649,7 @@
     "!**/*.test.tsx",
     "!**/*.test.mjs"
    ],
-   "group": 9
+   "group": 4
   },
   {
    "id": "test:composed-night",
@@ -6670,14 +6686,14 @@
     "src/main/wake-roster.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 7
+   "group": 6
   },
   {
    "id": "test:plain-parent-mutants",
    "command": "pnpm run test:plain-parent-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 153,
+   "wallSec": 102,
    "paths": [
     "src/cli/**",
     "scripts/check-run-position-single-reader.mjs",
@@ -6872,7 +6888,7 @@
     "src/**"
    ],
    "parallel": true,
-   "group": 6
+   "group": 8
   },
   {
    "id": "test:spawn-account-inherit",
@@ -6896,7 +6912,7 @@
     "src/shared/spawn-account.ts",
     "src/**"
    ],
-   "group": 8
+   "group": 4
   },
   {
    "id": "test:roles-position",
@@ -7376,7 +7392,7 @@
    "command": "pnpm run test:spawn-dispatch-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 195,
+   "wallSec": 124,
    "paths": [
     "src/cli/**",
     "scripts/spawn-dispatch-mutants.mjs",
@@ -7541,14 +7557,14 @@
     "src/main/spawn-dispatch.test.ts"
    ],
    "parallel": true,
-   "group": 14
+   "group": 7
   },
   {
    "id": "test:attach-any-agent-mutants",
    "command": "pnpm run test:attach-any-agent-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 442,
+   "wallSec": 324,
    "paths": [
     "src/cli/**",
     "scripts/attach-any-agent-mutants.mjs",
@@ -7716,7 +7732,7 @@
     "src/shared/move-exchanges.test.ts"
    ],
    "parallel": true,
-   "group": 11
+   "group": 24
   },
   {
    "id": "test:composed-night-mutants",
@@ -7974,7 +7990,7 @@
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
    "pre": "mkdir -p ~/.cache/pause-canary",
-   "wallSec": 9,
+   "wallSec": 11,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -8021,7 +8037,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 18
+   "group": 5
   },
   {
    "id": "canary:memhog",
@@ -8393,7 +8409,7 @@
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
    "pre": "mkdir -p ~/.cache/pause-canary",
-   "wallSec": 229,
+   "wallSec": 231,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -8440,7 +8456,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 33
+   "group": 36
   },
   {
    "id": "test:turn-boundary",
@@ -8488,7 +8504,7 @@
    "id": "test:rewind",
    "command": "pnpm run test:rewind",
    "class": "RUNS_IN_CI",
-   "wallSec": 29,
+   "wallSec": 27,
    "paths": [
     "@bundle:keeper",
     "scripts/session-budget/**",
@@ -8525,13 +8541,13 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 5
+   "group": 3
   },
   {
    "id": "test:bloc-html-setting",
    "command": "pnpm run test:bloc-html-setting",
    "class": "RUNS_IN_CI",
-   "wallSec": 106,
+   "wallSec": 107,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -8552,13 +8568,13 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 4
+   "group": 7
   },
   {
    "id": "test:bloc-html-instruction",
    "command": "pnpm run test:bloc-html-instruction",
    "class": "RUNS_IN_CI",
-   "wallSec": 39,
+   "wallSec": 45,
    "paths": [
     "@bundle:keeper",
     "scripts/session-budget/**",
@@ -8596,13 +8612,13 @@
     "src/shared/session-budget.test.ts"
    ],
    "timeoutMin": 10,
-   "group": 9
+   "group": 4
   },
   {
    "id": "test:relance",
    "command": "pnpm run test:relance",
    "class": "RUNS_IN_CI",
-   "wallSec": 165,
+   "wallSec": 163,
    "paths": [
     "@bundle:keeper",
     "scripts/session-budget/**",
@@ -8645,7 +8661,7 @@
    "id": "test:handoff-cache",
    "command": "pnpm run test:handoff-cache",
    "class": "RUNS_IN_CI",
-   "wallSec": 163,
+   "wallSec": 166,
    "paths": [
     "@bundle:keeper",
     "scripts/session-budget/**",
@@ -8682,13 +8698,13 @@
     "!**/*.test.mjs",
     "src/shared/session-budget.test.ts"
    ],
-   "group": 13
+   "group": 14
   },
   {
    "id": "test:handoff-role",
    "command": "pnpm run test:handoff-role",
    "class": "RUNS_IN_CI",
-   "wallSec": 484,
+   "wallSec": 483,
    "timeoutMin": 15,
    "paths": [
     "@bundle:keeper",
@@ -8774,7 +8790,7 @@
    "id": "test:vague-human",
    "command": "pnpm run test:vague-human",
    "class": "RUNS_IN_CI",
-   "wallSec": 376,
+   "wallSec": 396,
    "timeoutMin": 19,
    "paths": [
     "@bundle:app",
@@ -8799,7 +8815,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 3
+   "group": 2
   },
   {
    "id": "test:inbox-redrive",
@@ -8816,7 +8832,7 @@
     "src/main/sdk-delivery.ts",
     "src/main/store.ts"
    ],
-   "group": 14
+   "group": 2
   },
   {
    "id": "test:keeper-stop-semantics",
@@ -8831,7 +8847,7 @@
     "src/main/platform/index.ts",
     "src/main/store.ts"
    ],
-   "group": 4
+   "group": 6
   },
   {
    "id": "test:keeper-facade-restart",
@@ -9041,7 +9057,7 @@
     "scripts/session-budget/scratch-guard.mjs",
     "src/shared/memory-scope.ts"
    ],
-   "group": 7
+   "group": 9
   },
   {
    "id": "test:memory-cap-mutants",
@@ -9148,7 +9164,7 @@
    "command": "pnpm run test:scope-net-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 20,
+   "wallSec": 16,
    "paths": [
     "@bundle:keeper",
     "scripts/memory-cap/**",
@@ -9210,13 +9226,13 @@
     "src/shared/memory-scope.test.ts",
     "src/shared/scope-net.test.ts"
    ],
-   "group": 7
+   "group": 9
   },
   {
    "id": "test:pause-containers",
    "command": "pnpm run test:pause-containers",
    "class": "RUNS_IN_CI",
-   "wallSec": 83,
+   "wallSec": 89,
    "paths": [
     "@bundle:keeper",
     "scripts/.r2-register.mjs",
@@ -9235,13 +9251,13 @@
     "src/main/platform/index.ts",
     "src/shared/bus-switches.ts"
    ],
-   "group": 13
+   "group": 3
   },
   {
    "id": "test:hook-cost",
    "command": "pnpm run test:hook-cost",
    "class": "RUNS_IN_CI",
-   "wallSec": 16,
+   "wallSec": 14,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-hook-cost.mjs",
@@ -9277,14 +9293,14 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 1
+   "group": 11
   },
   {
    "id": "test:bloc-html-chrome",
    "command": "pnpm run test:bloc-html-chrome",
    "class": "RUNS_IN_CI",
    "timeoutMin": 15,
-   "wallSec": 282,
+   "wallSec": 248,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -9302,14 +9318,14 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 11
+   "group": 12
   },
   {
    "id": "test:bloc-html-chrome-2",
    "command": "pnpm run test:bloc-html-chrome-2",
    "class": "RUNS_IN_CI",
    "timeoutMin": 15,
-   "wallSec": 299,
+   "wallSec": 343,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -9327,14 +9343,14 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 9
+   "group": 5
   },
   {
    "id": "test:bloc-html-chrome-3",
    "command": "pnpm run test:bloc-html-chrome-3",
    "class": "RUNS_IN_CI",
    "timeoutMin": 15,
-   "wallSec": 246,
+   "wallSec": 267,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -9352,13 +9368,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 13
+   "group": 10
   },
   {
    "id": "test:bloc-budget",
    "command": "pnpm run test:bloc-budget",
    "class": "RUNS_IN_CI",
-   "wallSec": 337,
+   "wallSec": 323,
    "timeoutMin": 17,
    "paths": [
     "@bundle:app",
@@ -9378,13 +9394,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 6
+   "group": 7
   },
   {
    "id": "test:bloc-budget-2",
    "command": "pnpm run test:bloc-budget-2",
    "class": "RUNS_IN_CI",
-   "wallSec": 286,
+   "wallSec": 280,
    "timeoutMin": 15,
    "paths": [
     "@bundle:app",
@@ -9404,13 +9420,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 10
+   "group": 9
   },
   {
    "id": "test:bloc-html",
    "command": "pnpm run test:bloc-html",
    "class": "RUNS_IN_CI",
-   "wallSec": 331,
+   "wallSec": 311,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -9430,13 +9446,13 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 17,
-   "group": 7
+   "group": 8
   },
   {
    "id": "test:agent-view-removal",
    "command": "pnpm run test:agent-view-removal",
    "class": "RUNS_IN_CI",
-   "wallSec": 385,
+   "wallSec": 357,
    "timeoutMin": 20,
    "paths": [
     "@bundle:app",
@@ -9459,13 +9475,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 2
+   "group": 4
   },
   {
    "id": "test:sidebar-orca",
    "command": "pnpm run test:sidebar-orca",
    "class": "RUNS_IN_CI",
-   "wallSec": 29,
+   "wallSec": 32,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -9487,7 +9503,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 2
+   "group": 8
   },
   {
    "id": "test:network-visibility-shot",
@@ -9517,7 +9533,7 @@
    "id": "test:fixtures",
    "command": "pnpm run test:fixtures",
    "class": "RUNS_IN_CI",
-   "wallSec": 0,
+   "wallSec": 1,
    "paths": [
     "scripts/fixtures/index.mjs",
     "scripts/fixtures/payloads/background-tasks-changed.sequence.json",
@@ -9531,14 +9547,14 @@
     "src/shared/context-breakdown.ts",
     "src/shared/context-usage.ts"
    ],
-   "group": 6
+   "group": 10
   },
   {
    "id": "test:command-output-mutants",
    "command": "pnpm run test:command-output-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 19,
+   "wallSec": 21,
    "paths": [
     "scripts/fixtures/payloads/**",
     "scripts/command-output-mutants.mjs",
@@ -9562,7 +9578,7 @@
     "src/shared/builtin-command-output.test.ts"
    ],
    "parallel": true,
-   "group": 30
+   "group": 1
   },
   {
    "id": "test:command-output-e2e",
@@ -9612,7 +9628,7 @@
    "id": "test:bus-wake-e2e",
    "command": "pnpm run test:bus-wake-e2e",
    "class": "RUNS_IN_CI",
-   "wallSec": 12,
+   "wallSec": 20,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-bus-wake.mjs",
@@ -9629,18 +9645,18 @@
     "src/main/store.ts",
     "src/shared/bus-wake.ts"
    ],
-   "group": 1
+   "group": 2
   },
   {
    "id": "test:bus-contention",
    "command": "pnpm run test:bus-contention",
    "class": "RUNS_IN_CI",
-   "wallSec": 3,
+   "wallSec": 2,
    "paths": [
     "scripts/verify-bus-contention.mjs",
     "src/main/bus.ts"
    ],
-   "group": 6
+   "group": 4
   },
   {
    "id": "test:bus-status",
@@ -9651,7 +9667,7 @@
     "@bundle:cli",
     "scripts/verify-bus-status-cli.mjs"
    ],
-   "group": 3
+   "group": 10
   },
   {
    "id": "test:bus-pane",
@@ -10393,13 +10409,13 @@
     "src/shared/workspace-name.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 1
+   "group": 5
   },
   {
    "id": "test:session-key-keeper",
    "command": "pnpm run test:session-key-keeper",
    "class": "RUNS_IN_CI",
-   "wallSec": 6,
+   "wallSec": 5,
    "paths": [
     "@bundle:keeper",
     "scripts/.r2-register.mjs",
@@ -10408,14 +10424,14 @@
     "src/main/platform/index.ts",
     "src/main/session-identity.ts"
    ],
-   "group": 1
+   "group": 3
   },
   {
    "id": "test:session-identity-mutants",
    "command": "pnpm run test:session-identity-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 164,
+   "wallSec": 155,
    "paths": [
     "@bundle:cli",
     "@bundle:keeper",
@@ -10648,7 +10664,7 @@
     "src/shared/reparent-run.test.ts",
     "src/shared/session-identity.test.ts"
    ],
-   "group": 32
+   "group": 34
   },
   {
    "id": "test:restart-row-shot",
@@ -10678,7 +10694,7 @@
    "id": "test:native-manifest",
    "command": "pnpm run test:native-manifest",
    "class": "RUNS_IN_CI",
-   "wallSec": 0,
+   "wallSec": 1,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -10696,13 +10712,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 6
+   "group": 14
   },
   {
    "id": "test:rig-selftest",
    "command": "pnpm run test:rig-selftest",
    "class": "RUNS_IN_CI",
-   "wallSec": 34,
+   "wallSec": 41,
    "paths": [
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig-selftest.sh",
@@ -10790,7 +10806,7 @@
    "id": "test:release-gate",
    "command": "pnpm run test:release-gate",
    "class": "RUNS_IN_CI",
-   "wallSec": 153,
+   "wallSec": 156,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -10835,7 +10851,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:release-reuse-pr-ci",
@@ -10905,13 +10921,13 @@
     "scripts/release-gate.sh",
     "scripts/verify-release-reuse-pr-ci.sh"
    ],
-   "group": 7
+   "group": 8
   },
   {
    "id": "test:release-receipt",
    "command": "pnpm run test:release-receipt",
    "class": "RUNS_IN_CI",
-   "wallSec": 63,
+   "wallSec": 78,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -10954,14 +10970,14 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 9
+   "group": 12
   },
   {
    "id": "test:release-receipt-mutants",
    "command": "pnpm run test:release-receipt-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 339,
+   "wallSec": 449,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11005,13 +11021,13 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "parallel": true,
-   "group": 3
+   "group": 33
   },
   {
    "id": "scripts/e2e-acces-mobile.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-acces-mobile.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 328,
+   "wallSec": 73,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11054,7 +11070,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 17,
-   "group": 8
+   "group": 10
   },
   {
    "id": "scripts/e2e-attach-any-agent.sh",
@@ -11079,13 +11095,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 8
+   "group": 5
   },
   {
    "id": "scripts/e2e-boot-heal-bound.mjs",
    "command": "node scripts/ci/each-arm.mjs node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-boot-heal-bound.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 5,
+   "wallSec": 7,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/ci/each-arm.mjs",
@@ -11170,7 +11186,7 @@
    "id": "scripts/e2e-browser-cli-parity.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-cli-parity.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 108,
+   "wallSec": 98,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11197,13 +11213,13 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 5
+   "group": 6
   },
   {
    "id": "scripts/e2e-browser-cli.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-cli.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 65,
+   "wallSec": 72,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11231,14 +11247,14 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 10
+   "group": 2
   },
   {
    "id": "scripts/e2e-browser-design-proxy-mutants.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-design-proxy-mutants.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 523,
+   "wallSec": 511,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11265,13 +11281,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 28
+   "group": 16
   },
   {
    "id": "scripts/e2e-browser-design-proxy.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-design-proxy.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 55,
+   "wallSec": 45,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11298,13 +11314,13 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 6
+   "group": 3
   },
   {
    "id": "scripts/e2e-browser-design-source.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-design-source.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 37,
+   "wallSec": 36,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11331,7 +11347,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 1
+   "group": 2
   },
   {
    "id": "scripts/e2e-browser-hidden-drive.sh",
@@ -11375,7 +11391,7 @@
    "id": "scripts/e2e-browser-popups.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-popups.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 337,
+   "wallSec": 334,
    "timeoutMin": 17,
    "paths": [
     "@bundle:app",
@@ -11403,13 +11419,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 5
+   "group": 6
   },
   {
    "id": "scripts/e2e-browser-profiles.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-profiles.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 341,
+   "wallSec": 359,
    "timeoutMin": 18,
    "paths": [
     "@bundle:app",
@@ -11437,13 +11453,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 4
+   "group": 3
   },
   {
    "id": "scripts/e2e-browser-tab-memory.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-tab-memory.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 87,
+   "wallSec": 80,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11468,13 +11484,13 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 2
+   "group": 13
   },
   {
    "id": "scripts/e2e-browser-tabs-registry.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-tabs-registry.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 34,
+   "wallSec": 40,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11496,13 +11512,13 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 13
+   "group": 11
   },
   {
    "id": "scripts/e2e-browser-tabs.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-tabs.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 84,
+   "wallSec": 77,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11528,13 +11544,13 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 14
+   "group": 11
   },
   {
    "id": "scripts/e2e-browser-whole-flow.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-whole-flow.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 53,
+   "wallSec": 47,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11562,7 +11578,7 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 4
+   "group": 5
   },
   {
    "id": "scripts/e2e-bus-page-header.sh",
@@ -11636,7 +11652,7 @@
    "id": "scripts/e2e-delete-resurrect.mjs",
    "command": "node scripts/ci/each-arm.mjs node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-delete-resurrect.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 8,
+   "wallSec": 7,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/ci/each-arm.mjs",
@@ -11651,7 +11667,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 5
+   "group": 7
   },
   {
    "id": "scripts/e2e-former-branch-drive.sh",
@@ -11694,13 +11710,13 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 12
+   "group": 7
   },
   {
    "id": "scripts/e2e-hibernate-wake.sh",
    "command": "bash scripts/e2e-hibernate-wake.sh",
    "class": "RUNS_IN_CI",
-   "wallSec": 51,
+   "wallSec": 55,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-hibernate-wake.mjs",
@@ -11727,7 +11743,7 @@
     "src/shared/hibernation.ts",
     "src/shared/inbox-blocks.ts"
    ],
-   "group": 3
+   "group": 7
   },
   {
    "id": "scripts/e2e-inherit-empty-boot.sh",
@@ -11758,7 +11774,7 @@
    "id": "scripts/e2e-inherit-empty-no-prune.mjs",
    "command": "node scripts/e2e-inherit-empty-no-prune.mjs all",
    "class": "RUNS_IN_CI",
-   "wallSec": 15,
+   "wallSec": 13,
    "paths": [
     "CLAUDE.md",
     "scripts/.r2-register.mjs",
@@ -11770,13 +11786,13 @@
     "src/main/platform/index.ts",
     "src/main/store.ts"
    ],
-   "group": 5
+   "group": 3
   },
   {
    "id": "scripts/e2e-keeper-lifecycle.mjs",
    "command": "node scripts/ci/each-arm.mjs node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-keeper-lifecycle.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 131,
+   "wallSec": 128,
    "paths": [
     "@bundle:keeper",
     "scripts/.r2-register.mjs",
@@ -11792,7 +11808,7 @@
     "src/shared/ci-rigs.ts",
     "src/shared/resources.ts"
    ],
-   "group": 10
+   "group": 12
   },
   {
    "id": "scripts/e2e-keyring-mutants.mjs",
@@ -11869,7 +11885,7 @@
     "src/shared/bus-switches.ts",
     "src/shared/pause-memory.ts"
    ],
-   "group": 12
+   "group": 11
   },
   {
    "id": "scripts/e2e-memory-guard-modal.mjs",
@@ -11910,7 +11926,7 @@
    "id": "scripts/e2e-migrate-parent-names.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-migrate-parent-names.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 35,
+   "wallSec": 28,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11931,13 +11947,13 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 11
+   "group": 7
   },
   {
    "id": "scripts/e2e-opening-task.mjs",
    "command": "node scripts/ci/each-arm.mjs node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-opening-task.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 45,
+   "wallSec": 39,
    "paths": [
     "README.md",
     "scripts/.r2-register.mjs",
@@ -11954,7 +11970,7 @@
     "src/shared/ci-rigs.ts",
     "src/shared/opening-task.ts"
    ],
-   "group": 14
+   "group": 10
   },
   {
    "id": "scripts/e2e-packaged-run-proof.sh",
@@ -12121,7 +12137,7 @@
    "id": "scripts/e2e-pause-auto.mjs",
    "command": "node scripts/ci/each-arm.mjs --expect-abort hang_selftest=\"deadline: the arm hung\" node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-pause-auto.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 118,
+   "wallSec": 115,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/ci/each-arm.mjs",
@@ -12153,7 +12169,7 @@
    "id": "scripts/e2e-pause-gates.mjs",
    "command": "node scripts/ci/each-arm.mjs --expect-abort hang_selftest=\"deadline: the arm hung\" node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-pause-gates.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 108,
+   "wallSec": 95,
    "paths": [
     "@bundle:cli",
     "README.md",
@@ -12177,7 +12193,7 @@
     "src/shared/ci-rigs.ts",
     "src/shared/session-wedge.ts"
    ],
-   "group": 6
+   "group": 5
   },
   {
    "id": "scripts/e2e-r1-repro.mjs",
@@ -12207,7 +12223,7 @@
     "src/main/store.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 2
+   "group": 11
   },
   {
    "id": "scripts/e2e-rename-authority.sh",
@@ -12238,7 +12254,7 @@
    "id": "scripts/e2e-resilient-watchers.mjs",
    "command": "node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-resilient-watchers.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 120,
+   "wallSec": 67,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-resilient-watchers.mjs",
@@ -12291,7 +12307,7 @@
    "id": "scripts/e2e-session-wedge.sh",
    "command": "bash scripts/e2e-session-wedge.sh",
    "class": "RUNS_IN_CI",
-   "wallSec": 32,
+   "wallSec": 31,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-session-wedge-redelivery.mjs",
@@ -12303,7 +12319,7 @@
     "src/main/session-watchdog.ts",
     "src/main/store.ts"
    ],
-   "group": 4
+   "group": 1
   },
   {
    "id": "scripts/e2e-spawn-name-human-paths.mjs",
@@ -12323,13 +12339,13 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 10
+   "group": 13
   },
   {
    "id": "scripts/e2e-spawn-name-race.mjs",
    "command": "node scripts/ci/each-arm.mjs node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-spawn-name-race.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 16,
+   "wallSec": 13,
    "paths": [
     "README.md",
     "scripts/.r2-register.mjs",
@@ -12345,13 +12361,13 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 4
+   "group": 13
   },
   {
    "id": "scripts/e2e-spawn-name.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-spawn-name.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 84,
+   "wallSec": 95,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -12372,13 +12388,13 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 10,
-   "group": 12
+   "group": 4
   },
   {
    "id": "scripts/e2e-spawn-profile.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-spawn-profile.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
-   "wallSec": 225,
+   "wallSec": 216,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -12402,13 +12418,13 @@
     "!src/main/verified-fanout-*.ts"
    ],
    "timeoutMin": 12,
-   "group": 14
+   "group": 13
   },
   {
    "id": "scripts/e2e-spawn-prompt-duplication.mjs",
    "command": "node scripts/ci/each-arm.mjs node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-spawn-prompt-duplication.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 7,
+   "wallSec": 6,
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/ci/each-arm.mjs",
@@ -12421,13 +12437,13 @@
     "src/shared/ci-rigs.ts",
     "src/shared/pending-prompts.ts"
    ],
-   "group": 7
+   "group": 10
   },
   {
    "id": "scripts/e2e-stop-before-move.mjs",
    "command": "node scripts/ci/each-arm.mjs node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-stop-before-move.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 8,
+   "wallSec": 6,
    "paths": [
     "README.md",
     "scripts/.r2-register.mjs",
@@ -12443,7 +12459,7 @@
     "src/main/workspaces.ts",
     "src/shared/ci-rigs.ts"
    ],
-   "group": 11
+   "group": 12
   },
   {
    "id": "scripts/e2e-usage-resume-rig.sh",
@@ -12481,14 +12497,14 @@
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts"
    ],
-   "group": 11
+   "group": 12
   },
   {
    "id": "scripts/e2e-browser-agent-tabs.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-agent-tabs.sh \"$PWD\"",
    "class": "RUNS_IN_CI",
    "timeoutMin": 15,
-   "wallSec": 143,
+   "wallSec": 125,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -12591,7 +12607,7 @@
    "command": "pnpm run build:bundles && node scripts/e2e-browser-tabs-mutants.mjs",
    "class": "RUNS_IN_CI",
    "timeoutMin": 27,
-   "wallSec": 521,
+   "wallSec": 482,
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -12617,7 +12633,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 29
+   "group": 17
   },
   {
    "id": "scripts/e2e-composed-drive.sh",
@@ -12654,7 +12670,7 @@
    "command": "node scripts/e2e-contained-rig-mutants.mjs",
    "class": "RUNS_IN_CI",
    "timeoutMin": 15,
-   "wallSec": 136,
+   "wallSec": 148,
    "paths": [
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig-mutants.mjs",
@@ -12662,7 +12678,7 @@
     "scripts/e2e-contained-rig.sh",
     "scripts/run-rig-selftest.sh"
    ],
-   "group": 31
+   "group": 33
   },
   {
    "id": "scripts/e2e-memory-banner.sh",
@@ -12719,7 +12735,7 @@
    "command": "node scripts/ci/each-arm.mjs node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-spawn-failure.mjs",
    "class": "RUNS_IN_CI",
    "timeoutMin": 15,
-   "wallSec": 8,
+   "wallSec": 9,
    "paths": [
     "README.md",
     "scripts/.r2-register.mjs",
@@ -12781,7 +12797,7 @@
    "command": "pnpm run test:fanout-relaunch-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 59,
+   "wallSec": 31,
    "paths": [
     "scripts/fanout-relaunch-mutants.mjs",
     "src/shared/fanout-checks.ts",
@@ -12799,7 +12815,7 @@
     "src/shared/fanout-report.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 16
   },
   {
    "id": "scripts/e2e-live-ports-scratch.mjs",
@@ -12835,7 +12851,7 @@
    "command": "pnpm run test:role-guard-matrix",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 376,
+   "wallSec": 346,
    "paths": [
     "src/shared/role-guard.matrix.ts",
     "src/shared/role-guard.ts",
@@ -12849,14 +12865,14 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 32
+   "group": 29
   },
   {
    "id": "test:role-guard-matrix-vf2",
    "command": "pnpm run test:role-guard-matrix-vf2",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 794,
+   "wallSec": 310,
    "pathsExtra": [
     "src/shared/role-guard.ts",
     "src/shared/role-guard-writes.ts",
@@ -12870,14 +12886,14 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 15
+   "group": 31
   },
   {
    "id": "test:artifact-env-mutants",
    "command": "pnpm run test:artifact-env-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 10,
-   "wallSec": 3,
+   "wallSec": 4,
    "paths": [
     "scripts/artifact-env-mutants.mjs",
     "src/main/agent-sdk.ts",
@@ -12887,13 +12903,13 @@
     "src/shared/artifact-env.test.ts"
    ],
    "parallel": true,
-   "group": 25
+   "group": 32
   },
   {
    "id": "test:accounts-admin",
    "command": "pnpm run test:accounts-admin",
    "class": "RUNS_IN_CI",
-   "wallSec": 6,
+   "wallSec": 7,
    "paths": [
     "@bundle:cli",
     "scripts/.r2-register.mjs",
@@ -12903,7 +12919,7 @@
     "src/main/secrets.ts",
     "src/main/store.ts"
    ],
-   "group": 13
+   "group": 11
   },
   {
    "id": "test:accounts-admin-mutants",
@@ -12932,14 +12948,14 @@
     "src/shared/accounts-admin.test.ts"
    ],
    "parallel": true,
-   "group": 4
+   "group": 12
   },
   {
    "id": "test:usage-gateway-mutants",
    "command": "pnpm run test:usage-gateway-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 10,
-   "wallSec": 15,
+   "wallSec": 13,
    "paths": [
     "scripts/usage-gateway-mutants.mjs",
     "src/main/account-usage.ts",
@@ -12959,14 +12975,14 @@
     "src/shared/usage-gateway.test.ts"
    ],
    "parallel": true,
-   "group": 33
+   "group": 5
   },
   {
    "id": "test:fanout-contract-intent-mutants",
    "command": "pnpm run test:fanout-contract-intent-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 330,
+   "wallSec": 337,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-contract-intent-mutants.mjs",
@@ -13062,14 +13078,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 33
+   "group": 22
   },
   {
    "id": "test:fanout-delivery-mutants",
    "command": "pnpm run test:fanout-delivery-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
-   "wallSec": 154,
+   "wallSec": 304,
    "paths": [
     "scripts/fanout-delivery-mutants.mjs",
     "src/main/agent-sdk.ts",
@@ -13171,14 +13187,14 @@
     "src/shared/fanout-loop-delivery.test.ts"
    ],
    "parallel": true,
-   "group": 29
+   "group": 20
   },
   {
    "id": "test:fanout-bus-orders-mutants",
    "command": "pnpm run test:fanout-bus-orders-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
-   "wallSec": 247,
+   "wallSec": 269,
    "paths": [
     "scripts/fanout-bus-orders-mutants.mjs",
     "src/cli/bus-verbs.ts",
@@ -13325,14 +13341,14 @@
     "src/shared/hook-body-cap.test.ts"
    ],
    "parallel": true,
-   "group": 30
+   "group": 18
   },
   {
    "id": "test:fanout-empty-carrier-mutants",
    "command": "pnpm run test:fanout-empty-carrier-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 29,
-   "wallSec": 396,
+   "wallSec": 485,
    "paths": [
     "scripts/fanout-empty-carrier-mutants.mjs",
     "src/shared/accounts.ts",
@@ -13421,14 +13437,14 @@
     "src/shared/fanout-loop-empty-carrier.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 23
   },
   {
    "id": "test:fanout-reread-mutants",
    "command": "pnpm run test:fanout-reread-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
-   "wallSec": 95,
+   "wallSec": 160,
    "paths": [
     "scripts/fanout-reread-mutants.mjs",
     "src/shared/accounts.ts",
@@ -13517,14 +13533,14 @@
     "src/shared/fanout-loop-reread.test.ts"
    ],
    "parallel": true,
-   "group": 20
+   "group": 21
   },
   {
    "id": "test:fanout-ci-missing-mutants",
    "command": "pnpm run test:fanout-ci-missing-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
-   "wallSec": 159,
+   "wallSec": 255,
    "paths": [
     "scripts/fanout-ci-missing-mutants.mjs",
     "src/cli/fanout-acceptance.ts",
@@ -13629,14 +13645,14 @@
     "src/shared/fanout-loop-ci-missing.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 30
   },
   {
    "id": "test:fanout-run-end-mutants",
    "command": "pnpm run test:fanout-run-end-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
-   "wallSec": 198,
+   "wallSec": 130,
    "paths": [
     "scripts/fanout-run-end-mutants.mjs",
     "scripts/mutant-rig-copy.mjs",
@@ -13768,7 +13784,7 @@
    "command": "pnpm run test:fanout-close-prs-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
-   "wallSec": 48,
+   "wallSec": 80,
    "paths": [
     "scripts/fanout-close-prs-mutants.mjs",
     "scripts/mutant-rig-copy.mjs",
@@ -13860,14 +13876,14 @@
     "src/shared/fanout-close-prs.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 11
   },
   {
    "id": "test:fanout-criteria-tests-mutants",
    "command": "pnpm run test:fanout-criteria-tests-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
-   "wallSec": 176,
+   "wallSec": 140,
    "paths": [
     "scripts/fanout-criteria-tests-mutants.mjs",
     "src/cli/fanout-acceptance.ts",
@@ -13972,14 +13988,14 @@
     "src/shared/fanout-criteria-tests.test.ts"
    ],
    "parallel": true,
-   "group": 10
+   "group": 35
   },
   {
    "id": "test:fanout-preuve-ci-mutants",
    "command": "pnpm run test:fanout-preuve-ci-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 195,
+   "wallSec": 176,
    "paths": [
     "scripts/fanout-preuve-ci-mutants.mjs",
     "src/shared/accounts.ts",
@@ -14077,14 +14093,14 @@
     "src/shared/fanout-preuve-ci.test.ts"
    ],
    "parallel": true,
-   "group": 21
+   "group": 20
   },
   {
    "id": "test:fanout-ci-first-mutants",
    "command": "pnpm run test:fanout-ci-first-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 43,
+   "wallSec": 23,
    "paths": [
     "scripts/fanout-ci-first-mutants.mjs",
     "src/shared/accounts.ts",
@@ -14174,14 +14190,14 @@
     "src/shared/fanout-ci-first.test.ts"
    ],
    "parallel": true,
-   "group": 14
+   "group": 37
   },
   {
    "id": "test:fanout-ci-read-mutants",
    "command": "pnpm run test:fanout-ci-read-mutants",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 514,
+   "timeoutMin": 32,
+   "wallSec": 625,
    "paths": [
     "scripts/fanout-ci-read-mutants.mjs",
     "src/cli/fanout-acceptance.ts",
@@ -14293,7 +14309,7 @@
    "command": "pnpm run test:fanout-reprise-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 206,
+   "wallSec": 93,
    "paths": [
     "scripts/fanout-reprise-mutants.mjs",
     "scripts/mutant-rig-copy.mjs",
@@ -14416,14 +14432,14 @@
     "src/shared/fanout-loop-reprise.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 10
   },
   {
    "id": "test:turn-error-retry-mutants",
    "command": "pnpm run test:turn-error-retry-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
-   "wallSec": 49,
+   "wallSec": 34,
    "paths": [
     "scripts/mutant-rig-copy.mjs",
     "scripts/turn-error-retry-mutants.mjs",
@@ -14466,14 +14482,14 @@
     "src/shared/turn-error-retry.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 2
   },
   {
    "id": "test:fanout-ladder-mutants",
    "command": "pnpm run test:fanout-ladder-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 269,
+   "wallSec": 242,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
@@ -14566,114 +14582,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 1
+   "group": 25
   },
   {
    "id": "test:fanout-ladder-mutants-2",
    "command": "pnpm run test:fanout-ladder-mutants-2",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 288,
-   "paths": [
-    ".github/ci-rigs.json",
-    "scripts/fanout-ladder-mutants.mjs",
-    "scripts/lib/mutant-part.mjs",
-    "src/shared/accounts.ts",
-    "src/shared/browser-chip.ts",
-    "src/shared/browser-tab-memory.ts",
-    "src/shared/bus-wake.ts",
-    "src/shared/container-accounting.ts",
-    "src/shared/context-usage.ts",
-    "src/shared/disk-space.ts",
-    "src/shared/docker-labels.ts",
-    "src/shared/effort-defaults.ts",
-    "src/shared/fanout-acceptance.ts",
-    "src/shared/fanout-after-end.ts",
-    "src/shared/fanout-audit.ts",
-    "src/shared/fanout-brief-common.ts",
-    "src/shared/fanout-caller.ts",
-    "src/shared/fanout-checks.ts",
-    "src/shared/fanout-contract-point.ts",
-    "src/shared/fanout-contracts.ts",
-    "src/shared/fanout-criteria-tests.ts",
-    "src/shared/fanout-criteria.ts",
-    "src/shared/fanout-deliver.ts",
-    "src/shared/fanout-demonstration.ts",
-    "src/shared/fanout-harness.ts",
-    "src/shared/fanout-implementer-brief.ts",
-    "src/shared/fanout-implementer-skill.ts",
-    "src/shared/fanout-journal.ts",
-    "src/shared/fanout-loop-ci-claims.ts",
-    "src/shared/fanout-loop-ci-missing.ts",
-    "src/shared/fanout-loop-ci-preread.ts",
-    "src/shared/fanout-loop-ci-read.ts",
-    "src/shared/fanout-loop-ci.ts",
-    "src/shared/fanout-loop-close-prs.ts",
-    "src/shared/fanout-loop-containers.ts",
-    "src/shared/fanout-loop-contract-point.ts",
-    "src/shared/fanout-loop-corrections.ts",
-    "src/shared/fanout-loop-deliver.ts",
-    "src/shared/fanout-loop-disagree.ts",
-    "src/shared/fanout-loop-dummy.ts",
-    "src/shared/fanout-loop-empty.ts",
-    "src/shared/fanout-loop-events.ts",
-    "src/shared/fanout-loop-idle.ts",
-    "src/shared/fanout-loop-judge.ts",
-    "src/shared/fanout-loop-kill.ts",
-    "src/shared/fanout-loop-ladder.ts",
-    "src/shared/fanout-loop-live-git.ts",
-    "src/shared/fanout-loop-pause.ts",
-    "src/shared/fanout-loop-points.ts",
-    "src/shared/fanout-loop-ports.ts",
-    "src/shared/fanout-loop-reread.ts",
-    "src/shared/fanout-loop-side.ts",
-    "src/shared/fanout-loop.ts",
-    "src/shared/fanout-nominate.ts",
-    "src/shared/fanout-open-point.ts",
-    "src/shared/fanout-plan-schema.ts",
-    "src/shared/fanout-plan.ts",
-    "src/shared/fanout-record.ts",
-    "src/shared/fanout-relaunch.ts",
-    "src/shared/fanout-report.ts",
-    "src/shared/fanout-review-brief.ts",
-    "src/shared/fanout-review.ts",
-    "src/shared/fanout-reviewer-skill.ts",
-    "src/shared/fanout-start.ts",
-    "src/shared/fanout-state-migrate.ts",
-    "src/shared/fanout-state.ts",
-    "src/shared/fanout-switch-render.ts",
-    "src/shared/fanout-ticket-branch.ts",
-    "src/shared/fleet-roles.ts",
-    "src/shared/handoff.ts",
-    "src/shared/keeper-room.ts",
-    "src/shared/member-memory.ts",
-    "src/shared/memory-guard.ts",
-    "src/shared/memory-scope.ts",
-    "src/shared/memory-size.ts",
-    "src/shared/model-defaults.ts",
-    "src/shared/pause-consigne.ts",
-    "src/shared/pause-containers.ts",
-    "src/shared/pause-lifecycle.ts",
-    "src/shared/pause-procs.ts",
-    "src/shared/pause-reliquats.ts",
-    "src/shared/pause-resume-turn.ts",
-    "src/shared/pending-prompts.ts",
-    "src/shared/resources.ts",
-    "src/shared/session-identity.ts",
-    "src/shared/types.ts",
-    "src/shared/fanout-audit.test.ts",
-    "src/shared/fanout-loop-ladder.test.ts",
-    "src/shared/mutant-part.test.ts"
-   ],
-   "parallel": true,
-   "group": 24
-  },
-  {
-   "id": "test:fanout-ladder-mutants-3",
-   "command": "pnpm run test:fanout-ladder-mutants-3",
-   "class": "RUNS_IN_CI",
-   "timeoutMin": 29,
-   "wallSec": 468,
+   "wallSec": 479,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
@@ -14769,11 +14685,11 @@
    "group": 20
   },
   {
-   "id": "test:fanout-ladder-mutants-4",
-   "command": "pnpm run test:fanout-ladder-mutants-4",
+   "id": "test:fanout-ladder-mutants-3",
+   "command": "pnpm run test:fanout-ladder-mutants-3",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 25,
-   "wallSec": 375,
+   "timeoutMin": 29,
+   "wallSec": 455,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
@@ -14866,14 +14782,114 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 1
+   "group": 18
+  },
+  {
+   "id": "test:fanout-ladder-mutants-4",
+   "command": "pnpm run test:fanout-ladder-mutants-4",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 25,
+   "wallSec": 225,
+   "paths": [
+    ".github/ci-rigs.json",
+    "scripts/fanout-ladder-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
+    "src/shared/accounts.ts",
+    "src/shared/browser-chip.ts",
+    "src/shared/browser-tab-memory.ts",
+    "src/shared/bus-wake.ts",
+    "src/shared/container-accounting.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/disk-space.ts",
+    "src/shared/docker-labels.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-after-end.ts",
+    "src/shared/fanout-audit.ts",
+    "src/shared/fanout-brief-common.ts",
+    "src/shared/fanout-caller.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-contract-point.ts",
+    "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria-tests.ts",
+    "src/shared/fanout-criteria.ts",
+    "src/shared/fanout-deliver.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-harness.ts",
+    "src/shared/fanout-implementer-brief.ts",
+    "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-ci-claims.ts",
+    "src/shared/fanout-loop-ci-missing.ts",
+    "src/shared/fanout-loop-ci-preread.ts",
+    "src/shared/fanout-loop-ci-read.ts",
+    "src/shared/fanout-loop-ci.ts",
+    "src/shared/fanout-loop-close-prs.ts",
+    "src/shared/fanout-loop-containers.ts",
+    "src/shared/fanout-loop-contract-point.ts",
+    "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-deliver.ts",
+    "src/shared/fanout-loop-disagree.ts",
+    "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-empty.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-loop-idle.ts",
+    "src/shared/fanout-loop-judge.ts",
+    "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-ladder.ts",
+    "src/shared/fanout-loop-live-git.ts",
+    "src/shared/fanout-loop-pause.ts",
+    "src/shared/fanout-loop-points.ts",
+    "src/shared/fanout-loop-ports.ts",
+    "src/shared/fanout-loop-reread.ts",
+    "src/shared/fanout-loop-side.ts",
+    "src/shared/fanout-loop.ts",
+    "src/shared/fanout-nominate.ts",
+    "src/shared/fanout-open-point.ts",
+    "src/shared/fanout-plan-schema.ts",
+    "src/shared/fanout-plan.ts",
+    "src/shared/fanout-record.ts",
+    "src/shared/fanout-relaunch.ts",
+    "src/shared/fanout-report.ts",
+    "src/shared/fanout-review-brief.ts",
+    "src/shared/fanout-review.ts",
+    "src/shared/fanout-reviewer-skill.ts",
+    "src/shared/fanout-start.ts",
+    "src/shared/fanout-state-migrate.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/fanout-switch-render.ts",
+    "src/shared/fanout-ticket-branch.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/keeper-room.ts",
+    "src/shared/member-memory.ts",
+    "src/shared/memory-guard.ts",
+    "src/shared/memory-scope.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/pause-consigne.ts",
+    "src/shared/pause-containers.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-procs.ts",
+    "src/shared/pause-reliquats.ts",
+    "src/shared/pause-resume-turn.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/resources.ts",
+    "src/shared/session-identity.ts",
+    "src/shared/types.ts",
+    "src/shared/fanout-audit.test.ts",
+    "src/shared/fanout-loop-ladder.test.ts",
+    "src/shared/mutant-part.test.ts"
+   ],
+   "parallel": true,
+   "group": 26
   },
   {
    "id": "test:fanout-ladder-mutants-5",
    "command": "pnpm run test:fanout-ladder-mutants-5",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 234,
+   "wallSec": 463,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
@@ -14966,14 +14982,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 32
   },
   {
    "id": "test:fanout-ladder-mutants-6",
    "command": "pnpm run test:fanout-ladder-mutants-6",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 443,
+   "wallSec": 290,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
@@ -15066,14 +15082,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 10
+   "group": 17
   },
   {
    "id": "test:fanout-ladder-mutants-7",
    "command": "pnpm run test:fanout-ladder-mutants-7",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 440,
+   "wallSec": 195,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
@@ -15166,14 +15182,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 14
+   "group": 17
   },
   {
    "id": "test:fanout-ladder-mutants-8",
    "command": "pnpm run test:fanout-ladder-mutants-8",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 420,
+   "wallSec": 254,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
@@ -15266,14 +15282,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 4
+   "group": 33
   },
   {
    "id": "test:fanout-audit-mutants",
    "command": "pnpm run test:fanout-audit-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 27,
-   "wallSec": 311,
+   "wallSec": 328,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-audit-mutants.mjs",
@@ -15371,14 +15387,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 2
+   "group": 25
   },
   {
    "id": "test:fanout-audit-mutants-2",
    "command": "pnpm run test:fanout-audit-mutants-2",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 27,
-   "wallSec": 527,
+   "timeoutMin": 31,
+   "wallSec": 613,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-audit-mutants.mjs",
@@ -15476,14 +15492,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 24
+   "group": 28
   },
   {
    "id": "test:fanout-audit-mutants-3",
    "command": "pnpm run test:fanout-audit-mutants-3",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 442,
+   "wallSec": 415,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-audit-mutants.mjs",
@@ -15581,14 +15597,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 29
   },
   {
    "id": "test:fanout-audit-mutants-4",
    "command": "pnpm run test:fanout-audit-mutants-4",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 447,
+   "wallSec": 274,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-audit-mutants.mjs",
@@ -15686,14 +15702,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 7
+   "group": 32
   },
   {
    "id": "test:fanout-audit-mutants-5",
    "command": "pnpm run test:fanout-audit-mutants-5",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 25,
-   "wallSec": 445,
+   "timeoutMin": 29,
+   "wallSec": 571,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-audit-mutants.mjs",
@@ -15791,329 +15807,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 27
   },
   {
    "id": "test:fanout-audit-mutants-6",
    "command": "pnpm run test:fanout-audit-mutants-6",
    "class": "RUNS_IN_CI",
    "timeoutMin": 27,
-   "wallSec": 445,
-   "paths": [
-    ".github/ci-rigs.json",
-    "scripts/fanout-audit-mutants.mjs",
-    "scripts/lib/mutant-part.mjs",
-    "src/cli/fanout-audit.ts",
-    "src/cli/fanout-choice.ts",
-    "src/cli/fanout-loop-help.ts",
-    "src/cli/fanout-state.ts",
-    "src/shared/accounts.ts",
-    "src/shared/browser-chip.ts",
-    "src/shared/browser-tab-memory.ts",
-    "src/shared/bus-wake.ts",
-    "src/shared/container-accounting.ts",
-    "src/shared/context-usage.ts",
-    "src/shared/disk-space.ts",
-    "src/shared/docker-labels.ts",
-    "src/shared/effort-defaults.ts",
-    "src/shared/fanout-acceptance.ts",
-    "src/shared/fanout-after-end.ts",
-    "src/shared/fanout-audit.ts",
-    "src/shared/fanout-brief-common.ts",
-    "src/shared/fanout-caller.ts",
-    "src/shared/fanout-checks.ts",
-    "src/shared/fanout-closeout.ts",
-    "src/shared/fanout-contract-point.ts",
-    "src/shared/fanout-contracts.ts",
-    "src/shared/fanout-criteria-tests.ts",
-    "src/shared/fanout-criteria.ts",
-    "src/shared/fanout-deliver.ts",
-    "src/shared/fanout-demonstration.ts",
-    "src/shared/fanout-harness.ts",
-    "src/shared/fanout-implementer-brief.ts",
-    "src/shared/fanout-implementer-skill.ts",
-    "src/shared/fanout-journal.ts",
-    "src/shared/fanout-loop-ci-claims.ts",
-    "src/shared/fanout-loop-ci-missing.ts",
-    "src/shared/fanout-loop-ci-preread.ts",
-    "src/shared/fanout-loop-ci-read.ts",
-    "src/shared/fanout-loop-ci.ts",
-    "src/shared/fanout-loop-close-prs.ts",
-    "src/shared/fanout-loop-containers.ts",
-    "src/shared/fanout-loop-contract-point.ts",
-    "src/shared/fanout-loop-corrections.ts",
-    "src/shared/fanout-loop-deliver.ts",
-    "src/shared/fanout-loop-disagree.ts",
-    "src/shared/fanout-loop-dummy.ts",
-    "src/shared/fanout-loop-empty.ts",
-    "src/shared/fanout-loop-events.ts",
-    "src/shared/fanout-loop-idle.ts",
-    "src/shared/fanout-loop-judge.ts",
-    "src/shared/fanout-loop-kill.ts",
-    "src/shared/fanout-loop-ladder.ts",
-    "src/shared/fanout-loop-live-git.ts",
-    "src/shared/fanout-loop-pause.ts",
-    "src/shared/fanout-loop-points.ts",
-    "src/shared/fanout-loop-ports.ts",
-    "src/shared/fanout-loop-reread.ts",
-    "src/shared/fanout-loop-side.ts",
-    "src/shared/fanout-loop.ts",
-    "src/shared/fanout-nominate.ts",
-    "src/shared/fanout-open-point.ts",
-    "src/shared/fanout-plan-schema.ts",
-    "src/shared/fanout-plan.ts",
-    "src/shared/fanout-record.ts",
-    "src/shared/fanout-relaunch.ts",
-    "src/shared/fanout-report.ts",
-    "src/shared/fanout-review-brief.ts",
-    "src/shared/fanout-review.ts",
-    "src/shared/fanout-reviewer-skill.ts",
-    "src/shared/fanout-start.ts",
-    "src/shared/fanout-state-migrate.ts",
-    "src/shared/fanout-state.ts",
-    "src/shared/fanout-switch-render.ts",
-    "src/shared/fanout-ticket-branch.ts",
-    "src/shared/fleet-roles.ts",
-    "src/shared/handoff.ts",
-    "src/shared/keeper-room.ts",
-    "src/shared/member-memory.ts",
-    "src/shared/memory-guard.ts",
-    "src/shared/memory-scope.ts",
-    "src/shared/memory-size.ts",
-    "src/shared/model-defaults.ts",
-    "src/shared/pause-consigne.ts",
-    "src/shared/pause-containers.ts",
-    "src/shared/pause-lifecycle.ts",
-    "src/shared/pause-procs.ts",
-    "src/shared/pause-reliquats.ts",
-    "src/shared/pause-resume-turn.ts",
-    "src/shared/pending-prompts.ts",
-    "src/shared/resources.ts",
-    "src/shared/session-identity.ts",
-    "src/shared/types.ts",
-    "src/cli/fanout-audit.test.ts",
-    "src/shared/fanout-audit.test.ts",
-    "src/shared/mutant-part.test.ts"
-   ],
-   "parallel": true,
-   "group": 9
-  },
-  {
-   "id": "test:fanout-audit-mutants-7",
-   "command": "pnpm run test:fanout-audit-mutants-7",
-   "class": "RUNS_IN_CI",
-   "timeoutMin": 25,
-   "wallSec": 292,
-   "paths": [
-    ".github/ci-rigs.json",
-    "scripts/fanout-audit-mutants.mjs",
-    "scripts/lib/mutant-part.mjs",
-    "src/cli/fanout-audit.ts",
-    "src/cli/fanout-choice.ts",
-    "src/cli/fanout-loop-help.ts",
-    "src/cli/fanout-state.ts",
-    "src/shared/accounts.ts",
-    "src/shared/browser-chip.ts",
-    "src/shared/browser-tab-memory.ts",
-    "src/shared/bus-wake.ts",
-    "src/shared/container-accounting.ts",
-    "src/shared/context-usage.ts",
-    "src/shared/disk-space.ts",
-    "src/shared/docker-labels.ts",
-    "src/shared/effort-defaults.ts",
-    "src/shared/fanout-acceptance.ts",
-    "src/shared/fanout-after-end.ts",
-    "src/shared/fanout-audit.ts",
-    "src/shared/fanout-brief-common.ts",
-    "src/shared/fanout-caller.ts",
-    "src/shared/fanout-checks.ts",
-    "src/shared/fanout-closeout.ts",
-    "src/shared/fanout-contract-point.ts",
-    "src/shared/fanout-contracts.ts",
-    "src/shared/fanout-criteria-tests.ts",
-    "src/shared/fanout-criteria.ts",
-    "src/shared/fanout-deliver.ts",
-    "src/shared/fanout-demonstration.ts",
-    "src/shared/fanout-harness.ts",
-    "src/shared/fanout-implementer-brief.ts",
-    "src/shared/fanout-implementer-skill.ts",
-    "src/shared/fanout-journal.ts",
-    "src/shared/fanout-loop-ci-claims.ts",
-    "src/shared/fanout-loop-ci-missing.ts",
-    "src/shared/fanout-loop-ci-preread.ts",
-    "src/shared/fanout-loop-ci-read.ts",
-    "src/shared/fanout-loop-ci.ts",
-    "src/shared/fanout-loop-close-prs.ts",
-    "src/shared/fanout-loop-containers.ts",
-    "src/shared/fanout-loop-contract-point.ts",
-    "src/shared/fanout-loop-corrections.ts",
-    "src/shared/fanout-loop-deliver.ts",
-    "src/shared/fanout-loop-disagree.ts",
-    "src/shared/fanout-loop-dummy.ts",
-    "src/shared/fanout-loop-empty.ts",
-    "src/shared/fanout-loop-events.ts",
-    "src/shared/fanout-loop-idle.ts",
-    "src/shared/fanout-loop-judge.ts",
-    "src/shared/fanout-loop-kill.ts",
-    "src/shared/fanout-loop-ladder.ts",
-    "src/shared/fanout-loop-live-git.ts",
-    "src/shared/fanout-loop-pause.ts",
-    "src/shared/fanout-loop-points.ts",
-    "src/shared/fanout-loop-ports.ts",
-    "src/shared/fanout-loop-reread.ts",
-    "src/shared/fanout-loop-side.ts",
-    "src/shared/fanout-loop.ts",
-    "src/shared/fanout-nominate.ts",
-    "src/shared/fanout-open-point.ts",
-    "src/shared/fanout-plan-schema.ts",
-    "src/shared/fanout-plan.ts",
-    "src/shared/fanout-record.ts",
-    "src/shared/fanout-relaunch.ts",
-    "src/shared/fanout-report.ts",
-    "src/shared/fanout-review-brief.ts",
-    "src/shared/fanout-review.ts",
-    "src/shared/fanout-reviewer-skill.ts",
-    "src/shared/fanout-start.ts",
-    "src/shared/fanout-state-migrate.ts",
-    "src/shared/fanout-state.ts",
-    "src/shared/fanout-switch-render.ts",
-    "src/shared/fanout-ticket-branch.ts",
-    "src/shared/fleet-roles.ts",
-    "src/shared/handoff.ts",
-    "src/shared/keeper-room.ts",
-    "src/shared/member-memory.ts",
-    "src/shared/memory-guard.ts",
-    "src/shared/memory-scope.ts",
-    "src/shared/memory-size.ts",
-    "src/shared/model-defaults.ts",
-    "src/shared/pause-consigne.ts",
-    "src/shared/pause-containers.ts",
-    "src/shared/pause-lifecycle.ts",
-    "src/shared/pause-procs.ts",
-    "src/shared/pause-reliquats.ts",
-    "src/shared/pause-resume-turn.ts",
-    "src/shared/pending-prompts.ts",
-    "src/shared/resources.ts",
-    "src/shared/session-identity.ts",
-    "src/shared/types.ts",
-    "src/cli/fanout-audit.test.ts",
-    "src/shared/fanout-audit.test.ts",
-    "src/shared/mutant-part.test.ts"
-   ],
-   "parallel": true,
-   "group": 33
-  },
-  {
-   "id": "test:fanout-audit-mutants-8",
-   "command": "pnpm run test:fanout-audit-mutants-8",
-   "class": "RUNS_IN_CI",
-   "timeoutMin": 25,
-   "wallSec": 347,
-   "paths": [
-    ".github/ci-rigs.json",
-    "scripts/fanout-audit-mutants.mjs",
-    "scripts/lib/mutant-part.mjs",
-    "src/cli/fanout-audit.ts",
-    "src/cli/fanout-choice.ts",
-    "src/cli/fanout-loop-help.ts",
-    "src/cli/fanout-state.ts",
-    "src/shared/accounts.ts",
-    "src/shared/browser-chip.ts",
-    "src/shared/browser-tab-memory.ts",
-    "src/shared/bus-wake.ts",
-    "src/shared/container-accounting.ts",
-    "src/shared/context-usage.ts",
-    "src/shared/disk-space.ts",
-    "src/shared/docker-labels.ts",
-    "src/shared/effort-defaults.ts",
-    "src/shared/fanout-acceptance.ts",
-    "src/shared/fanout-after-end.ts",
-    "src/shared/fanout-audit.ts",
-    "src/shared/fanout-brief-common.ts",
-    "src/shared/fanout-caller.ts",
-    "src/shared/fanout-checks.ts",
-    "src/shared/fanout-closeout.ts",
-    "src/shared/fanout-contract-point.ts",
-    "src/shared/fanout-contracts.ts",
-    "src/shared/fanout-criteria-tests.ts",
-    "src/shared/fanout-criteria.ts",
-    "src/shared/fanout-deliver.ts",
-    "src/shared/fanout-demonstration.ts",
-    "src/shared/fanout-harness.ts",
-    "src/shared/fanout-implementer-brief.ts",
-    "src/shared/fanout-implementer-skill.ts",
-    "src/shared/fanout-journal.ts",
-    "src/shared/fanout-loop-ci-claims.ts",
-    "src/shared/fanout-loop-ci-missing.ts",
-    "src/shared/fanout-loop-ci-preread.ts",
-    "src/shared/fanout-loop-ci-read.ts",
-    "src/shared/fanout-loop-ci.ts",
-    "src/shared/fanout-loop-close-prs.ts",
-    "src/shared/fanout-loop-containers.ts",
-    "src/shared/fanout-loop-contract-point.ts",
-    "src/shared/fanout-loop-corrections.ts",
-    "src/shared/fanout-loop-deliver.ts",
-    "src/shared/fanout-loop-disagree.ts",
-    "src/shared/fanout-loop-dummy.ts",
-    "src/shared/fanout-loop-empty.ts",
-    "src/shared/fanout-loop-events.ts",
-    "src/shared/fanout-loop-idle.ts",
-    "src/shared/fanout-loop-judge.ts",
-    "src/shared/fanout-loop-kill.ts",
-    "src/shared/fanout-loop-ladder.ts",
-    "src/shared/fanout-loop-live-git.ts",
-    "src/shared/fanout-loop-pause.ts",
-    "src/shared/fanout-loop-points.ts",
-    "src/shared/fanout-loop-ports.ts",
-    "src/shared/fanout-loop-reread.ts",
-    "src/shared/fanout-loop-side.ts",
-    "src/shared/fanout-loop.ts",
-    "src/shared/fanout-nominate.ts",
-    "src/shared/fanout-open-point.ts",
-    "src/shared/fanout-plan-schema.ts",
-    "src/shared/fanout-plan.ts",
-    "src/shared/fanout-record.ts",
-    "src/shared/fanout-relaunch.ts",
-    "src/shared/fanout-report.ts",
-    "src/shared/fanout-review-brief.ts",
-    "src/shared/fanout-review.ts",
-    "src/shared/fanout-reviewer-skill.ts",
-    "src/shared/fanout-start.ts",
-    "src/shared/fanout-state-migrate.ts",
-    "src/shared/fanout-state.ts",
-    "src/shared/fanout-switch-render.ts",
-    "src/shared/fanout-ticket-branch.ts",
-    "src/shared/fleet-roles.ts",
-    "src/shared/handoff.ts",
-    "src/shared/keeper-room.ts",
-    "src/shared/member-memory.ts",
-    "src/shared/memory-guard.ts",
-    "src/shared/memory-scope.ts",
-    "src/shared/memory-size.ts",
-    "src/shared/model-defaults.ts",
-    "src/shared/pause-consigne.ts",
-    "src/shared/pause-containers.ts",
-    "src/shared/pause-lifecycle.ts",
-    "src/shared/pause-procs.ts",
-    "src/shared/pause-reliquats.ts",
-    "src/shared/pause-resume-turn.ts",
-    "src/shared/pending-prompts.ts",
-    "src/shared/resources.ts",
-    "src/shared/session-identity.ts",
-    "src/shared/types.ts",
-    "src/cli/fanout-audit.test.ts",
-    "src/shared/fanout-audit.test.ts",
-    "src/shared/mutant-part.test.ts"
-   ],
-   "parallel": true,
-   "group": 2
-  },
-  {
-   "id": "test:fanout-audit-mutants-9",
-   "command": "pnpm run test:fanout-audit-mutants-9",
-   "class": "RUNS_IN_CI",
-   "timeoutMin": 25,
-   "wallSec": 288,
+   "wallSec": 537,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-audit-mutants.mjs",
@@ -16214,11 +15915,221 @@
    "group": 26
   },
   {
-   "id": "test:fanout-audit-mutants-10",
-   "command": "pnpm run test:fanout-audit-mutants-10",
+   "id": "test:fanout-audit-mutants-7",
+   "command": "pnpm run test:fanout-audit-mutants-7",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 26,
+   "wallSec": 512,
+   "paths": [
+    ".github/ci-rigs.json",
+    "scripts/fanout-audit-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
+    "src/cli/fanout-audit.ts",
+    "src/cli/fanout-choice.ts",
+    "src/cli/fanout-loop-help.ts",
+    "src/cli/fanout-state.ts",
+    "src/shared/accounts.ts",
+    "src/shared/browser-chip.ts",
+    "src/shared/browser-tab-memory.ts",
+    "src/shared/bus-wake.ts",
+    "src/shared/container-accounting.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/disk-space.ts",
+    "src/shared/docker-labels.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-after-end.ts",
+    "src/shared/fanout-audit.ts",
+    "src/shared/fanout-brief-common.ts",
+    "src/shared/fanout-caller.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-closeout.ts",
+    "src/shared/fanout-contract-point.ts",
+    "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria-tests.ts",
+    "src/shared/fanout-criteria.ts",
+    "src/shared/fanout-deliver.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-harness.ts",
+    "src/shared/fanout-implementer-brief.ts",
+    "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-ci-claims.ts",
+    "src/shared/fanout-loop-ci-missing.ts",
+    "src/shared/fanout-loop-ci-preread.ts",
+    "src/shared/fanout-loop-ci-read.ts",
+    "src/shared/fanout-loop-ci.ts",
+    "src/shared/fanout-loop-close-prs.ts",
+    "src/shared/fanout-loop-containers.ts",
+    "src/shared/fanout-loop-contract-point.ts",
+    "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-deliver.ts",
+    "src/shared/fanout-loop-disagree.ts",
+    "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-empty.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-loop-idle.ts",
+    "src/shared/fanout-loop-judge.ts",
+    "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-ladder.ts",
+    "src/shared/fanout-loop-live-git.ts",
+    "src/shared/fanout-loop-pause.ts",
+    "src/shared/fanout-loop-points.ts",
+    "src/shared/fanout-loop-ports.ts",
+    "src/shared/fanout-loop-reread.ts",
+    "src/shared/fanout-loop-side.ts",
+    "src/shared/fanout-loop.ts",
+    "src/shared/fanout-nominate.ts",
+    "src/shared/fanout-open-point.ts",
+    "src/shared/fanout-plan-schema.ts",
+    "src/shared/fanout-plan.ts",
+    "src/shared/fanout-record.ts",
+    "src/shared/fanout-relaunch.ts",
+    "src/shared/fanout-report.ts",
+    "src/shared/fanout-review-brief.ts",
+    "src/shared/fanout-review.ts",
+    "src/shared/fanout-reviewer-skill.ts",
+    "src/shared/fanout-start.ts",
+    "src/shared/fanout-state-migrate.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/fanout-switch-render.ts",
+    "src/shared/fanout-ticket-branch.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/keeper-room.ts",
+    "src/shared/member-memory.ts",
+    "src/shared/memory-guard.ts",
+    "src/shared/memory-scope.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/pause-consigne.ts",
+    "src/shared/pause-containers.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-procs.ts",
+    "src/shared/pause-reliquats.ts",
+    "src/shared/pause-resume-turn.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/resources.ts",
+    "src/shared/session-identity.ts",
+    "src/shared/types.ts",
+    "src/cli/fanout-audit.test.ts",
+    "src/shared/fanout-audit.test.ts",
+    "src/shared/mutant-part.test.ts"
+   ],
+   "parallel": true,
+   "group": 24
+  },
+  {
+   "id": "test:fanout-audit-mutants-8",
+   "command": "pnpm run test:fanout-audit-mutants-8",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 485,
+   "wallSec": 330,
+   "paths": [
+    ".github/ci-rigs.json",
+    "scripts/fanout-audit-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
+    "src/cli/fanout-audit.ts",
+    "src/cli/fanout-choice.ts",
+    "src/cli/fanout-loop-help.ts",
+    "src/cli/fanout-state.ts",
+    "src/shared/accounts.ts",
+    "src/shared/browser-chip.ts",
+    "src/shared/browser-tab-memory.ts",
+    "src/shared/bus-wake.ts",
+    "src/shared/container-accounting.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/disk-space.ts",
+    "src/shared/docker-labels.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-after-end.ts",
+    "src/shared/fanout-audit.ts",
+    "src/shared/fanout-brief-common.ts",
+    "src/shared/fanout-caller.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-closeout.ts",
+    "src/shared/fanout-contract-point.ts",
+    "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria-tests.ts",
+    "src/shared/fanout-criteria.ts",
+    "src/shared/fanout-deliver.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-harness.ts",
+    "src/shared/fanout-implementer-brief.ts",
+    "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-ci-claims.ts",
+    "src/shared/fanout-loop-ci-missing.ts",
+    "src/shared/fanout-loop-ci-preread.ts",
+    "src/shared/fanout-loop-ci-read.ts",
+    "src/shared/fanout-loop-ci.ts",
+    "src/shared/fanout-loop-close-prs.ts",
+    "src/shared/fanout-loop-containers.ts",
+    "src/shared/fanout-loop-contract-point.ts",
+    "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-deliver.ts",
+    "src/shared/fanout-loop-disagree.ts",
+    "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-empty.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-loop-idle.ts",
+    "src/shared/fanout-loop-judge.ts",
+    "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-ladder.ts",
+    "src/shared/fanout-loop-live-git.ts",
+    "src/shared/fanout-loop-pause.ts",
+    "src/shared/fanout-loop-points.ts",
+    "src/shared/fanout-loop-ports.ts",
+    "src/shared/fanout-loop-reread.ts",
+    "src/shared/fanout-loop-side.ts",
+    "src/shared/fanout-loop.ts",
+    "src/shared/fanout-nominate.ts",
+    "src/shared/fanout-open-point.ts",
+    "src/shared/fanout-plan-schema.ts",
+    "src/shared/fanout-plan.ts",
+    "src/shared/fanout-record.ts",
+    "src/shared/fanout-relaunch.ts",
+    "src/shared/fanout-report.ts",
+    "src/shared/fanout-review-brief.ts",
+    "src/shared/fanout-review.ts",
+    "src/shared/fanout-reviewer-skill.ts",
+    "src/shared/fanout-start.ts",
+    "src/shared/fanout-state-migrate.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/fanout-switch-render.ts",
+    "src/shared/fanout-ticket-branch.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/keeper-room.ts",
+    "src/shared/member-memory.ts",
+    "src/shared/memory-guard.ts",
+    "src/shared/memory-scope.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/pause-consigne.ts",
+    "src/shared/pause-containers.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-procs.ts",
+    "src/shared/pause-reliquats.ts",
+    "src/shared/pause-resume-turn.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/resources.ts",
+    "src/shared/session-identity.ts",
+    "src/shared/types.ts",
+    "src/cli/fanout-audit.test.ts",
+    "src/shared/fanout-audit.test.ts",
+    "src/shared/mutant-part.test.ts"
+   ],
+   "parallel": true,
+   "group": 23
+  },
+  {
+   "id": "test:fanout-audit-mutants-9",
+   "command": "pnpm run test:fanout-audit-mutants-9",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 25,
+   "wallSec": 481,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-audit-mutants.mjs",
@@ -16319,11 +16230,116 @@
    "group": 22
   },
   {
+   "id": "test:fanout-audit-mutants-10",
+   "command": "pnpm run test:fanout-audit-mutants-10",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 25,
+   "wallSec": 480,
+   "paths": [
+    ".github/ci-rigs.json",
+    "scripts/fanout-audit-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
+    "src/cli/fanout-audit.ts",
+    "src/cli/fanout-choice.ts",
+    "src/cli/fanout-loop-help.ts",
+    "src/cli/fanout-state.ts",
+    "src/shared/accounts.ts",
+    "src/shared/browser-chip.ts",
+    "src/shared/browser-tab-memory.ts",
+    "src/shared/bus-wake.ts",
+    "src/shared/container-accounting.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/disk-space.ts",
+    "src/shared/docker-labels.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-after-end.ts",
+    "src/shared/fanout-audit.ts",
+    "src/shared/fanout-brief-common.ts",
+    "src/shared/fanout-caller.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-closeout.ts",
+    "src/shared/fanout-contract-point.ts",
+    "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria-tests.ts",
+    "src/shared/fanout-criteria.ts",
+    "src/shared/fanout-deliver.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-harness.ts",
+    "src/shared/fanout-implementer-brief.ts",
+    "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-ci-claims.ts",
+    "src/shared/fanout-loop-ci-missing.ts",
+    "src/shared/fanout-loop-ci-preread.ts",
+    "src/shared/fanout-loop-ci-read.ts",
+    "src/shared/fanout-loop-ci.ts",
+    "src/shared/fanout-loop-close-prs.ts",
+    "src/shared/fanout-loop-containers.ts",
+    "src/shared/fanout-loop-contract-point.ts",
+    "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-deliver.ts",
+    "src/shared/fanout-loop-disagree.ts",
+    "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-empty.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-loop-idle.ts",
+    "src/shared/fanout-loop-judge.ts",
+    "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-ladder.ts",
+    "src/shared/fanout-loop-live-git.ts",
+    "src/shared/fanout-loop-pause.ts",
+    "src/shared/fanout-loop-points.ts",
+    "src/shared/fanout-loop-ports.ts",
+    "src/shared/fanout-loop-reread.ts",
+    "src/shared/fanout-loop-side.ts",
+    "src/shared/fanout-loop.ts",
+    "src/shared/fanout-nominate.ts",
+    "src/shared/fanout-open-point.ts",
+    "src/shared/fanout-plan-schema.ts",
+    "src/shared/fanout-plan.ts",
+    "src/shared/fanout-record.ts",
+    "src/shared/fanout-relaunch.ts",
+    "src/shared/fanout-report.ts",
+    "src/shared/fanout-review-brief.ts",
+    "src/shared/fanout-review.ts",
+    "src/shared/fanout-reviewer-skill.ts",
+    "src/shared/fanout-start.ts",
+    "src/shared/fanout-state-migrate.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/fanout-switch-render.ts",
+    "src/shared/fanout-ticket-branch.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/keeper-room.ts",
+    "src/shared/member-memory.ts",
+    "src/shared/memory-guard.ts",
+    "src/shared/memory-scope.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/pause-consigne.ts",
+    "src/shared/pause-containers.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-procs.ts",
+    "src/shared/pause-reliquats.ts",
+    "src/shared/pause-resume-turn.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/resources.ts",
+    "src/shared/session-identity.ts",
+    "src/shared/types.ts",
+    "src/cli/fanout-audit.test.ts",
+    "src/shared/fanout-audit.test.ts",
+    "src/shared/mutant-part.test.ts"
+   ],
+   "parallel": true,
+   "group": 21
+  },
+  {
    "id": "test:fanout-journal-mutants",
    "command": "pnpm run test:fanout-journal-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 31,
-   "wallSec": 608,
+   "wallSec": 276,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-journal-mutants.mjs",
@@ -16426,14 +16442,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 28
+   "group": 35
   },
   {
    "id": "test:fanout-journal-mutants-2",
    "command": "pnpm run test:fanout-journal-mutants-2",
    "class": "RUNS_IN_CI",
    "timeoutMin": 38,
-   "wallSec": 758,
+   "wallSec": 627,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-journal-mutants.mjs",
@@ -16536,14 +16552,234 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 30
+   "group": 31
   },
   {
    "id": "test:fanout-journal-mutants-3",
    "command": "pnpm run test:fanout-journal-mutants-3",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 481,
+   "wallSec": 472,
+   "paths": [
+    ".github/ci-rigs.json",
+    "scripts/fanout-journal-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
+    "src/cli/fanout-choice.ts",
+    "src/cli/fanout-loop-help.ts",
+    "src/cli/fanout-open-point.ts",
+    "src/cli/fanout-record.ts",
+    "src/cli/fanout-state.ts",
+    "src/shared/accounts.ts",
+    "src/shared/browser-chip.ts",
+    "src/shared/browser-tab-memory.ts",
+    "src/shared/bus-wake.ts",
+    "src/shared/container-accounting.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/disk-space.ts",
+    "src/shared/docker-labels.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-after-end.ts",
+    "src/shared/fanout-audit.ts",
+    "src/shared/fanout-brief-common.ts",
+    "src/shared/fanout-caller.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-closeout.ts",
+    "src/shared/fanout-contract-point.ts",
+    "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria-tests.ts",
+    "src/shared/fanout-criteria.ts",
+    "src/shared/fanout-deliver.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-harness.ts",
+    "src/shared/fanout-implementer-brief.ts",
+    "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-ci-claims.ts",
+    "src/shared/fanout-loop-ci-missing.ts",
+    "src/shared/fanout-loop-ci-preread.ts",
+    "src/shared/fanout-loop-ci-read.ts",
+    "src/shared/fanout-loop-ci.ts",
+    "src/shared/fanout-loop-close-prs.ts",
+    "src/shared/fanout-loop-containers.ts",
+    "src/shared/fanout-loop-contract-point.ts",
+    "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-deliver.ts",
+    "src/shared/fanout-loop-disagree.ts",
+    "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-empty.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-loop-idle.ts",
+    "src/shared/fanout-loop-judge.ts",
+    "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-ladder.ts",
+    "src/shared/fanout-loop-live-fleet.ts",
+    "src/shared/fanout-loop-live-git.ts",
+    "src/shared/fanout-loop-pause.ts",
+    "src/shared/fanout-loop-points.ts",
+    "src/shared/fanout-loop-ports.ts",
+    "src/shared/fanout-loop-reread.ts",
+    "src/shared/fanout-loop-side.ts",
+    "src/shared/fanout-loop.ts",
+    "src/shared/fanout-nominate.ts",
+    "src/shared/fanout-open-point.ts",
+    "src/shared/fanout-plan-schema.ts",
+    "src/shared/fanout-plan.ts",
+    "src/shared/fanout-record.ts",
+    "src/shared/fanout-relaunch.ts",
+    "src/shared/fanout-report.ts",
+    "src/shared/fanout-review-brief.ts",
+    "src/shared/fanout-review.ts",
+    "src/shared/fanout-reviewer-skill.ts",
+    "src/shared/fanout-start.ts",
+    "src/shared/fanout-state-migrate.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/fanout-switch-render.ts",
+    "src/shared/fanout-test-actions.ts",
+    "src/shared/fanout-ticket-branch.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/keeper-room.ts",
+    "src/shared/member-memory.ts",
+    "src/shared/memory-guard.ts",
+    "src/shared/memory-scope.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/pause-consigne.ts",
+    "src/shared/pause-containers.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-procs.ts",
+    "src/shared/pause-reliquats.ts",
+    "src/shared/pause-resume-turn.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/resources.ts",
+    "src/shared/session-identity.ts",
+    "src/shared/types.ts",
+    "src/cli/fanout-journal-cli.test.ts",
+    "src/shared/fanout-loop-events.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
+    "src/shared/fanout-relaunch.test.ts",
+    "src/shared/mutant-part.test.ts"
+   ],
+   "parallel": true,
+   "group": 34
+  },
+  {
+   "id": "test:fanout-journal-mutants-4",
+   "command": "pnpm run test:fanout-journal-mutants-4",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 26,
+   "wallSec": 458,
+   "paths": [
+    ".github/ci-rigs.json",
+    "scripts/fanout-journal-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
+    "src/cli/fanout-choice.ts",
+    "src/cli/fanout-loop-help.ts",
+    "src/cli/fanout-open-point.ts",
+    "src/cli/fanout-record.ts",
+    "src/cli/fanout-state.ts",
+    "src/shared/accounts.ts",
+    "src/shared/browser-chip.ts",
+    "src/shared/browser-tab-memory.ts",
+    "src/shared/bus-wake.ts",
+    "src/shared/container-accounting.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/disk-space.ts",
+    "src/shared/docker-labels.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-after-end.ts",
+    "src/shared/fanout-audit.ts",
+    "src/shared/fanout-brief-common.ts",
+    "src/shared/fanout-caller.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-closeout.ts",
+    "src/shared/fanout-contract-point.ts",
+    "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria-tests.ts",
+    "src/shared/fanout-criteria.ts",
+    "src/shared/fanout-deliver.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-harness.ts",
+    "src/shared/fanout-implementer-brief.ts",
+    "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-ci-claims.ts",
+    "src/shared/fanout-loop-ci-missing.ts",
+    "src/shared/fanout-loop-ci-preread.ts",
+    "src/shared/fanout-loop-ci-read.ts",
+    "src/shared/fanout-loop-ci.ts",
+    "src/shared/fanout-loop-close-prs.ts",
+    "src/shared/fanout-loop-containers.ts",
+    "src/shared/fanout-loop-contract-point.ts",
+    "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-deliver.ts",
+    "src/shared/fanout-loop-disagree.ts",
+    "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-empty.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-loop-idle.ts",
+    "src/shared/fanout-loop-judge.ts",
+    "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-ladder.ts",
+    "src/shared/fanout-loop-live-fleet.ts",
+    "src/shared/fanout-loop-live-git.ts",
+    "src/shared/fanout-loop-pause.ts",
+    "src/shared/fanout-loop-points.ts",
+    "src/shared/fanout-loop-ports.ts",
+    "src/shared/fanout-loop-reread.ts",
+    "src/shared/fanout-loop-side.ts",
+    "src/shared/fanout-loop.ts",
+    "src/shared/fanout-nominate.ts",
+    "src/shared/fanout-open-point.ts",
+    "src/shared/fanout-plan-schema.ts",
+    "src/shared/fanout-plan.ts",
+    "src/shared/fanout-record.ts",
+    "src/shared/fanout-relaunch.ts",
+    "src/shared/fanout-report.ts",
+    "src/shared/fanout-review-brief.ts",
+    "src/shared/fanout-review.ts",
+    "src/shared/fanout-reviewer-skill.ts",
+    "src/shared/fanout-start.ts",
+    "src/shared/fanout-state-migrate.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/fanout-switch-render.ts",
+    "src/shared/fanout-test-actions.ts",
+    "src/shared/fanout-ticket-branch.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/keeper-room.ts",
+    "src/shared/member-memory.ts",
+    "src/shared/memory-guard.ts",
+    "src/shared/memory-scope.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/pause-consigne.ts",
+    "src/shared/pause-containers.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-procs.ts",
+    "src/shared/pause-reliquats.ts",
+    "src/shared/pause-resume-turn.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/resources.ts",
+    "src/shared/session-identity.ts",
+    "src/shared/types.ts",
+    "src/cli/fanout-journal-cli.test.ts",
+    "src/shared/fanout-loop-events.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
+    "src/shared/fanout-relaunch.test.ts",
+    "src/shared/mutant-part.test.ts"
+   ],
+   "parallel": true,
+   "group": 19
+  },
+  {
+   "id": "test:fanout-journal-mutants-5",
+   "command": "pnpm run test:fanout-journal-mutants-5",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 25,
+   "wallSec": 320,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-journal-mutants.mjs",
@@ -16649,231 +16885,11 @@
    "group": 21
   },
   {
-   "id": "test:fanout-journal-mutants-4",
-   "command": "pnpm run test:fanout-journal-mutants-4",
-   "class": "RUNS_IN_CI",
-   "timeoutMin": 26,
-   "wallSec": 518,
-   "paths": [
-    ".github/ci-rigs.json",
-    "scripts/fanout-journal-mutants.mjs",
-    "scripts/lib/mutant-part.mjs",
-    "src/cli/fanout-choice.ts",
-    "src/cli/fanout-loop-help.ts",
-    "src/cli/fanout-open-point.ts",
-    "src/cli/fanout-record.ts",
-    "src/cli/fanout-state.ts",
-    "src/shared/accounts.ts",
-    "src/shared/browser-chip.ts",
-    "src/shared/browser-tab-memory.ts",
-    "src/shared/bus-wake.ts",
-    "src/shared/container-accounting.ts",
-    "src/shared/context-usage.ts",
-    "src/shared/disk-space.ts",
-    "src/shared/docker-labels.ts",
-    "src/shared/effort-defaults.ts",
-    "src/shared/fanout-acceptance.ts",
-    "src/shared/fanout-after-end.ts",
-    "src/shared/fanout-audit.ts",
-    "src/shared/fanout-brief-common.ts",
-    "src/shared/fanout-caller.ts",
-    "src/shared/fanout-checks.ts",
-    "src/shared/fanout-closeout.ts",
-    "src/shared/fanout-contract-point.ts",
-    "src/shared/fanout-contracts.ts",
-    "src/shared/fanout-criteria-tests.ts",
-    "src/shared/fanout-criteria.ts",
-    "src/shared/fanout-deliver.ts",
-    "src/shared/fanout-demonstration.ts",
-    "src/shared/fanout-harness.ts",
-    "src/shared/fanout-implementer-brief.ts",
-    "src/shared/fanout-implementer-skill.ts",
-    "src/shared/fanout-journal.ts",
-    "src/shared/fanout-loop-ci-claims.ts",
-    "src/shared/fanout-loop-ci-missing.ts",
-    "src/shared/fanout-loop-ci-preread.ts",
-    "src/shared/fanout-loop-ci-read.ts",
-    "src/shared/fanout-loop-ci.ts",
-    "src/shared/fanout-loop-close-prs.ts",
-    "src/shared/fanout-loop-containers.ts",
-    "src/shared/fanout-loop-contract-point.ts",
-    "src/shared/fanout-loop-corrections.ts",
-    "src/shared/fanout-loop-deliver.ts",
-    "src/shared/fanout-loop-disagree.ts",
-    "src/shared/fanout-loop-dummy.ts",
-    "src/shared/fanout-loop-empty.ts",
-    "src/shared/fanout-loop-events.ts",
-    "src/shared/fanout-loop-idle.ts",
-    "src/shared/fanout-loop-judge.ts",
-    "src/shared/fanout-loop-kill.ts",
-    "src/shared/fanout-loop-ladder.ts",
-    "src/shared/fanout-loop-live-fleet.ts",
-    "src/shared/fanout-loop-live-git.ts",
-    "src/shared/fanout-loop-pause.ts",
-    "src/shared/fanout-loop-points.ts",
-    "src/shared/fanout-loop-ports.ts",
-    "src/shared/fanout-loop-reread.ts",
-    "src/shared/fanout-loop-side.ts",
-    "src/shared/fanout-loop.ts",
-    "src/shared/fanout-nominate.ts",
-    "src/shared/fanout-open-point.ts",
-    "src/shared/fanout-plan-schema.ts",
-    "src/shared/fanout-plan.ts",
-    "src/shared/fanout-record.ts",
-    "src/shared/fanout-relaunch.ts",
-    "src/shared/fanout-report.ts",
-    "src/shared/fanout-review-brief.ts",
-    "src/shared/fanout-review.ts",
-    "src/shared/fanout-reviewer-skill.ts",
-    "src/shared/fanout-start.ts",
-    "src/shared/fanout-state-migrate.ts",
-    "src/shared/fanout-state.ts",
-    "src/shared/fanout-switch-render.ts",
-    "src/shared/fanout-test-actions.ts",
-    "src/shared/fanout-ticket-branch.ts",
-    "src/shared/fleet-roles.ts",
-    "src/shared/handoff.ts",
-    "src/shared/keeper-room.ts",
-    "src/shared/member-memory.ts",
-    "src/shared/memory-guard.ts",
-    "src/shared/memory-scope.ts",
-    "src/shared/memory-size.ts",
-    "src/shared/model-defaults.ts",
-    "src/shared/pause-consigne.ts",
-    "src/shared/pause-containers.ts",
-    "src/shared/pause-lifecycle.ts",
-    "src/shared/pause-procs.ts",
-    "src/shared/pause-reliquats.ts",
-    "src/shared/pause-resume-turn.ts",
-    "src/shared/pending-prompts.ts",
-    "src/shared/resources.ts",
-    "src/shared/session-identity.ts",
-    "src/shared/types.ts",
-    "src/cli/fanout-journal-cli.test.ts",
-    "src/shared/fanout-loop-events.test.ts",
-    "src/shared/fanout-loop-wake-outcome.test.ts",
-    "src/shared/fanout-relaunch.test.ts",
-    "src/shared/mutant-part.test.ts"
-   ],
-   "parallel": true,
-   "group": 23
-  },
-  {
-   "id": "test:fanout-journal-mutants-5",
-   "command": "pnpm run test:fanout-journal-mutants-5",
-   "class": "RUNS_IN_CI",
-   "timeoutMin": 25,
-   "wallSec": 458,
-   "paths": [
-    ".github/ci-rigs.json",
-    "scripts/fanout-journal-mutants.mjs",
-    "scripts/lib/mutant-part.mjs",
-    "src/cli/fanout-choice.ts",
-    "src/cli/fanout-loop-help.ts",
-    "src/cli/fanout-open-point.ts",
-    "src/cli/fanout-record.ts",
-    "src/cli/fanout-state.ts",
-    "src/shared/accounts.ts",
-    "src/shared/browser-chip.ts",
-    "src/shared/browser-tab-memory.ts",
-    "src/shared/bus-wake.ts",
-    "src/shared/container-accounting.ts",
-    "src/shared/context-usage.ts",
-    "src/shared/disk-space.ts",
-    "src/shared/docker-labels.ts",
-    "src/shared/effort-defaults.ts",
-    "src/shared/fanout-acceptance.ts",
-    "src/shared/fanout-after-end.ts",
-    "src/shared/fanout-audit.ts",
-    "src/shared/fanout-brief-common.ts",
-    "src/shared/fanout-caller.ts",
-    "src/shared/fanout-checks.ts",
-    "src/shared/fanout-closeout.ts",
-    "src/shared/fanout-contract-point.ts",
-    "src/shared/fanout-contracts.ts",
-    "src/shared/fanout-criteria-tests.ts",
-    "src/shared/fanout-criteria.ts",
-    "src/shared/fanout-deliver.ts",
-    "src/shared/fanout-demonstration.ts",
-    "src/shared/fanout-harness.ts",
-    "src/shared/fanout-implementer-brief.ts",
-    "src/shared/fanout-implementer-skill.ts",
-    "src/shared/fanout-journal.ts",
-    "src/shared/fanout-loop-ci-claims.ts",
-    "src/shared/fanout-loop-ci-missing.ts",
-    "src/shared/fanout-loop-ci-preread.ts",
-    "src/shared/fanout-loop-ci-read.ts",
-    "src/shared/fanout-loop-ci.ts",
-    "src/shared/fanout-loop-close-prs.ts",
-    "src/shared/fanout-loop-containers.ts",
-    "src/shared/fanout-loop-contract-point.ts",
-    "src/shared/fanout-loop-corrections.ts",
-    "src/shared/fanout-loop-deliver.ts",
-    "src/shared/fanout-loop-disagree.ts",
-    "src/shared/fanout-loop-dummy.ts",
-    "src/shared/fanout-loop-empty.ts",
-    "src/shared/fanout-loop-events.ts",
-    "src/shared/fanout-loop-idle.ts",
-    "src/shared/fanout-loop-judge.ts",
-    "src/shared/fanout-loop-kill.ts",
-    "src/shared/fanout-loop-ladder.ts",
-    "src/shared/fanout-loop-live-fleet.ts",
-    "src/shared/fanout-loop-live-git.ts",
-    "src/shared/fanout-loop-pause.ts",
-    "src/shared/fanout-loop-points.ts",
-    "src/shared/fanout-loop-ports.ts",
-    "src/shared/fanout-loop-reread.ts",
-    "src/shared/fanout-loop-side.ts",
-    "src/shared/fanout-loop.ts",
-    "src/shared/fanout-nominate.ts",
-    "src/shared/fanout-open-point.ts",
-    "src/shared/fanout-plan-schema.ts",
-    "src/shared/fanout-plan.ts",
-    "src/shared/fanout-record.ts",
-    "src/shared/fanout-relaunch.ts",
-    "src/shared/fanout-report.ts",
-    "src/shared/fanout-review-brief.ts",
-    "src/shared/fanout-review.ts",
-    "src/shared/fanout-reviewer-skill.ts",
-    "src/shared/fanout-start.ts",
-    "src/shared/fanout-state-migrate.ts",
-    "src/shared/fanout-state.ts",
-    "src/shared/fanout-switch-render.ts",
-    "src/shared/fanout-test-actions.ts",
-    "src/shared/fanout-ticket-branch.ts",
-    "src/shared/fleet-roles.ts",
-    "src/shared/handoff.ts",
-    "src/shared/keeper-room.ts",
-    "src/shared/member-memory.ts",
-    "src/shared/memory-guard.ts",
-    "src/shared/memory-scope.ts",
-    "src/shared/memory-size.ts",
-    "src/shared/model-defaults.ts",
-    "src/shared/pause-consigne.ts",
-    "src/shared/pause-containers.ts",
-    "src/shared/pause-lifecycle.ts",
-    "src/shared/pause-procs.ts",
-    "src/shared/pause-reliquats.ts",
-    "src/shared/pause-resume-turn.ts",
-    "src/shared/pending-prompts.ts",
-    "src/shared/resources.ts",
-    "src/shared/session-identity.ts",
-    "src/shared/types.ts",
-    "src/cli/fanout-journal-cli.test.ts",
-    "src/shared/fanout-loop-events.test.ts",
-    "src/shared/fanout-loop-wake-outcome.test.ts",
-    "src/shared/fanout-relaunch.test.ts",
-    "src/shared/mutant-part.test.ts"
-   ],
-   "parallel": true,
-   "group": 6
-  },
-  {
    "id": "test:fanout-journal-mutants-6",
    "command": "pnpm run test:fanout-journal-mutants-6",
    "class": "RUNS_IN_CI",
    "timeoutMin": 29,
-   "wallSec": 570,
+   "wallSec": 272,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-journal-mutants.mjs",
@@ -16976,234 +16992,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 25
+   "group": 19
   },
   {
    "id": "test:fanout-journal-mutants-7",
    "command": "pnpm run test:fanout-journal-mutants-7",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 25,
-   "wallSec": 319,
-   "paths": [
-    ".github/ci-rigs.json",
-    "scripts/fanout-journal-mutants.mjs",
-    "scripts/lib/mutant-part.mjs",
-    "src/cli/fanout-choice.ts",
-    "src/cli/fanout-loop-help.ts",
-    "src/cli/fanout-open-point.ts",
-    "src/cli/fanout-record.ts",
-    "src/cli/fanout-state.ts",
-    "src/shared/accounts.ts",
-    "src/shared/browser-chip.ts",
-    "src/shared/browser-tab-memory.ts",
-    "src/shared/bus-wake.ts",
-    "src/shared/container-accounting.ts",
-    "src/shared/context-usage.ts",
-    "src/shared/disk-space.ts",
-    "src/shared/docker-labels.ts",
-    "src/shared/effort-defaults.ts",
-    "src/shared/fanout-acceptance.ts",
-    "src/shared/fanout-after-end.ts",
-    "src/shared/fanout-audit.ts",
-    "src/shared/fanout-brief-common.ts",
-    "src/shared/fanout-caller.ts",
-    "src/shared/fanout-checks.ts",
-    "src/shared/fanout-closeout.ts",
-    "src/shared/fanout-contract-point.ts",
-    "src/shared/fanout-contracts.ts",
-    "src/shared/fanout-criteria-tests.ts",
-    "src/shared/fanout-criteria.ts",
-    "src/shared/fanout-deliver.ts",
-    "src/shared/fanout-demonstration.ts",
-    "src/shared/fanout-harness.ts",
-    "src/shared/fanout-implementer-brief.ts",
-    "src/shared/fanout-implementer-skill.ts",
-    "src/shared/fanout-journal.ts",
-    "src/shared/fanout-loop-ci-claims.ts",
-    "src/shared/fanout-loop-ci-missing.ts",
-    "src/shared/fanout-loop-ci-preread.ts",
-    "src/shared/fanout-loop-ci-read.ts",
-    "src/shared/fanout-loop-ci.ts",
-    "src/shared/fanout-loop-close-prs.ts",
-    "src/shared/fanout-loop-containers.ts",
-    "src/shared/fanout-loop-contract-point.ts",
-    "src/shared/fanout-loop-corrections.ts",
-    "src/shared/fanout-loop-deliver.ts",
-    "src/shared/fanout-loop-disagree.ts",
-    "src/shared/fanout-loop-dummy.ts",
-    "src/shared/fanout-loop-empty.ts",
-    "src/shared/fanout-loop-events.ts",
-    "src/shared/fanout-loop-idle.ts",
-    "src/shared/fanout-loop-judge.ts",
-    "src/shared/fanout-loop-kill.ts",
-    "src/shared/fanout-loop-ladder.ts",
-    "src/shared/fanout-loop-live-fleet.ts",
-    "src/shared/fanout-loop-live-git.ts",
-    "src/shared/fanout-loop-pause.ts",
-    "src/shared/fanout-loop-points.ts",
-    "src/shared/fanout-loop-ports.ts",
-    "src/shared/fanout-loop-reread.ts",
-    "src/shared/fanout-loop-side.ts",
-    "src/shared/fanout-loop.ts",
-    "src/shared/fanout-nominate.ts",
-    "src/shared/fanout-open-point.ts",
-    "src/shared/fanout-plan-schema.ts",
-    "src/shared/fanout-plan.ts",
-    "src/shared/fanout-record.ts",
-    "src/shared/fanout-relaunch.ts",
-    "src/shared/fanout-report.ts",
-    "src/shared/fanout-review-brief.ts",
-    "src/shared/fanout-review.ts",
-    "src/shared/fanout-reviewer-skill.ts",
-    "src/shared/fanout-start.ts",
-    "src/shared/fanout-state-migrate.ts",
-    "src/shared/fanout-state.ts",
-    "src/shared/fanout-switch-render.ts",
-    "src/shared/fanout-test-actions.ts",
-    "src/shared/fanout-ticket-branch.ts",
-    "src/shared/fleet-roles.ts",
-    "src/shared/handoff.ts",
-    "src/shared/keeper-room.ts",
-    "src/shared/member-memory.ts",
-    "src/shared/memory-guard.ts",
-    "src/shared/memory-scope.ts",
-    "src/shared/memory-size.ts",
-    "src/shared/model-defaults.ts",
-    "src/shared/pause-consigne.ts",
-    "src/shared/pause-containers.ts",
-    "src/shared/pause-lifecycle.ts",
-    "src/shared/pause-procs.ts",
-    "src/shared/pause-reliquats.ts",
-    "src/shared/pause-resume-turn.ts",
-    "src/shared/pending-prompts.ts",
-    "src/shared/resources.ts",
-    "src/shared/session-identity.ts",
-    "src/shared/types.ts",
-    "src/cli/fanout-journal-cli.test.ts",
-    "src/shared/fanout-loop-events.test.ts",
-    "src/shared/fanout-loop-wake-outcome.test.ts",
-    "src/shared/fanout-relaunch.test.ts",
-    "src/shared/mutant-part.test.ts"
-   ],
-   "parallel": true,
-   "group": 3
-  },
-  {
-   "id": "test:fanout-journal-mutants-8",
-   "command": "pnpm run test:fanout-journal-mutants-8",
-   "class": "RUNS_IN_CI",
-   "timeoutMin": 31,
-   "wallSec": 319,
-   "paths": [
-    ".github/ci-rigs.json",
-    "scripts/fanout-journal-mutants.mjs",
-    "scripts/lib/mutant-part.mjs",
-    "src/cli/fanout-choice.ts",
-    "src/cli/fanout-loop-help.ts",
-    "src/cli/fanout-open-point.ts",
-    "src/cli/fanout-record.ts",
-    "src/cli/fanout-state.ts",
-    "src/shared/accounts.ts",
-    "src/shared/browser-chip.ts",
-    "src/shared/browser-tab-memory.ts",
-    "src/shared/bus-wake.ts",
-    "src/shared/container-accounting.ts",
-    "src/shared/context-usage.ts",
-    "src/shared/disk-space.ts",
-    "src/shared/docker-labels.ts",
-    "src/shared/effort-defaults.ts",
-    "src/shared/fanout-acceptance.ts",
-    "src/shared/fanout-after-end.ts",
-    "src/shared/fanout-audit.ts",
-    "src/shared/fanout-brief-common.ts",
-    "src/shared/fanout-caller.ts",
-    "src/shared/fanout-checks.ts",
-    "src/shared/fanout-closeout.ts",
-    "src/shared/fanout-contract-point.ts",
-    "src/shared/fanout-contracts.ts",
-    "src/shared/fanout-criteria-tests.ts",
-    "src/shared/fanout-criteria.ts",
-    "src/shared/fanout-deliver.ts",
-    "src/shared/fanout-demonstration.ts",
-    "src/shared/fanout-harness.ts",
-    "src/shared/fanout-implementer-brief.ts",
-    "src/shared/fanout-implementer-skill.ts",
-    "src/shared/fanout-journal.ts",
-    "src/shared/fanout-loop-ci-claims.ts",
-    "src/shared/fanout-loop-ci-missing.ts",
-    "src/shared/fanout-loop-ci-preread.ts",
-    "src/shared/fanout-loop-ci-read.ts",
-    "src/shared/fanout-loop-ci.ts",
-    "src/shared/fanout-loop-close-prs.ts",
-    "src/shared/fanout-loop-containers.ts",
-    "src/shared/fanout-loop-contract-point.ts",
-    "src/shared/fanout-loop-corrections.ts",
-    "src/shared/fanout-loop-deliver.ts",
-    "src/shared/fanout-loop-disagree.ts",
-    "src/shared/fanout-loop-dummy.ts",
-    "src/shared/fanout-loop-empty.ts",
-    "src/shared/fanout-loop-events.ts",
-    "src/shared/fanout-loop-idle.ts",
-    "src/shared/fanout-loop-judge.ts",
-    "src/shared/fanout-loop-kill.ts",
-    "src/shared/fanout-loop-ladder.ts",
-    "src/shared/fanout-loop-live-fleet.ts",
-    "src/shared/fanout-loop-live-git.ts",
-    "src/shared/fanout-loop-pause.ts",
-    "src/shared/fanout-loop-points.ts",
-    "src/shared/fanout-loop-ports.ts",
-    "src/shared/fanout-loop-reread.ts",
-    "src/shared/fanout-loop-side.ts",
-    "src/shared/fanout-loop.ts",
-    "src/shared/fanout-nominate.ts",
-    "src/shared/fanout-open-point.ts",
-    "src/shared/fanout-plan-schema.ts",
-    "src/shared/fanout-plan.ts",
-    "src/shared/fanout-record.ts",
-    "src/shared/fanout-relaunch.ts",
-    "src/shared/fanout-report.ts",
-    "src/shared/fanout-review-brief.ts",
-    "src/shared/fanout-review.ts",
-    "src/shared/fanout-reviewer-skill.ts",
-    "src/shared/fanout-start.ts",
-    "src/shared/fanout-state-migrate.ts",
-    "src/shared/fanout-state.ts",
-    "src/shared/fanout-switch-render.ts",
-    "src/shared/fanout-test-actions.ts",
-    "src/shared/fanout-ticket-branch.ts",
-    "src/shared/fleet-roles.ts",
-    "src/shared/handoff.ts",
-    "src/shared/keeper-room.ts",
-    "src/shared/member-memory.ts",
-    "src/shared/memory-guard.ts",
-    "src/shared/memory-scope.ts",
-    "src/shared/memory-size.ts",
-    "src/shared/model-defaults.ts",
-    "src/shared/pause-consigne.ts",
-    "src/shared/pause-containers.ts",
-    "src/shared/pause-lifecycle.ts",
-    "src/shared/pause-procs.ts",
-    "src/shared/pause-reliquats.ts",
-    "src/shared/pause-resume-turn.ts",
-    "src/shared/pending-prompts.ts",
-    "src/shared/resources.ts",
-    "src/shared/session-identity.ts",
-    "src/shared/types.ts",
-    "src/cli/fanout-journal-cli.test.ts",
-    "src/shared/fanout-loop-events.test.ts",
-    "src/shared/fanout-loop-wake-outcome.test.ts",
-    "src/shared/fanout-relaunch.test.ts",
-    "src/shared/mutant-part.test.ts"
-   ],
-   "parallel": true,
-   "group": 27
-  },
-  {
-   "id": "test:fanout-journal-mutants-9",
-   "command": "pnpm run test:fanout-journal-mutants-9",
-   "class": "RUNS_IN_CI",
-   "timeoutMin": 27,
-   "wallSec": 523,
+   "timeoutMin": 35,
+   "wallSec": 688,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-journal-mutants.mjs",
@@ -17309,11 +17105,11 @@
    "group": 32
   },
   {
-   "id": "test:fanout-journal-mutants-10",
-   "command": "pnpm run test:fanout-journal-mutants-10",
+   "id": "test:fanout-journal-mutants-8",
+   "command": "pnpm run test:fanout-journal-mutants-8",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 32,
-   "wallSec": 291,
+   "timeoutMin": 31,
+   "wallSec": 340,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-journal-mutants.mjs",
@@ -17416,124 +17212,234 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 31
+   "group": 28
+  },
+  {
+   "id": "test:fanout-journal-mutants-9",
+   "command": "pnpm run test:fanout-journal-mutants-9",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 31,
+   "wallSec": 618,
+   "paths": [
+    ".github/ci-rigs.json",
+    "scripts/fanout-journal-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
+    "src/cli/fanout-choice.ts",
+    "src/cli/fanout-loop-help.ts",
+    "src/cli/fanout-open-point.ts",
+    "src/cli/fanout-record.ts",
+    "src/cli/fanout-state.ts",
+    "src/shared/accounts.ts",
+    "src/shared/browser-chip.ts",
+    "src/shared/browser-tab-memory.ts",
+    "src/shared/bus-wake.ts",
+    "src/shared/container-accounting.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/disk-space.ts",
+    "src/shared/docker-labels.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-after-end.ts",
+    "src/shared/fanout-audit.ts",
+    "src/shared/fanout-brief-common.ts",
+    "src/shared/fanout-caller.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-closeout.ts",
+    "src/shared/fanout-contract-point.ts",
+    "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria-tests.ts",
+    "src/shared/fanout-criteria.ts",
+    "src/shared/fanout-deliver.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-harness.ts",
+    "src/shared/fanout-implementer-brief.ts",
+    "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-ci-claims.ts",
+    "src/shared/fanout-loop-ci-missing.ts",
+    "src/shared/fanout-loop-ci-preread.ts",
+    "src/shared/fanout-loop-ci-read.ts",
+    "src/shared/fanout-loop-ci.ts",
+    "src/shared/fanout-loop-close-prs.ts",
+    "src/shared/fanout-loop-containers.ts",
+    "src/shared/fanout-loop-contract-point.ts",
+    "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-deliver.ts",
+    "src/shared/fanout-loop-disagree.ts",
+    "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-empty.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-loop-idle.ts",
+    "src/shared/fanout-loop-judge.ts",
+    "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-ladder.ts",
+    "src/shared/fanout-loop-live-fleet.ts",
+    "src/shared/fanout-loop-live-git.ts",
+    "src/shared/fanout-loop-pause.ts",
+    "src/shared/fanout-loop-points.ts",
+    "src/shared/fanout-loop-ports.ts",
+    "src/shared/fanout-loop-reread.ts",
+    "src/shared/fanout-loop-side.ts",
+    "src/shared/fanout-loop.ts",
+    "src/shared/fanout-nominate.ts",
+    "src/shared/fanout-open-point.ts",
+    "src/shared/fanout-plan-schema.ts",
+    "src/shared/fanout-plan.ts",
+    "src/shared/fanout-record.ts",
+    "src/shared/fanout-relaunch.ts",
+    "src/shared/fanout-report.ts",
+    "src/shared/fanout-review-brief.ts",
+    "src/shared/fanout-review.ts",
+    "src/shared/fanout-reviewer-skill.ts",
+    "src/shared/fanout-start.ts",
+    "src/shared/fanout-state-migrate.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/fanout-switch-render.ts",
+    "src/shared/fanout-test-actions.ts",
+    "src/shared/fanout-ticket-branch.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/keeper-room.ts",
+    "src/shared/member-memory.ts",
+    "src/shared/memory-guard.ts",
+    "src/shared/memory-scope.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/pause-consigne.ts",
+    "src/shared/pause-containers.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-procs.ts",
+    "src/shared/pause-reliquats.ts",
+    "src/shared/pause-resume-turn.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/resources.ts",
+    "src/shared/session-identity.ts",
+    "src/shared/types.ts",
+    "src/cli/fanout-journal-cli.test.ts",
+    "src/shared/fanout-loop-events.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
+    "src/shared/fanout-relaunch.test.ts",
+    "src/shared/mutant-part.test.ts"
+   ],
+   "parallel": true,
+   "group": 29
+  },
+  {
+   "id": "test:fanout-journal-mutants-10",
+   "command": "pnpm run test:fanout-journal-mutants-10",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 32,
+   "wallSec": 351,
+   "paths": [
+    ".github/ci-rigs.json",
+    "scripts/fanout-journal-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
+    "src/cli/fanout-choice.ts",
+    "src/cli/fanout-loop-help.ts",
+    "src/cli/fanout-open-point.ts",
+    "src/cli/fanout-record.ts",
+    "src/cli/fanout-state.ts",
+    "src/shared/accounts.ts",
+    "src/shared/browser-chip.ts",
+    "src/shared/browser-tab-memory.ts",
+    "src/shared/bus-wake.ts",
+    "src/shared/container-accounting.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/disk-space.ts",
+    "src/shared/docker-labels.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-after-end.ts",
+    "src/shared/fanout-audit.ts",
+    "src/shared/fanout-brief-common.ts",
+    "src/shared/fanout-caller.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-closeout.ts",
+    "src/shared/fanout-contract-point.ts",
+    "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria-tests.ts",
+    "src/shared/fanout-criteria.ts",
+    "src/shared/fanout-deliver.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-harness.ts",
+    "src/shared/fanout-implementer-brief.ts",
+    "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-ci-claims.ts",
+    "src/shared/fanout-loop-ci-missing.ts",
+    "src/shared/fanout-loop-ci-preread.ts",
+    "src/shared/fanout-loop-ci-read.ts",
+    "src/shared/fanout-loop-ci.ts",
+    "src/shared/fanout-loop-close-prs.ts",
+    "src/shared/fanout-loop-containers.ts",
+    "src/shared/fanout-loop-contract-point.ts",
+    "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-deliver.ts",
+    "src/shared/fanout-loop-disagree.ts",
+    "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-empty.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-loop-idle.ts",
+    "src/shared/fanout-loop-judge.ts",
+    "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-ladder.ts",
+    "src/shared/fanout-loop-live-fleet.ts",
+    "src/shared/fanout-loop-live-git.ts",
+    "src/shared/fanout-loop-pause.ts",
+    "src/shared/fanout-loop-points.ts",
+    "src/shared/fanout-loop-ports.ts",
+    "src/shared/fanout-loop-reread.ts",
+    "src/shared/fanout-loop-side.ts",
+    "src/shared/fanout-loop.ts",
+    "src/shared/fanout-nominate.ts",
+    "src/shared/fanout-open-point.ts",
+    "src/shared/fanout-plan-schema.ts",
+    "src/shared/fanout-plan.ts",
+    "src/shared/fanout-record.ts",
+    "src/shared/fanout-relaunch.ts",
+    "src/shared/fanout-report.ts",
+    "src/shared/fanout-review-brief.ts",
+    "src/shared/fanout-review.ts",
+    "src/shared/fanout-reviewer-skill.ts",
+    "src/shared/fanout-start.ts",
+    "src/shared/fanout-state-migrate.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/fanout-switch-render.ts",
+    "src/shared/fanout-test-actions.ts",
+    "src/shared/fanout-ticket-branch.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/keeper-room.ts",
+    "src/shared/member-memory.ts",
+    "src/shared/memory-guard.ts",
+    "src/shared/memory-scope.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/pause-consigne.ts",
+    "src/shared/pause-containers.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-procs.ts",
+    "src/shared/pause-reliquats.ts",
+    "src/shared/pause-resume-turn.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/resources.ts",
+    "src/shared/session-identity.ts",
+    "src/shared/types.ts",
+    "src/cli/fanout-journal-cli.test.ts",
+    "src/shared/fanout-loop-events.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
+    "src/shared/fanout-relaunch.test.ts",
+    "src/shared/mutant-part.test.ts"
+   ],
+   "parallel": true,
+   "group": 27
   },
   {
    "id": "test:fanout-journal-mutants-11",
    "command": "pnpm run test:fanout-journal-mutants-11",
    "class": "RUNS_IN_CI",
    "timeoutMin": 29,
-   "wallSec": 574,
-   "paths": [
-    ".github/ci-rigs.json",
-    "scripts/fanout-journal-mutants.mjs",
-    "scripts/lib/mutant-part.mjs",
-    "src/cli/fanout-choice.ts",
-    "src/cli/fanout-loop-help.ts",
-    "src/cli/fanout-open-point.ts",
-    "src/cli/fanout-record.ts",
-    "src/cli/fanout-state.ts",
-    "src/shared/accounts.ts",
-    "src/shared/browser-chip.ts",
-    "src/shared/browser-tab-memory.ts",
-    "src/shared/bus-wake.ts",
-    "src/shared/container-accounting.ts",
-    "src/shared/context-usage.ts",
-    "src/shared/disk-space.ts",
-    "src/shared/docker-labels.ts",
-    "src/shared/effort-defaults.ts",
-    "src/shared/fanout-acceptance.ts",
-    "src/shared/fanout-after-end.ts",
-    "src/shared/fanout-audit.ts",
-    "src/shared/fanout-brief-common.ts",
-    "src/shared/fanout-caller.ts",
-    "src/shared/fanout-checks.ts",
-    "src/shared/fanout-closeout.ts",
-    "src/shared/fanout-contract-point.ts",
-    "src/shared/fanout-contracts.ts",
-    "src/shared/fanout-criteria-tests.ts",
-    "src/shared/fanout-criteria.ts",
-    "src/shared/fanout-deliver.ts",
-    "src/shared/fanout-demonstration.ts",
-    "src/shared/fanout-harness.ts",
-    "src/shared/fanout-implementer-brief.ts",
-    "src/shared/fanout-implementer-skill.ts",
-    "src/shared/fanout-journal.ts",
-    "src/shared/fanout-loop-ci-claims.ts",
-    "src/shared/fanout-loop-ci-missing.ts",
-    "src/shared/fanout-loop-ci-preread.ts",
-    "src/shared/fanout-loop-ci-read.ts",
-    "src/shared/fanout-loop-ci.ts",
-    "src/shared/fanout-loop-close-prs.ts",
-    "src/shared/fanout-loop-containers.ts",
-    "src/shared/fanout-loop-contract-point.ts",
-    "src/shared/fanout-loop-corrections.ts",
-    "src/shared/fanout-loop-deliver.ts",
-    "src/shared/fanout-loop-disagree.ts",
-    "src/shared/fanout-loop-dummy.ts",
-    "src/shared/fanout-loop-empty.ts",
-    "src/shared/fanout-loop-events.ts",
-    "src/shared/fanout-loop-idle.ts",
-    "src/shared/fanout-loop-judge.ts",
-    "src/shared/fanout-loop-kill.ts",
-    "src/shared/fanout-loop-ladder.ts",
-    "src/shared/fanout-loop-live-fleet.ts",
-    "src/shared/fanout-loop-live-git.ts",
-    "src/shared/fanout-loop-pause.ts",
-    "src/shared/fanout-loop-points.ts",
-    "src/shared/fanout-loop-ports.ts",
-    "src/shared/fanout-loop-reread.ts",
-    "src/shared/fanout-loop-side.ts",
-    "src/shared/fanout-loop.ts",
-    "src/shared/fanout-nominate.ts",
-    "src/shared/fanout-open-point.ts",
-    "src/shared/fanout-plan-schema.ts",
-    "src/shared/fanout-plan.ts",
-    "src/shared/fanout-record.ts",
-    "src/shared/fanout-relaunch.ts",
-    "src/shared/fanout-report.ts",
-    "src/shared/fanout-review-brief.ts",
-    "src/shared/fanout-review.ts",
-    "src/shared/fanout-reviewer-skill.ts",
-    "src/shared/fanout-start.ts",
-    "src/shared/fanout-state-migrate.ts",
-    "src/shared/fanout-state.ts",
-    "src/shared/fanout-switch-render.ts",
-    "src/shared/fanout-test-actions.ts",
-    "src/shared/fanout-ticket-branch.ts",
-    "src/shared/fleet-roles.ts",
-    "src/shared/handoff.ts",
-    "src/shared/keeper-room.ts",
-    "src/shared/member-memory.ts",
-    "src/shared/memory-guard.ts",
-    "src/shared/memory-scope.ts",
-    "src/shared/memory-size.ts",
-    "src/shared/model-defaults.ts",
-    "src/shared/pause-consigne.ts",
-    "src/shared/pause-containers.ts",
-    "src/shared/pause-lifecycle.ts",
-    "src/shared/pause-procs.ts",
-    "src/shared/pause-reliquats.ts",
-    "src/shared/pause-resume-turn.ts",
-    "src/shared/pending-prompts.ts",
-    "src/shared/resources.ts",
-    "src/shared/session-identity.ts",
-    "src/shared/types.ts",
-    "src/cli/fanout-journal-cli.test.ts",
-    "src/shared/fanout-loop-events.test.ts",
-    "src/shared/fanout-loop-wake-outcome.test.ts",
-    "src/shared/fanout-relaunch.test.ts",
-    "src/shared/mutant-part.test.ts"
-   ],
-   "parallel": true,
-   "group": 26
-  },
-  {
-   "id": "test:fanout-journal-mutants-12",
-   "command": "pnpm run test:fanout-journal-mutants-12",
-   "class": "RUNS_IN_CI",
-   "timeoutMin": 25,
-   "wallSec": 270,
+   "wallSec": 519,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-journal-mutants.mjs",
@@ -17639,11 +17545,121 @@
    "group": 25
   },
   {
+   "id": "test:fanout-journal-mutants-12",
+   "command": "pnpm run test:fanout-journal-mutants-12",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 25,
+   "wallSec": 234,
+   "paths": [
+    ".github/ci-rigs.json",
+    "scripts/fanout-journal-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
+    "src/cli/fanout-choice.ts",
+    "src/cli/fanout-loop-help.ts",
+    "src/cli/fanout-open-point.ts",
+    "src/cli/fanout-record.ts",
+    "src/cli/fanout-state.ts",
+    "src/shared/accounts.ts",
+    "src/shared/browser-chip.ts",
+    "src/shared/browser-tab-memory.ts",
+    "src/shared/bus-wake.ts",
+    "src/shared/container-accounting.ts",
+    "src/shared/context-usage.ts",
+    "src/shared/disk-space.ts",
+    "src/shared/docker-labels.ts",
+    "src/shared/effort-defaults.ts",
+    "src/shared/fanout-acceptance.ts",
+    "src/shared/fanout-after-end.ts",
+    "src/shared/fanout-audit.ts",
+    "src/shared/fanout-brief-common.ts",
+    "src/shared/fanout-caller.ts",
+    "src/shared/fanout-checks.ts",
+    "src/shared/fanout-closeout.ts",
+    "src/shared/fanout-contract-point.ts",
+    "src/shared/fanout-contracts.ts",
+    "src/shared/fanout-criteria-tests.ts",
+    "src/shared/fanout-criteria.ts",
+    "src/shared/fanout-deliver.ts",
+    "src/shared/fanout-demonstration.ts",
+    "src/shared/fanout-harness.ts",
+    "src/shared/fanout-implementer-brief.ts",
+    "src/shared/fanout-implementer-skill.ts",
+    "src/shared/fanout-journal.ts",
+    "src/shared/fanout-loop-ci-claims.ts",
+    "src/shared/fanout-loop-ci-missing.ts",
+    "src/shared/fanout-loop-ci-preread.ts",
+    "src/shared/fanout-loop-ci-read.ts",
+    "src/shared/fanout-loop-ci.ts",
+    "src/shared/fanout-loop-close-prs.ts",
+    "src/shared/fanout-loop-containers.ts",
+    "src/shared/fanout-loop-contract-point.ts",
+    "src/shared/fanout-loop-corrections.ts",
+    "src/shared/fanout-loop-deliver.ts",
+    "src/shared/fanout-loop-disagree.ts",
+    "src/shared/fanout-loop-dummy.ts",
+    "src/shared/fanout-loop-empty.ts",
+    "src/shared/fanout-loop-events.ts",
+    "src/shared/fanout-loop-idle.ts",
+    "src/shared/fanout-loop-judge.ts",
+    "src/shared/fanout-loop-kill.ts",
+    "src/shared/fanout-loop-ladder.ts",
+    "src/shared/fanout-loop-live-fleet.ts",
+    "src/shared/fanout-loop-live-git.ts",
+    "src/shared/fanout-loop-pause.ts",
+    "src/shared/fanout-loop-points.ts",
+    "src/shared/fanout-loop-ports.ts",
+    "src/shared/fanout-loop-reread.ts",
+    "src/shared/fanout-loop-side.ts",
+    "src/shared/fanout-loop.ts",
+    "src/shared/fanout-nominate.ts",
+    "src/shared/fanout-open-point.ts",
+    "src/shared/fanout-plan-schema.ts",
+    "src/shared/fanout-plan.ts",
+    "src/shared/fanout-record.ts",
+    "src/shared/fanout-relaunch.ts",
+    "src/shared/fanout-report.ts",
+    "src/shared/fanout-review-brief.ts",
+    "src/shared/fanout-review.ts",
+    "src/shared/fanout-reviewer-skill.ts",
+    "src/shared/fanout-start.ts",
+    "src/shared/fanout-state-migrate.ts",
+    "src/shared/fanout-state.ts",
+    "src/shared/fanout-switch-render.ts",
+    "src/shared/fanout-test-actions.ts",
+    "src/shared/fanout-ticket-branch.ts",
+    "src/shared/fleet-roles.ts",
+    "src/shared/handoff.ts",
+    "src/shared/keeper-room.ts",
+    "src/shared/member-memory.ts",
+    "src/shared/memory-guard.ts",
+    "src/shared/memory-scope.ts",
+    "src/shared/memory-size.ts",
+    "src/shared/model-defaults.ts",
+    "src/shared/pause-consigne.ts",
+    "src/shared/pause-containers.ts",
+    "src/shared/pause-lifecycle.ts",
+    "src/shared/pause-procs.ts",
+    "src/shared/pause-reliquats.ts",
+    "src/shared/pause-resume-turn.ts",
+    "src/shared/pending-prompts.ts",
+    "src/shared/resources.ts",
+    "src/shared/session-identity.ts",
+    "src/shared/types.ts",
+    "src/cli/fanout-journal-cli.test.ts",
+    "src/shared/fanout-loop-events.test.ts",
+    "src/shared/fanout-loop-wake-outcome.test.ts",
+    "src/shared/fanout-relaunch.test.ts",
+    "src/shared/mutant-part.test.ts"
+   ],
+   "parallel": true,
+   "group": 27
+  },
+  {
    "id": "test:fanout-run-mutants-9",
    "command": "pnpm run test:fanout-run-mutants-9",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 581,
+   "timeoutMin": 38,
+   "wallSec": 757,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -17667,14 +17683,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 18
+   "parallel": true,
+   "slots": 3,
+   "group": 26
   },
   {
    "id": "test:fanout-run-mutants-10",
    "command": "pnpm run test:fanout-run-mutants-10",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 543,
+   "timeoutMin": 38,
+   "wallSec": 741,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -17698,14 +17716,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 23
+   "parallel": true,
+   "slots": 3,
+   "group": 27
   },
   {
    "id": "test:fanout-run-mutants-11",
    "command": "pnpm run test:fanout-run-mutants-11",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 341,
+   "timeoutMin": 39,
+   "wallSec": 766,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -17729,14 +17749,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 33
+   "parallel": true,
+   "slots": 3,
+   "group": 25
   },
   {
    "id": "test:fanout-run-mutants-12",
    "command": "pnpm run test:fanout-run-mutants-12",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 332,
+   "timeoutMin": 31,
+   "wallSec": 616,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -17760,14 +17782,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 34
+   "parallel": true,
+   "slots": 3,
+   "group": 32
   },
   {
    "id": "test:fanout-run-mutants-13",
    "command": "pnpm run test:fanout-run-mutants-13",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 565,
+   "timeoutMin": 39,
+   "wallSec": 776,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -17791,14 +17815,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 20
+   "parallel": true,
+   "slots": 3,
+   "group": 23
   },
   {
    "id": "test:fanout-run-mutants-14",
    "command": "pnpm run test:fanout-run-mutants-14",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 400,
+   "wallSec": 585,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -17822,14 +17848,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 31
+   "parallel": true,
+   "slots": 3,
+   "group": 33
   },
   {
    "id": "test:fanout-run-mutants-15",
    "command": "pnpm run test:fanout-run-mutants-15",
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
-   "wallSec": 524,
+   "wallSec": 503,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -17853,14 +17881,16 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
-   "group": 27
+   "parallel": true,
+   "slots": 3,
+   "group": 34
   },
   {
    "id": "test:fanout-run-mutants-16",
    "command": "pnpm run test:fanout-run-mutants-16",
    "class": "RUNS_IN_CI",
-   "timeoutMin": 30,
-   "wallSec": 579,
+   "timeoutMin": 43,
+   "wallSec": 852,
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run.mjs",
@@ -17884,13 +17914,15 @@
     "src/shared/fanout-loop.test.ts",
     "src/shared/fanout-plan.test.ts"
    ],
+   "parallel": true,
+   "slots": 3,
    "group": 19
   },
   {
    "id": "test:slack-question",
    "command": "pnpm run test:slack-question",
    "class": "RUNS_IN_CI",
-   "wallSec": 60,
+   "wallSec": 15,
    "paths": [
     "@bundle:keeper",
     "scripts/session-budget/**",
@@ -17934,7 +17966,7 @@
    "command": "pnpm run test:slack-context-mutants",
    "class": "RUNS_IN_CI",
    "timeoutMin": 15,
-   "wallSec": 90,
+   "wallSec": 73,
    "paths": [
     "scripts/slack-context-mutants.mjs",
     "src/main/slack-continue.ts",
@@ -17963,7 +17995,7 @@
     "src/shared/slack-thread-prompt.test.ts",
     "src/slack-bot/slack-thread-context.test.ts"
    ],
-   "group": 31
+   "group": 30
   },
   {
    "id": "test:slack-bot",
@@ -17995,7 +18027,7 @@
    "id": "test:slack-bot-mutants",
    "command": "node scripts/slack-bot-mutants.mjs",
    "class": "RUNS_IN_CI",
-   "wallSec": 120,
+   "wallSec": 247,
    "paths": [
     "scripts/slack-bot-mutants.mjs",
     "src/main/logger.ts",
@@ -18032,14 +18064,14 @@
     "src/slack-bot/slack-bot.test.ts",
     "src/slack-bot/slack-repo-choice.test.ts"
    ],
-   "group": 29
+   "group": 35
   },
   {
    "id": "test:fanout-contract-intent-mutants-2",
    "command": "pnpm run test:fanout-contract-intent-mutants-2",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 330,
+   "wallSec": 359,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-contract-intent-mutants.mjs",
@@ -18135,14 +18167,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 19
+   "group": 37
   },
   {
    "id": "test:fanout-contract-intent-mutants-3",
    "command": "pnpm run test:fanout-contract-intent-mutants-3",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 330,
+   "wallSec": 306,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-contract-intent-mutants.mjs",
@@ -18238,14 +18270,14 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 18
+   "group": 36
   },
   {
    "id": "test:fanout-contract-intent-mutants-4",
    "command": "pnpm run test:fanout-contract-intent-mutants-4",
    "class": "RUNS_IN_CI",
    "timeoutMin": 25,
-   "wallSec": 330,
+   "wallSec": 249,
    "paths": [
     ".github/ci-rigs.json",
     "scripts/fanout-contract-intent-mutants.mjs",
@@ -18341,7 +18373,70 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 17
+   "group": 29
+  },
+  {
+   "id": "test:role-guard-matrix-vf2-2",
+   "command": "pnpm run test:role-guard-matrix-vf2-2",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 25,
+   "wallSec": 250,
+   "pathsExtra": [
+    "src/shared/role-guard.ts",
+    "src/shared/role-guard-writes.ts",
+    "src/shared/home-scratch.ts",
+    "scripts/role-guard/**"
+   ],
+   "paths": [
+    "src/shared/role-guard-vf2.matrix.ts",
+    "src/shared/role-guard.ts",
+    "src/shared/role-guard-writes.ts",
+    "src/shared/home-scratch.ts",
+    "scripts/role-guard/**"
+   ],
+   "group": 35
+  },
+  {
+   "id": "test:role-guard-matrix-vf2-3",
+   "command": "pnpm run test:role-guard-matrix-vf2-3",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 25,
+   "wallSec": 250,
+   "pathsExtra": [
+    "src/shared/role-guard.ts",
+    "src/shared/role-guard-writes.ts",
+    "src/shared/home-scratch.ts",
+    "scripts/role-guard/**"
+   ],
+   "paths": [
+    "src/shared/role-guard-vf2.matrix.ts",
+    "src/shared/role-guard.ts",
+    "src/shared/role-guard-writes.ts",
+    "src/shared/home-scratch.ts",
+    "scripts/role-guard/**"
+   ],
+   "group": 36
+  },
+  {
+   "id": "test:role-guard-matrix-vf2-4",
+   "command": "pnpm run test:role-guard-matrix-vf2-4",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 25,
+   "wallSec": 250,
+   "pathsExtra": [
+    "src/shared/role-guard.ts",
+    "src/shared/role-guard-writes.ts",
+    "src/shared/home-scratch.ts",
+    "scripts/role-guard/**"
+   ],
+   "paths": [
+    "src/shared/role-guard-vf2.matrix.ts",
+    "src/shared/role-guard.ts",
+    "src/shared/role-guard-writes.ts",
+    "src/shared/home-scratch.ts",
+    "scripts/role-guard/**"
+   ],
+   "group": 37
   }
  ],
  "lateGroups": 0,

@@ -52,7 +52,7 @@ if (kind === 'suite') {
   // A contained rig whose headless sway never came up ("[rig] ABORT: could not set the marker…" / "my sway never created…") ran NO arm: that is runner startup flake, retried (max 3 attempts).
   // Any other outcome — a red arm included — is final. The attempt count is printed and written to the summary.
   const SWAY_FLAKE = /\[rig\] ABORT: (could not set the marker on my own output|my sway never created)/;
-  var attempts = 0;
+  var attempts = 0; var reran = 0; // a sway-flake retry does not use up the ONE fresh re-run of a red (#820: g8 e2e-acces-mobile = sway flake, then a chromium-page timeout, red after 2 attempts)
   for (;;) {
   attempts++;
   const chunks = [];
@@ -68,7 +68,7 @@ if (kind === 'suite') {
   if (exit !== 0 && kind === 'rig' && attempts < 3 && SWAY_FLAKE.test(stripAnsi(log))) { console.log(`::warning::${name}: compositor start-up flake, retrying (attempt ${attempts + 1}/3)`); continue; }
   // Any other red (not a timeout): ONE fresh re-run. A timing clause that flakes once on a shared runner passes on a fresh process; a real regression is red twice.
   // Both attempts are printed and the attempt count lands in the table, so a green-on-retry is visible and countable.
-  if (exit !== 0 && kind === 'rig' && !timedOut && attempts < 2 && !/each-arm\.mjs/.test(command)) { console.log(`::warning::${name}: red on attempt ${attempts} (exit ${exit}), re-running once on a fresh process`); continue; }
+  if (exit !== 0 && kind === 'rig' && !timedOut && reran < 1 && !/each-arm\.mjs/.test(command)) { reran++; console.log(`::warning::${name}: red on attempt ${attempts} (exit ${exit}), re-running once on a fresh process`); continue; }
   break;
   }
 }
