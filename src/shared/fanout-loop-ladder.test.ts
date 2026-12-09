@@ -317,12 +317,12 @@ test('C5j (#823) a NEW head starts the CI\'s counters again: its own re-deliveri
   const re: number[] = [];
   const r = rig({}, {}, false, ciForge(() => pending('j1'), re), 7);
   r.setState('ci');
-  await passes(r, 62);
-  assert.deepEqual(acts(r.ev()), ['redeliver', 'escalate']);
+  await passes(r, 125); // the first head spends both its re-deliveries
+  assert.deepEqual(acts(r.ev()), ['redeliver', 'escalate', 'redeliver']);
   updateLoopState(r.home, r.run, (x) => applyTicketPatch(x, 'T1', { head: 'b'.repeat(40) }, T0));
   await passes(r, 64);
-  assert.deepEqual(acts(r.ev()), ['redeliver', 'escalate', 'redeliver', 'escalate']);
-  assert.equal(re.length, 2);
+  assert.deepEqual(acts(r.ev()), ['redeliver', 'escalate', 'redeliver', 'redeliver', 'escalate']);
+  assert.equal(re.length, 3);
 });
 test('C5e (#823) a CI the ladder cannot read is no sign of life and no crash: the same rungs run', async () => {
   const r = rig({}, {}, false, { checks: async () => { throw new Error('forge down'); }, redeliver: async () => ({ via: 'reopen' }) }, 7);
