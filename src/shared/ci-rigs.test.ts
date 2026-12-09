@@ -370,7 +370,7 @@ test('#623 the committed file: every mutant rig is in exactly one mutants.yml pa
   assert.match(wf, new RegExp(`--part=\\$\\{\\{ matrix.part \\}\\}/${parts.length}`), 'the workflow passes the part count it has');
   assert.deepEqual(mutantParts(file, parts.length).flat().sort(), want, 'every mutant rig runs in exactly one part');
   assert.match(wf, /gh issue create[^\n]*--label ci-mutants/);
-  assert.ok(!/branches: \[master\]/.test(wf) && /^  schedule:/m.test(wf), '#820: no push trigger, the nightly stays');
+  assert.ok(!/branches: \[master\]/.test(wf) && !/^  schedule:/m.test(wf), '#820: no push trigger, no nightly');
   const k = file.prGroups as number;
   assert.ok(Number.isInteger(k) && k >= 1 && k <= groupsOf(file));
   for (const r of file.rigs) if (r.class === 'RUNS_IN_CI' && !isMutantRig(r.id)) assert.ok((r.group as number) <= k, `${r.id} (group ${r.group}) must sit in the first ${k} groups: the others are skipped on a pull_request`);
@@ -463,7 +463,7 @@ test('#758 mutants-report.mjs: exit 0 / 1 / 3 on a result dir, and the body name
   assert.match(r.stdout, /1 of \d+ mutant rig\(s\) red/);
 });
 
-test('#820 ci.yml: every job\'s runs-on is the CI_RUNS_ON variable (default ubuntu-latest) and a pull_request from a fork never reaches it; mutants.yml has no push trigger (nightly + dispatch stay)', () => {
+test('#820 ci.yml: every job\'s runs-on is the CI_RUNS_ON variable (default ubuntu-latest) and a pull_request from a fork never reaches it; mutants.yml has no push nor schedule trigger (dispatch only: release.sh + by hand)', () => {
   const wf = fs.readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
   const runsOn = wf.match(/^    runs-on: .*$/gm) ?? [];
   assert.equal(runsOn.length, 4, 'typecheck, tests, rigs, suite');
@@ -471,7 +471,8 @@ test('#820 ci.yml: every job\'s runs-on is the CI_RUNS_ON variable (default ubun
     assert.match(l, /github\.event\.pull_request\.head\.repo\.full_name != github\.repository\) && 'ubuntu-latest' \|\| fromJSON\(vars\.CI_RUNS_ON \|\| '"ubuntu-latest"'\)/, l);
   }
   const mu = fs.readFileSync(path.join(root, '.github', 'workflows', 'mutants.yml'), 'utf8');
-  assert.match(mu, /^on:\n  schedule:/m); assert.match(mu, /^  workflow_dispatch:/m);
+  assert.match(mu, /^on:\n  workflow_dispatch:/m);
+  assert.ok(!/^  schedule:/m.test(mu), 'no nightly');
   assert.ok(!/^  push:/m.test(mu), 'no push trigger');
   assert.match(mu, /max-parallel: 4\b/, '#820: the mutant matrix holds at most 4 runners');
   assert.match(mu, /fromJSON\(inputs\.runs_on \|\| vars\.CI_RUNS_ON/);

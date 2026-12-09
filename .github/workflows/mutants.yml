@@ -1,11 +1,9 @@
-# #623: the mutant rigs (ids containing `mutants`, the role-guard matrices — `isMutantRig` in src/shared/ci-rigs.ts) never block a pull_request (ci.yml skips them). They run HERE: nightly, by hand and after a release (#820: no longer on every push to master). A red run opens a GitHub issue labelled `ci-mutants` naming the failing rigs and the merge commit; #758: a rig that only hit its time cap (0 failed, 0 surviving) is a TIMEOUT — named, still a red run, never a pre-release. The parts are `mutantParts(file, 8)` of .github/ci-rigs.json.
+# #623: the mutant rigs (ids containing `mutants`, the role-guard matrices — `isMutantRig` in src/shared/ci-rigs.ts) never block a pull_request (ci.yml skips them). They run HERE: after a release and by hand (#820: no longer on every push to master nor nightly). A red run opens a GitHub issue labelled `ci-mutants` naming the failing rigs and the merge commit; #758: a rig that only hit its time cap (0 failed, 0 surviving) is a TIMEOUT — named, still a red run, never a pre-release. The parts are `mutantParts(file, 8)` of .github/ci-rigs.json.
 name: Mutants
 
-# #820: NO push trigger — a mutant run per master push (8 long jobs) competed with the PR CI for the 20-job account limit (jobs waited up to 53 min). It still runs every night, by hand and from release.sh
-# on the released tag (release_tag); `runs_on` moves it to the self-hosted pool.
+# #820: NO push trigger — a mutant run per master push (8 long jobs) competed with the PR CI for the 20-job account limit (jobs waited up to 53 min). No schedule either (GitHub fired the 03:17 cron at 12-17h UTC, in the PR CI's hours).
+# It runs by hand and from release.sh on the released tag (release_tag); `runs_on` moves it to the self-hosted pool.
 on:
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
     inputs:
       runs_on:
@@ -21,7 +19,7 @@ permissions:
   contents: read
 
 # #820: ONE run per ref, a newer push to master supersedes the older (it tests a superset of the same tree): 7 queued runs of 8 long parts starved PR CI / the release / the dispatch of the 20-job account limit for 1 h.
-# A tag dispatch (release_tag) and the nightly keep their own group (the event name is in it).
+# A tag dispatch (release_tag) and a manual run keep their own group (the event name is in it).
 concurrency:
   group: mutants-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
@@ -35,7 +33,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 4 # #820: a nightly / release run never holds more than 4 runners, the PR CI and the loops keep the rest
+      max-parallel: 4 # #820: a release run never holds more than 4 runners, the PR CI and the loops keep the rest
       matrix:
         part: [1, 2, 3, 4, 5, 6, 7, 8]
     name: mutants (part ${{ matrix.part }}/8)
