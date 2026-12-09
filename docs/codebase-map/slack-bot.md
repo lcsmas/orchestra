@@ -33,3 +33,11 @@ Built-app rig `pnpm run test:slack-bot` (`scripts/e2e-slack-bot.{sh,mjs}`, LOCAL
 the owner's mention → ONE top-level workspace → the real CLI against the fake Anthropic API → one reply + 👀→✅, a colleague runs nothing, SIGKILL of the process ⇒ restart + next mention answered, token scan, off again.
 Traps: the `/bin/bash -c` wrapper sources the SYSTEM bashrc when its stdin is a socketpair, so the process's environ carries a few distro keys (assert what of MAIN's env crosses, not the exact set);
 two Orchestra instances with the same tokens split events at random (ADR 0015) — the dev home must not hold the owner's tokens.
+
+## Choosing the repo (#816)
+
+The default repo (Settings) is used unless the mention starts with `in <repo>,` / `in <repo>:` (ONE word, a registered repo name, case-insensitive; "in the morning, …" stays prose).
+`shared/slack-repo.ts` is the pure core (`parseSlackRepoName`, `resolveSlackRepo`, `checkSlackStartRepo`, `formatRepoRefusal`, `projectSlackRepos` = name/path/`hasAccount` = the repo's Compte resolves);
+`shared/slack-start-route.ts` is the ports step the process runs (`routeStartDemande`) and main's `guardSlackStart`. `decideSlackEvent` no longer ignores an unset default: `start.repoPath` is only the default,
+`bot.ts` runs the repo step AFTER 👀 (`/slack/repos`, owner-gated, then `/slack/start`). A refusal (unknown name ⇒ the registered repos listed; no default Compte ⇒ the repo named; no default repo ⇒ Settings named)
+is ONE thread reply + 👀→❌ and no workspace; main re-checks in `/slack/start` (`checkSlackStartRepo`). Tests: `slack-repo.test.ts`, `slack-start-route.test.ts`, `src/slack-bot/slack-repo-choice.test.ts` (real process + fake Slack).

@@ -2,6 +2,9 @@
 // → one thread post + the reaction swap. Every decision is `shared/slack-core.ts`; main re-checks everything on its side.
 
 import { decideSlackEvent, eventKey, parseFilLieKey, slackEventFrom, type SlackCoreSettings } from '../shared/slack-core.ts';
+import { escapeSlackText } from '../shared/slack-core.ts';
+import { routeStartDemande } from '../shared/slack-start-route.ts';
+import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import type { SlackApi } from './api.ts';
 
 export interface BotRpc {
@@ -69,15 +72,39 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       return;
     }
     await react('reactions.add', 'eyes', decision.channel, decision.ts); // before main answers, or a fast refusal's ❌ could land first
-    const body =
-      decision.kind === 'start'
-        ? { key: decision.key, repoPath: decision.repoPath, prompt: decision.prompt, ts: decision.ts, user: ev.user }
-        : { key: decision.key, prompt: decision.prompt, ts: decision.ts, user: ev.user };
     let res: { ok?: boolean; error?: string };
-    try {
-      res = (await d.rpc.call(decision.kind === 'start' ? '/slack/start' : '/slack/send', body, SPAWN_TIMEOUT_MS)) as { ok?: boolean; error?: string };
-    } catch (e) {
-      res = { ok: false, error: e instanceof Error ? e.message : String(e) };
+    if (decision.kind === 'start') {
+      // #816: the repo step — the Settings default unless the mention names a registered repo; a refusal is ONE thread reply and no start at all.
+      try {
+        const out = await routeStartDemande(
+          { key: decision.key, ts: decision.ts, text: decision.prompt },
+          {
+            repos: async () => {
+              const r = (await d.rpc.call('/slack/repos', { user: ev.user })) as { ok?: boolean; repos?: SlackRepoRow[]; error?: string };
+              if (!r?.ok || !Array.isArray(r.repos)) throw new Error(String(r?.error ?? 'repos unavailable'));
+              return r.repos;
+            },
+            defaultRepo: () => decision.repoPath,
+            reply: async (text) => {
+              const r = await d.api.call('chat.postMessage', { channel: decision.channel, text: escapeSlackText(text), ...(decision.threadTs ? { thread_ts: decision.threadTs } : {}), unfurl_links: false, unfurl_media: false });
+              if (!r.ok) d.log(`chat.postMessage: ${r.error ?? 'failed'}`);
+            },
+            start: async (req) => {
+              const r = (await d.rpc.call('/slack/start', { ...req, user: ev.user }, SPAWN_TIMEOUT_MS)) as { ok?: boolean; id?: string; error?: string };
+              return r?.ok && typeof r.id === 'string' ? { ok: true, id: r.id } : { ok: false, error: String(r?.error ?? 'unknown') };
+            },
+          },
+        );
+        res = out.kind === 'started' ? { ok: true } : { ok: false, error: out.kind === 'refused' ? out.decision.kind : out.error };
+      } catch (e) {
+        res = { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    } else {
+      try {
+        res = (await d.rpc.call('/slack/send', { key: decision.key, prompt: decision.prompt, ts: decision.ts, user: ev.user }, SPAWN_TIMEOUT_MS)) as { ok?: boolean; error?: string };
+      } catch (e) {
+        res = { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
     }
     if (!res?.ok) {
       d.log(`${decision.kind} refused: ${String(res?.error ?? 'unknown').slice(0, 200)}`);

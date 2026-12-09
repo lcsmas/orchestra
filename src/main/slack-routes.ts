@@ -5,6 +5,7 @@
 
 import { parseFilLieKey, formatSlackReply } from '../shared/slack-core.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
+import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
 import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes } from './slack-fil-lie.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 
@@ -37,7 +38,8 @@ export interface SlackOutboxItem {
 export interface SlackRoutesDeps {
   settings: () => SlackBotSettings;
   tokens: () => Promise<{ bot?: string; app?: string }>;
-  repos: () => readonly { path: string }[];
+  /** Every registered repo with whether it has a default Compte (`projectSlackRepos`): the repo step (#816) and the re-check of `/slack/start`. */
+  repos: () => readonly SlackRepoRow[];
   /** THE human-click spawn path (`dispatchSpawnRequest({…, origin:'human'})`): top-level, repo's Compte, default model + effort. */
   spawn: (input: { repoPath: string; task: string }) => Promise<{ ok: boolean; id?: string; error?: string; startError?: string }>;
   /** The composer's send (`sdkSend(…, 'human')`). */
@@ -174,6 +176,12 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           deps.setHealth(state === 'connected' ? { state } : { state, ...(reason ? { reason } : {}) });
           return { ok: true };
         }
+        case '/slack/repos': {
+          // #816: the registered repos, for the process's repo step (it never reads the store). Owner-gated like every route that serves Orchestra's state.
+          const gate = ownerGate(body);
+          if (!gate.ok) return gate;
+          return { ok: true, repos: deps.repos() };
+        }
         case '/slack/lookup': {
           const key = typeof body.key === 'string' ? body.key : '';
           const fl = parseFilLieKey(key) ? resolveFilLie(key) : undefined;
@@ -185,7 +193,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const c = parseCommon(body);
           if ('error' in c) return { ok: false, error: c.error };
           const repoPath = typeof body.repoPath === 'string' ? body.repoPath : '';
-          if (!deps.repos().some((r) => r.path === repoPath)) return { ok: false, error: 'unknown repo' };
+          const repoCheck = checkSlackStartRepo(repoPath, deps.repos());
+          if (!repoCheck.ok) return repoCheck;
           if (resolveFilLie(c.key)) return { ok: false, error: 'already linked' };
           if (starting.has(c.key)) return { ok: false, error: 'already starting' };
           deps.onDemande?.(now());
