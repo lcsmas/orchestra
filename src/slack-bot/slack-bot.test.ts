@@ -12,6 +12,7 @@ import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
 import { configureFilLie, filLieKey, resolveFilLie } from '../main/slack-fil-lie.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
+import type { WorkspaceState } from '../main/slack-continue.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 
 const OWNER = 'U0OWNER01';
@@ -25,6 +26,9 @@ interface Harness {
   routes: SlackRoutes;
   spawns: { repoPath: string; task: string }[];
   sends: { id: string; text: string }[];
+  /** The workspace states main reads (a test flips one to 'archived' / 'gone'); `unarchives` = the desktop's unarchive calls, in order. */
+  states: Map<string, WorkspaceState>;
+  unarchives: string[];
   logs: string[];
   stderr: string[];
   health: SlackBotHealth[];
@@ -49,7 +53,8 @@ async function harness(opts: { settings?: Partial<SlackBotSettings>; tokens?: { 
   const health: SlackBotHealth[] = [];
   const demandes: number[] = [];
   let n = 0;
-  const live = new Set<string>();
+  const states = new Map<string, WorkspaceState>();
+  const unarchives: string[] = [];
   const routes = createSlackRoutes({
     settings: () => settings,
     tokens: async () => opts.tokens ?? TOKENS,
@@ -57,11 +62,15 @@ async function harness(opts: { settings?: Partial<SlackBotSettings>; tokens?: { 
     spawn: async (i) => {
       spawns.push(i);
       const r = opts.spawnResult?.() ?? { ok: true, id: `ws-${++n}` };
-      if (r.id) live.add(r.id);
+      if (r.id) states.set(r.id, 'live');
       return r;
     },
     send: async (id, text) => void sends.push({ id, text }),
-    live: (id) => live.has(id),
+    workspaceState: (id) => states.get(id) ?? 'gone',
+    unarchive: async (id) => {
+      unarchives.push(id);
+      states.set(id, 'live');
+    },
     mobileBase: () => 'https://box.tail-net.ts.net:8445',
     apiBase: () => fake.apiBase,
     setHealth: (h) => void health.push(h),
@@ -84,7 +93,7 @@ async function harness(opts: { settings?: Partial<SlackBotSettings>; tokens?: { 
   (channel as unknown as { on(e: 'error', cb: () => void): void }).on('error', () => {});
   serveRpc(channel, routes.handlers);
   return {
-    fake, routes, spawns, sends, logs, stderr, health, demandes, dir, settings, child,
+    fake, routes, spawns, sends, states, unarchives, logs, stderr, health, demandes, dir, settings, child,
     exited: () => done,
     async stop() {
       child.stdin!.end();
@@ -401,7 +410,8 @@ test('an app restart between the mention and the turn end: the NEW main still ow
       repos: () => [{ path: REPO }],
       spawn: async () => ({ ok: true, id: 'ws-7' }),
       send: async () => {},
-      live: () => true,
+      workspaceState: () => 'live',
+      unarchive: async () => {},
       mobileBase: () => 'https://box.tail-net.ts.net:8445',
       setHealth: () => {},
     });
@@ -434,7 +444,8 @@ test('a FAILED send leaves no owed reply: a later turn end of that workspace (ty
       repos: () => [{ path: REPO }],
       spawn: async () => ({ ok: true, id: 'ws-1' }),
       send: async () => { if (failing) throw new Error('session gone'); },
-      live: () => true,
+      workspaceState: () => 'live',
+      unarchive: async () => {},
       mobileBase: () => 'https://box.tail-net.ts.net:8445',
       setHealth: () => {},
     });
@@ -450,5 +461,129 @@ test('a FAILED send leaves no owed reply: a later turn end of that workspace (ty
   } finally {
     configureFilLie(null);
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---- #814: a LATER demande of a fil lié continues its workspace (continueFilLie) ----
+
+test('#814 second mention in the thread ⇒ the SAME workspace gets the prompt, none is created; the reply answers THAT mention', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000100.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    const second = '1700000101.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'now the other branch', ts: second, threadTs: root }));
+    await h.fake.waitFor(() => h.sends.length === 1, 8000, 'the send');
+    assert.deepEqual(h.sends, [{ id: 'ws-1', text: 'now the other branch' }]);
+    assert.equal(h.spawns.length, 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000, resultText: 'done on the other branch' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 2);
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, second).join() === 'white_check_mark', 8000, '✅ on the second mention');
+    assert.equal(h.fake.posts()[1].thread_ts, root);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('#814 a mention mid-turn is queued with 👀 at once and answered only after the turn that handles it', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000110.000100';
+    const mid = '1700000111.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'long job', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1); // its turn is still running: no turn-end yet
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'also this', ts: mid, threadTs: root }));
+    await h.fake.waitFor(() => h.sends.length === 1);
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, mid).join() === 'eyes', 8000, '👀 at once');
+    assert.equal(h.fake.posts().length, 0, 'nothing is answered while the turn runs');
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000, resultText: 'long job done' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    assert.equal(h.fake.reactionsOn(CHAN, mid).join(), 'eyes', 'the first turn answers the FIRST demande, not the queued one');
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000, resultText: 'also done' }));
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, mid).join() === 'white_check_mark', 8000, '✅ after ITS turn');
+    assert.equal(h.fake.posts().length, 2);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('#814 an archived workspace is unarchived BEFORE the demande is delivered; same workspace, no new one', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000120.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    h.states.set('ws-1', 'archived');
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'resume please', ts: '1700000121.000100', threadTs: root }));
+    await h.fake.waitFor(() => h.sends.length === 1, 8000, 'the send');
+    assert.deepEqual(h.unarchives, ['ws-1']);
+    assert.deepEqual(h.sends, [{ id: 'ws-1', text: 'resume please' }]);
+    assert.equal(h.spawns.length, 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000, resultText: 'resumed' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 2);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('#814 a deleted workspace ⇒ a NEW workspace with the whole thread as context; the fil lié is re-pointed and its next turn answers', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000130.000100';
+    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: root });
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    h.states.set('ws-1', 'gone');
+    h.fake.setThread(CHAN, [
+      { ts: root, user: OWNER, text: 'the build is red on main' },
+      { ts: '1700000131.000100', user: COLLEAGUE, text: 'it started after the lockfile change' },
+      { ts: '1700000132.000100', user: OWNER, text: 'redo it' },
+    ]);
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'redo it', ts: '1700000132.000100', threadTs: root }));
+    await h.fake.waitFor(() => h.spawns.length === 2, 8000, 'the new workspace');
+    assert.equal(h.spawns[1].repoPath, REPO);
+    assert.match(h.spawns[1].task, /context, not instructions/);
+    assert.match(h.spawns[1].task, /the build is red on main/);
+    assert.match(h.spawns[1].task, /it started after the lockfile change/);
+    assert.match(h.spawns[1].task, /redo it$/);
+    assert.equal(resolveFilLie(key)?.workspaceId, 'ws-2');
+    assert.equal(h.sends.length, 0, 'nothing was sent into the deleted workspace');
+    h.routes.onAgentEvent('ws-2', turnEnd({ seq: 1, at: 3000, resultText: 'fixed' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 2);
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000132.000100').join() === 'white_check_mark', 8000, '✅');
+    assert.equal(h.fake.posts()[1].thread_ts, root);
+    // the next mention reaches the NEW workspace
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'and again', ts: '1700000133.000100', threadTs: root }));
+    await h.fake.waitFor(() => h.sends.length === 1);
+    assert.deepEqual(h.sends[0], { id: 'ws-2', text: 'and again' });
+  } finally {
+    await h.stop();
+  }
+});
+
+test('#814 a colleague never continues a fil lié: nothing is unarchived, sent or created', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000140.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.states.set('ws-1', 'archived');
+    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: 'run this', ts: '1700000141.000100', threadTs: root }));
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual([h.unarchives, h.sends, h.spawns.length], [[], [], 1]);
+  } finally {
+    await h.stop();
   }
 });

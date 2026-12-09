@@ -6,6 +6,7 @@
 import { parseFilLieKey, formatSlackReply } from '../shared/slack-core.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes } from './slack-fil-lie.ts';
+import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
@@ -42,8 +43,10 @@ export interface SlackRoutesDeps {
   spawn: (input: { repoPath: string; task: string }) => Promise<{ ok: boolean; id?: string; error?: string; startError?: string }>;
   /** The composer's send (`sdkSend(…, 'human')`). */
   send: (workspaceId: string, text: string) => Promise<void>;
-  /** The workspace exists and is not archived. */
-  live: (workspaceId: string) => boolean;
+  /** The fil lié workspace: live, archived (a later demande unarchives it, #814) or gone (deleted: a new workspace takes over). */
+  workspaceState: (workspaceId: string) => WorkspaceState;
+  /** The desktop's unarchive: the workspace and its run come back (#814). */
+  unarchive: (workspaceId: string) => Promise<void>;
   mobileBase: () => string;
   apiBase?: () => string | undefined;
   setHealth: (h: SlackBotHealth) => void;
@@ -130,27 +133,67 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     push({ id: nextId++, key: link.key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text: reply.text, reaction: reply.reaction, reactionTs: target.ts });
   }
 
+  function request(op: string, body: Record<string, unknown>, timeoutMs = 20_000): Promise<unknown> {
+    if (!subscribers.size) return Promise.reject(new Error('the Slack process is not running'));
+    const id = nextAsk++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        asks.delete(id);
+        reject(new Error('the Slack process did not answer'));
+      }, timeoutMs);
+      asks.set(id, { resolve, reject, timer });
+      for (const s of subscribers) s({ t: 'request', id, op, body });
+    });
+  }
+
   async function sendInto(body: Record<string, unknown>, announce: boolean): Promise<{ ok: boolean; error?: string }> {
     const gate = ownerGate(body);
     if (!gate.ok) return gate;
     const c = parseCommon(body);
     if ('error' in c) return { ok: false, error: c.error };
-    const fl = resolveFilLie(c.key);
-    if (!fl) return { ok: false, error: 'not linked' };
-    if (!deps.live(fl.workspaceId)) return { ok: false, error: 'unknown or archived workspace' };
+    if (!resolveFilLie(c.key)) return { ok: false, error: 'not linked' };
     if (announce) deps.onDemande?.(now());
-    const entry = { ts: c.ts, at: now() };
-    pending.set(fl.workspaceId, [...(pending.get(fl.workspaceId) ?? []), entry]);
+    // Every later demande of a fil lié goes through continueFilLie (#814, c6): same workspace / unarchived / re-created when deleted.
+    const recreating = !starting.has(c.key);
+    if (recreating) starting.add(c.key); // a re-created workspace's first turn may end before the fil lié is re-pointed: keep it (earlyTurnEnds)
     try {
-      await deps.send(fl.workspaceId, c.prompt);
+      const r = await continueFilLie(c.key, c.prompt, c.ts);
+      if (!r.ok) return { ok: false, error: r.error };
+      if (r.how === 'recreated') {
+        const early = earlyTurnEnds.get(r.workspaceId);
+        earlyTurnEnds.delete(r.workspaceId);
+        if (early && now() - early.at < EARLY_TURN_END_MS) turnEnded(r.workspaceId, early.ev);
+      }
       return { ok: true };
-    } catch (e) {
-      const rest = (pending.get(fl.workspaceId) ?? []).filter((x) => x.ts !== entry.ts); // by ts: the table hands back copies
-      if (rest.length) pending.set(fl.workspaceId, rest);
-      else pending.delete(fl.workspaceId);
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    } finally {
+      if (recreating) starting.delete(c.key);
     }
   }
+
+  configureContinueFilLie({
+    resolveFilLie,
+    recordFilLie,
+    workspaceState: deps.workspaceState,
+    unarchive: deps.unarchive,
+    send: deps.send,
+    create: deps.spawn,
+    defaultRepo: () => {
+      const d = deps.settings().defaultRepo;
+      return d && deps.repos().some((r) => r.path === d) ? d : undefined;
+    },
+    owe: (id, ts) => pending.set(id, [...(pending.get(id) ?? []), { ts, at: now() }]),
+    unowe: (id, ts) => {
+      const rest = (pending.get(id) ?? []).filter((x) => x.ts !== ts); // by ts: the table hands back copies
+      if (rest.length) pending.set(id, rest);
+      else pending.delete(id);
+    },
+    isOwed: (id, ts) => (pending.get(id) ?? []).some((x) => x.ts === ts),
+    readThread: async (key) => {
+      const items = await request('read-thread', { key });
+      return Array.isArray(items) ? (items as ThreadItem[]) : [];
+    },
+    info,
+  });
 
   const handlers: RpcHandlers = {
     async call(route, body) {
@@ -256,18 +299,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
 
   return {
     handlers,
-    request(op, body, timeoutMs = 20_000) {
-      if (!subscribers.size) return Promise.reject(new Error('the Slack process is not running'));
-      const id = nextAsk++;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          asks.delete(id);
-          reject(new Error('the Slack process did not answer'));
-        }, timeoutMs);
-        asks.set(id, { resolve, reject, timer });
-        for (const s of subscribers) s({ t: 'request', id, op, body });
-      });
-    },
+    request,
     onAgentEvent(workspaceId, event) {
       if (event.type !== 'turn-end') return;
       const ev: SlackTurnEnd = {
