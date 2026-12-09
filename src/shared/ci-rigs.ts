@@ -23,8 +23,10 @@ export interface RigEntry {
   failPattern?: string;
   /** RUNS_IN_CI: the group (1..groups) this rig runs in; absent ⇒ placed by `assignGroups` (longest-first onto the lightest group). */
   group?: number;
-  /** Measured wall time of the first successful runner run, seconds (informational). */
+  /** Measured wall time of the first successful runner run, seconds (informational; the balance weight, divided by `rigConcurrency` for a `parallel` rig). */
   wallSec?: number;
+  /** #820: the rig works ONLY in its own scratch copy (own mkdtemp, nothing written in the repo, no build, no fixed port, no compositor/Electron/Docker): its group runs `rigConcurrency` of them at a time. Guard: ci-rigs.test.ts. */
+  parallel?: boolean;
   /** #595: repo-root-relative globs this rig covers (src/shared/ci-paths.ts: `**`, `*`, `?`, a leading `!` negates, the last match wins). A PR runs the rig when it touches one; absent ⇒ runs always. LOCAL_ONLY rigs declare them too (the summary names the ones a change touches). */
   paths?: string[];
   /** #595: hand-owned `paths` entries the closure walk cannot see (a path built at run time); `rigs.mjs paths --write` appends them to the generated list. */
@@ -33,6 +35,8 @@ export interface RigEntry {
 export interface RigFile {
   /** #623: the non-mutant rigs fill the first `prGroups` groups (balanced); the mutant rigs (skipped on a pull_request) then go onto the lightest of ALL groups — a PR's wall time is its `prGroups` non-mutant groups. Used by `rigs.mjs assign`. */
   prGroups?: number;
+  /** #820: how many `parallel` rigs one group runs at once (a hosted runner has 4 vCPUs; a mutant sweep sits at ~1.4 of them, waiting on timers). Default 1 = strictly sequential. */
+  rigConcurrency?: number;
   /** How many jobs the RUNS_IN_CI rigs are spread over (D5, ledger #569). Each job installs once and runs its rigs in sequence. */
   groups?: number;
   /** #594: how many jobs the suite (`node --test --test-shard=i/n`) is split over; the check named `suite` is red unless ALL of them reported (`judgeShards`). */
@@ -146,13 +150,15 @@ export const suiteShardsOf = (file: Pick<RigFile, 'suiteShards'>): number => fil
 /** The jobs of one PR run that can run AT THE SAME TIME: `typecheck` + the suite shards + the rig groups (no inventory job: the matrices are static, pinned by ci-rigs.test.ts). The `suite` verdict job `needs` all of them, so it never overlaps them (#623: it does not count against the limit). */
 export const jobCount = (file: Pick<RigFile, 'groups' | 'suiteShards'>): number => 1 + suiteShardsOf(file) + groupsOf(file);
 const DEFAULT_WEIGHT_SEC = 300;
+/** The balance weight of a rig (seconds of its group's wall): `wallSec`, divided by `rigConcurrency` when the rig runs pooled (#820). */
+export const rigWeight = (file: Pick<RigFile, 'rigConcurrency'>, r: Pick<RigEntry, 'wallSec' | 'parallel'>): number => (r.wallSec ?? DEFAULT_WEIGHT_SEC) / (r.parallel ? Math.max(1, file.rigConcurrency ?? 1) : 1);
 
 /** RUNS_IN_CI rig ids per group (1-based, index 0 = group 1): an explicit `group` is honoured, the rest go longest-first (by `wallSec`) onto the lightest group. Deterministic. */
 export function assignGroups(file: RigFile): string[][] {
   const n = file.groups ?? DEFAULT_GROUPS;
   const groups: string[][] = Array.from({ length: n }, () => []);
   const load = Array<number>(n).fill(0);
-  const weight = (r: RigEntry): number => r.wallSec ?? DEFAULT_WEIGHT_SEC;
+  const weight = (r: RigEntry): number => rigWeight(file, r);
   const ci = file.rigs.filter((r) => r.class === 'RUNS_IN_CI');
   for (const r of ci) if (Number.isInteger(r.group) && (r.group as number) >= 1 && (r.group as number) <= n) { groups[(r.group as number) - 1].push(r.id); load[(r.group as number) - 1] += weight(r); }
   for (const r of ci.filter((x) => !(Number.isInteger(x.group) && (x.group as number) >= 1 && (x.group as number) <= n)).sort((a, b) => weight(b) - weight(a) || a.id.localeCompare(b.id))) {
@@ -282,7 +288,7 @@ export const isMutantRig = (id: string): boolean => /mutants/.test(id) || /^test
 export function mutantParts(file: RigFile, n: number): string[][] {
   const parts: string[][] = Array.from({ length: n }, () => []);
   const load = Array<number>(n).fill(0);
-  const w = (r: RigEntry): number => r.wallSec ?? DEFAULT_WEIGHT_SEC;
+  const w = (r: RigEntry): number => rigWeight(file, r);
   for (const r of file.rigs.filter((x) => x.class === 'RUNS_IN_CI' && isMutantRig(x.id)).sort((a, b) => w(b) - w(a) || a.id.localeCompare(b.id))) {
     const g = load.indexOf(Math.min(...load));
     parts[g].push(r.id); load[g] += w(r);

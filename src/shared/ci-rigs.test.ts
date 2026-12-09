@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assignGroups, isMutantRig, judgeTimeout, mutantParts, mutantVerdict, groupsOf, jobCount, judgeArm, judgeShards, tapFails, tapFailBlocks, judge, MAX_JOBS, parseRigCounts, parseTapSummary, readRigFile, requiredRigIds, suiteShardsOf, tapSkips, validateRigs, type RigFile, type ShardResult } from './ci-rigs.ts';
+import { assignGroups, isMutantRig, rigWeight, judgeTimeout, mutantParts, mutantVerdict, groupsOf, jobCount, judgeArm, judgeShards, tapFails, tapFailBlocks, judge, MAX_JOBS, parseRigCounts, parseTapSummary, readRigFile, requiredRigIds, suiteShardsOf, tapSkips, validateRigs, type RigFile, type ShardResult } from './ci-rigs.ts';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -166,12 +166,12 @@ test('#594 ci-rigs.json: suiteShards + groups fit the job limit, rigs are balanc
   assert.ok(Number.isInteger(file.suiteShards) && (file.suiteShards as number) >= 2, 'the suite is sharded (suiteShards >= 2)');
   assert.ok(jobCount(file) <= MAX_JOBS);
   const groups = assignGroups(file);
-  const w = (id: string): number => file.rigs.find((r) => r.id === id)?.wallSec ?? 300;
+  const w = (id: string): number => rigWeight(file, file.rigs.find((r) => r.id === id)!); // #820: a `parallel` rig weighs wallSec / rigConcurrency
   const loads = groups.map((g) => g.reduce((n, id) => n + w(id), 0));
   // #644: a pull_request skips the mutant rigs (#623), so ITS wall is the non-mutant load of each group: balanced within 8% (or one rig) and ≤ 610 s of rigs (acces-mobile alone) (+~50 s job overhead ≈ 9 min). The full run (mutants included) is bound by the 3 big mutant rigs: ≤ 25% over the mean.
   const pr = groups.map((g) => g.filter((id) => !isMutantRig(id)).reduce((n, id) => n + w(id), 0));
   const prMean = pr.reduce((a, b) => a + b, 0) / pr.length;
-  const heaviest = Math.max(...file.rigs.filter((r) => r.class === 'RUNS_IN_CI' && !isMutantRig(r.id)).map((r) => r.wallSec ?? 300));
+  const heaviest = Math.max(...file.rigs.filter((r) => r.class === 'RUNS_IN_CI' && !isMutantRig(r.id)).map((r) => rigWeight(file, r)));
   assert.ok(Math.max(...pr) <= Math.max(prMean * 1.08, heaviest) && Math.max(...pr) <= 610, `PR groups unbalanced: ${pr.join(', ')}`);
   const mean = loads.reduce((a, b) => a + b, 0) / loads.length;
   assert.ok(Math.max(...loads) <= mean * 1.25, `groups unbalanced: ${loads.join(', ')}`);
@@ -321,7 +321,7 @@ test('groups: every RUNS_IN_CI rig is in exactly one non-empty group, balanced b
   const ci = file.rigs.filter((r) => r.class === 'RUNS_IN_CI').map((r) => r.id).sort();
   assert.deepEqual(groups.flat().sort(), ci, 'each rig exactly once');
   assert.ok(groups.every((g) => g.length > 0), 'no empty group (a job that runs no rig is red)');
-  const w = (id: string): number => file.rigs.find((r) => r.id === id)?.wallSec ?? 300;
+  const w = (id: string): number => rigWeight(file, file.rigs.find((r) => r.id === id)!); // #820: a `parallel` rig weighs wallSec / rigConcurrency
   const loads = groups.map((g) => g.reduce((n, id) => n + w(id), 0));
   assert.ok(Math.max(...loads) <= Math.min(...loads) * 1.35, `unbalanced groups: ${loads.join(', ')}`);
   // new rig without a group: placed on the lightest group; must-FAIL: a group outside 1..N is a validation problem

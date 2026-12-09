@@ -3,7 +3,7 @@
 // a count that reads the wrong event, a timeline that loses or invents one, a filter that changes the run's numbers, a refusal that goes, a title that is not read.
 // Controls: the unmutated copy passes with 0 skipped; every anchor matches EXACTLY once (a drifted anchor throws, it does not "survive"); one provably equivalent edit must SURVIVE.
 // Split (#758): `--part i/PARTS` runs a contiguous slice of the mutants (the control and the anchor check always run) so the Mutants workflow runs the parts on different runners; PARTS is declared below.
-// Run: node scripts/fanout-audit-mutants.mjs [--part i/3] [--only X01,X07] [--check-anchors]   (pnpm run test:fanout-audit-mutants; exit 0 = every mutant killed)
+// Run: node scripts/fanout-audit-mutants.mjs [--part i/10] [--only X01,X07] [--check-anchors]   (pnpm run test:fanout-audit-mutants; exit 0 = every mutant killed)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -90,7 +90,7 @@ function anchorsOk() {
   console.log(`ANCHORS: ${total - bad}/${total} resolve exactly once`);
   return bad === 0;
 }
-const PARTS = 3; // package.json: test:fanout-audit-mutants (part 1/3), -2 … -3; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins all three)
+const PARTS = 10; // package.json: test:fanout-audit-mutants (part 1/10), -2 … -10; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins all 10)
 const budgetBad = partProblem(MUTANTS.length, PARTS);
 if (args.includes('--check-anchors')) { if (budgetBad) console.log(`BAD part budget: ${budgetBad}`); process.exit(anchorsOk() && !budgetBad ? 0 : 1); }
 if (!anchorsOk()) process.exit(2);

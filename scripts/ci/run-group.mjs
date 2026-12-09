@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// #568 (D5) — run ONE group of rigs in sequence on this runner: `node --experimental-strip-types scripts/ci/run-group.mjs <n> [--ids=a,b]` (#595: only those selected by path).
+// #568 (D5) — run ONE group of rigs on this runner (in sequence; #820: the `parallel` ones `rigConcurrency` at a time): `node --experimental-strip-types scripts/ci/run-group.mjs <n> [--ids=a,b]` (#595: only those selected by path).
 // Each rig goes through run-job.mjs (retry on a dead compositor, per-rig timeout, counts, no-silent-green judge); a failing rig does NOT stop the group.
 // The job summary gets ONE per-rig table (pass/fail, counts, duration); the step fails at the end if any rig was red. The per-rig result files land in CI_RESULT_DIR.
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assignGroups, mutantParts, readRigFile } from '../../src/shared/ci-rigs.ts';
 import { currentSelection, pathSelectionOn } from './selection.mjs';
+import { makeRigCopy } from './rig-copy.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const file = readRigFile(root);
@@ -41,17 +42,45 @@ fs.mkdirSync(resultDir, { recursive: true });
 const slug = (id) => `rig_${id.replace(/[^\w.-]+/g, '_')}`;
 const rows = [];
 const t0 = Date.now();
-for (const id of ids) {
-  console.log(`::group::[${rows.length + 1}/${ids.length}] ${id}`);
-  const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', path.join(root, 'scripts/ci/run-job.mjs'), 'rig', id], { cwd: root, stdio: 'inherit', env: { ...process.env, CI_GROUP: '1', CI_DISCOVERY: '1' } });
-  console.log('::endgroup::');
-  const f = path.join(resultDir, `${slug(id)}.json`);
-  let res = null;
-  try { res = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* the runner died before writing: red below */ }
-  rows.push({ id, ok: !!res?.ok && r.status === 0, res });
-  if (res) console.log(`[group ${n}] ${res.ok ? 'ok ' : 'RED'} ${id} — ${res.why} (run=${res.counts.run} pass=${res.counts.pass} fail=${res.counts.fail} skipped=${res.counts.skipped}, ${res.wallSec}s)`);
-  else console.log(`[group ${n}] RED ${id} — no result file (the rig runner itself failed)`);
+// #820: rigs flagged `parallel` (scratch-copy rigs: own mkdtemp, nothing written in the repo) run `rigConcurrency` at a time; every other rig runs ALONE, before them, as before.
+// A rig's output is buffered and printed whole under its own ::group:: (no interleaving); each rig still goes through run-job.mjs (same retry / timeout / judge).
+const byId = new Map(file.rigs.map((r) => [r.id, r]));
+const C = Math.max(1, Math.min(8, Number(process.env.CI_RIG_CONCURRENCY) || file.rigConcurrency || 1));
+const par = (id) => C > 1 && byId.get(id)?.parallel === true;
+const alone = ids.filter((id) => !par(id)); const pooled = ids.filter(par);
+let started = 0;
+const runOne = (id) => new Promise((resolve) => {
+  const k = ++started; const chunks = [];
+  // a pooled rig runs in its OWN copy of the checkout (rig-copy.mjs): it may edit + restore sources or `build:cli` without touching what a sibling reads
+  let copy = null;
+  if (par(id)) { try { copy = makeRigCopy(root); } catch (e) { chunks.push(Buffer.from(`::warning::${id}: no private copy (${e.message}), running in the shared tree\n`)); } }
+  const at = copy ?? root;
+  const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', path.join(at, 'scripts/ci/run-job.mjs'), 'rig', id], { cwd: at, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI_GROUP: '1', CI_DISCOVERY: '1' } });
+  child.stdout.on('data', (b) => chunks.push(b)); child.stderr.on('data', (b) => chunks.push(b));
+  child.on('close', (status) => {
+    if (copy) fs.rmSync(copy, { recursive: true, force: true });
+    process.stdout.write(`::group::[${k}/${ids.length}] ${id}\n${Buffer.concat(chunks).toString('utf8')}\n::endgroup::\n`);
+    const f = path.join(resultDir, `${slug(id)}.json`);
+    let res = null;
+    try { res = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* the runner died before writing: red below */ }
+    rows.push({ id, ok: !!res?.ok && status === 0, res });
+    if (res) console.log(`[group ${n}] ${res.ok ? 'ok ' : 'RED'} ${id} — ${res.why} (run=${res.counts.run} pass=${res.counts.pass} fail=${res.counts.fail} skipped=${res.counts.skipped}, ${res.wallSec}s)`);
+    else console.log(`[group ${n}] RED ${id} — no result file (the rig runner itself failed)`);
+    resolve();
+  });
+});
+// CPU of the whole group (/proc/stat, every 15 s): the figure that says whether `rigConcurrency` fits the runner.
+const cpu = []; let prev = null;
+const sample = () => { try { const v = fs.readFileSync('/proc/stat', 'utf8').split('\n')[0].trim().split(/\s+/).slice(1).map(Number); const idle = v[3] + v[4], tot = v.reduce((a, b) => a + b, 0); if (prev) cpu.push(100 * (1 - (idle - prev.idle) / Math.max(1, tot - prev.tot))); prev = { idle, tot }; } catch { /* not Linux */ } };
+sample(); const sampler = setInterval(sample, 15_000);
+for (const id of alone) await runOne(id);
+if (pooled.length) {
+  const queue = [...pooled];
+  await Promise.all(Array.from({ length: Math.min(C, queue.length) }, async () => { while (queue.length) await runOne(queue.shift()); }));
 }
+clearInterval(sampler);
+const cpuLine = cpu.length ? `cpu ${Math.round(cpu.reduce((a, b) => a + b, 0) / cpu.length)}% mean, ${Math.round([...cpu].sort((a, b) => a - b)[Math.floor(cpu.length * 0.9)])}% p90 over ${cpu.length} samples; ${alone.length} rig(s) alone + ${pooled.length} pooled at ${C}` : '';
+if (cpuLine) console.log(`[group ${n}] ${cpuLine}`);
 const bad = rows.filter((r) => !r.ok);
 // #758: a rig killed at its cap with every finished arm green and no mutant surviving reads ⏱ TIMEOUT, not ❌ red (the step is still red: arms did not run).
 const isTimeout = (r) => !r.ok && r.res?.timedOut === true && r.res?.timeoutClean === true;
@@ -60,4 +89,5 @@ const md = [`### ${MUT ? `Mutant part ${n}/${partN}` : `Rig group ${n}`}: ${bad.
   ...rows.map((r) => `| ${r.ok ? '✅' : isTimeout(r) ? '⏱' : '❌'} | \`${r.id}\` | ${r.res?.counts.run ?? '—'} | ${r.res?.counts.pass ?? '—'} | ${r.res?.counts.fail ?? '—'} | ${r.res?.counts.skipped ?? '—'} | ${r.res ? `${r.res.wallSec}s${r.res.attempts > 1 ? ` (${r.res.attempts} attempts)` : ''}${r.res.armRetries > 0 ? ` (${r.res.armRetries} arm re-runs)` : ''}` : '—'} |${r.ok ? '' : ` ${r.res?.why ?? 'no result'}`}`), ''].join('\n');
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
 console.log(md);
+if (cpuLine && process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${cpuLine}\n`);
 process.exitCode = bad.length ? 1 : 0;
