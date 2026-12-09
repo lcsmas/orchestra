@@ -5,7 +5,9 @@
 
 import { parseFilLieKey, formatSlackReply } from '../shared/slack-core.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
+import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
 import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes } from './slack-fil-lie.ts';
+import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
@@ -32,25 +34,32 @@ export interface SlackOutboxItem {
   reaction: 'white_check_mark' | 'x';
   /** The message the 👀 is on (the demande this reply answers). */
   reactionTs: string;
+  /** #818: a plain note in the thread (an agent's question, a hint) — no reaction, and it is NOT the bot's last reply (`lastReplyTs` stays). */
+  note?: boolean;
 }
 
 export interface SlackRoutesDeps {
   settings: () => SlackBotSettings;
   tokens: () => Promise<{ bot?: string; app?: string }>;
-  repos: () => readonly { path: string }[];
+  /** Every registered repo with whether it has a default Compte (`projectSlackRepos`): the repo step (#816) and the re-check of `/slack/start`. */
+  repos: () => readonly SlackRepoRow[];
   /** THE human-click spawn path (`dispatchSpawnRequest({…, origin:'human'})`): top-level, repo's Compte, default model + effort. */
   spawn: (input: { repoPath: string; task: string }) => Promise<{ ok: boolean; id?: string; error?: string; startError?: string }>;
+  /** #815: the demande's prompt with its Slack thread as labelled context (first demande = whole thread, later = since the bot's last reply). Absent ⇒ the bare request. */
+  threadPrompt?: (input: { key: string; ts: string; prompt: string; lastReplyTs?: string }) => Promise<string>;
   /** The composer's send (`sdkSend(…, 'human')`). */
   send: (workspaceId: string, text: string) => Promise<void>;
-  /** The workspace exists and is not archived. */
-  live: (workspaceId: string) => boolean;
+  /** The fil lié workspace: live, archived (a later demande unarchives it, #814) or gone (deleted: a new workspace takes over). */
+  workspaceState: (workspaceId: string) => WorkspaceState;
+  /** The desktop's unarchive: the workspace and its run come back (#814). */
+  unarchive: (workspaceId: string) => Promise<void>;
   mobileBase: () => string;
   apiBase?: () => string | undefined;
   setHealth: (h: SlackBotHealth) => void;
   /** An OWNER event reached `/slack/start`, `/slack/send` or `/slack/answer` (after the owner gate): « last demande » for Settings (#817). */
   onDemande?: (at: number) => void;
   /** #818: offer an owner's thread message to a pending question. `handled: true` = it answered one (nothing else runs). Absent ⇒ never handled. */
-  answerFromSlack?: (input: { key: string; workspaceId: string; text: string; ts: string }) => Promise<{ handled: boolean }> | { handled: boolean };
+  answerFromSlack?: (input: { key: string; workspaceId: string; user: string; text: string; ts: string }) => Promise<{ handled: boolean }> | { handled: boolean };
   info?: (line: string) => void;
   now?: () => number;
 }
@@ -59,6 +68,8 @@ export interface SlackRoutes {
   handlers: RpcHandlers;
   /** main → the Slack process: run `op` there and wait for its answer (`/slack/response`). Rejects when no process is attached or on timeout. */
   request(op: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+  /** #818: post `text` in the fil lié's thread as a plain note (no reaction, `lastReplyTs` untouched). False when the key is unknown. */
+  postNote(key: string, text: string): boolean;
   /** Feed one `agent:event` of any workspace; only a `turn-end` of a fil lié workspace posts. */
   onAgentEvent(workspaceId: string, event: { type: string } & Partial<SlackTurnEnd>): void;
   pendingReplies(): number;
@@ -130,6 +141,19 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     push({ id: nextId++, key: link.key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text: reply.text, reaction: reply.reaction, reactionTs: target.ts });
   }
 
+  function request(op: string, body: Record<string, unknown>, timeoutMs = 20_000): Promise<unknown> {
+    if (!subscribers.size) return Promise.reject(new Error('the Slack process is not running'));
+    const id = nextAsk++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        asks.delete(id);
+        reject(new Error('the Slack process did not answer'));
+      }, timeoutMs);
+      asks.set(id, { resolve, reject, timer });
+      for (const s of subscribers) s({ t: 'request', id, op, body });
+    });
+  }
+
   async function sendInto(body: Record<string, unknown>, announce: boolean): Promise<{ ok: boolean; error?: string }> {
     const gate = ownerGate(body);
     if (!gate.ok) return gate;
@@ -137,20 +161,49 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if ('error' in c) return { ok: false, error: c.error };
     const fl = resolveFilLie(c.key);
     if (!fl) return { ok: false, error: 'not linked' };
-    if (!deps.live(fl.workspaceId)) return { ok: false, error: 'unknown or archived workspace' };
     if (announce) deps.onDemande?.(now());
-    const entry = { ts: c.ts, at: now() };
-    pending.set(fl.workspaceId, [...(pending.get(fl.workspaceId) ?? []), entry]);
+    // Every later demande of a fil lié goes through continueFilLie (#814, c6): same workspace / unarchived / re-created when deleted.
+    const prompt = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt, lastReplyTs: fl.lastReplyTs }) : c.prompt; // #815: the thread's context since the last reply
+    const recreating = !starting.has(c.key);
+    if (recreating) starting.add(c.key); // a re-created workspace's first turn may end before the fil lié is re-pointed: keep it (earlyTurnEnds)
     try {
-      await deps.send(fl.workspaceId, c.prompt);
+      const r = await continueFilLie(c.key, prompt, c.ts);
+      if (!r.ok) return { ok: false, error: r.error };
+      if (r.how === 'recreated') {
+        const early = earlyTurnEnds.get(r.workspaceId);
+        earlyTurnEnds.delete(r.workspaceId);
+        if (early && now() - early.at < EARLY_TURN_END_MS) turnEnded(r.workspaceId, early.ev);
+      }
       return { ok: true };
-    } catch (e) {
-      const rest = (pending.get(fl.workspaceId) ?? []).filter((x) => x.ts !== entry.ts); // by ts: the table hands back copies
-      if (rest.length) pending.set(fl.workspaceId, rest);
-      else pending.delete(fl.workspaceId);
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    } finally {
+      if (recreating) starting.delete(c.key);
     }
   }
+
+  configureContinueFilLie({
+    resolveFilLie,
+    recordFilLie,
+    workspaceState: deps.workspaceState,
+    unarchive: deps.unarchive,
+    send: deps.send,
+    create: deps.spawn,
+    defaultRepo: () => {
+      const d = deps.settings().defaultRepo;
+      return d && deps.repos().some((r) => r.path === d) ? d : undefined;
+    },
+    owe: (id, ts) => pending.set(id, [...(pending.get(id) ?? []), { ts, at: now() }]),
+    unowe: (id, ts) => {
+      const rest = (pending.get(id) ?? []).filter((x) => x.ts !== ts); // by ts: the table hands back copies
+      if (rest.length) pending.set(id, rest);
+      else pending.delete(id);
+    },
+    isOwed: (id, ts) => (pending.get(id) ?? []).some((x) => x.ts === ts),
+    readThread: async (key) => {
+      const items = await request('read-thread', { key });
+      return Array.isArray(items) ? (items as ThreadItem[]) : [];
+    },
+    info,
+  });
 
   const handlers: RpcHandlers = {
     async call(route, body) {
@@ -174,6 +227,12 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           deps.setHealth(state === 'connected' ? { state } : { state, ...(reason ? { reason } : {}) });
           return { ok: true };
         }
+        case '/slack/repos': {
+          // #816: the registered repos, for the process's repo step (it never reads the store). Owner-gated like every route that serves Orchestra's state.
+          const gate = ownerGate(body);
+          if (!gate.ok) return gate;
+          return { ok: true, repos: deps.repos() };
+        }
         case '/slack/lookup': {
           const key = typeof body.key === 'string' ? body.key : '';
           const fl = parseFilLieKey(key) ? resolveFilLie(key) : undefined;
@@ -185,13 +244,15 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const c = parseCommon(body);
           if ('error' in c) return { ok: false, error: c.error };
           const repoPath = typeof body.repoPath === 'string' ? body.repoPath : '';
-          if (!deps.repos().some((r) => r.path === repoPath)) return { ok: false, error: 'unknown repo' };
+          const repoCheck = checkSlackStartRepo(repoPath, deps.repos());
+          if (!repoCheck.ok) return repoCheck;
           if (resolveFilLie(c.key)) return { ok: false, error: 'already linked' };
           if (starting.has(c.key)) return { ok: false, error: 'already starting' };
           deps.onDemande?.(now());
           starting.add(c.key);
           try {
-            const res = await deps.spawn({ repoPath, task: c.prompt });
+            const task = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt }) : c.prompt;
+            const res = await deps.spawn({ repoPath, task });
             if (!res.ok || !res.id) return { ok: false, error: res.startError ?? res.error ?? 'spawn failed' };
             recordFilLie(c.key, res.id);
             pending.set(res.id, [{ ts: c.ts, at: now() }]);
@@ -214,13 +275,17 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           if ('error' in c) return { ok: false, error: c.error };
           const fl = resolveFilLie(c.key);
           if (!fl) return { ok: false, error: 'not linked' };
-          deps.onDemande?.(now());
+          // #817: « last demande » moves only when the message was answered or sent — thread chatter that ran nothing is not a demande.
           if (deps.answerFromSlack) {
-            const r = await deps.answerFromSlack({ key: c.key, workspaceId: fl.workspaceId, text: c.prompt, ts: c.ts });
-            if (r.handled) return { ok: true, handled: true };
+            const r = await deps.answerFromSlack({ key: c.key, workspaceId: fl.workspaceId, user: String(body.user), text: c.prompt, ts: c.ts });
+            if (r.handled) {
+              deps.onDemande?.(now());
+              return { ok: true, handled: true };
+            }
           }
           if (body.fallbackSend !== true) return { ok: true, handled: false };
           const sent = await sendInto({ ...body, prompt: c.prompt }, false);
+          if (sent.ok) deps.onDemande?.(now());
           return { ...sent, handled: false };
         }
         case '/slack/response': {
@@ -238,7 +303,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const i = outbox.findIndex((o) => o.id === id);
           if (i < 0) return { ok: true };
           const [item] = outbox.splice(i, 1);
-          if (typeof body.ts === 'string' && SLACK_TS.test(body.ts)) setFilLieReply(item.key, body.ts);
+          if (!item.note && typeof body.ts === 'string' && SLACK_TS.test(body.ts)) setFilLieReply(item.key, body.ts);
           return { ok: true };
         }
         default:
@@ -256,17 +321,12 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
 
   return {
     handlers,
-    request(op, body, timeoutMs = 20_000) {
-      if (!subscribers.size) return Promise.reject(new Error('the Slack process is not running'));
-      const id = nextAsk++;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          asks.delete(id);
-          reject(new Error('the Slack process did not answer'));
-        }, timeoutMs);
-        asks.set(id, { resolve, reject, timer });
-        for (const s of subscribers) s({ t: 'request', id, op, body });
-      });
+    request,
+    postNote(key, text) {
+      const where = parseFilLieKey(key);
+      if (!where) return false;
+      push({ id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text, reaction: 'white_check_mark', reactionTs: '', note: true });
+      return true;
     },
     onAgentEvent(workspaceId, event) {
       if (event.type !== 'turn-end') return;

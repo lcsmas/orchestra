@@ -157,6 +157,11 @@ export function runRewindArm(o) {
   return runContained(o, 'rewind-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null, exitDelayMs: o.exitDelayMs ?? 0, cold: o.cold === true }, '{"rewind"');
 }
 
+/** The Slack-question rig (`slack-question.mjs`, #818): a real parked AskUserQuestion of a fil lié, posted in a fake Slack thread, answered by the owner / a colleague / Orchestra under the same containment. */
+export function runSlackQuestionArm(o) {
+  return runContained(o, 'slack-question-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"slackQuestion"');
+}
+
 /** The turn-clock rig (`turn-clock.mjs`, #747 case 2): the session's own turn clock around a real turn and the loop's order delivered as the next one. */
 export function runTurnClockArm(o) {
   return runContained(o, 'turn-clock-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"turnClock"');

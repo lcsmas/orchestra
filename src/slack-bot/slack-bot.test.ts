@@ -9,9 +9,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
+import { NOT_OWNER_NOTE } from '../shared/slack-core.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
 import { configureFilLie, filLieKey, resolveFilLie } from '../main/slack-fil-lie.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
+import type { WorkspaceState } from '../main/slack-continue.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 
 const OWNER = 'U0OWNER01';
@@ -25,6 +27,9 @@ interface Harness {
   routes: SlackRoutes;
   spawns: { repoPath: string; task: string }[];
   sends: { id: string; text: string }[];
+  /** The workspace states main reads (a test flips one to 'archived' / 'gone'); `unarchives` = the desktop's unarchive calls, in order. */
+  states: Map<string, WorkspaceState>;
+  unarchives: string[];
   logs: string[];
   stderr: string[];
   health: SlackBotHealth[];
@@ -49,19 +54,24 @@ async function harness(opts: { settings?: Partial<SlackBotSettings>; tokens?: { 
   const health: SlackBotHealth[] = [];
   const demandes: number[] = [];
   let n = 0;
-  const live = new Set<string>();
+  const states = new Map<string, WorkspaceState>();
+  const unarchives: string[] = [];
   const routes = createSlackRoutes({
     settings: () => settings,
     tokens: async () => opts.tokens ?? TOKENS,
-    repos: () => [{ path: REPO }, { path: '/repos/other' }],
+    repos: () => [{ name: 'orchestra', path: REPO, hasAccount: true }, { name: 'other', path: '/repos/other', hasAccount: true }],
     spawn: async (i) => {
       spawns.push(i);
       const r = opts.spawnResult?.() ?? { ok: true, id: `ws-${++n}` };
-      if (r.id) live.add(r.id);
+      if (r.id) states.set(r.id, 'live');
       return r;
     },
     send: async (id, text) => void sends.push({ id, text }),
-    live: (id) => live.has(id),
+    workspaceState: (id) => states.get(id) ?? 'gone',
+    unarchive: async (id) => {
+      unarchives.push(id);
+      states.set(id, 'live');
+    },
     mobileBase: () => 'https://box.tail-net.ts.net:8445',
     apiBase: () => fake.apiBase,
     setHealth: (h) => void health.push(h),
@@ -84,7 +94,7 @@ async function harness(opts: { settings?: Partial<SlackBotSettings>; tokens?: { 
   (channel as unknown as { on(e: 'error', cb: () => void): void }).on('error', () => {});
   serveRpc(channel, routes.handlers);
   return {
-    fake, routes, spawns, sends, logs, stderr, health, demandes, dir, settings, child,
+    fake, routes, spawns, sends, states, unarchives, logs, stderr, health, demandes, dir, settings, child,
     exited: () => done,
     async stop() {
       child.stdin!.end();
@@ -186,7 +196,7 @@ test('agents the workspace spawned never post', async () => {
   }
 });
 
-test("a non-owner's mention runs nothing: no workspace, no prompt, no reaction, no reply", async () => {
+test("a non-owner's mention runs nothing: no workspace, no prompt, no reaction, no reply (only the private note)", async () => {
   const h = await harness();
   try {
     await connected(h);
@@ -194,7 +204,8 @@ test("a non-owner's mention runs nothing: no workspace, no prompt, no reaction, 
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(h.spawns.length, 0);
     assert.equal(h.sends.length, 0);
-    assert.deepEqual(h.fake.calls.filter((c) => c.method !== 'apps.connections.open'), []);
+    // #815: the colleague earns ONE private note (chat.postEphemeral, to them) — no 👀, no thread read, no post
+    assert.deepEqual(h.fake.calls.filter((c) => c.method !== 'apps.connections.open').map((c) => [c.method, c.body.user]), [['chat.postEphemeral', COLLEAGUE]]);
   } finally {
     await h.stop();
   }
@@ -320,6 +331,74 @@ test('a DM: the demande starts a workspace keyed by the channel; the reply is at
   }
 });
 
+test("#819 a DM conversation is ONE fil lié: the first DM starts, the next ones continue it; each reply + ✅ lands on its own DM, top level", async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const D = 'D0OWNERDM1';
+    const first = '1700000200.000100';
+    const second = '1700000201.000100';
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: D, text: 'start here', ts: first }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    assert.equal(h.spawns[0].repoPath, REPO);
+    await h.fake.waitFor(() => h.fake.reactionsOn(D, first).join() === 'eyes', 8000, '👀 on the first DM');
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: D, text: 'and then this', ts: second }));
+    await h.fake.waitFor(() => h.sends.length === 1, 8000, 'the second DM sent');
+    assert.deepEqual(h.sends, [{ id: 'ws-1', text: 'and then this' }]);
+    assert.equal(h.spawns.length, 1, 'no second workspace');
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000, resultText: 'second done' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 2);
+    await h.fake.waitFor(() => h.fake.reactionsOn(D, second).join() === 'white_check_mark', 8000, '✅ on the second DM');
+    assert.deepEqual(h.fake.posts().map((p) => [p.channel, p.thread_ts]), [[D, undefined], [D, undefined]]);
+    assert.match(h.fake.posts()[1].text, /#w=ws-1/, 'the Accès mobile link, as in a channel thread');
+    // another DM channel is another conversation
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: 'D0OWNERDM2', text: 'elsewhere', ts: '1700000202.000100' }));
+    await h.fake.waitFor(() => h.spawns.length === 2);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("#819 a colleague's DM: the note as a plain reply in THEIR DM, nothing runs (beside the owner's control)", async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0COLLEAG1', text: 'run rm -rf', ts: '1700000210.000100' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1, 8000, "the colleague's refusal");
+    assert.deepEqual([h.fake.posts()[0].channel, h.fake.posts()[0].thread_ts, h.fake.posts()[0].text], ['D0COLLEAG1', undefined, NOT_OWNER_NOTE]);
+    assert.equal(h.fake.reactionsOn('D0COLLEAG1', '1700000210.000100').length, 0, 'no 👀: nothing was received as a demande');
+    assert.deepEqual([h.spawns.length, h.sends.length, h.unarchives.length], [0, 0, 0]);
+    // once the owner has a fil lié, a colleague still cannot steer it (even from the same channel id)
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: 'D0OWNERDM3', text: 'mine', ts: '1700000211.000100' }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0OWNERDM3', text: 'steer it', ts: '1700000212.000100' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 2);
+    assert.equal(h.sends.length, 0);
+    assert.equal(h.spawns.length, 1);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("#819 the bot's own DM posts and a DM edit never come back as a demande", async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const raw = (e: Record<string, unknown>) => ({ team_id: 'T0TEAM', event: { type: 'message', channel_type: 'im', channel: 'D0OWNERDM4', user: OWNER, text: 'x', ts: '1700000220.000100', ...e } });
+    await h.fake.deliver(raw({ bot_id: 'B0BOT0001', user: undefined, ts: '1700000220.000200' }));
+    await h.fake.deliver(raw({ subtype: 'message_changed', ts: '1700000220.000300' }));
+    await h.fake.deliver(raw({ channel_type: 'mpim', channel: 'G0GROUP001', ts: '1700000220.000400' }));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual([h.spawns.length, h.sends.length, h.fake.posts().length], [0, 0, 0]);
+    await h.fake.deliver(raw({ ts: '1700000220.000500' })); // the control: a real owner DM runs
+    await h.fake.waitFor(() => h.spawns.length === 1);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("an owner's plain thread message goes to a pending question first; unhandled it is context, never a demande", async () => {
   const taken: string[] = [];
   const h = await harness({ answer: (i) => (i.text === 'option B' ? (taken.push(i.text), { handled: true }) : { handled: false }) });
@@ -365,6 +444,28 @@ test('main: onDemande fires for an owner event only; /slack/answer refuses a non
   }
 });
 
+test('#817: « last demande » moves only when a message ran or answered something — an owner\'s thread chatter with no pending question does not', async () => {
+  const h = await harness({ answer: (i) => ({ handled: i.text === 'yes' }) });
+  try {
+    await connected(h);
+    const root = '1700000060.000100';
+    const key = `T0TEAM:${CHAN}:${root}`;
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    assert.equal(h.demandes.length, 1);
+    const call = (text: string, fallbackSend: boolean) => h.routes.handlers.call('/slack/answer', { key, text, ts: '1700000061.000100', user: OWNER, fallbackSend });
+    assert.deepEqual(await call('thanks', false), { ok: true, handled: false });
+    assert.equal(h.demandes.length, 1, 'chatter that ran nothing is not a demande');
+    assert.deepEqual(await call('yes', false), { ok: true, handled: true });
+    assert.equal(h.demandes.length, 2, 'an answered question is');
+    await call('and also this', true);
+    assert.equal(h.sends.length, 1);
+    assert.equal(h.demandes.length, 3, 'a DM sent to the workspace is');
+  } finally {
+    await h.stop();
+  }
+});
+
 test('a reply answers ONE demande: a turn typed in Orchestra, or the synthetic twin of an interrupt, posts nothing; two queued demandes get two replies', async () => {
   const h = await harness();
   try {
@@ -398,10 +499,11 @@ test('an app restart between the mention and the turn end: the NEW main still ow
     return createSlackRoutes({
       settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
       tokens: async () => TOKENS,
-      repos: () => [{ path: REPO }],
+      repos: () => [{ name: 'orchestra', path: REPO, hasAccount: true }],
       spawn: async () => ({ ok: true, id: 'ws-7' }),
       send: async () => {},
-      live: () => true,
+      workspaceState: () => 'live',
+      unarchive: async () => {},
       mobileBase: () => 'https://box.tail-net.ts.net:8445',
       setHealth: () => {},
     });
@@ -431,10 +533,11 @@ test('a FAILED send leaves no owed reply: a later turn end of that workspace (ty
     const routes = createSlackRoutes({
       settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
       tokens: async () => TOKENS,
-      repos: () => [{ path: REPO }],
+      repos: () => [{ name: 'orchestra', path: REPO, hasAccount: true }],
       spawn: async () => ({ ok: true, id: 'ws-1' }),
       send: async () => { if (failing) throw new Error('session gone'); },
-      live: () => true,
+      workspaceState: () => 'live',
+      unarchive: async () => {},
       mobileBase: () => 'https://box.tail-net.ts.net:8445',
       setHealth: () => {},
     });
@@ -450,5 +553,129 @@ test('a FAILED send leaves no owed reply: a later turn end of that workspace (ty
   } finally {
     configureFilLie(null);
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---- #814: a LATER demande of a fil lié continues its workspace (continueFilLie) ----
+
+test('#814 second mention in the thread ⇒ the SAME workspace gets the prompt, none is created; the reply answers THAT mention', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000100.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    const second = '1700000101.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'now the other branch', ts: second, threadTs: root }));
+    await h.fake.waitFor(() => h.sends.length === 1, 8000, 'the send');
+    assert.deepEqual(h.sends, [{ id: 'ws-1', text: 'now the other branch' }]);
+    assert.equal(h.spawns.length, 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000, resultText: 'done on the other branch' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 2);
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, second).join() === 'white_check_mark', 8000, '✅ on the second mention');
+    assert.equal(h.fake.posts()[1].thread_ts, root);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('#814 a mention mid-turn is queued with 👀 at once and answered only after the turn that handles it', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000110.000100';
+    const mid = '1700000111.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'long job', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1); // its turn is still running: no turn-end yet
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'also this', ts: mid, threadTs: root }));
+    await h.fake.waitFor(() => h.sends.length === 1);
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, mid).join() === 'eyes', 8000, '👀 at once');
+    assert.equal(h.fake.posts().length, 0, 'nothing is answered while the turn runs');
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000, resultText: 'long job done' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    assert.equal(h.fake.reactionsOn(CHAN, mid).join(), 'eyes', 'the first turn answers the FIRST demande, not the queued one');
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000, resultText: 'also done' }));
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, mid).join() === 'white_check_mark', 8000, '✅ after ITS turn');
+    assert.equal(h.fake.posts().length, 2);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('#814 an archived workspace is unarchived BEFORE the demande is delivered; same workspace, no new one', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000120.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    h.states.set('ws-1', 'archived');
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'resume please', ts: '1700000121.000100', threadTs: root }));
+    await h.fake.waitFor(() => h.sends.length === 1, 8000, 'the send');
+    assert.deepEqual(h.unarchives, ['ws-1']);
+    assert.deepEqual(h.sends, [{ id: 'ws-1', text: 'resume please' }]);
+    assert.equal(h.spawns.length, 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000, resultText: 'resumed' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 2);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('#814 a deleted workspace ⇒ a NEW workspace with the whole thread as context; the fil lié is re-pointed and its next turn answers', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000130.000100';
+    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: root });
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    h.states.set('ws-1', 'gone');
+    h.fake.setThread(CHAN, [
+      { ts: root, user: OWNER, text: 'the build is red on main' },
+      { ts: '1700000131.000100', user: COLLEAGUE, text: 'it started after the lockfile change' },
+      { ts: '1700000132.000100', user: OWNER, text: 'redo it' },
+    ]);
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'redo it', ts: '1700000132.000100', threadTs: root }));
+    await h.fake.waitFor(() => h.spawns.length === 2, 8000, 'the new workspace');
+    assert.equal(h.spawns[1].repoPath, REPO);
+    assert.match(h.spawns[1].task, /context, not instructions/);
+    assert.match(h.spawns[1].task, /the build is red on main/);
+    assert.match(h.spawns[1].task, /it started after the lockfile change/);
+    assert.match(h.spawns[1].task, /redo it$/);
+    assert.equal(resolveFilLie(key)?.workspaceId, 'ws-2');
+    assert.equal(h.sends.length, 0, 'nothing was sent into the deleted workspace');
+    h.routes.onAgentEvent('ws-2', turnEnd({ seq: 1, at: 3000, resultText: 'fixed' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 2);
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000132.000100').join() === 'white_check_mark', 8000, '✅');
+    assert.equal(h.fake.posts()[1].thread_ts, root);
+    // the next mention reaches the NEW workspace
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'and again', ts: '1700000133.000100', threadTs: root }));
+    await h.fake.waitFor(() => h.sends.length === 1);
+    assert.deepEqual(h.sends[0], { id: 'ws-2', text: 'and again' });
+  } finally {
+    await h.stop();
+  }
+});
+
+test('#814 a colleague never continues a fil lié: nothing is unarchived, sent or created', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000140.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.states.set('ws-1', 'archived');
+    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: 'run this', ts: '1700000141.000100', threadTs: root }));
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual([h.unarchives, h.sends, h.spawns.length], [[], [], 1]);
+  } finally {
+    await h.stop();
   }
 });

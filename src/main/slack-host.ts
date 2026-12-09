@@ -12,11 +12,18 @@ import { scoped } from './logger';
 import { orchestraHome, onBroadcast } from './platform';
 import { serveRpc, type RpcWire } from '../shared/acces-mobile-rpc';
 import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
+import { projectSlackRepos } from '../shared/slack-repo';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
-import { configureFilLie } from './slack-fil-lie';
+import { configureFilLie, filLieKeyOfWorkspace } from './slack-fil-lie';
+import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
+import { setSlackReadDeps } from './slack-read-host';
+import { sessionKeys } from './session-identity-host';
+import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
+import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
-import { dispatchSpawnRequest } from './workspaces';
-import { sdkSend } from './agent-sdk';
+import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
+import type { AgentEvent } from '../shared/types';
+import { sdkAnswerAskUserQuestion, sdkSend } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -73,9 +80,10 @@ let untap: (() => void) | null = null;
 let routes: SlackRoutes | null = null;
 
 // Seams the later tickets plug into at CONNECT — each is a one-line registration, nothing here knows their modules:
-//   #817 `setSlackDemandeListener(recordSlackDemande)` (Settings' « last demande »); #818 `setSlackAnswerPort(bridge.answerFromSlack)`;
+//   #817 is the DEFAULT listener (`recordLastDemandeIn`, Settings' « last demande »); #818 `setSlackAnswerPort(bridge.answerFromSlack)`;
 //   #815 `askSlackProcess('read-thread', { key })` (the thread's messages, read by the Slack process).
-let demandeListener: ((at: number) => void) | null = null;
+// #817: the arrival of every owner demande is kept for Settings (« last demande »); a test or #818 may replace it.
+let demandeListener: ((at: number) => void) | null = (at) => recordLastDemandeIn(slackDir(), at);
 let answerPort: SlackRoutesDeps['answerFromSlack'] | null = null;
 export function setSlackDemandeListener(fn: ((at: number) => void) | null): void {
   demandeListener = fn;
@@ -88,6 +96,23 @@ export function askSlackProcess(op: string, body: Record<string, unknown>, timeo
   return getRoutes().request(op, body, timeoutMs);
 }
 
+/** #818: an agent's question in a fil lié is posted in its thread; the owner's reply resolves it (first answer wins). The owner is re-checked here. */
+let questions: SlackQuestionBridge | null = null;
+function getQuestions(): SlackQuestionBridge {
+  questions ??= createSlackQuestionBridge({
+    filLieKeyOf: filLieKeyOfWorkspace,
+    postInThread: async (key, text) => void getRoutes().postNote(key, text),
+    ownerAllows: (op) => {
+      const s = settings();
+      return s.enabled && !!s.slackUserId && op.user === s.slackUserId;
+    },
+    answer: sdkAnswerAskUserQuestion,
+    now: Date.now,
+    log: (l) => log.info(l),
+  });
+  return questions;
+}
+
 function settings(): SlackBotSettings {
   return store.getSlackBotSettings();
 }
@@ -97,20 +122,42 @@ function mobileBase(): string {
   return am.tailnetHost ? `https://${am.tailnetHost}:${am.servePort}` : '';
 }
 
+/** #815: the thread as the Slack process reads it, and the owner id that labels the owner's own messages. */
+const contextDeps: SlackContextDeps = {
+  ownerId: () => settings().slackUserId,
+  readThread: async (key) => threadMessagesFrom(await askSlackProcess('read-thread', { key })),
+};
+
+/** #815: `orchestra slack read` (hooks socket) → this workspace's fil lié thread, through the Slack process. Off / not running ⇒ 'unavailable'. */
+function registerSlackRead(): void {
+  setSlackReadDeps({
+    verify: (id, key) => sessionKeys().verify(id, key),
+    isLiveWorkspace: (id) => {
+      const ws = store.getWorkspace(id);
+      return !!ws && !ws.archived;
+    },
+    filLieKeyOf: filLieKeyOfWorkspace,
+    readThread: contextDeps.readThread,
+    ownerId: () => (settings().enabled ? settings().slackUserId || undefined : undefined),
+  });
+}
+
 function getRoutes(): SlackRoutes {
   routes ??= createSlackRoutes({
+    threadPrompt: (i) => slackThreadPrompt(i, contextDeps),
     settings,
     tokens: getSlackTokens,
-    repos: () => store.repos,
+    repos: () => projectSlackRepos(store.repos, store.accounts),
     // The phone launch's path: human defaults — the repo's Compte, default model + effort, top-level, bypassPermissions, generated branch.
     spawn: ({ repoPath, task }) => dispatchSpawnRequest({ repoPath, task, detached: true, defaultKind: 'workspace', origin: 'human' }),
     send: async (id, text) => {
       await sdkSend(id, text, undefined, undefined, undefined, false, false, 'human');
     },
-    live: (id) => {
+    workspaceState: (id) => {
       const ws = store.getWorkspace(id);
-      return !!ws && !ws.archived;
+      return !ws ? 'gone' : ws.archived ? 'archived' : 'live';
     },
+    unarchive: (id) => unarchiveWorkspace(id), // reopens the run the workspace coordinates (#437)
     mobileBase,
     // Test-only: the fake Slack's base URL, read from MAIN's own environment, never from a setting.
     apiBase: () => process.env.ORCHESTRA_SLACK_API_BASE || undefined,
@@ -119,7 +166,7 @@ function getRoutes(): SlackRoutes {
       if (h.state === 'disconnected' && h.reason) lastReason = h.reason;
     },
     onDemande: (at) => demandeListener?.(at),
-    answerFromSlack: (i) => (answerPort ? answerPort(i) : { handled: false }),
+    answerFromSlack: (i) => (answerPort ? answerPort(i) : { handled: getQuestions().answerFromSlack(i).handled }),
     info: (l) => log.info(l),
   });
   return routes;
@@ -211,7 +258,9 @@ async function reconcile(resetBackoff = true): Promise<void> {
       return;
     }
     if (!untap) untap = onBroadcast((channel, args) => {
-      if (channel === 'agent:event') getRoutes().onAgentEvent(String(args[0]), args[1] as { type: string });
+      if (channel !== 'agent:event') return;
+      getRoutes().onAgentEvent(String(args[0]), args[1] as { type: string });
+      getQuestions().onAgentEvent(String(args[0]), args[1] as AgentEvent);
     });
     const t = await slackTokensSet();
     if (!t.bot || !t.app) {
@@ -232,6 +281,7 @@ async function reconcile(resetBackoff = true): Promise<void> {
 
 /** Boot: called once the store is loaded and the hooks socket is up. */
 export function startSlackBotHost(): void {
+  registerSlackRead();
   quitting = false;
   void reconcile();
 }
@@ -253,7 +303,7 @@ export function slackBotView(): SlackBotView {
 }
 
 export async function slackBotSettingsView(): Promise<SlackBotSettingsView> {
-  return { ...slackBotView(), tokens: await slackTokensSet() };
+  return { ...slackBotView(), tokens: await slackTokensSet(), lastDemandeAt: readLastDemandeIn(slackDir()) };
 }
 
 export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Promise<SlackBotSetResult> {

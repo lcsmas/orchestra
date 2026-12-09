@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts', 'src/slack-bot/slack-bot.test.ts', 'src/main/slack-wiring.test.ts', 'src/main/secrets.test.ts'].filter((t) => !(process.env.NO_WIRING && /wiring/.test(t)));
+const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts', 'src/slack-bot/slack-bot.test.ts', 'src/main/slack-wiring.test.ts', 'src/main/secrets.test.ts', 'src/slack-bot/slack-repo-choice.test.ts', 'src/shared/slack-repo.test.ts'].filter((t) => !(process.env.NO_WIRING && /wiring/.test(t)));
 
 /** id, file, [from, to], what the red test must be. */
 const MUTANTS = [
@@ -21,11 +21,13 @@ const MUTANTS = [
   ['M7-off-connects', 'src/main/slack-routes.ts', [["if (!s.enabled) return { ok: false, error: 'bot slack is off' };\n          const t", "const t"]], 'feature off still hands the tokens out ⇒ the process connects'],
   ['M8-no-clip', 'src/shared/slack-core.ts', [["else if (raw.length <= SLACK_REPLY_CLIP) body = escapeSlackText(raw);", "else if (true) body = escapeSlackText(raw);"]], 'a long result is not clipped'],
   ['M9-no-escape', 'src/shared/slack-core.ts', [["return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');", 'return text;']], 'an agent text can mention @channel'],
-  ['M10-unregistered-repo', 'src/main/slack-routes.ts', [["if (!deps.repos().some((r) => r.path === repoPath)) return { ok: false, error: 'unknown repo' };", '']], 'main creates a workspace in a repo that is not registered'],
+  ['M10-unregistered-repo', 'src/main/slack-routes.ts', [["if (!repoCheck.ok) return repoCheck;", '']], 'main creates a workspace in a repo that is not registered'],
+  ['M16-repo-no-compte', 'src/shared/slack-repo.ts', [["if (!r.hasAccount) return { ok: false, code: 'no-account'", "if (false) return { ok: false, code: 'no-account'"]], 'main starts a workspace in a repo with no default Compte (#816)'],
+  ['M17-repo-step-skipped', 'src/slack-bot/bot.ts', [['text: decision.prompt },', "text: 'x' },"]], 'the process ignores the repo a mention names (#816)'],
   ['M12-token-plaintext-fallback', 'src/main/secrets.ts', [["if (trimmed && !platform.isEncryptionAvailable()) throw new Error(NO_KEYRING_ERROR);", '']], 'no keyring ⇒ the Slack token is written in clear to secrets.json (the refusal removed)'],
   ['M13-token-in-plain-file', 'src/main/slack-routes.ts', [["const apiBase = deps.apiBase?.();", "recordFilLie('T0LEAK:C0LEAK:1.1', t.bot);\n          const apiBase = deps.apiBase?.();"]], 'a token lands in a plain file beside the fil lié table'],
   ['M14-pending-not-persisted', 'src/main/slack-fil-lie.ts', [["pending: Object.fromEntries(pendingTable) };", "pending: {} };"]], 'the pending demandes are memory-only ⇒ a turn that outlives an app restart posts nothing'],
-  ['M15-failed-send-stays-owed', 'src/main/slack-routes.ts', [["filter((x) => x.ts !== entry.ts)", "filter((x) => x !== entry)"]], 'a failed send keeps its pending entry (copies never match) ⇒ a later turn end posts a reply nobody asked for'],
+  ['M15-failed-send-stays-owed', 'src/main/slack-routes.ts', [["filter((x) => x.ts !== ts); // by ts", "filter((x) => x !== ({ ts } as never)); // by ts"]], 'a failed send keeps its pending entry (copies never match) ⇒ a later turn end posts a reply nobody asked for'],
 ];
 
 const run = () => spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=ExperimentalWarning', ...TESTS], { cwd: root, encoding: 'utf8', timeout: 240_000 });

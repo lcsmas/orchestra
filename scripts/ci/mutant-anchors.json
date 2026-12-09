@@ -22,6 +22,11 @@
     "MUTANTS"
    ]
   },
+  "scripts/slack-context-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
+  },
   "scripts/command-output-mutants.mjs": {
    "lists": [
     "MUTANTS"

@@ -39,9 +39,9 @@ test("an owner's plain thread message / DM in a bound fil lié is an answer; a D
   assert.equal((dm as { fallbackSend: boolean }).fallbackSend, true);
   assert.equal('threadTs' in dm, false, 'a DM has no thread');
 });
-test('empty text and no default repo are ignored with a reason', () => {
+test('empty text is ignored with a reason; an unset default repo still starts (the repo step answers, #816)', () => {
   assert.equal(decideSlackEvent(ev({ text: '<@U0BOT>  ' }), S).kind, 'ignore');
-  assert.deepEqual(decideSlackEvent(ev(), { ...S, defaultRepo: '' }), { kind: 'ignore', reason: 'no-default-repo' });
+  assert.equal((decideSlackEvent(ev(), { ...S, defaultRepo: '' }) as { repoPath: string }).repoPath, '');
 });
 test('slackEventFrom keeps app_mention and a DM; drops bots, edits, channel messages, junk', () => {
   const p = (e: Record<string, unknown>) => ({ team_id: 'T0TEAM', event: { channel: 'C0CHAN', user: 'U0OWNER01', ts: '1700000001.000100', text: 'x', ...e } });
