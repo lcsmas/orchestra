@@ -835,7 +835,6 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
       verdict: { round: rec.round, blocking: rec.blocking, major: rec.major, minor: rec.minor, head: rec.head },
       waitedMs: 0, noChecksGraceMs: Number.MAX_SAFE_INTEGER, stable, requiredChecks: deps.options.requiredChecks ?? [], verdictSameTree, headSameTree, treesDiffer: !loopSameSha(pr.head, t.head) && !!prTree && !headSameTree,
     });
-    if (dec.action === 'wait') noteLife(ctx, id, `ci:${t.head}:${checks.map((c) => `${c.name}=${c.status}:${c.jobId ?? ''}`).sort().join(',')}`); // #771: a check that moved (registered, finished, re-run) is the CI's sign of life
     if (dec.action === 'wait') { ctx.waitOn(`ci:${id}:${t.head}`, deps.options.stallMs); return; } // a CI running / registering is work under way (bounded)
     if (dec.action !== 'merge') { if (dec.action === 'refuse') { ctx.note(`${id}: not deliverable — ${dec.reason}: ${dec.detail}`, { kind: 'deliver-refused', ticket: id, reason: dec.reason, by: 'rules', head: head12(t.head), detail: dec.detail }); await orderImplementer(ctx, id, dec.reason, dec.detail); } return; }
     const upMergedAt = Math.max(0, ...t.dependsOn.map((u) => loopMs(s0.tickets[u].updatedAt)));
@@ -991,6 +990,8 @@ export function turnClassify(s: LoopState, id: string, live: (ws: string) => boo
     const ups = t.dependsOn.map((u) => `${u}@${(s.tickets[u]?.mergedHead ?? '').slice(0, 8) || 'merged'}`).join(', ');
     return at('order', `the implementer ${t.implementer} (${ord.reason === 'upstream-changed' ? `rebase on ${ups}` : `${ord.reason}: merge the target in`} — order ${ord.n} sent)`);
   }
+  const cr = s.loop.ciRead?.[id]; // #823: a red check on the current head is the IMPLEMENTER's to move — the ladder asks, then replaces; it never parks as « ci owes it »
+  if (cr && cr.head === t.head && cr.red.length) return at('ci-red', `the implementer ${t.implementer} (red: ${cr.red.join(', ')} — fix and push)`);
   return at('ci', 'CI / the forge (the loop merges when green)');
 }
 export const turnOf = (s: LoopState, id: string, live: (ws: string) => boolean): string => turnClassify(s, id, live).turn;

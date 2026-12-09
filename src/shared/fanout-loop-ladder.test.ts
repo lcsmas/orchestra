@@ -32,7 +32,7 @@ test('A1 every state of the machine has a named actor, a deadline and a way to c
     const r = STATE_RULES[st];
     assert.ok(r.actor, `${st}: no actor`);
     assert.ok(r.weight > 0 && Number.isFinite(r.weight), `${st}: no deadline (weight ${r.weight})`);
-    assert.ok(['agent', 'loop', 'delegate'].includes(r.rungs), `${st}: no ladder`);
+    assert.ok(['agent', 'loop', 'delegate', 'ci'].includes(r.rungs), `${st}: no ladder`);
     assert.ok(r.owes.length > 10, `${st}: the ask must say what the actor owes`);
     assert.ok(deadlineMsOf(st, {}) > 0, `${st}: the default deadline is positive`);
     assert.equal(r.rungs === 'agent', r.actor === 'implementer' || r.actor === 'reviewer', `${st}: only an agent is asked / replaced`);
@@ -85,16 +85,29 @@ test('B2 the next rung: ask → replace → park for an agent; straight to the p
   assert.equal(nextRung({ ...base, rungs: 'agent', rung: 1, replacementsLeft: false }), 'park', 'replaced enough: the park');
 });
 
+test('B3 (#823) the rungs of a CI: re-deliver while there are tries, then say it to a person once — NEVER the park, however long it is silent', () => {
+  const base = { rungs: 'ci' as const, rung: 0, deadlineMs: 60_000, canReplace: false, replacementsLeft: false };
+  const at = (quietMs: number, tries: number, escalated: boolean, canRedeliver = true) => nextRung({ ...base, quietMs, ci: { tries, canRedeliver, escalated } });
+  assert.equal(at(59_999, 0, false), null, 'before the deadline: nothing');
+  assert.equal(at(60_000, 0, false), 'redeliver');
+  assert.equal(at(60_000, 1, true), 'redeliver', 'the second try');
+  assert.equal(at(60_000, 2, true), null, 'tries spent + a person told: nothing more');
+  assert.equal(at(60_000, 2, false), 'escalate', 'tries spent and nobody told yet');
+  assert.equal(at(60_000, 0, false, false), 'escalate', 'a forge that cannot re-deliver: the person');
+  for (const q of [10 ** 6, 10 ** 9, 10 ** 12]) for (const tries of [0, 1, 2, 9]) for (const esc of [false, true]) assert.notEqual(at(q, tries, esc), 'park', 'never');
+  assert.equal(nextRung({ ...base, quietMs: 10 ** 12 }), 'escalate', 'no counters given: still not a park');
+});
+
 // ── C. the clock ──────────────────────────────────────────────────────────────────────────────────────────────────
 const T0 = '2026-12-02T10:00:00.000Z';
 const A = 'a'.repeat(40);
 interface Rig { home: string; run: string; calls: { wakes: Array<[string, string]>; released: string[]; replacedReviewer: string[] }; pass(advanceMin?: number): Promise<void>; setState(s: TurnState): void; idle: { ms: number | null }; ev(): LoopEvent[]; st(): ReturnType<typeof readLoopState> & object; ctx(): ReturnType<typeof newCtx>; clock: { t: number } }
-function rig(opts: Partial<LoopOptions> = {}, fleet: Partial<FleetPort> = {}, wrap = false): Rig {
+function rig(opts: Partial<LoopOptions> = {}, fleet: Partial<FleetPort> = {}, wrap = false, forge: unknown = {}, pr?: number): Rig {
   const home = tmp(), run = 'r1';
   updateLoopState(home, run, () => {
     let s = newState(run, { now: T0, switches: { seatRecords: 'on' } as never });
     s = setPlan(s, ['T1'], 'declare', T0);
-    s = applyTicketPatch(s, 'T1', { dependsOn: [], status: 'started', branch: 't1', head: A, implementer: 'impl1' }, T0);
+    s = applyTicketPatch(s, 'T1', { dependsOn: [], status: 'started', branch: 't1', head: A, implementer: 'impl1', ...(pr ? { pr } : {}) }, T0);
     return s;
   });
   const clock = { t: Date.parse(T0) };
@@ -102,7 +115,7 @@ function rig(opts: Partial<LoopOptions> = {}, fleet: Partial<FleetPort> = {}, wr
   const idle = { ms: 3_600_000 as number | null };
   const fl0 = { live: () => true, idleFor: () => idle.ms, async wake(ws: string, text: string) { calls.wakes.push([ws, text]); }, async replaceReviewer(t: string) { calls.replacedReviewer.push(t); }, ...fleet } as unknown as FleetPort;
   const fl = wrap ? wrapFleet(fl0, { home, run, now: () => new Date(clock.t).toISOString(), pass: () => 0, state: () => readLoopState(home, run) }) : fl0; // `wrap`: the loop's own delivery memo, so a bus order's receipt is read
-  const deps: LoopDeps = { home, run, caller: 'x', fleet: fl, forge: {} as never, git: {} as never, now: () => new Date(clock.t).toISOString(), sleep: async () => {}, log: () => {}, options: { ...DEFAULT_OPTIONS, ...opts } };
+  const deps: LoopDeps = { home, run, caller: 'x', fleet: fl, forge: forge as never, git: {} as never, now: () => new Date(clock.t).toISOString(), sleep: async () => {}, log: () => {}, options: { ...DEFAULT_OPTIONS, ...opts } };
   let state: TurnState = 'implementing';
   const h: LadderHarness = { classify: () => ({ state, turn: `the implementer impl1 (${state})` }), release: async (_c, id) => { calls.released.push(id); } };
   let n = 0;
@@ -237,30 +250,111 @@ test('C4 a state change starts the ladder again: a rung climbed in one state is 
   assert.deepEqual(acts(r.ev()), ['ask', 'ask']);
 });
 
-test('C5 the loop\'s and CI\'s own states go straight to the park (an ask has nobody to go to); the heavy CI step waits three times longer', async () => {
-  const ci = rig();
-  ci.setState('ci');
-  await passes(ci, 59);
-  assert.equal(ci.st().tickets.T1.status, 'started', 'CI is heavy: 60 min, not 20');
-  await passes(ci, 3);
-  assert.deepEqual(acts(ci.ev()), ['park']);
-  assert.equal(ci.calls.wakes.length, 0, 'nobody was woken');
-  assert.match(ci.st().tickets.T1.parked!.reason, /silent \d+ min in state « ci »: ci owes it — finish its checks green/);
+test('C5 the loop\'s own states go straight to the park (an ask has nobody to go to); a CI NEVER does (#823)', async () => {
   const lp = rig();
   lp.setState('review-spawn');
   await passes(lp, 32);
   assert.deepEqual(acts(lp.ev()), ['park']);
   assert.deepEqual(lp.ev().filter((e) => e.kind === 'ladder').map((e) => e.role), ['loop']);
-  const moved = rig(); // a CI check that moved (noteLife) is the CI's sign of life
-  moved.setState('ci');
-  await passes(moved, 55);
-  noteLife(moved.ctx(), 'T1', 'ci:abc:build=pending:');
-  await passes(moved, 55);
-  assert.equal(moved.st().tickets.T1.status, 'started');
-  await passes(moved, 10);
-  assert.equal(moved.st().tickets.T1.status, 'parked');
 });
 
+const pending = (jobId: string) => [{ name: 'build', status: 'pending', jobId }];
+function ciForge(checks: () => unknown, redeliveries: number[] = []) {
+  return { checks: async () => checks(), redeliver: async () => { redeliveries.push(1); return { via: 'reopen' as const }; } };
+}
+test('C5b (#823) a CI with no job started or finished for its deadline (60 min) is re-delivered and a person is told ONCE; the ticket is never parked, however long it lasts', async () => {
+  const re: number[] = [];
+  const r = rig({}, {}, false, ciForge(() => pending('j1'), re), 7);
+  r.setState('ci');
+  await passes(r, 59);
+  assert.deepEqual(acts(r.ev()), [], 'a running / queued CI is not silent before its deadline');
+  assert.equal(r.calls.wakes.length, 0, 'nobody is woken: a CI is not an agent');
+  await passes(r, 3);
+  assert.deepEqual(acts(r.ev()), ['redeliver', 'escalate'], 'the first deadline: re-delivered, one person told');
+  assert.equal(re.length, 1);
+  await passes(r, 62);
+  assert.equal(re.length, 2, 'the second deadline: the second re-delivery (#775\'s bound)');
+  await passes(r, 600);
+  assert.equal(re.length, 2, 'then no more');
+  assert.deepEqual(acts(r.ev()), ['redeliver', 'escalate', 'redeliver'], 'ONE escalation');
+  assert.equal(r.st().tickets.T1.status, 'started', 'never parked');
+  assert.equal(r.ev().filter((e) => e.kind === 'escalate' && e.reason === 'ci-frozen').length, 1, 'one typed escalation to a person');
+  assert.equal(r.st().loop.ciFrozen?.T1?.n, 2);
+});
+test('C5c (#823) a CI whose jobs START or FINISH is alive: it can run for hours and the deadline keeps moving', async () => {
+  let n = 0;
+  const re: number[] = [];
+  const r = rig({}, {}, false, ciForge(() => pending(`j${n}`), re), 7);
+  r.setState('ci');
+  for (let k = 0; k < 8; k++) { n++; await passes(r, 50); } // a job turns over every 50 min, 400 min in all
+  assert.deepEqual(acts(r.ev()), []);
+  assert.equal(re.length, 0);
+  assert.equal(r.st().tickets.T1.status, 'started');
+});
+test('C5d (#823) a forge that cannot re-deliver, or fails to: the person is told ONCE, the next try comes a deadline later, the ticket stays', async () => {
+  const none = rig({}, {}, false, { checks: async () => pending('j1') }, 7);
+  none.setState('ci');
+  await passes(none, 130);
+  assert.deepEqual(acts(none.ev()), ['redeliver-failed', 'escalate', 'redeliver-failed']);
+  assert.equal(none.ev().filter((e) => e.kind === 'escalate').length, 1);
+  assert.equal(none.ev().find((e) => e.kind === 'ladder' && e.act === 'redeliver-failed')!.error, 'this forge cannot re-deliver', 'the failure says why');
+  assert.equal(none.st().tickets.T1.status, 'started');
+  const nopr = rig({}, {}, false, ciForge(() => pending('j1')));
+  nopr.setState('ci');
+  await passes(nopr, 130);
+  assert.deepEqual(acts(nopr.ev()), ['escalate'], 'no PR number: nothing to re-deliver, one escalation');
+});
+test('C5i (#823) #775\'s re-deliveries of the head count: two spent there leave the ladder only the person to tell', async () => {
+  const re: number[] = [];
+  const r = rig({}, {}, false, ciForge(() => pending('j1'), re), 7);
+  updateLoopState(r.home, r.run, (x) => withLoop(x, { ...x.loop, ciMissing: { T1: { head: A, since: T0, attempts: 2 } } }));
+  r.setState('ci');
+  await passes(r, 62);
+  assert.equal(re.length, 0);
+  assert.deepEqual(acts(r.ev()), ['escalate']);
+});
+test('C5j (#823) a NEW head starts the CI\'s counters again: its own re-deliveries, its own escalation', async () => {
+  const re: number[] = [];
+  const r = rig({}, {}, false, ciForge(() => pending('j1'), re), 7);
+  r.setState('ci');
+  await passes(r, 62);
+  assert.deepEqual(acts(r.ev()), ['redeliver', 'escalate']);
+  updateLoopState(r.home, r.run, (x) => applyTicketPatch(x, 'T1', { head: 'b'.repeat(40) }, T0));
+  await passes(r, 64);
+  assert.deepEqual(acts(r.ev()), ['redeliver', 'escalate', 'redeliver', 'escalate']);
+  assert.equal(re.length, 2);
+});
+test('C5e (#823) a CI the ladder cannot read is no sign of life and no crash: the same rungs run', async () => {
+  const r = rig({}, {}, false, { checks: async () => { throw new Error('forge down'); }, redeliver: async () => ({ via: 'reopen' }) }, 7);
+  r.setState('ci');
+  await passes(r, 62);
+  assert.deepEqual(acts(r.ev()), ['redeliver', 'escalate']);
+});
+test('C5f (#823) a RED check on the head is the implementer\'s: `ci-red` asks it, then replaces it — and what is parked is never « ci owes it »', async () => {
+  const r = rig({}, {}, false, ciForge(() => [{ name: 'typecheck', status: 'red', jobId: 'j1' }, { name: 'e2e', status: 'pending', jobId: 'j2' }]), 7);
+  r.setState('ci-red');
+  await passes(r, 29);
+  assert.equal(r.calls.wakes.length, 0, 'ci-red = 1.5 × 20 min');
+  await passes(r, 3);
+  assert.equal(r.calls.wakes.length, 1, 'the implementer is asked');
+  assert.match(r.calls.wakes[0][1], /The state is « ci-red »/);
+  assert.match(r.calls.wakes[0][1], /fix the red check/);
+  await passes(r, 31);
+  assert.deepEqual(r.calls.released, ['T1'], 'then replaced');
+  assert.deepEqual(acts(r.ev()), ['ask', 'replace']);
+  await passes(r, 31);
+  assert.match(r.st().tickets.T1.parked!.reason, /silent \d+ min in state « ci-red »: implementer impl1 owes it/);
+  assert.doesNotMatch(r.st().tickets.T1.parked!.reason, /ci owes it/);
+});
+test('C5g (#823) the CI\'s moves reach the clock WHATEVER the delivery step decided: a red check among pending ones (`refuse ci-red` in the delivery) still shows its jobs finishing', async () => {
+  let n = 0;
+  const r = rig({}, {}, false, ciForge(() => [{ name: 'typecheck', status: 'red', jobId: 'j1' }, { name: 'rig', status: n % 2 ? 'green' : 'pending', jobId: `r${n}` }]), 7);
+  r.setState('ci-red');
+  for (let k = 0; k < 4; k++) { n++; await passes(r, 25); } // a rig job finishes every 25 min: the implementer's silence is not the CI's — the CI moves
+  assert.equal(r.calls.wakes.length, 0, 'the CI moved at every 25 min: no ask');
+  assert.equal(r.st().tickets.T1.status, 'started');
+  assert.deepEqual(r.st().loop.ciRead?.T1?.red, ['typecheck']);
+});
 test('C6 a wait on another ticket (an upstream, a CONNECT behind an unreviewed upstream, an open point) is that ticket\'s clock: this one is never asked, replaced or parked for it', async () => {
   for (const state of TURN_STATES.filter((x) => STATE_RULES[x].rungs === 'delegate')) {
     const r = rig();
@@ -328,7 +422,7 @@ test('D1 a silent actor that cannot be replaced: the reviewer of ladder-silent-r
   assert.match(renderSummary(s).join('\n'), /deadline ladder 3: .*ask 1.*park 1.*replace 1/);
 });
 
-test('D2 a CI that moves is work (50 min, under its 60 min deadline: merged, no rung); a CI with no sign of life past the deadline parks its ticket; the deadline is the config\'s to move', async () => {
+test('D2 a CI that moves is work (50 min, under its 60 min deadline: merged, no rung); a CI frozen past its deadline is re-delivered + a person told, NEVER parked (#823); the deadline is the config\'s to move', async () => {
   const ok = tmp();
   const a = await runDummyLoop({ home: ok, scenario: load('ladder-slow-ci'), options: { stallMs: 4 * 3_600_000, maxPasses: 3000 } });
   assert.equal(a.result.exit, 0, a.result.reason);
@@ -336,11 +430,11 @@ test('D2 a CI that moves is work (50 min, under its 60 min deadline: merged, no 
   const sc = { ...load('ladder-slow-ci'), run: 'ladder-stuck-ci', timing: { ciMs: 5 * 3_600_000 } };
   const stuck = tmp();
   const b = await runDummyLoop({ home: stuck, scenario: sc, options: { stallMs: 8 * 3_600_000, maxPasses: 3000 } });
-  assert.equal(b.result.exit, 3);
   const ev = journal(stuck, 'ladder-stuck-ci');
-  assert.deepEqual(acts(ev), ['park']);
-  assert.deepEqual([ev.find((e) => e.kind === 'ladder')!.state, ev.find((e) => e.kind === 'ladder')!.role], ['ci', 'ci']);
-  const late = { ...load('ladder-slow-ci'), run: 'ladder-late-checks', timing: { ciMs: 100 * 60_000 }, faults: { lateCheck: { A: 50 * 60_000, B: 50 * 60_000 } } }; // the checks register 50 min in, the run ends at 100: the set that MOVED at minute 50 is a sign of life — silent only 50 min at its longest
+  assert.ok(!acts(ev).includes('park'), `a slow CI never parks: ${acts(ev).join(',')}`);
+  assert.ok(acts(ev).includes('escalate') && ev.filter((e) => e.kind === 'escalate' && e.reason === 'ci-frozen').length >= 1, 'a person is told');
+  assert.equal(b.result.exit, 0, `the 5 h CI is waited for and merged: ${b.result.reason}`);
+  const late = { ...load('ladder-slow-ci'), run: 'ladder-late-checks', timing: { ciMs: 100 * 60_000 }, faults: { lateCheck: { A: 50 * 60_000, B: 50 * 60_000 } } }; // the checks register 50 min in, the run ends at 100: the set that MOVED at minute 50 is a sign
   const lateHome = tmp();
   const l = await runDummyLoop({ home: lateHome, scenario: late, options: { stallMs: 8 * 3_600_000, maxPasses: 3000, requiredChecks: ['build'] } }); // `build` is required: the loop WAITS (lint alone is not enough) until the run registers it
   assert.equal(l.result.exit, 0, l.result.reason);
@@ -348,6 +442,7 @@ test('D2 a CI that moves is work (50 min, under its 60 min deadline: merged, no 
   const moved = tmp();
   const c = await runDummyLoop({ home: moved, scenario: { ...sc, run: 'ladder-moved-ci' }, options: { stallMs: 8 * 3_600_000, maxPasses: 3000, deadlinesMin: { ci: 400 } } });
   assert.equal(c.result.exit, 0, 'the CI deadline moved to 400 min: the 5 h CI is waited for');
+  assert.deepEqual(acts(journal(moved, 'ladder-moved-ci')), []);
 });
 
 test('D4 a declared forge outage (#775) is an external pause: no ladder deadline runs inside it — an outage as long as the ci deadline fires no rung and the ticket merges after the lift', async () => {
@@ -369,4 +464,16 @@ test('D3 the ladder is the #751 watch generalized: the silent corrections turn i
   const d = await runDummyLoop({ home: q, scenario: sc, options: { stallMs: 4 * 3_600_000, maxPasses: 3000 } });
   assert.equal(d.result.exit, 0);
   assert.deepEqual(journal(q, 'ladder-delegated').filter((e) => e.kind === 'ladder' && e.ticket === 'T2'), [], 'T2 waits 90 min for T1: that is T1\'s clock');
+});
+
+test('D3 (#823) end to end: a red check nobody fixes is the implementer\'s — `ci-red` asks it, then replaces it; the run never parks it as « ci owes it » (on 443b23e4, 813 did)', async () => {
+  const sc = load('red-ci');
+  const silent = { ...sc, run: 'ladder-red-ci-silent', agents: { ...sc.agents, T1: { implementer: [{ do: 'code' }, { do: 'nominate' }] } } } as Scenario; // the author reads the red and does nothing
+  const home = tmp();
+  await runDummyLoop({ home, scenario: silent, options: { stallMs: 8 * 3_600_000, maxPasses: 3000 }, wake: true });
+  const ev = journal(home, 'ladder-red-ci-silent');
+  const l = ev.filter((e) => e.kind === 'ladder');
+  assert.deepEqual(l.map((e) => [e.act, e.state, e.role]), [['ask', 'ci-red', 'implementer'], ['replace', 'ci-red', 'implementer']]);
+  assert.ok(!ev.some((e) => e.kind === 'park' && e.state === 'ci'), 'never parked in state ci');
+  assert.ok(!ev.some((e) => e.kind === 'park' && e.reason === 'deadline' && /ci/.test(String(e.owedBy ?? ''))), 'and never as « ci owes it »');
 });
