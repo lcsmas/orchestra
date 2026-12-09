@@ -176,6 +176,7 @@ import {
 } from '../shared/plugin-skills';
 import { isLoopRun } from '../shared/fanout-member';
 import { loopMemberSkillsOf } from './loop-member-skills-scan';
+import { pollMcpAuth } from './mcp-auth-poll.ts';
 
 // ─── Structured-agent-view session manager ───────────────────────────────────
 //
@@ -5400,26 +5401,20 @@ async function runMcpAuthFlow(
     return (Array.isArray(result) ? result : []).map(toAgentMcpServer);
   };
 
-  // `haveReading` distinguishes "never got a real status yet" from "got one
-  // and the server is genuinely gone" — pollStatus() returning null (stuck
-  // call) must NOT collapse servers to `[]` and have stillNeedsAuth's
-  // missing-is-terminal rule mistake "no data yet" for "server was removed"
-  // and bail out on the very first iteration.
-  let servers: AgentMcpServer[] = [];
-  let haveReading = false;
-  const firstRead = await pollStatus();
-  if (firstRead !== null) {
-    servers = firstRead;
-    haveReading = true;
-  }
-  while ((!haveReading || stillNeedsAuth(servers)) && authError === null && Date.now() < deadline) {
-    await Promise.race([authPromise, new Promise((r) => setTimeout(r, MCP_AUTH_POLL_MS))]);
-    const next = await pollStatus();
-    if (next !== null) {
-      servers = next;
-      haveReading = true;
-    }
-  }
+  // A null reading (stuck call) means "no data yet", never "server removed".
+  // The poll stops once the session is stopped/replaced (see mcp-auth-poll.ts).
+  const isLive = () => sessions.get(session.wsId) === session && !session.stopping;
+  const finalReading = await pollMcpAuth({
+    first: await pollStatus(),
+    poll: pollStatus,
+    stillPending: stillNeedsAuth,
+    authPromise,
+    authFailed: () => authError !== null,
+    isLive,
+    deadline,
+    intervalMs: MCP_AUTH_POLL_MS,
+  });
+  let servers: AgentMcpServer[] = finalReading ?? [];
 
   // ONE last-ditch reconnect right at the timeout boundary, before reporting
   // failure — NOT a mid-loop nudge (see the "NOT taken" comment above
@@ -5433,7 +5428,7 @@ async function runMcpAuthFlow(
   // the user is told "it didn't work" — precisely where a false negative is
   // most expensive. Best-effort and silent on failure: worst case, nothing
   // changes and the existing timeout message still fires below.
-  if (authError === null && stillNeedsAuth(servers) && q.reconnectMcpServer) {
+  if (authError === null && isLive() && stillNeedsAuth(servers) && q.reconnectMcpServer) {
     await q.reconnectMcpServer(serverName).catch((err) => {
       slog.info(
         `mcp auth ${serverName}: timeout-boundary reconnect failed for ${session.wsId} — ${err instanceof Error ? err.message : String(err)}`,
