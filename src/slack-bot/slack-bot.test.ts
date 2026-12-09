@@ -365,6 +365,28 @@ test('main: onDemande fires for an owner event only; /slack/answer refuses a non
   }
 });
 
+test('#817: « last demande » moves only when a message ran or answered something — an owner\'s thread chatter with no pending question does not', async () => {
+  const h = await harness({ answer: (i) => ({ handled: i.text === 'yes' }) });
+  try {
+    await connected(h);
+    const root = '1700000060.000100';
+    const key = `T0TEAM:${CHAN}:${root}`;
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    assert.equal(h.demandes.length, 1);
+    const call = (text: string, fallbackSend: boolean) => h.routes.handlers.call('/slack/answer', { key, text, ts: '1700000061.000100', user: OWNER, fallbackSend });
+    assert.deepEqual(await call('thanks', false), { ok: true, handled: false });
+    assert.equal(h.demandes.length, 1, 'chatter that ran nothing is not a demande');
+    assert.deepEqual(await call('yes', false), { ok: true, handled: true });
+    assert.equal(h.demandes.length, 2, 'an answered question is');
+    await call('and also this', true);
+    assert.equal(h.sends.length, 1);
+    assert.equal(h.demandes.length, 3, 'a DM sent to the workspace is');
+  } finally {
+    await h.stop();
+  }
+});
+
 test('a reply answers ONE demande: a turn typed in Orchestra, or the synthetic twin of an interrupt, posts nothing; two queued demandes get two replies', async () => {
   const h = await harness();
   try {
