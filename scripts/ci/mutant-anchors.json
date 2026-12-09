@@ -289,6 +289,9 @@
   "test:release-receipt-mutants": "bash rig: it clause-mutates copies of scripts/*.sh with inline sed edits, no list to load",
   "scripts/e2e-browser-design-proxy-mutants.sh": "bash driver: its mutants live in scripts/e2e-browser-design-proxy.sh (--mutant <name>) and patch the BUILT bundle",
   "test:role-guard-matrix": "not an anchor mutant rig: a matrix test of the role-guard hook (the `matrix` name only)",
-  "test:role-guard-matrix-vf2": "not an anchor mutant rig: a matrix test of the role-guard hook (the `matrix` name only)"
+  "test:role-guard-matrix-vf2": "not an anchor mutant rig: a matrix test of the role-guard hook (the `matrix` name only)",
+  "test:role-guard-matrix-vf2-2": "not an anchor mutant rig: a matrix test of the role-guard hook (the `matrix` name only)",
+  "test:role-guard-matrix-vf2-3": "not an anchor mutant rig: a matrix test of the role-guard hook (the `matrix` name only)",
+  "test:role-guard-matrix-vf2-4": "not an anchor mutant rig: a matrix test of the role-guard hook (the `matrix` name only)"
  }
 }
