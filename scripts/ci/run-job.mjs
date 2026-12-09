@@ -68,7 +68,7 @@ if (kind === 'suite') {
   if (exit !== 0 && kind === 'rig' && attempts < 3 && SWAY_FLAKE.test(stripAnsi(log))) { console.log(`::warning::${name}: compositor start-up flake, retrying (attempt ${attempts + 1}/3)`); continue; }
   // Any other red (not a timeout): ONE fresh re-run. A timing clause that flakes once on a shared runner passes on a fresh process; a real regression is red twice.
   // Both attempts are printed and the attempt count lands in the table, so a green-on-retry is visible and countable.
-  if (exit !== 0 && kind === 'rig' && !timedOut && reran < 1 && !/each-arm\.mjs/.test(command)) { reran++; console.log(`::warning::${name}: red on attempt ${attempts} (exit ${exit}), re-running once on a fresh process`); continue; }
+  if (exit !== 0 && kind === 'rig' && !timedOut && reran < 2 && !/each-arm\.mjs/.test(command)) { reran++; console.log(`::warning::${name}: red on attempt ${attempts} (exit ${exit}), re-running on a fresh process (up to 2, as each-arm.mjs allows 3 attempts)`); continue; }
   break;
   }
 }

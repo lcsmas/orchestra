@@ -476,3 +476,16 @@ test('#820 ci.yml: every job\'s runs-on is the CI_RUNS_ON variable (default ubun
   assert.match(mu, /max-parallel: 4\b/, '#820: the mutant matrix holds at most 4 runners');
   assert.match(mu, /fromJSON\(inputs\.runs_on \|\| vars\.CI_RUNS_ON/);
 });
+
+test('#820 rigWeight: pooling is CPU-bound (poolSpeedup caps the divisor), a heavy rig holds slots, the alone rigs weigh less when pooled rigs overlap them; the committed file is consistent', () => {
+  const f = { rigConcurrency: 6 } as RigFile;
+  assert.equal(rigWeight(f, { wallSec: 600, parallel: true }), 100, 'no poolSpeedup: wallSec / rigConcurrency');
+  assert.equal(rigWeight({ ...f, poolSpeedup: 1.8 }, { wallSec: 360, parallel: true }), 200, 'poolSpeedup 1.8 caps 6 wide');
+  assert.equal(rigWeight(f, { wallSec: 600, parallel: true, slots: 3 }), 300, 'slots 3 of 6 = 2 wide');
+  assert.equal(rigWeight({ ...f, poolSpeedup: 1.8 }, { wallSec: 600 }), 600, 'an alone rig weighs its time when nothing overlaps it');
+  assert.ok(Math.abs(rigWeight({ ...f, poolSpeedup: 1.8, rigOverlap: 1 }, { wallSec: 600 }) - 600 * (1 - 0.85 / 1.8)) < 1e-9, 'overlapped alone rig');
+  const file = readRigFile(root);
+  assert.ok((file.poolSpeedup ?? 0) >= 1 && (file.poolSpeedup ?? 99) <= (file.rigConcurrency ?? 1));
+  assert.deepEqual(validateRigs(file, requiredRigIds(root).ids), [], 'no rig problem (slots need parallel and 1..rigConcurrency)');
+  assert.ok(validateRigs({ ...file, rigs: file.rigs.map((r, i) => (i === 0 ? { ...r, slots: 2, parallel: false } : r)) }, []).some((p) => /slots 2 needs parallel/.test(p)));
+});

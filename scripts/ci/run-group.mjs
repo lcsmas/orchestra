@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assignGroups, mutantParts, readRigFile } from '../../src/shared/ci-rigs.ts';
 import { currentSelection, pathSelectionOn } from './selection.mjs';
-import { makeRigCopy } from './rig-copy.mjs';
+import { makeRigCopy, makeRigSnapshot } from './rig-copy.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const file = readRigFile(root);
@@ -53,7 +53,7 @@ const runOne = (id) => new Promise((resolve) => {
   const k = ++started; const chunks = [];
   // a pooled rig runs in its OWN copy of the checkout (rig-copy.mjs): it may edit + restore sources or `build:cli` without touching what a sibling reads
   let copy = null;
-  if (par(id)) { try { copy = makeRigCopy(root); } catch (e) { chunks.push(Buffer.from(`::warning::${id}: no private copy (${e.message}), running in the shared tree\n`)); } }
+  if (par(id)) { try { copy = makeRigCopy(root, os.tmpdir(), snapshot); } catch (e) { chunks.push(Buffer.from(`::warning::${id}: no private copy (${e.message}), running in the shared tree\n`)); } }
   const at = copy ?? root;
   const argv = ['--experimental-strip-types', '--no-warnings', path.join(at, 'scripts/ci/run-job.mjs'), 'rig', id];
   const env = { ...process.env, CI_GROUP: '1', CI_DISCOVERY: '1' };
@@ -75,11 +75,23 @@ const runOne = (id) => new Promise((resolve) => {
 const cpu = []; let prev = null;
 const sample = () => { try { const v = fs.readFileSync('/proc/stat', 'utf8').split('\n')[0].trim().split(/\s+/).slice(1).map(Number); const idle = v[3] + v[4], tot = v.reduce((a, b) => a + b, 0); if (prev) cpu.push(100 * (1 - (idle - prev.idle) / Math.max(1, tot - prev.tot))); prev = { idle, tot }; } catch { /* not Linux */ } };
 sample(); const sampler = setInterval(sample, 15_000);
-for (const id of alone) await runOne(id);
 // #820: slot-weighted pool — a rig holds `slots` (default 1) of the `width` slots; the heaviest start first, a lighter one fills what is left.
+// OVERLAP: while the alone rigs run (desktop rigs use ~15-25% of the 4 vCPUs) `rigOverlap` pool slots already run pooled rigs, from a snapshot taken BEFORE any alone rig edited the tree; the whole pool opens when the alone rigs end.
 const slotsOf = (id) => Math.min(C, Math.max(1, byId.get(id)?.slots ?? 1));
-const drain = (list, width) => new Promise((resolve) => { const queue = [...list].sort((a, b) => slotsOf(b) - slotsOf(a)); let free = width, running = 0; const pump = () => { while (queue.length && slotsOf(queue[0]) <= free) { const id = queue.shift(), need = slotsOf(id); free -= need; running++; runOne(id).then(() => { free += need; running--; pump(); }); } if (!queue.length && !running) resolve(); }; pump(); });
-await drain(pooled, C);
+const OV = Math.max(0, Math.min(C, Number(process.env.CI_RIG_OVERLAP ?? file.rigOverlap ?? 0) || 0));
+const snapshot = C > 1 && pooled.length > 0 && OV > 0 && alone.length > 0 ? (() => { try { return makeRigSnapshot(root); } catch { return null; } })() : null;
+const queue = [...pooled].sort((a, b) => slotsOf(b) - slotsOf(a));
+let cap = snapshot ? OV : C, free = cap, running = 0, aloneDone = alone.length === 0 || !snapshot;
+let poolDone; const poolEnd = new Promise((r) => { poolDone = r; });
+const pump = () => {
+  for (;;) { const i = queue.findIndex((id) => slotsOf(id) <= free); if (i < 0) break; const [id] = queue.splice(i, 1), need = slotsOf(id); free -= need; running++; runOne(id).then(() => { free += need; running--; pump(); }); }
+  if (!queue.length && !running && aloneDone) poolDone();
+};
+if (snapshot) pump(); // the overlap starts first, beside the alone rigs
+for (const id of alone) await runOne(id);
+aloneDone = true; free += C - cap; cap = C; pump();
+await poolEnd;
+if (snapshot) try { fs.rmSync(path.dirname(snapshot), { recursive: true, force: true }); } catch { /* best effort */ }
 clearInterval(sampler);
 const cpuLine = cpu.length ? `cpu ${Math.round(cpu.reduce((a, b) => a + b, 0) / cpu.length)}% mean, ${Math.round([...cpu].sort((a, b) => a - b)[Math.floor(cpu.length * 0.9)])}% p90 over ${cpu.length} samples; ${alone.length} rig(s) alone + ${pooled.length} pooled at ${C}` : '';
 if (cpuLine) console.log(`[group ${n}] ${cpuLine}`);

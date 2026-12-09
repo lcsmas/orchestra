@@ -41,6 +41,10 @@ export interface RigFile {
   lateGroups?: number;
   /** #820: how many `parallel` rigs one group runs at once (a hosted runner has 4 vCPUs; a mutant sweep sits at ~1.4 of them, waiting on timers). Default 1 = strictly sequential. */
   rigConcurrency?: number;
+  /** #820: what pooling really buys on a 4-vCPU runner — the mutant rigs are CPU-bound, so 6 wide runs ~1.8× faster than one at a time (measured, run 48414922255), not 6×. Caps the divisor of `rigWeight`. */
+  poolSpeedup?: number;
+  /** #820: pool slots that already run pooled rigs while the alone rigs run (default 0 = after them); `run-group.mjs` snapshots the tree first. The alone rigs weigh `1 - 0.85/poolSpeedup` of their time in `rigWeight`. */
+  rigOverlap?: number;
   /** How many jobs the RUNS_IN_CI rigs are spread over (D5, ledger #569). Each job installs once and runs its rigs in sequence. */
   groups?: number;
   /** #594: how many jobs the suite (`node --test --test-shard=i/n`) is split over; the check named `suite` is red unless ALL of them reported (`judgeShards`). */
@@ -157,7 +161,9 @@ export const suiteShardsOf = (file: Pick<RigFile, 'suiteShards'>): number => fil
 export const jobCount = (file: Pick<RigFile, 'groups' | 'suiteShards' | 'lateGroups'>): number => 1 + suiteShardsOf(file) + groupsOf(file) - (file.lateGroups ?? 0);
 const DEFAULT_WEIGHT_SEC = 300;
 /** The balance weight of a rig (seconds of its group's wall): `wallSec`, divided by `rigConcurrency` when the rig runs pooled (#820). */
-export const rigWeight = (file: Pick<RigFile, 'rigConcurrency'>, r: Pick<RigEntry, 'wallSec' | 'parallel' | 'slots'>): number => { const c = Math.max(1, file.rigConcurrency ?? 1); return (r.wallSec ?? DEFAULT_WEIGHT_SEC) * (r.parallel ? Math.min(c, Math.max(1, r.slots ?? 1)) / c : 1); };
+export const rigWeight = (file: Pick<RigFile, 'rigConcurrency' | 'poolSpeedup' | 'rigOverlap'>, r: Pick<RigEntry, 'wallSec' | 'parallel' | 'slots'>): number => { const c = Math.max(1, file.rigConcurrency ?? 1); const wide = c / Math.min(c, Math.max(1, r.slots ?? 1)); const w = r.wallSec ?? DEFAULT_WEIGHT_SEC; if (!r.parallel) return (file.rigOverlap ?? 0) > 0 && file.poolSpeedup ? w * (1 - OVERLAP_EFF / file.poolSpeedup) : w; return w / Math.max(1, Math.min(wide, file.poolSpeedup ?? wide)); };
+/** #820: the share of one pool slot a pooled rig really gets while an alone rig runs beside it (measured 0.85 of a sequential run: the alone rigs leave ~80% of the vCPUs idle). */
+const OVERLAP_EFF = 0.85;
 
 /** RUNS_IN_CI rig ids per group (1-based, index 0 = group 1): an explicit `group` is honoured, the rest go longest-first (by `wallSec`) onto the lightest group. Deterministic. */
 export function assignGroups(file: RigFile): string[][] {
