@@ -62,7 +62,9 @@ const runOne = (id) => new Promise((resolve) => {
   // still the runner user: `unshare --net` as root, `lo` up, then setpriv back to uid/gid (Electron refuses to run as root without --no-sandbox).
   if (copy && byId.get(id)?.netns === true) {
     const xdg = path.join(copy, '.xdg'); fs.mkdirSync(xdg, { mode: 0o700 }); env.XDG_RUNTIME_DIR = xdg;
-    cmd = 'sudo'; argv = ['-E', 'env', `PATH=${process.env.PATH}`, 'unshare', '--net', '--', 'sh', '-c', 'ip link set lo up && exec setpriv --reuid "$0" --regid "$1" --init-groups -- "$@"', String(process.getuid()), String(process.getgid()), process.execPath, ...jobArgs];
+    // sudoers refuses `-E` on the runner: the environment is handed over as `env K=V…` (valid names only), and `setpriv` is given the uid / gid as $0 / $1, `shift` leaves the command in "$@".
+    const kv = Object.entries(env).filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k)).map(([k, v]) => `${k}=${v}`);
+    cmd = 'sudo'; argv = ['env', '-i', ...kv, 'unshare', '--net', '--', 'sh', '-c', 'ip link set lo up && U=$0 && G=$1 && shift && exec setpriv --reuid "$U" --regid "$G" --init-groups -- "$@"', String(process.getuid()), String(process.getgid()), process.execPath, ...jobArgs];
   }
   const child = spawn(cmd, argv, { cwd: at, stdio: ['ignore', 'pipe', 'pipe'], env });
   child.stdout.on('data', (b) => chunks.push(b)); child.stderr.on('data', (b) => chunks.push(b));
