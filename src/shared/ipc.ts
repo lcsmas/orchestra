@@ -4,7 +4,7 @@ import type { ModelDefaults } from './model-defaults.ts';
 import type { MemoryGuardSettings, MemoryGuardSetResult, MemoryGuardView } from './memory-guard.ts';
 import type { CapSwitchSummary } from './memory-cap-view.ts';
 import type { AccesMobileSettings, AccesMobileSetResult, AccesMobileView } from './acces-mobile.ts';
-import type { SlackStatus } from './slack-state.ts';
+import type { SlackBotSettings, SlackBotSetResult, SlackBotSettingsView } from './slack-bot.ts';
 import type { EffortDefaults } from './effort-defaults.ts';
 import type { HumanGateView, HumanGateResolveResult } from './human-gates.ts';
 import type { PauseMode } from './pause-lifecycle.ts';
@@ -718,8 +718,12 @@ export interface OrchestraAPI {
   setAccesMobile: (next: Partial<AccesMobileSettings>) => Promise<AccesMobileSetResult>;
   /** « Regenerate token » (#336): a new pairing token; the previous one is refused from the next request on. Resolves the fresh view. */
   regenerateAccesMobileToken: () => Promise<AccesMobileView>;
-  /** Slack bot (#817): the host's connection state (off / connected / disconnected + reason) and when the last demande slack arrived. Never a token. */
-  slackStatus: () => Promise<SlackStatus>;
+  /** Bot slack (#813): settings + the Slack process health + which tokens are stored (never their value). */
+  slackBot: () => Promise<SlackBotSettingsView>;
+  /** Patch the settings (enabling without a Slack user id is refused); a valid patch (re)starts or stops the process at once. */
+  setSlackBot: (next: Partial<SlackBotSettings>) => Promise<SlackBotSetResult>;
+  /** Store (or, blank, clear) one token in the keyring: `bot` = `xoxb-…`, `app` = `xapp-…`. */
+  setSlackBotToken: (kind: 'bot' | 'app', token: string) => Promise<SlackBotSetResult>;
   /** Re-fetch every pinned ticket from Linear in ONE batched request and
    *  return the refreshed list. Throws if Linear is unreachable / unauthorized,
    *  so the caller can distinguish that from "nothing pinned". */

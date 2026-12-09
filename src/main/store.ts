@@ -17,6 +17,7 @@ import { normalizeModelDefaults, type ModelDefaults } from '../shared/model-defa
 import { normalizeEffortDefaults, type EffortDefaults } from '../shared/effort-defaults';
 import { normalizeMemoryGuardSettings, type MemoryGuardSettings } from '../shared/memory-guard';
 import { normalizeAccesMobileSettings, type AccesMobileSettings } from '../shared/acces-mobile';
+import { normalizeSlackBotSettings, type SlackBotSettings } from '../shared/slack-bot';
 import { normalizeBrowserProfiles } from '../shared/browser-profile';
 import { scoped } from './logger';
 
@@ -64,6 +65,8 @@ interface StoreShape {
   /** Accès mobile (#334): on/off, ports, allowed Tailscale login — raw, shared/acces-mobile.ts normalizes. Absent → OFF.
    *  The token is NOT here: it lives in its own 0600 file (main/acces-mobile-host.ts). */
   accesMobile?: Partial<AccesMobileSettings>;
+  /** Bot slack (#813): enabled / owner Slack user id / default repo. The two tokens are in the keyring (secrets.ts), never here. */
+  slackBot?: Partial<SlackBotSettings>;
   /** Profils navigateur (#400, ADR 0010): the named persistent browser identities the human created. Raw —
    *  shared/browser-profile.ts normalizes. Absent → none. A workspace refers to one by `browserProfileId`. */
   browserProfiles?: BrowserProfile[];
@@ -494,6 +497,16 @@ class Store {
 
   async setAccesMobileSettings(next: AccesMobileSettings): Promise<void> {
     this.data.accesMobile = next;
+    await this.save();
+  }
+
+  /** Bot slack settings, normalized (absent / malformed ⇒ OFF). */
+  getSlackBotSettings(): SlackBotSettings {
+    return normalizeSlackBotSettings(this.data.slackBot);
+  }
+
+  async setSlackBotSettings(next: SlackBotSettings): Promise<void> {
+    this.data.slackBot = next;
     await this.save();
   }
 

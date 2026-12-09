@@ -11,6 +11,7 @@ export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = 
   'reactions.remove': ['reactions:write'],
   'chat.postMessage': ['chat:write'],
   'chat.postEphemeral': ['chat:write'],
+  'conversations.history': ['channels:history', 'groups:history', 'im:history'],
   'conversations.replies': ['channels:history', 'groups:history', 'im:history'],
   // DM channels only (im:read); a channel / group id would need channels:read / groups:read — do not call it for those.
   'conversations.info': ['im:read'],
@@ -37,5 +38,5 @@ export function looksLikeAppToken(v: string): boolean {
   return /^xapp-[A-Za-z0-9-]{10,}$/.test(v.trim());
 }
 export function looksLikeSlackUserId(v: string): boolean {
-  return /^[UW][A-Z0-9]{6,}$/.test(v.trim());
+  return /^[UW][A-Z0-9]{2,31}$/.test(v.trim());
 }

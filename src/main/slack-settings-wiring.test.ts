@@ -1,23 +1,30 @@
+// Bot slack (#817): the Settings state + last demande are wired to the host's own view, and nothing token-shaped reaches them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ROOT = path.resolve(import.meta.dirname, '../..');
-const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const read = (rel: string): string => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+const code = (rel: string): string => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
 
-test('Settings › Bot Slack: channel, handler, preload, type and the sidebar button are wired to ONE channel name', () => {
-  assert.match(read('src/main/api-handlers.ts'), /slackStatus: 'settings:slackStatus'/);
-  assert.match(read('src/main/api-handlers.ts'), /slackStatus: async \(\) => slackStatus\(\)/);
-  assert.match(read('src/preload/index.ts'), /slackStatus: \(\) => ipcRenderer\.invoke\('settings:slackStatus'\)/);
-  assert.match(read('src/shared/ipc.ts'), /slackStatus: \(\) => Promise<SlackStatus>/);
-  const sidebar = read('src/renderer/components/Sidebar.tsx');
-  assert.match(sidebar, /<SlackSettings onClose=/);
-  assert.match(sidebar, /data-slack-open/);
+test('the host records every owner demande by default and serves it in the Settings view', () => {
+  const host = code('src/main/slack-host.ts');
+  assert.match(host, /let demandeListener: \(\(at: number\) => void\) \| null = \(at\) => recordLastDemandeIn\(slackDir\(\), at\);/);
+  assert.match(host, /onDemande: \(at\) => demandeListener\?\.\(at\)/);
+  assert.match(host, /lastDemandeAt: readLastDemandeIn\(slackDir\(\)\)/);
+  assert.match(code('src/shared/slack-bot.ts'), /lastDemandeAt: number \| null;/);
 });
 
-test('the Settings panel shows the state, the reason and the last demande, and no token field', () => {
-  const tsx = read('src/renderer/components/SlackSettings.tsx');
-  for (const marker of ['data-slack-state', 'data-slack-reason', 'data-slack-last-demande']) assert.ok(tsx.includes(marker), marker);
-  assert.ok(!/type="password"|xoxb|xapp-/.test(tsx), 'the panel never holds a token');
+test('the Settings dialog shows state + reason (slackStatusCopy) and the last demande, from the polled view; no token ever read back', () => {
+  const tsx = code('src/renderer/components/SlackBotSettings.tsx');
+  assert.match(tsx, /slackStatusCopy\(view, now\)/);
+  for (const marker of ['data-sb-health', 'data-sb-last-demande']) assert.ok(tsx.includes(marker), marker);
+  assert.match(tsx, /stale = failures >= 3;/); // a dead IPC must not leave a frozen « Connected »
+  assert.doesNotMatch(code('src/shared/slack-state.ts'), /token/i);
+});
+
+test('a tokenless enabled instance is never started: the host stops the child and reports why', () => {
+  const host = code('src/main/slack-host.ts');
+  assert.match(host, /if \(!t\.bot \|\| !t\.app\) \{\s*stopChild\(\);\s*lastReason = 'jetons Slack manquants';\s*return;\s*\}/);
+  assert.match(host, /if \(!s\.enabled\) \{\s*stopChild\(\);/);
 });

@@ -21,7 +21,7 @@ test('self-contained: it points at no other fan-out text (verified-fanout, a led
 });
 
 test('every flag it teaches is one the CLI parses', () => {
-  for (const [flag, file] of [['--no-agent', '../cli/index.ts'], ['--run-command', '../cli/index.ts'], ['--tickets', '../cli/fanout-run.ts'], ['--criteria-tests', '../cli/fanout-run.ts'], ['--print', '../cli/fanout-plan.ts']] as const) {
+  for (const [flag, file] of [['--no-agent', '../cli/index.ts'], ['--run-command', '../cli/index.ts'], ['--tickets', '../cli/fanout-run.ts'], ['--switch', '../cli/fanout-state.ts'], ['--repo', '../cli/fanout-state.ts'], ['--criteria-tests', '../cli/fanout-run.ts'], ['--print', '../cli/fanout-plan.ts']] as const) {
     assert.ok(FANOUT_RUN_SKILL.includes(flag), `the skill names ${flag}`);
     assert.ok(src(file).includes(`'${flag}'`), `${file} parses ${flag}`);
   }

@@ -1,40 +1,39 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatLastDemande, slackStatusCopy, SLACK_VIEW_UNREPORTED, type SlackStatus } from './slack-state.ts';
+import { formatLastDemande, slackStatusCopy, type SlackStatusInput } from './slack-state.ts';
 
 const NOW = new Date(2026, 11, 9, 14, 8).getTime();
-const view = (state: 'off' | 'connected' | 'disconnected', reason?: string, enabled = true): SlackStatus['view'] => ({
+const view = (state: 'off' | 'connected' | 'disconnected', reason?: string, enabled = true, lastDemandeAt: number | null = null): SlackStatusInput => ({
   settings: { enabled, slackUserId: 'U012ABCDEF', defaultRepo: 'orchestra' },
-  health: { state, ...(reason ? { reason } : {}) },
+  health: state === 'disconnected' ? { state, ...(reason ? { reason } : {}) } : { state },
+  lastDemandeAt,
 });
 
 test('connected: green, no reason', () => {
-  const c = slackStatusCopy({ view: view('connected'), lastDemandeAt: null }, NOW);
+  const c = slackStatusCopy(view('connected'), NOW);
   assert.equal(c.tone, 'ok');
   assert.equal(c.reason, null);
   assert.match(c.headline, /^Connected/);
 });
 
 test('disconnected: red, carries the host reason verbatim; a missing reason is said, not hidden', () => {
-  const c = slackStatusCopy({ view: view('disconnected', 'invalid_auth: the app-level token was revoked'), lastDemandeAt: null }, NOW);
+  const c = slackStatusCopy(view('disconnected', 'invalid_auth: the app-level token was revoked'), NOW);
   assert.equal(c.tone, 'bad');
   assert.equal(c.reason, 'invalid_auth: the app-level token was revoked');
-  assert.match(slackStatusCopy({ view: view('disconnected'), lastDemandeAt: null }, NOW).reason!, /no reason reported/);
+  assert.match(slackStatusCopy(view('disconnected'), NOW).reason!, /no reason reported/);
 });
 
-test('off: never reads connected, and names which cause the human can fix', () => {
-  const offByDefault = slackStatusCopy({ view: view('off', undefined, false), lastDemandeAt: null }, NOW);
-  assert.equal(offByDefault.tone, 'off');
-  assert.match(offByDefault.reason!, /feature is off/);
-  const noToken = slackStatusCopy({ view: view('off', undefined, true), lastDemandeAt: null }, NOW);
-  assert.match(noToken.reason!, /gave no reason.*token or your Slack user id may be missing/);
-  assert.equal(slackStatusCopy({ view: view('off', 'no tokens in the keyring'), lastDemandeAt: null }, NOW).reason, 'no tokens in the keyring');
-});
-
-test('the unreported view (host not started) is off', () => {
-  const c = slackStatusCopy({ view: SLACK_VIEW_UNREPORTED, lastDemandeAt: null }, NOW);
+test('off: never reads connected; it says the feature is off', () => {
+  const c = slackStatusCopy(view('off', undefined, false), NOW);
   assert.equal(c.tone, 'off');
-  assert.match(c.reason!, /not started/);
+  assert.match(c.headline, /^Off/);
+  assert.match(c.reason!, /feature is off/);
+});
+
+test('enabled without tokens (what the host reports: disconnected + « jetons Slack manquants ») reads red with that reason', () => {
+  const c = slackStatusCopy(view('disconnected', 'jetons Slack manquants'), NOW);
+  assert.equal(c.tone, 'bad');
+  assert.equal(c.reason, 'jetons Slack manquants');
 });
 
 test('last demande: none yet / time + relative age', () => {
@@ -47,6 +46,7 @@ test('last demande: none yet / time + relative age', () => {
 });
 
 test('the copy never carries a token even when the host reason does not (shape of the view has no token field)', () => {
-  const c = slackStatusCopy({ view: view('connected'), lastDemandeAt: NOW }, NOW);
+  const c = slackStatusCopy(view('connected', undefined, true, NOW), NOW);
+  assert.match(c.lastDemande, /^Last demande: /);
   assert.ok(!/xox[bp]-|xapp-/.test(JSON.stringify(c)));
 });

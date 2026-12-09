@@ -281,6 +281,8 @@
    "src/shared/session-discovery.ts",
    "src/shared/session-identity.ts",
    "src/shared/session-wedge.ts",
+   "src/shared/slack-bot.ts",
+   "src/shared/slack-core.ts",
    "src/shared/slack-state.ts",
    "src/shared/slash-menu.ts",
    "src/shared/spawn-account.ts",
@@ -742,6 +744,8 @@
    "src/shared/session-discovery.ts",
    "src/shared/session-identity.ts",
    "src/shared/session-wedge.ts",
+   "src/shared/slack-bot.ts",
+   "src/shared/slack-core.ts",
    "src/shared/slack-state.ts",
    "src/shared/slash-menu.ts",
    "src/shared/spawn-account.ts",
@@ -775,6 +779,15 @@
    "!**/*.test.ts",
    "!**/*.test.tsx",
    "!**/*.test.mjs"
+  ],
+  "bundle:slack-bot": [
+   "src/shared/acces-mobile-rpc.ts",
+   "src/shared/slack-core.ts",
+   "src/slack-bot/api.ts",
+   "src/slack-bot/bot.ts",
+   "src/slack-bot/index.ts",
+   "src/slack-bot/socket.ts",
+   "vite.slack-bot.config.ts"
   ]
  },
  "rigs": [
@@ -1281,6 +1294,7 @@
     "src/shared/session-discovery.ts",
     "src/shared/session-identity.ts",
     "src/shared/session-wedge.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/slack-state.ts",
     "src/shared/slash-menu.ts",
     "src/shared/spawn-account.ts",
@@ -1663,6 +1677,7 @@
     "src/shared/session-discovery.ts",
     "src/shared/session-identity.ts",
     "src/shared/session-wedge.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/spawn-account.ts",
     "src/shared/spawn-profile.ts",
     "src/shared/start-errors.ts",
@@ -1714,6 +1729,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-claude-code-update.mjs",
@@ -1841,7 +1857,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-open.mjs"
    ],
-   "group": 4
+   "group": 17
   },
   {
    "id": "test:fanout-followup",
@@ -1906,7 +1922,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-closeout.mjs"
    ],
-   "group": 10
+   "group": 1
   },
   {
    "id": "test:fanout-acceptance",
@@ -1949,7 +1965,7 @@
     "@bundle:cli",
     "scripts/e2e-fanout-jest-config.mjs"
    ],
-   "group": 15
+   "group": 10
   },
   {
    "id": "test:fanout-tree-verdict",
@@ -2138,7 +2154,7 @@
     "src/shared/fanout-loop-skill.test.ts",
     "src/shared/fanout-role-texts.test.ts"
    ],
-   "group": 14
+   "group": 6
   },
   {
    "id": "test:fanout-review-mutants",
@@ -2206,7 +2222,7 @@
     "src/shared/types.ts",
     "src/cli/fanout-review.test.ts"
    ],
-   "group": 4
+   "group": 7
   },
   {
    "id": "test:fanout-park-mutants",
@@ -2566,7 +2582,7 @@
     "src/shared/watcher-status.ts",
     "src/cli/fanout-record.test.ts"
    ],
-   "group": 11
+   "group": 4
   },
   {
    "id": "test:fanout-checks",
@@ -2641,7 +2657,7 @@
     "src/shared/verified-fanout-skill.ts",
     "src/cli/fanout-check.test.ts"
    ],
-   "group": 9
+   "group": 14
   },
   {
    "id": "test:fanout-seat-records",
@@ -2715,7 +2731,7 @@
     "src/shared/verified-fanout-skill.ts",
     "src/cli/fanout-seat-records.test.ts"
    ],
-   "group": 7
+   "group": 13
   },
   {
    "id": "test:fanout-start",
@@ -3197,7 +3213,7 @@
     "pnpm-lock.yaml",
     "scripts/e2e-fanout-harness-brief.mjs"
    ],
-   "group": 13
+   "group": 3
   },
   {
    "id": "test:freeze-check",
@@ -3247,7 +3263,7 @@
     "scripts/e2e-fanout-harness-amend.mjs",
     "scripts/lib/mutant-pool.mjs"
    ],
-   "group": 1
+   "group": 9
   },
   {
    "id": "test:role-guard-cli",
@@ -3439,6 +3455,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
@@ -3540,6 +3557,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
@@ -3719,6 +3737,7 @@
     "src/shared/run-position.ts",
     "src/shared/secrets-state.ts",
     "src/shared/self-tune.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/types.ts",
     "src/shared/vague-human.ts",
     "src/shared/watcher-status.ts",
@@ -3743,6 +3762,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
@@ -3793,7 +3813,7 @@
     "src/main/migrate-account-wiring.test.ts",
     "src/main/transcript-move.test.ts"
    ],
-   "group": 17
+   "group": 6
   },
   {
    "id": "test:pause-trap",
@@ -4121,6 +4141,7 @@
     "src/shared/sandbox-pause.ts",
     "src/shared/secrets-state.ts",
     "src/shared/self-tune.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/slack-state.ts",
     "src/shared/slash-menu.ts",
     "src/shared/task-notices.ts",
@@ -4249,6 +4270,7 @@
     "src/shared/secrets-state.ts",
     "src/shared/self-tune.ts",
     "src/shared/session-budget.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/slack-state.ts",
     "src/shared/slash-menu.ts",
     "src/shared/task-notices.ts",
@@ -5041,6 +5063,7 @@
     "src/shared/session-discovery.ts",
     "src/shared/session-identity.ts",
     "src/shared/session-wedge.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/spawn-account.ts",
     "src/shared/spawn-profile.ts",
     "src/shared/start-errors.ts",
@@ -5076,7 +5099,7 @@
     "src/main/wave-run-anchor-wiring.test.ts",
     "src/shared/bus-switches.test.ts"
    ],
-   "group": 15
+   "group": 10
   },
   {
    "id": "test:mail-strangers-mutants",
@@ -5245,7 +5268,7 @@
     "src/main/bus-asks-gates.test.ts",
     "src/main/mail-between-strangers.test.ts"
    ],
-   "group": 1
+   "group": 13
   },
   {
    "id": "test:fanout-star-mutants",
@@ -5537,7 +5560,7 @@
     "src/shared/fanout-star.test.ts",
     "src/shared/subagent-model.test.ts"
    ],
-   "group": 17
+   "group": 9
   },
   {
    "id": "test:old-channel-closed",
@@ -5649,7 +5672,7 @@
     "src/shared/bus-switches.test.ts",
     "src/shared/peer-messages.test.ts"
    ],
-   "group": 7
+   "group": 12
   },
   {
    "id": "test:run-close-mutants",
@@ -5826,7 +5849,7 @@
     "!**/*.test.mjs",
     "src/main/bus-run-close.test.ts"
    ],
-   "group": 16
+   "group": 10
   },
   {
    "id": "test:git-identity-mutants",
@@ -6039,6 +6062,7 @@
     "src/shared/sandbox-pause.ts",
     "src/shared/secrets-state.ts",
     "src/shared/self-tune.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/slack-state.ts",
     "src/shared/slash-menu.ts",
     "src/shared/task-notices.ts",
@@ -6241,6 +6265,7 @@
     "src/shared/sandbox-pause.ts",
     "src/shared/secrets-state.ts",
     "src/shared/self-tune.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/slack-state.ts",
     "src/shared/slash-menu.ts",
     "src/shared/task-notices.ts",
@@ -6522,6 +6547,7 @@
     "src/shared/sandbox-pause.ts",
     "src/shared/secrets-state.ts",
     "src/shared/self-tune.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/slack-state.ts",
     "src/shared/slash-menu.ts",
     "src/shared/task-notices.ts",
@@ -6774,7 +6800,7 @@
     "src/shared/run-position.test.ts",
     "src/**"
    ],
-   "group": 8
+   "group": 5
   },
   {
    "id": "test:spawn-account-inherit",
@@ -7007,6 +7033,7 @@
     "src/shared/session-debug-log.ts",
     "src/shared/session-discovery.ts",
     "src/shared/session-wedge.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/spawn-account.ts",
     "src/shared/spawn-profile.ts",
     "src/shared/start-errors.ts",
@@ -7244,6 +7271,7 @@
     "src/shared/session-debug-log.ts",
     "src/shared/session-discovery.ts",
     "src/shared/session-wedge.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/spawn-account.ts",
     "src/shared/spawn-profile.ts",
     "src/shared/start-errors.ts",
@@ -7437,7 +7465,7 @@
     "!**/*.test.mjs",
     "src/main/spawn-dispatch.test.ts"
    ],
-   "group": 2
+   "group": 8
   },
   {
    "id": "test:attach-any-agent-mutants",
@@ -7915,7 +7943,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 10
+   "group": 8
   },
   {
    "id": "canary:memhog",
@@ -8068,6 +8096,7 @@
     "src/shared/sandbox-pause.ts",
     "src/shared/secrets-state.ts",
     "src/shared/self-tune.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/slack-state.ts",
     "src/shared/slash-menu.ts",
     "src/shared/task-notices.ts",
@@ -8249,6 +8278,7 @@
     "src/shared/sandbox-pause.ts",
     "src/shared/secrets-state.ts",
     "src/shared/self-tune.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/slack-state.ts",
     "src/shared/slash-menu.ts",
     "src/shared/task-notices.ts",
@@ -8427,6 +8457,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
@@ -8663,6 +8694,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
@@ -9091,7 +9123,7 @@
     "src/shared/memory-scope.test.ts",
     "src/shared/scope-net.test.ts"
    ],
-   "group": 1
+   "group": 14
   },
   {
    "id": "test:pause-containers",
@@ -9146,6 +9178,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
@@ -9170,6 +9203,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/disk-guard.cjs",
     "scripts/e2e-bloc-html-chrome.mjs",
@@ -9194,6 +9228,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/disk-guard.cjs",
     "scripts/e2e-bloc-html-chrome.mjs",
@@ -9218,6 +9253,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/disk-guard.cjs",
     "scripts/e2e-bloc-html-chrome.mjs",
@@ -9242,6 +9278,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/disk-guard.cjs",
     "scripts/e2e-bloc-budget.mjs",
@@ -9267,6 +9304,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/disk-guard.cjs",
     "scripts/e2e-bloc-budget.mjs",
@@ -9291,6 +9329,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/disk-guard.cjs",
     "scripts/e2e-bloc-html.mjs",
@@ -9316,6 +9355,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "CLAUDE.md",
     "README.md",
     "pnpm-lock.yaml",
@@ -9343,6 +9383,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "CLAUDE.md",
     "README.md",
     "scripts/build-bus-abi.mjs",
@@ -9431,7 +9472,7 @@
     "!**/*.test.mjs",
     "src/shared/builtin-command-output.test.ts"
    ],
-   "group": 9
+   "group": 5
   },
   {
    "id": "test:command-output-e2e",
@@ -9443,6 +9484,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/build-bus-abi.mjs",
     "scripts/command-output/e2e-command-output.mjs",
     "scripts/command-output/e2e-command-output.sh",
@@ -9870,6 +9912,7 @@
     "src/shared/session-discovery.ts",
     "src/shared/session-identity.ts",
     "src/shared/session-wedge.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/spawn-account.ts",
     "src/shared/spawn-profile.ts",
     "src/shared/start-errors.ts",
@@ -10232,6 +10275,7 @@
     "src/shared/session-discovery.ts",
     "src/shared/session-identity.ts",
     "src/shared/session-wedge.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/spawn-account.ts",
     "src/shared/spawn-profile.ts",
     "src/shared/start-errors.ts",
@@ -10480,6 +10524,7 @@
     "src/shared/session-debug-log.ts",
     "src/shared/session-discovery.ts",
     "src/shared/session-wedge.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/spawn-account.ts",
     "src/shared/spawn-profile.ts",
     "src/shared/start-errors.ts",
@@ -10508,7 +10553,7 @@
     "src/shared/reparent-run.test.ts",
     "src/shared/session-identity.test.ts"
    ],
-   "group": 3
+   "group": 15
   },
   {
    "id": "test:restart-row-shot",
@@ -10608,6 +10653,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/session-budget/**",
     ".github/ci-rigs.json",
     ".github/workflows/ci.yml",
@@ -10655,6 +10701,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/session-budget/**",
     ".github/ci-rigs.json",
     ".github/workflows/ci.yml",
@@ -10774,6 +10821,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/session-budget/**",
     ".github/ci-rigs.json",
     ".github/workflows/ci.yml",
@@ -10823,6 +10871,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/session-budget/**",
     ".github/ci-rigs.json",
     ".github/workflows/ci.yml",
@@ -10871,6 +10920,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/fixtures/**",
     "README.md",
     "scripts/acces-mobile-bloc-probe.mjs",
@@ -10918,6 +10968,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/disk-guard.cjs",
     "scripts/e2e-attach-any-agent.mjs",
@@ -10962,6 +11013,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
     "scripts/agent-browser-pins.json",
@@ -10994,6 +11046,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
     "scripts/agent-browser-pins.json",
@@ -11025,6 +11078,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
     "scripts/agent-browser-pins.json",
@@ -11056,6 +11110,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
     "scripts/agent-browser-pins.json",
@@ -11089,6 +11144,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
     "scripts/agent-browser-pins.json",
@@ -11121,6 +11177,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
     "scripts/agent-browser-pins.json",
@@ -11152,6 +11209,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/fixtures/browser-site/**",
     "CLAUDE.md",
     "README.md",
@@ -11183,6 +11241,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
     "scripts/agent-browser-pins.json",
@@ -11221,6 +11280,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/fixtures/browser-site/**",
     "README.md",
     "scripts/build-bus-abi.mjs",
@@ -11254,6 +11314,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/fixtures/browser-site/**",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
@@ -11286,6 +11347,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/fixtures/browser-site/**",
     "README.md",
     "scripts/build-bus-abi.mjs",
@@ -11315,6 +11377,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "CLAUDE.md",
     "README.md",
     "scripts/disk-guard.cjs",
@@ -11341,6 +11404,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/fixtures/browser-site/**",
     "README.md",
     "scripts/build-bus-abi.mjs",
@@ -11371,6 +11435,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/fixtures/browser-site/**",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
@@ -11403,6 +11468,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
@@ -11440,6 +11506,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/cookie-fuse-verdict.mjs",
     "scripts/disk-guard.cjs",
@@ -11490,6 +11557,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "CLAUDE.md",
     "README.md",
     "scripts/build-bus-abi.mjs",
@@ -11565,6 +11633,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "CLAUDE.md",
     "scripts/.scratch-guard.mjs",
     "scripts/disk-guard.cjs",
@@ -11629,6 +11698,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
@@ -11656,6 +11726,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
@@ -11739,6 +11810,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
@@ -11921,6 +11993,7 @@
     "src/shared/sandbox-pause.ts",
     "src/shared/secrets-state.ts",
     "src/shared/self-tune.ts",
+    "src/shared/slack-bot.ts",
     "src/shared/slack-state.ts",
     "src/shared/slash-menu.ts",
     "src/shared/task-notices.ts",
@@ -12040,6 +12113,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
@@ -12177,6 +12251,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "CLAUDE.md",
     "README.md",
     "scripts/disk-guard.cjs",
@@ -12202,6 +12277,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "CLAUDE.md",
     "README.md",
     "scripts/disk-guard.cjs",
@@ -12271,6 +12347,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/disk-guard.cjs",
     "scripts/e2e-usage-resume-drive.mjs",
     "scripts/e2e-usage-resume-rig.sh",
@@ -12309,6 +12386,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
     "scripts/agent-browser-pins.json",
@@ -12344,6 +12422,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/fixtures/browser-site/**",
     "README.md",
     "scripts/build-bus-abi.mjs",
@@ -12376,6 +12455,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/fixtures/browser-site/**",
     "README.md",
     "scripts/agent-browser-fetch.cjs",
@@ -12409,6 +12489,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/fixtures/browser-site/**",
     "README.md",
     "scripts/build-bus-abi.mjs",
@@ -12440,6 +12521,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-composed-drive.mjs",
@@ -12484,6 +12566,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
@@ -12509,6 +12592,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/build-bus-abi.mjs",
     "scripts/disk-guard.cjs",
@@ -12568,6 +12652,7 @@
     "@bundle:cli",
     "@bundle:keeper",
     "@bundle:acces-mobile",
+    "@bundle:slack-bot",
     "README.md",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
@@ -12605,7 +12690,7 @@
     "src/shared/fanout-relaunch.test.ts",
     "src/shared/fanout-report.test.ts"
    ],
-   "group": 13
+   "group": 2
   },
   {
    "id": "scripts/e2e-live-ports-scratch.mjs",
@@ -12692,7 +12777,7 @@
     "src/main/artifact-env-wiring.test.ts",
     "src/shared/artifact-env.test.ts"
    ],
-   "group": 11
+   "group": 15
   },
   {
    "id": "test:accounts-admin",
@@ -12762,7 +12847,7 @@
     "src/shared/dario-pool.test.ts",
     "src/shared/usage-gateway.test.ts"
    ],
-   "group": 8
+   "group": 16
   },
   {
    "id": "test:fanout-contract-intent-mutants",
@@ -12969,7 +13054,7 @@
     "src/main/fanout-acceptance-wiring.test.ts",
     "src/shared/fanout-loop-delivery.test.ts"
    ],
-   "group": 2
+   "group": 15
   },
   {
    "id": "test:fanout-bus-orders-mutants",
@@ -13217,7 +13302,7 @@
     "src/shared/types.ts",
     "src/shared/fanout-loop-empty-carrier.test.ts"
    ],
-   "group": 6
+   "group": 3
   },
   {
    "id": "test:fanout-reread-mutants",
@@ -13312,7 +13397,7 @@
     "src/shared/types.ts",
     "src/shared/fanout-loop-reread.test.ts"
    ],
-   "group": 12
+   "group": 11
   },
   {
    "id": "test:fanout-ladder-mutants",
@@ -13518,7 +13603,7 @@
     "src/shared/types.ts",
     "src/shared/fanout-loop-ci-missing.test.ts"
    ],
-   "group": 15
+   "group": 7
   },
   {
    "id": "test:fanout-run-end-mutants",
@@ -13526,7 +13611,6 @@
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
    "wallSec": 120,
-   "group": 1,
    "paths": [
     "scripts/fanout-run-end-mutants.mjs",
     "scripts/mutant-rig-copy.mjs",
@@ -13649,7 +13733,8 @@
     "src/cli/fanout-audit-after-end.test.ts",
     "src/main/run-end-wake.test.ts",
     "src/shared/fanout-run-end.test.ts"
-   ]
+   ],
+   "group": 16
   },
   {
    "id": "test:fanout-close-prs-mutants",
@@ -13657,7 +13742,6 @@
    "class": "RUNS_IN_CI",
    "timeoutMin": 20,
    "wallSec": 150,
-   "group": 1,
    "paths": [
     "scripts/fanout-close-prs-mutants.mjs",
     "scripts/mutant-rig-copy.mjs",
@@ -13747,7 +13831,8 @@
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
     "src/shared/fanout-close-prs.test.ts"
-   ]
+   ],
+   "group": 2
   },
   {
    "id": "test:fanout-criteria-tests-mutants",
@@ -13857,7 +13942,7 @@
     "src/shared/types.ts",
     "src/shared/fanout-criteria-tests.test.ts"
    ],
-   "group": 10
+   "group": 1
   },
   {
    "id": "test:fanout-preuve-ci-mutants",
@@ -14057,7 +14142,7 @@
     "src/shared/types.ts",
     "src/shared/fanout-ci-first.test.ts"
    ],
-   "group": 5
+   "group": 17
   },
   {
    "id": "test:fanout-ci-read-mutants",
@@ -14065,7 +14150,6 @@
    "class": "RUNS_IN_CI",
    "timeoutMin": 30,
    "wallSec": 60,
-   "group": 5,
    "paths": [
     "scripts/fanout-ci-read-mutants.mjs",
     "src/cli/fanout-acceptance.ts",
@@ -14167,7 +14251,8 @@
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
     "src/shared/fanout-ci-read.test.ts"
-   ]
+   ],
+   "group": 4
   },
   {
    "id": "test:fanout-reprise-mutants",
@@ -15093,7 +15178,63 @@
     "src/main/turn-error-retry.test.ts",
     "src/shared/turn-error-retry.test.ts"
    ],
-   "group": 16
+   "group": 12
+  },
+  {
+   "id": "test:slack-bot",
+   "command": "pnpm run build:bundles && pnpm run build:bus-abi && bash scripts/e2e-slack-bot.sh \"$PWD\"",
+   "class": "LOCAL_ONLY",
+   "reason": "#813 measured on the local built app only (headless sway, real claude CLI on the fake API, a FAKE Slack — Socket Mode + Web API recorder, src/slack-bot/fake-slack.ts); never run on the hosted runner — promote once a runner run is green. The node --test arms (real Slack process + main's real routes) run in the suite shards.",
+   "paths": [
+    "@bundle:app",
+    "@bundle:cli",
+    "@bundle:keeper",
+    "@bundle:acces-mobile",
+    "@bundle:slack-bot",
+    "README.md",
+    "scripts/build-bus-abi.mjs",
+    "scripts/disk-guard.cjs",
+    "scripts/e2e-contained-rig.sh",
+    "scripts/e2e-slack-bot.mjs",
+    "scripts/e2e-slack-bot.sh",
+    "scripts/session-budget/fake-anthropic-api.mjs",
+    "src/slack-bot/fake-slack.ts",
+    "!src/shared/fanout-*.ts",
+    "!src/shared/verified-fanout-*.ts",
+    "!src/cli/fanout-*.ts",
+    "!src/main/fanout-*.ts",
+    "!src/main/verified-fanout-*.ts"
+   ]
+  },
+  {
+   "id": "test:slack-bot-mutants",
+   "command": "node scripts/slack-bot-mutants.mjs",
+   "class": "RUNS_IN_CI",
+   "wallSec": 120,
+   "paths": [
+    "scripts/slack-bot-mutants.mjs",
+    "src/main/logger.ts",
+    "src/main/platform/index.ts",
+    "src/main/secrets.ts",
+    "src/main/slack-fil-lie.ts",
+    "src/main/slack-routes.ts",
+    "src/shared/acces-mobile-rpc.ts",
+    "src/shared/accounts.ts",
+    "src/shared/home-scratch.ts",
+    "src/shared/password-store.ts",
+    "src/shared/reply-segments.ts",
+    "src/shared/secrets-state.ts",
+    "src/shared/slack-bot.ts",
+    "src/shared/slack-core.ts",
+    "src/slack-bot/fake-slack.ts",
+    "src/slack-bot/index.ts",
+    "src/main/secrets.test.ts",
+    "src/main/slack-fil-lie.test.ts",
+    "src/main/slack-wiring.test.ts",
+    "src/shared/slack-core.test.ts",
+    "src/slack-bot/slack-bot.test.ts"
+   ],
+   "group": 2
   }
  ]
 }

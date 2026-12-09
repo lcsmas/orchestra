@@ -1,0 +1,454 @@
+// Bot slack (#813) — behaviour from SLACK's side: the REAL Slack process (src/slack-bot/index.ts, spawned like main spawns it, fd 3 =
+// a socketpair) against a FAKE Slack (Socket Mode WebSocket + a Web API recorder), with main's REAL routes + guards + fil lié file and a
+// fake spawn. Assertions: what Slack sees (reactions, posts) and what Orchestra does (workspace created / prompt sent / nothing).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { serveRpc } from '../shared/acces-mobile-rpc.ts';
+import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
+import { configureFilLie, filLieKey, resolveFilLie } from '../main/slack-fil-lie.ts';
+import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
+import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
+
+const OWNER = 'U0OWNER01';
+const COLLEAGUE = 'U0OTHER002';
+const TOKENS = { bot: 'xoxb-1111-secret-bot-token-AAAA', app: 'xapp-1-secret-app-token-BBBB' };
+const REPO = '/repos/orchestra';
+const CHAN = 'C0CHANNEL1';
+
+interface Harness {
+  fake: FakeSlack;
+  routes: SlackRoutes;
+  spawns: { repoPath: string; task: string }[];
+  sends: { id: string; text: string }[];
+  logs: string[];
+  stderr: string[];
+  health: SlackBotHealth[];
+  demandes: number[];
+  dir: string;
+  settings: SlackBotSettings;
+  child: ChildProcess;
+  exited: () => boolean;
+  stop: () => Promise<void>;
+}
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+
+async function harness(opts: { settings?: Partial<SlackBotSettings>; tokens?: { bot?: string; app?: string }; spawnResult?: () => { ok: boolean; id?: string; error?: string }; answer?: (i: { text: string }) => { handled: boolean } } = {}): Promise<Harness> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-bot-test-'));
+  configureFilLie(path.join(dir, 'fil-lie.json'));
+  const fake = await startFakeSlack(TOKENS);
+  const settings: SlackBotSettings = { enabled: true, slackUserId: OWNER, defaultRepo: REPO, ...opts.settings };
+  const spawns: Harness['spawns'] = [];
+  const sends: Harness['sends'] = [];
+  const logs: string[] = [];
+  const health: SlackBotHealth[] = [];
+  const demandes: number[] = [];
+  let n = 0;
+  const live = new Set<string>();
+  const routes = createSlackRoutes({
+    settings: () => settings,
+    tokens: async () => opts.tokens ?? TOKENS,
+    repos: () => [{ path: REPO }, { path: '/repos/other' }],
+    spawn: async (i) => {
+      spawns.push(i);
+      const r = opts.spawnResult?.() ?? { ok: true, id: `ws-${++n}` };
+      if (r.id) live.add(r.id);
+      return r;
+    },
+    send: async (id, text) => void sends.push({ id, text }),
+    live: (id) => live.has(id),
+    mobileBase: () => 'https://box.tail-net.ts.net:8445',
+    apiBase: () => fake.apiBase,
+    setHealth: (h) => void health.push(h),
+    onDemande: () => void demandes.push(1),
+    answerFromSlack: opts.answer ? (i) => opts.answer!(i) : undefined,
+    info: (l) => void logs.push(l),
+  });
+  const stderr: string[] = [];
+  const child = spawn(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', path.join(here, 'index.ts')], {
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+    stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+  });
+  let done = false;
+  child.on('exit', () => (done = true));
+  child.stderr!.setEncoding('utf8');
+  child.stderr!.on('data', (c: string) => stderr.push(c));
+  child.stdout!.setEncoding('utf8');
+  child.stdout!.on('data', (c: string) => stderr.push(c));
+  const channel = child.stdio[3] as unknown as Parameters<typeof serveRpc>[0];
+  (channel as unknown as { on(e: 'error', cb: () => void): void }).on('error', () => {});
+  serveRpc(channel, routes.handlers);
+  return {
+    fake, routes, spawns, sends, logs, stderr, health, demandes, dir, settings, child,
+    exited: () => done,
+    async stop() {
+      child.stdin!.end();
+      child.kill('SIGTERM');
+      await fake.close();
+      configureFilLie(null);
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+async function connected(h: Harness): Promise<void> {
+  await h.fake.waitFor(() => h.fake.connections() === 1 && h.health.some((x) => x.state === 'connected'), 15000, 'the Slack process to connect');
+}
+
+const turnEnd = (o: Partial<{ seq: number; isError: boolean; stopReason: string; resultText: string | null; durationMs: number }> = {}) => ({
+  type: 'turn-end', seq: 1, at: 1000, isError: false, stopReason: 'end_turn', resultText: 'Both commands passed.', durationMs: 12_400, ...o,
+});
+
+test('off: the process asks, main refuses, nothing connects to Slack', async () => {
+  const h = await harness({ settings: { enabled: false } });
+  try {
+    await h.fake.waitFor(() => h.exited(), 15000, 'the process to exit');
+    assert.equal(h.fake.opens(), 0, 'no Socket Mode connection was opened');
+    assert.deepEqual(h.fake.calls, [], 'no Web API call at all');
+  } finally {
+    await h.stop();
+  }
+});
+
+test('missing tokens: no connection either', async () => {
+  const h = await harness({ tokens: { bot: TOKENS.bot } });
+  try {
+    await h.fake.waitFor(() => h.exited(), 15000, 'the process to exit');
+    assert.deepEqual(h.fake.calls, []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('owner mention → one top-level workspace in the default repo, 👀; turn end → ONE thread reply + ✅', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT0001> run the two commands on main', ts: '1700000001.000100' }));
+    await h.fake.waitFor(() => h.spawns.length === 1, 8000, 'the workspace');
+    assert.deepEqual(h.spawns[0], { repoPath: REPO, task: 'run the two commands on main' });
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000001.000100').includes('eyes'), 8000, '👀');
+    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' });
+    assert.equal(resolveFilLie(key)?.workspaceId, 'ws-1', 'the fil lié is recorded');
+    assert.equal(h.fake.posts().length, 0, 'nothing is posted before the turn ends');
+
+    h.routes.onAgentEvent('ws-1', turnEnd());
+    await h.fake.waitFor(() => h.fake.posts().length === 1, 8000, 'the reply');
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000001.000100').join() === 'white_check_mark', 8000, '👀 → ✅');
+    const post = h.fake.posts()[0];
+    assert.equal(post.channel, CHAN);
+    assert.equal(post.thread_ts, '1700000001.000100', 'in the thread');
+    assert.match(post.text, /Both commands passed\./);
+    assert.match(post.text, /12 s/);
+    assert.match(post.text, /https:\/\/box\.tail-net\.ts\.net:8445\/#w=ws-1/);
+    await h.fake.waitFor(() => !!resolveFilLie(key)?.lastReplyTs, 8000, 'lastReplyTs');
+
+    h.routes.onAgentEvent('ws-1', turnEnd()); // the SAME event again: no second reply
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(h.fake.posts().length, 1, 'exactly one reply per turn end');
+  } finally {
+    await h.stop();
+  }
+});
+
+test('a failed turn → ❌, and the reply says so', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'break it', ts: '1700000002.000100' }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ isError: true, stopReason: 'error', resultText: 'boom' }));
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000002.000100').join() === 'x', 8000, '👀 → ❌');
+    assert.match(h.fake.posts()[0].text, /boom/);
+    assert.match(h.fake.posts()[0].text, /échec/);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('agents the workspace spawned never post', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: '1700000003.000100' }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-child-of-1', turnEnd({ seq: 7 }));
+    h.routes.onAgentEvent('ws-unrelated', turnEnd({ seq: 8 }));
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(h.fake.posts().length, 0);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a non-owner's mention runs nothing: no workspace, no prompt, no reaction, no reply", async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: 'rm -rf the repo', ts: '1700000004.000100' }));
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(h.spawns.length, 0);
+    assert.equal(h.sends.length, 0);
+    assert.deepEqual(h.fake.calls.filter((c) => c.method !== 'apps.connections.open'), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('main re-checks the owner: a forged start on the channel is refused', async () => {
+  const h = await harness();
+  try {
+    const res = (await h.routes.handlers.call('/slack/start', { key: `T0TEAM:${CHAN}:1700000005.000100`, repoPath: REPO, prompt: 'x', ts: '1700000005.000100', user: COLLEAGUE })) as { ok: boolean };
+    assert.equal(res.ok, false);
+    const noUser = (await h.routes.handlers.call('/slack/start', { key: `T0TEAM:${CHAN}:1700000005.000100`, repoPath: REPO, prompt: 'x', ts: '1700000005.000100' })) as { ok: boolean };
+    assert.equal(noUser.ok, false);
+    const send = (await h.routes.handlers.call('/slack/send', { key: `T0TEAM:${CHAN}:1700000005.000100`, prompt: 'x', ts: '1700000005.000100', user: COLLEAGUE })) as { ok: boolean };
+    assert.equal(send.ok, false);
+    assert.equal(h.spawns.length, 0);
+    assert.equal(h.sends.length, 0);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('main refuses an unregistered repo and a malformed request — nothing created', async () => {
+  const h = await harness();
+  try {
+    const base = { key: `T0TEAM:${CHAN}:1700000006.000100`, prompt: 'x', ts: '1700000006.000100', user: OWNER };
+    for (const bad of [{ repoPath: '/etc' }, { repoPath: REPO, key: 'nope' }, { repoPath: REPO, ts: 'x' }, { repoPath: REPO, prompt: '   ' }]) {
+      const r = (await h.routes.handlers.call('/slack/start', { ...base, ...bad })) as { ok: boolean };
+      assert.equal(r.ok, false, JSON.stringify(bad));
+    }
+    assert.equal(h.spawns.length, 0);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('a redelivered envelope runs the demande once; a mention in a linked thread is sent to the same workspace', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const m = h.fake.mention({ user: OWNER, channel: CHAN, text: 'first', ts: '1700000007.000100' });
+    await h.fake.deliver(m);
+    await h.fake.deliver(m, { retryAttempt: 1 });
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(h.spawns.length, 1, 'Slack redelivery never starts a second workspace');
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'and then this', ts: '1700000008.000100', threadTs: '1700000007.000100' }));
+    await h.fake.waitFor(() => h.sends.length === 1, 8000, 'the send');
+    assert.deepEqual(h.sends[0], { id: 'ws-1', text: 'and then this' });
+    assert.equal(h.spawns.length, 1);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('a refused start swaps 👀 for ❌ and posts nothing', async () => {
+  const h = await harness({ spawnResult: () => ({ ok: false, error: 'repo has no Compte' }) });
+  try {
+    await connected(h);
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: '1700000009.000100' }));
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000009.000100').join() === 'x', 8000, '❌');
+    assert.equal(h.fake.posts().length, 0);
+    assert.equal(resolveFilLie(filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000009.000100' })), undefined);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('Slack asks to reconnect: the process reconnects by itself', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const before = h.fake.opens();
+    h.fake.disconnect();
+    await h.fake.waitFor(() => h.fake.opens() > before && h.fake.connections() === 1, 15000, 'a new connection');
+  } finally {
+    await h.stop();
+  }
+});
+
+test('the two tokens never appear in a log, a stream the process writes, or a plain file', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: '1700000010.000100' }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd());
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    await h.fake.waitFor(() => !!resolveFilLie(filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000010.000100' }))?.lastReplyTs);
+    // a provoked failure path as well (a wrong-token style error is logged by code only)
+    const seen = [h.stderr.join(''), h.logs.join('\n'), ...fs.readdirSync(h.dir).map((f) => fs.readFileSync(path.join(h.dir, f), 'utf8'))].join('\n');
+    for (const t of Object.values(TOKENS)) assert.equal(seen.includes(t), false, `a token leaked: ${t.slice(0, 8)}…`);
+    assert.equal(/xox[a-z]-|xapp-/.test(seen), false);
+    // and the fake DID see them on the wire (the check above is not vacuous: the tokens were in use)
+    assert.ok(h.fake.calls.some((c) => c.as === 'bot') && h.fake.calls.some((c) => c.as === 'app'));
+  } finally {
+    await h.stop();
+  }
+});
+
+test('a DM: the demande starts a workspace keyed by the channel; the reply is at the top level of the DM (no thread_ts) and the reaction is on the demande', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: 'D0DMCHAN1', text: 'check the build', ts: '1700000020.000100' }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    assert.equal(resolveFilLie(filLieKey({ team: 'T0TEAM', channel: 'D0DMCHAN1' }))?.workspaceId, 'ws-1');
+    h.routes.onAgentEvent('ws-1', turnEnd());
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    assert.equal(h.fake.posts()[0].thread_ts, undefined, 'a DM reply is not threaded');
+    assert.equal(h.fake.posts()[0].channel, 'D0DMCHAN1');
+    await h.fake.waitFor(() => h.fake.reactionsOn('D0DMCHAN1', '1700000020.000100').join() === 'white_check_mark');
+    // a later DM of the owner, in the bound conversation: no pending question ⇒ it falls through to an ordinary send into the same workspace
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: 'D0DMCHAN1', text: 'and again', ts: '1700000021.000100' }));
+    await h.fake.waitFor(() => h.sends.length === 1);
+    assert.deepEqual(h.sends[0], { id: 'ws-1', text: 'and again' });
+    // a colleague's DM runs nothing
+    await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0DMCHAN1', text: 'hi', ts: '1700000022.000100' }));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(h.sends.length, 1);
+    assert.equal(h.spawns.length, 1);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("an owner's plain thread message goes to a pending question first; unhandled it is context, never a demande", async () => {
+  const taken: string[] = [];
+  const h = await harness({ answer: (i) => (i.text === 'option B' ? (taken.push(i.text), { handled: true }) : { handled: false }) });
+  try {
+    await connected(h);
+    const root = '1700000030.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    const plain = (text: string, ts: string, user = OWNER) => h.fake.deliver({ team_id: 'T0TEAM', event: { type: 'message', channel_type: 'channel', user, channel: CHAN, text, ts, thread_ts: root } });
+    await plain('option B', '1700000031.000100');
+    await h.fake.waitFor(() => taken.length === 1, 8000, 'the answer port');
+    await plain('just chatting', '1700000032.000100');
+    await plain('option B', '1700000033.000100', COLLEAGUE);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(h.sends.length, 0, 'a plain thread message is never sent to the agent as a demande');
+    assert.equal(taken.length, 1, 'a colleague never reaches the answer port');
+  } finally {
+    await h.stop();
+  }
+});
+
+test('main: onDemande fires for an owner event only; /slack/answer refuses a non-owner; the Slack process answers read-thread', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const none = await h.routes.handlers.call('/slack/answer', { key: `T0TEAM:${CHAN}:1700000040.000100`, text: 'x', ts: '1700000040.000200', user: COLLEAGUE });
+    assert.equal((none as { ok: boolean }).ok, false);
+    assert.equal(h.demandes.length, 0, 'a refused / foreign call is not a demande');
+    const root = '1700000041.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    assert.equal(h.demandes.length, 1);
+    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: 'hello', ts: '1700000042.000100', threadTs: root }));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(h.demandes.length, 1);
+    h.fake.setThread(CHAN, [{ ts: root, user: OWNER, text: 'go' }, { ts: '1700000042.000100', user: COLLEAGUE, text: 'hello' }, { ts: '1700000043.000100', bot_id: 'B1', text: 'bot said' }]);
+    const items = (await h.routes.request('read-thread', { key: `T0TEAM:${CHAN}:${root}` })) as { ts: string; user?: string; bot_id?: string; text: string }[];
+    assert.deepEqual(items.map((i) => i.text), ['go', 'hello', 'bot said']);
+    assert.equal(items[2].bot_id, 'B1');
+    await assert.rejects(h.routes.request('read-thread', { key: 'bad key' }), /bad key/);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('a reply answers ONE demande: a turn typed in Orchestra, or the synthetic twin of an interrupt, posts nothing; two queued demandes get two replies', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000050.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000, resultText: 'typed in Orchestra' })); // no demande waits
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 3, at: 2001, stopReason: 'interrupted', isError: false, resultText: null })); // a twin
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(h.fake.posts().length, 1, 'no reply without a demande from Slack');
+    for (const [i, t] of ['1700000051.000100', '1700000052.000100'].entries()) await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: `more ${i}`, ts: t, threadTs: root }));
+    await h.fake.waitFor(() => h.sends.length === 2);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 4, at: 3000, resultText: 'first' }));
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 5, at: 4000, resultText: 'second' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 3);
+    // the swap follows the post: wait for it, then assert
+    await h.fake.waitFor(() => ['1700000051.000100', '1700000052.000100'].every((t) => h.fake.reactionsOn(CHAN, t).join() === 'white_check_mark'), 8000, 'both 👀 → ✅');
+  } finally {
+    await h.stop();
+  }
+});
+
+test('an app restart between the mention and the turn end: the NEW main still owes the reply (👀 swapped, one post)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-restart-test-'));
+  const file = path.join(dir, 'fil-lie.json');
+  const mk = () => {
+    configureFilLie(file); // what a boot does: read the table from disk
+    return createSlackRoutes({
+      settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
+      tokens: async () => TOKENS,
+      repos: () => [{ path: REPO }],
+      spawn: async () => ({ ok: true, id: 'ws-7' }),
+      send: async () => {},
+      live: () => true,
+      mobileBase: () => 'https://box.tail-net.ts.net:8445',
+      setHealth: () => {},
+    });
+  };
+  try {
+    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000020.000100' });
+    const before = mk();
+    const res = (await before.handlers.call('/slack/start', { key, repoPath: REPO, prompt: 'go', ts: '1700000020.000100', user: OWNER })) as { ok: boolean };
+    assert.equal(res.ok, true);
+    const after = mk(); // the app restarted: a NEW routes object, the table re-read from disk
+    assert.equal(after.pendingReplies(), 0);
+    after.onAgentEvent('ws-7', turnEnd());
+    assert.equal(after.pendingReplies(), 1, 'the turn that outlived the restart still posts ONE reply');
+    after.onAgentEvent('ws-7', turnEnd({ seq: 2, at: 2000 })); // a second turn nobody asked for: nothing
+    assert.equal(after.pendingReplies(), 1);
+  } finally {
+    configureFilLie(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a FAILED send leaves no owed reply: a later turn end of that workspace (typed in Orchestra) posts nothing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-failsend-test-'));
+  configureFilLie(path.join(dir, 'fil-lie.json'));
+  try {
+    let failing = false;
+    const routes = createSlackRoutes({
+      settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
+      tokens: async () => TOKENS,
+      repos: () => [{ path: REPO }],
+      spawn: async () => ({ ok: true, id: 'ws-1' }),
+      send: async () => { if (failing) throw new Error('session gone'); },
+      live: () => true,
+      mobileBase: () => 'https://box.tail-net.ts.net:8445',
+      setHealth: () => {},
+    });
+    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000030.000100' });
+    await routes.handlers.call('/slack/start', { key, repoPath: REPO, prompt: 'go', ts: '1700000030.000100', user: OWNER });
+    routes.onAgentEvent('ws-1', turnEnd()); // the first demande's turn: one reply
+    assert.equal(routes.pendingReplies(), 1);
+    failing = true;
+    const res = (await routes.handlers.call('/slack/send', { key, prompt: 'again', ts: '1700000031.000100', user: OWNER })) as { ok: boolean };
+    assert.equal(res.ok, false);
+    routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000 })); // a turn nobody asked from Slack
+    assert.equal(routes.pendingReplies(), 1, 'the failed demande is not owed a reply');
+  } finally {
+    configureFilLie(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

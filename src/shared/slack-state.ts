@@ -1,19 +1,7 @@
 // Slack bot (#817): what Settings SAYS about the bot slack — connected / disconnected and why, and when the last demande slack arrived.
-// Pure (no fs/Electron). The view comes from the host (`slackBotView`, #813 c5); this file only words it. Tokens are never in it.
+// Pure (no fs/Electron). The state comes from the host (`slackBotView`, #813 c5); this file only words it. Tokens are never in it.
 
-export type SlackHealthState = 'off' | 'connected' | 'disconnected';
-
-/** `slackBotView()` of src/main/slack-host.ts (frozen interface 813 v1) — the part Settings reads. */
-export interface SlackBotView {
-  settings: { enabled: boolean; slackUserId: string; defaultRepo: string };
-  health: { state: SlackHealthState; reason?: string };
-}
-
-/** What crosses the IPC: the host's view + the time of the last demande slack the host received (ms epoch, null = none yet). */
-export interface SlackStatus {
-  view: SlackBotView;
-  lastDemandeAt: number | null;
-}
+import type { SlackBotSettingsView } from './slack-bot.ts';
 
 export interface SlackStatusCopy {
   /** The badge: green / red / grey. */
@@ -23,12 +11,6 @@ export interface SlackStatusCopy {
   reason: string | null;
   lastDemande: string;
 }
-
-/** The view shown while the host has not reported (before it starts): never "connected". */
-export const SLACK_VIEW_UNREPORTED: SlackBotView = {
-  settings: { enabled: false, slackUserId: '', defaultRepo: '' },
-  health: { state: 'off', reason: 'the Slack host has not started' },
-};
 
 function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -40,7 +22,7 @@ function ago(ms: number): string {
   return `${Math.round(h / 24)} days ago`;
 }
 
-/** « Last demande: 14:03 (5 min ago) » / « No demande received yet ». `at` in the viewer's local time. */
+/** « Last demande: 2026-12-09 14:03 (5 min ago) » / « No demande received yet ». `at` in the viewer's local time. */
 export function formatLastDemande(at: number | null, now: number): string {
   if (at == null || !Number.isFinite(at)) return 'No demande received yet';
   const d = new Date(at);
@@ -50,14 +32,16 @@ export function formatLastDemande(at: number | null, now: number): string {
   return `Last demande: ${day} ${hh}:${mm} (${ago(now - at)})`;
 }
 
-export function slackStatusCopy(status: SlackStatus, now: number): SlackStatusCopy {
-  const { health, settings } = status.view;
+/** The view slice the wording needs (a `SlackBotSettingsView` minus the token flags). */
+export type SlackStatusInput = Pick<SlackBotSettingsView, 'settings' | 'health' | 'lastDemandeAt'>;
+
+export function slackStatusCopy(status: SlackStatusInput, now: number): SlackStatusCopy {
+  const { health, settings } = status;
   const lastDemande = formatLastDemande(status.lastDemandeAt, now);
   if (health.state === 'connected') return { tone: 'ok', headline: 'Connected to Slack', reason: null, lastDemande };
   if (health.state === 'disconnected') {
     return { tone: 'bad', headline: 'Disconnected from Slack', reason: health.reason?.trim() || 'no reason reported by the Slack process', lastDemande };
   }
-  // off: nothing connects. Say which of the three causes the human can fix (health.reason when the host names one).
-  const reason = health.reason?.trim() || (settings.enabled ? 'enabled, but not connected — the Slack host gave no reason (a token or your Slack user id may be missing)' : 'the feature is off (default)');
-  return { tone: 'off', headline: 'Off — nothing connects', reason, lastDemande };
+  // off: nothing connects — the host reports `off` only while the feature is switched off.
+  return { tone: 'off', headline: 'Off — nothing connects', reason: settings.enabled ? 'the Slack host reports it off' : 'the feature is off (default)', lastDemande };
 }

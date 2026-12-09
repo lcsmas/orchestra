@@ -159,8 +159,8 @@ import { normalizeModelDefaults } from '../shared/model-defaults.ts';
 import { memoryGuardView, setMemoryGuardSettings } from './memory-guard-settings.ts';
 import { isBlocHtmlEnabled, setBlocHtmlEnabled } from './bloc-html-setting.ts';
 import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
-import { slackStatus } from './slack-status.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
+import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView } from './slack-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
 import { wakeHeldForMemory } from './admission-wake';
 import { normalizeEffortDefaults } from '../shared/effort-defaults.ts';
@@ -408,7 +408,9 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   accesMobile: 'settings:accesMobile',
   setAccesMobile: 'settings:setAccesMobile',
   regenerateAccesMobileToken: 'settings:regenerateAccesMobileToken',
-  slackStatus: 'settings:slackStatus',
+  slackBot: 'settings:slackBot',
+  setSlackBot: 'settings:setSlackBot',
+  setSlackBotToken: 'settings:setSlackBotToken',
   refreshTickets: 'tickets:refresh',
   removeTicket: 'tickets:remove',
   spawnFromTicket: 'tickets:spawn',
@@ -1219,8 +1221,11 @@ export const apiHandlers: ApiHandlerTable = {
   accesMobile: async () => accesMobileView(),
   setAccesMobile: async (next) => setAccesMobileSettings(next),
   regenerateAccesMobileToken: async () => regenerateAccesMobileToken(),
-  // Slack bot (#817): the host's connection state + the last demande's arrival; read-only, no token in it.
-  slackStatus: async () => slackStatus(),
+
+  // Bot slack (#813): settings validated → persisted → the Slack process (re)started or stopped at once; tokens go to the keyring only.
+  slackBot: async () => slackBotSettingsView(),
+  setSlackBot: async (next) => setSlackBotSettings(next),
+  setSlackBotToken: async (kind, token) => setSlackBotToken(kind, token),
 
   refreshTickets: async () => refreshPinnedTickets(),
 
