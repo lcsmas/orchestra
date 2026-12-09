@@ -79,6 +79,10 @@ export interface ForgePort {
   /** #794 — the pull request's body (the implementer's `## Criteria tests` section names the test files before any review). null = unreadable; absent = a port that cannot. */
   prBody?(n: number): Promise<string | null>;
   ciTestLog?(n: number, head: string, files: string[]): Promise<{ runs: number; jobs: CiJobLog[] } | null>;
+  /** #823 — a new pass starts: the pull-request reads of the last one are forgotten. Within a pass one PR is read ONCE (state + head + mergeable + checks), a write to it (rerun / merge / close / reopen / redeliver) forgets its read. A port that never hears of a pass keeps no cache. */
+  beginPass?(): void;
+  /** #823 — read these pull requests NOW, concurrently (the pass's steps then find them): one `gh pr view` each, in parallel. Never throws; a read that fails is asked again by the step that needs it. */
+  prefetch?(ns: number[]): void;
 }
 
 /** #775 — what the forge's host says of its own CI service (githubstatus), read by the HOST, never by an agent. `down` = a declared outage of Actions; `detail` = the incident / component status, short. */
@@ -94,4 +98,6 @@ export interface GitPort {
   deleteBranch(branch: string): Promise<void>;
   /** #683 — the remote branch that is `branch` under other separators (`impl/X` for `impl-X`), null = none. Absent = no adoption (a port that cannot list the remote). */
   twin?(branch: string): Promise<string | null>;
+  /** #823 — a new pass starts: what the port read of the remote in the last one is forgotten. Within a pass a branch is fetched at most once, and only when the remote's sha differs from the tracking ref (ONE `ls-remote` per pass). A port that never hears of a pass keeps no cache (today's behaviour). */
+  beginPass?(): void;
 }

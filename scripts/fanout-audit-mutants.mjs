@@ -45,7 +45,7 @@ export const MUTANTS = [
   ['X24-exit-not-read', A, [["s.exit = typeof e.exit === 'number' ? e.exit : null;", "s.exit = null;"]]],
   ['X25-passes-is-the-last-not-the-max', A, [["s.passes = Math.max(s.passes, e.pass);", "s.passes = e.pass;"]]],
   ['X26-merged-count-from-events-of-others', A, [["if (t.status === 'merged') s.tickets.merged++; else if (t.status === 'parked') s.tickets.parked++; else s.tickets.other++;", "if (t.status === 'merged') s.tickets.merged++; else s.tickets.other++;"]]],
-  ['X27-timeline-loses-records', A, [["const QUIET = new Set(['skip', 'state', 'mail', 'stall-wait-start', 'stall-wait-end']);", "const QUIET = new Set(['skip', 'state', 'mail', 'stall-wait-start', 'stall-wait-end', 'record']);"]]],
+  ['X27-timeline-loses-records', A, [["const QUIET = new Set(['skip', 'state', 'mail', 'pass', 'stall-wait-start', 'stall-wait-end']);", "const QUIET = new Set(['skip', 'state', 'mail', 'pass', 'stall-wait-start', 'stall-wait-end', 'record']);"]]],
   ['X28-timeline-takes-every-ticket', A, [["const mine = events.filter((e) => e.ticket === ticket && (all", "const mine = events.filter((e) => (all"]]],
   ['X29-waiting-lines-always-kept', A, [["(all || !QUIET.has(e.kind) || (e.kind === 'skip' && e.reason === 'wait-expired'))", "(true || all)"]]],
   ['X30-title-not-printed', A, [["L.push(`TICKET ${id}${t?.title ? ` — ${t.title}` : ''}${t?.status ? ` [${t.status}]` : ''}`);", "L.push(`TICKET ${id}${t?.status ? ` [${t.status}]` : ''}`);"]]],

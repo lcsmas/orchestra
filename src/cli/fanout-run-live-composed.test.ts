@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildDummy, type Scenario } from '../shared/fanout-loop-dummy.ts';
+import { buildDummy, dummySignal, type Scenario } from '../shared/fanout-loop-dummy.ts';
 import { DEFAULT_OPTIONS, runLoop, type LoopDeps } from '../shared/fanout-loop.ts';
 import { createLiveFleet } from '../shared/fanout-loop-live-fleet.ts';
 import { createLiveForge } from '../shared/fanout-loop-live-forge.ts';
@@ -14,7 +14,7 @@ import { FakeForge } from '../shared/fanout-loop-live-fake-gh.ts';
 import { fakeBus } from '../shared/fanout-loop-live-fake-bus.ts';
 import { readState, stateFile } from '../shared/fanout-state.ts';
 import { liveCostOf, mergeThroughDeliver } from './fanout-run-live.ts';
-import type { Host } from '../shared/fanout-loop-live-fleet.ts';
+import type { Cli, Host } from '../shared/fanout-loop-live-fleet.ts';
 import type { ForgePort } from '../shared/fanout-loop-ports.ts';
 
 const made: string[] = [];
@@ -24,7 +24,7 @@ after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true 
 const ONE: Scenario = { version: 1, run: 'cm1', repo: { tickets: [{ id: 'T1', dependsOn: [], spec: 'spec/T1.md' }] } };
 const TWO: Scenario = { version: 1, run: 'cm2', repo: { tickets: [{ id: 'T1', dependsOn: [], spec: 'spec/T1.md' }, { id: 'T2', dependsOn: ['T1'], spec: 'spec/T2.md' }] } };
 
-async function compose(sc: Scenario, o: { wrapForge?: (f: ForgePort) => ForgePort; ci?: Record<string, string[]>; transcripts?: (ids: string[]) => Record<string, string | null> | null } = {}) {
+async function compose(sc: Scenario, o: { wake?: boolean; wrapForge?: (f: ForgePort) => ForgePort; ci?: Record<string, string[]>; transcripts?: (ids: string[]) => Record<string, string | null> | null } = {}) {
   const home = tmp();
   const run = sc.run!;
   const d = buildDummy({ home, run, scenario: sc });
@@ -38,15 +38,17 @@ async function compose(sc: Scenario, o: { wrapForge?: (f: ForgePort) => ForgePor
   const bus = fakeBus(d, run, home);
   const readNow = () => readState(stateFile(home, run));
   const host: Host = async (body) => body.op === 'transcripts' && o.transcripts ? ((dirs) => (dirs ? { ok: true, op: 'transcripts', dirs } : { ok: false, error: 'host cannot say' }))(o.transcripts(body.ids as string[])) : bus.host(body);
-  const fleet = await createLiveFleet({ run, caller: run, cli: bus.cli, host, readState: readNow, costOf: o.transcripts ? liveCostOf({ run, caller: run, host, readState: readNow }) : d.fleet.costOf });
+  const checkedAt: number[] = []; // the virtual time of each `check` the loop made (#823: when a mail is read)
+  const cli: Cli = async (args) => { if (args[0] === 'check') checkedAt.push(w.t); return bus.cli(args); };
+  const fleet = await createLiveFleet({ run, caller: run, cli, host, readState: readNow, costOf: o.transcripts ? liveCostOf({ run, caller: run, host, readState: readNow }) : d.fleet.costOf });
   const sleep = async (ms: number): Promise<void> => { await d.sleep(ms); fake.advance(ms); };
   const logs: string[] = [];
   const deliver = mergeThroughDeliver({ home, run, log: (l) => logs.push(`deliver: ${l}`), deps: { gh: fake.gh, sleep, now: () => fake.clock } });
   let forge: ForgePort = createLiveForge({ gh: fake.gh, deliver, sleep, branchHead: d.git.head });
   if (o.wrapForge) forge = o.wrapForge(forge);
-  const deps: LoopDeps = { home, run, caller: run, fleet, forge, git: d.git, now: d.now, sleep, log: (l) => logs.push(l), options: { ...DEFAULT_OPTIONS, plan: d.plan, tickets: sc.repo.tickets.map((t) => t.id), maxPasses: 4000, stallMs: 3 * 3_600_000 } };
+  const deps: LoopDeps = { home, run, caller: run, fleet, forge, git: d.git, now: d.now, sleep, log: (l) => logs.push(l), options: { ...DEFAULT_OPTIONS, plan: d.plan, tickets: sc.repo.tickets.map((t) => t.id), maxPasses: 4000, stallMs: 3 * 3_600_000 }, ...(o.wake ? { signal: dummySignal(w) } : {}) };
   const result = await runLoop(deps);
-  return { result, fake, logs, home, run, world: w };
+  return { result, fake, logs, home, run, world: w, checkedAt };
 }
 const merges = (fake: FakeForge): number => fake.calls.filter((c) => c[0] === 'pr' && c[1] === 'merge').length;
 
@@ -106,4 +108,28 @@ test('composed MUST-FAIL: a CI that stays red on the head is never merged (the l
   assert.equal(r.result.exit, 3, r.logs.slice(-6).join('\n'));
   assert.equal(merges(r.fake), 0);
   assert.deepEqual(r.result.report.merged, []);
+});
+
+test('composed (#823): with the wake signal the real loop on the live fleet + live forge merges the same tickets in the same order, and reads every mail within 5 s; the forge is read once per PR per pass', async () => {
+  const off = await compose(TWO);
+  const on = await compose(TWO, { wake: true });
+  assert.equal(on.result.exit, 0, on.logs.slice(-8).join('\n'));
+  assert.deepEqual(on.result.report.merged, off.result.report.merged);
+  assert.equal(merges(on.fake), 2);
+  const ev = on.world.events as Array<Record<string, unknown>>;
+  const posted = new Map<number, number>();
+  const delays: number[] = [];
+  for (const e of ev) if (e.ev === 'mail-posted') posted.set(e.seq as number, e.t as number);
+  for (const t of posted.values()) { const next = on.checkedAt.find((c) => c >= t); if (next !== undefined) delays.push(next - t); }
+  assert.ok(delays.length >= 2, `the run posts mail (${delays.length})`);
+  assert.ok(Math.max(...delays) <= 5_000, `slowest mail read ${Math.max(...delays)} ms after landing`);
+  const offDelays: number[] = [];
+  const postedOff = (off.world.events as Array<Record<string, unknown>>).filter((e) => e.ev === 'mail-posted').map((e) => e.t as number);
+  for (const t of postedOff) { const next = off.checkedAt.find((c) => c >= t); if (next !== undefined) offDelays.push(next - t); }
+  assert.ok(Math.max(...offDelays) > 5_000, `control: wake off, the slowest waited ${Math.max(...offDelays)} ms`);
+  assert.ok(on.logs.some((l) => /woken after \d+s by mail \#\d+/.test(l)), 'the wake is in the log');
+  assert.ok(on.logs.filter((l) => /\bpass \d+ took /.test(l)).length === on.result.passes);
+  // one `pr view` per PR per pass: with the loop announcing each pass, no pass reads the same PR twice outside a write
+  const views = (f: FakeForge): number => f.calls.filter((c) => c[0] === 'pr' && c[1] === 'view').length;
+  assert.ok(views(on.fake) <= views(off.fake) + 2 * on.result.passes, `pr views: wake ${views(on.fake)} / ${on.result.passes} passes vs off ${views(off.fake)}`);
 });

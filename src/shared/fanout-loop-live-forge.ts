@@ -43,7 +43,33 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
   const json = async <T>(args: string[]): Promise<T> => { const o = await gh(args); try { return JSON.parse(o) as T; } catch { throw new ForgeGhError(`gh ${args.slice(0, 2).join(' ')}: not JSON: ${o.slice(0, 120)}`); } };
   const extractChars = deps.extractChars ?? 2000;
 
-  const view = (n: number): Promise<{ state: string; headRefOid: string; statusCheckRollup?: Row[] }> => json(['pr', 'view', String(n), '--json', 'state,headRefOid,statusCheckRollup', ...repoArgs]);
+  // #823 — a pass reads one pull request from many steps (reconcile, ci, deliver, the pre-read): ONE `gh pr view` per PR per pass (state + head + mergeable + checks), forgotten at `beginPass()` and by any write to that PR. Off until a pass is announced: a caller with no pass reads every time, as in #614.
+  type Snap = { state: string; headRefOid: string; mergeable?: string; statusCheckRollup?: Row[] };
+  let scoped = false;
+  let snaps = new Map<number, Promise<Snap>>();
+  let memos = new Map<string, Promise<unknown>>();
+  const view = (n: number, fresh = false): Promise<Snap> => {
+    const have = scoped && !fresh ? snaps.get(n) : undefined;
+    if (have) return have;
+    const p = json<Snap>(['pr', 'view', String(n), '--json', 'state,headRefOid,mergeable,statusCheckRollup', ...repoArgs]);
+    if (scoped) { snaps.set(n, p); p.catch(() => { if (snaps.get(n) === p) snaps.delete(n); }); } // a failed read is not kept
+    return p;
+  };
+  /** one `gh run list` / log read per key per pass (a write to any PR forgets them: its head may have moved) */
+  const once = <T>(key: string, read: () => Promise<T>): Promise<T> => {
+    if (!scoped) return read();
+    const have = memos.get(key);
+    if (have) return have as Promise<T>;
+    const p = read();
+    memos.set(key, p);
+    p.catch(() => { if (memos.get(key) === p) memos.delete(key); });
+    return p;
+  };
+  const runsOf = (head: string): Promise<Array<{ databaseId: number }>> => once(`runs:${head}`, () => json<Array<{ databaseId: number }>>(['run', 'list', '--commit', head, '--json', 'databaseId', '--limit', '20', ...repoArgs])); // the Actions runs of a head: one list per pass
+  const jobScans = new Map<string, { results: number; files: Record<string, { verdict: 'PASS' | 'FAIL'; line: string }> }>(); // run/job|files → what the finished job's log said of the asked test files
+  const hasRuns = new Map<string, number>(); // head → how many Actions runs it was seen with (> 0 only)
+  const ciLogs = new Map<string, { sig: string; value: { runs: number; jobs: CiJobLog[] } }>(); // head+files → the logs read while every job was finished, with the rollup they were read under
+  const wrote = (n: number): void => { snaps.delete(n); memos = new Map(); ciLogs.clear(); };
 
   async function rowsOf(n: number, head: string): Promise<Row[]> {
     const v = await view(n);
@@ -82,14 +108,26 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
     return n;
   }
 
-  async function logExtract(r: Row): Promise<string | undefined> {
+  const extracts = new Map<string, string>(); // #823: the failed log of a COMPLETED red job never changes (a re-run makes a new job id): read once, kept for the run's life (bounded)
+  const noLog = new Map<string, number>(); // #823: `gh run view --log-failed` of a run still going has no log (it exits 1): asked again only when the number of unfinished jobs of the PR changed
+  async function logExtract(r: Row, unfinished: number): Promise<string | undefined> {
     const j = parseActionsJobUrl(r.detailsUrl ?? r.targetUrl);
     if (!j) return undefined;
+    const key = j.job ? `${j.run}/${j.job}` : null;
+    const kept = key ? extracts.get(key) : undefined;
+    if (kept !== undefined) return kept;
+    if (key && noLog.get(key) === unfinished) return undefined;
     try {
       const out = await gh(['run', 'view', j.run, ...(j.job ? ['--job', j.job] : []), '--log-failed', ...repoArgs]);
       const text = out.trim();
-      return text ? text.slice(-extractChars) : undefined;
-    } catch { return undefined; } // an unreadable log never hides the red
+      const got = text ? text.slice(-extractChars) : undefined;
+      if (key && got !== undefined) { if (extracts.size >= 200) extracts.delete(extracts.keys().next().value as string); extracts.set(key, got); }
+      else if (key) { if (noLog.size >= 200) noLog.delete(noLog.keys().next().value as string); noLog.set(key, unfinished); }
+      return got;
+    } catch { // an unreadable log never hides the red; `gh` refuses (exit 1) while the run is still going — asked again when a job of the PR finishes — and any other failure is asked again next pass
+      if (key && unfinished > 0) { if (noLog.size >= 200) noLog.delete(noLog.keys().next().value as string); noLog.set(key, unfinished); }
+      return undefined;
+    }
   }
 
   async function failedRuns(n: number, names: string[]): Promise<string[]> {
@@ -101,6 +139,8 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
 
   return {
     failedRuns,
+    beginPass() { scoped = true; snaps = new Map(); memos = new Map(); },
+    prefetch(ns) { for (const n of ns) void view(n).catch(() => { /* the step that needs it reads again and says why */ }); }, // #823: the pass's pull requests are read at once, not one step after the other
     async openPr({ branch, base, title }) {
       type Row = { number: number; state: string; headRefOid?: string };
       const list = async (): Promise<Row[]> => json(['pr', 'list', '--head', branch, '--base', base, '--state', 'all', '--json', 'number,state,headRefOid', '--limit', '20', ...repoArgs]);
@@ -120,24 +160,26 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
     },
 
     async prState(n) {
-      const read = () => json<{ state: string; headRefOid: string; mergeable?: string }>(['pr', 'view', String(n), '--json', 'state,headRefOid,mergeable', ...repoArgs]);
-      let v = await read();
-      if (v.state === 'OPEN' && (v.mergeable ?? 'UNKNOWN') === 'UNKNOWN') v = await read(); // GitHub computes mergeability lazily: ask once more (the loop reads again next pass)
+      let v = await view(n);
+      if (v.state === 'OPEN' && (v.mergeable ?? 'UNKNOWN') === 'UNKNOWN') v = await view(n, true); // GitHub computes mergeability lazily: ask once more (the loop reads again next pass)
       const state = PR_STATES[v.state];
       if (!state) throw new ForgeGhError(`gh pr view ${n}: unknown state ${JSON.stringify(v.state)}`);
       return { state, head: v.headRefOid, mergeable: v.mergeable === 'MERGEABLE' || v.mergeable === 'CONFLICTING' ? v.mergeable : 'UNKNOWN' };
     },
 
-    async checks(n, head) {
+    async checks(n, head) { // #823: the loop asks twice per pass (ci, deliver): one read
+      return once(`checks:${n}:${head}`, async () => {
       const rows = (await rowsOf(n, head)).filter((r) => normaliseRollupItem(r, () => null).state !== 'neutral'); // a skipped / neutral job is neither green nor red: `deliver` ignores it, so does the loop
+      const unfinished = rows.filter((r) => statusOf(r) === 'pending').length;
       return Promise.all(rows.map(async (r): Promise<ForgeCheck> => {
         const status = statusOf(r);
         const jobId = jobIdOf(r);
         const at = r.completedAt && !r.completedAt.startsWith('0001') ? r.completedAt : undefined;
-        const extract = status === 'red' ? await logExtract(r) : undefined;
+        const extract = status === 'red' ? await logExtract(r, unfinished) : undefined;
         const steps = status === 'green' ? await stepsOf(r) : undefined;
         return { name: nameOf(r), status, ...(jobId ? { jobId } : {}), ...(steps !== undefined ? { steps } : {}), ...(extract ? { logExtract: extract } : {}), ...(at ? { at } : {}) };
       }));
+      });
     },
 
     async rerun(n, names) {
@@ -146,16 +188,18 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
       // GitHub re-runs a run only once it is COMPLETED: the red job's siblings may still be going — wait for them (bounded), never re-run into a refusal that would end the loop
       const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
       for (let waited = 0; ; waited += 15_000) {
-        const v = await view(n);
+        const v = await view(n, true);
         const inRed = (r: Row): boolean => { const j = parseActionsJobUrl(r.detailsUrl ?? r.targetUrl); return !!j && runs.includes(j.run); }; // only the red run's own jobs: a required external status stuck EXPECTED is not a sibling
         if (!(v.statusCheckRollup ?? []).some((r) => inRed(r) && statusOf(r) === 'pending')) break;
         if (waited >= (deps.rerunWaitMs ?? 20 * 60_000)) throw new ForgeGhError(`#${n}: the Actions run is still in progress after ${Math.round(waited / 60_000)} min — it cannot be re-run yet`);
         await sleep(15_000);
       }
+      wrote(n);
       for (const run of runs) await gh(['run', 'rerun', run, '--failed', ...repoArgs]); // the red jobs only
     },
 
     async merge(n, matchHead, method) {
+      wrote(n);
       if (deps.deliver) return deps.deliver({ n, head: matchHead, method });
       if (!deps.bareMerge) throw new ForgeGhError('the live forge has no `deliver` wired: a merge is never done around it (rigs pass bareMerge: true)');
       const r = await deps.gh(['pr', 'merge', String(n), `--${method}`, '--match-head-commit', matchHead, ...repoArgs]);
@@ -166,12 +210,14 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
     async close(n, comment) {
       const v = await json<{ state: string }>(['pr', 'view', String(n), '--json', 'state', ...repoArgs]);
       if (v.state !== 'OPEN') return; // closing a merged / closed PR is a no-op, never an error
+      wrote(n);
       await gh(['pr', 'close', String(n), ...(comment ? ['--comment', comment] : []), ...repoArgs]); // never `--delete-branch`: the branch stays
     },
 
     async reopen(n) {
       const v = await json<{ state: string }>(['pr', 'view', String(n), '--json', 'state', ...repoArgs]);
       if (v.state !== 'CLOSED') return; // open / merged: nothing to reopen
+      wrote(n);
       await gh(['pr', 'reopen', String(n), ...repoArgs]);
     },
 
@@ -179,7 +225,11 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
     async actionsRuns(n, head) {
       const v = await view(n);
       if (!(v.headRefOid.startsWith(head) || head.startsWith(v.headRefOid))) return null;
-      return (await json<unknown[]>(['run', 'list', '--commit', v.headRefOid, '--json', 'databaseId', '--limit', '5', ...repoArgs])).length;
+      const known = hasRuns.get(v.headRefOid);
+      if (known) return known; // a head that has runs keeps them: the rule only fires on ZERO
+      const k = Math.min(5, (await runsOf(v.headRefOid)).length); // the count is capped as it was when the list was (--limit 5)
+      if (k > 0) { if (hasRuns.size >= 200) hasRuns.delete(hasRuns.keys().next().value as string); hasRuns.set(v.headRefOid, k); }
+      return k;
     },
 
     /** #794 — the PR body (the implementer's `## Criteria tests` names the test files before any review). */
@@ -189,7 +239,15 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
     async ciTestLog(n, head, files) {
       const v = await view(n);
       if (!(v.headRefOid.startsWith(head) || head.startsWith(v.headRefOid))) { return null; }
-      const runs = await json<Array<{ databaseId: number }>>(['run', 'list', '--commit', v.headRefOid, '--json', 'databaseId', '--limit', '20', ...repoArgs]);
+      // #823: what the Actions logs say of a head whose every job is FINISHED does not change while the rollup is the same (a re-run changes a job's status and times): read once, kept until the rollup moves
+      const rows = v.statusCheckRollup ?? [];
+      const sig = rows.map((r) => `${nameOf(r)}|${r.status ?? r.state ?? ''}|${r.conclusion ?? ''}|${r.startedAt ?? ''}|${r.completedAt ?? ''}`).join(';');
+      const ckey = `${v.headRefOid}:${[...files].sort().join(',')}`;
+      const done = rows.length > 0 && rows.every((r) => statusOf(r) !== 'pending');
+      const kept = ciLogs.get(ckey);
+      if (done && kept && kept.sig === sig) return kept.value;
+      const value = await once(`ci:${ckey}`, async () => {
+      const runs = await runsOf(v.headRefOid);
       const out: CiJobLog[] = [];
       for (const run of runs) for (const j of await jobsOf(String(run.databaseId), true)) {
         const user = (j.steps ?? []).filter((st) => isUserStep(st.name));
@@ -197,17 +255,26 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
         const done = (j.status ?? 'completed').toLowerCase() === 'completed', concl = (j.conclusion ?? '').toLowerCase();
         const status: CiJobLog['status'] = !done ? 'pending' : concl === 'skipped' ? 'skipped' : concl === 'success' || concl === 'neutral' ? 'green' : 'red';
         let scanned: ReturnType<typeof scanTestLog> = { results: 0, files: {} };
-        if (done && status !== 'skipped' && j.databaseId !== undefined) scanned = scanTestLog(await gh(['run', 'view', String(run.databaseId), '--job', String(j.databaseId), '--log', ...repoArgs]), files);
+        if (done && status !== 'skipped' && j.databaseId !== undefined) { // #823: a FINISHED job's log is read once (a re-run makes a new job id): the run's other jobs may still be going, its logs are not read again every pass
+          const jk = `${run.databaseId}/${j.databaseId}|${[...files].sort().join(',')}`;
+          const hit = jobScans.get(jk);
+          if (hit) scanned = hit;
+          else { scanned = scanTestLog(await gh(['run', 'view', String(run.databaseId), '--job', String(j.databaseId), '--log', ...repoArgs]), files); if (jobScans.size >= 400) jobScans.delete(jobScans.keys().next().value as string); jobScans.set(jk, scanned); }
+        }
         out.push({ name: j.name ?? 'unnamed-job', jobId: String(j.databaseId ?? ''), status, steps, skippedSteps, results: scanned.results, ...(j.completedAt && !j.completedAt.startsWith('0001') ? { doneAt: j.completedAt } : {}), files: scanned.files });
       }
       return { runs: runs.length, jobs: out };
+      });
+      if (done) { if (ciLogs.size >= 50) ciLogs.delete(ciLogs.keys().next().value as string); ciLogs.set(ckey, { sig, value }); }
+      return value;
     },
 
     /** #775 — dispatch the head's workflows again with NO new sha: close + reopen the PR (the workflow's `pull_request` listens to `reopened`). A reopen that fails is tried once more at once — a PR left closed is the next pass's `reopenClosed`, never the end of the ticket. */
     async redeliver(n, head) {
-      const v = await view(n);
+      const v = await view(n, true);
       if (v.state !== 'OPEN') throw new ForgeGhError(`#${n} is ${v.state.toLowerCase()}: nothing to re-deliver`);
       if (!(v.headRefOid.startsWith(head) || head.startsWith(v.headRefOid))) throw new ForgeGhError(`#${n} moved off ${head.slice(0, 12)}: nothing to re-deliver`);
+      wrote(n);
       await gh(['pr', 'close', String(n), ...repoArgs]);
       try { await gh(['pr', 'reopen', String(n), ...repoArgs]); } catch { await gh(['pr', 'reopen', String(n), ...repoArgs]); }
       return { via: 'reopen' as const };
