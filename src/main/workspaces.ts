@@ -68,6 +68,7 @@ import { installVerifiedFanoutSkill, removeVerifiedFanoutSkill } from './verifie
 import { installFanoutRoleFiles } from './verified-fanout-install.ts';
 import { isLoopRun } from '../shared/fanout-member.ts';
 import { FANOUT_POINTER } from '../shared/loop-member-skills.ts';
+import { FANOUT_RUN_SKILL, FANOUT_RUN_SKILL_NAME } from '../shared/fanout-run-skill.ts';
 import { FANOUT_REVIEWER_SKILL_TEMPLATE } from '../shared/fanout-reviewer-skill.ts';
 import { FANOUT_IMPLEMENTER_SKILL_TEMPLATE } from '../shared/fanout-implementer-skill.ts';
 import { FANOUT_LOOP_IMPLEMENTER_TEMPLATE, FANOUT_LOOP_REVIEWER_TEMPLATE } from '../shared/fanout-loop-roles.ts';
@@ -4557,6 +4558,7 @@ const HOOKS_VERSION = createHash('sha256')
       RENAME_SKILL,
       STATUS_SKILL,
       BROWSER_SKILL,
+      FANOUT_RUN_SKILL,
       VERIFIED_FANOUT_SKILL,
       VERIFIED_FANOUT_SKILL_TEMPLATE, // #554: the per-switch variants (an edit to an off-only block must force the reinstall too)
       FANOUT_REVIEWER_SKILL_TEMPLATE, // #590: the role files (seatRecords=on) — an edit must force the reinstall too
@@ -4862,7 +4864,8 @@ function getLiveSwitchesAllOff() {
 export function genericSkillsFor(loopRun: boolean): { write: Array<[string, string]>; evict: string[] } {
   const all: Array<[string, string]> = [['orchestra-spawn', SPAWN_SKILL], ['orchestra-comms', COMMS_SKILL], ['orchestra-workspace-admin', WORKSPACE_ADMIN_SKILL], ['orchestra-rename', RENAME_SKILL], ['orchestra-status', STATUS_SKILL], [BROWSER_SKILL_NAME, BROWSER_SKILL]];
   const teachesSend = (body: string): boolean => FANOUT_POINTER.test(body); // #741: a raw `orchestra send`, verified-fanout or a ledger
-  return loopRun ? { write: all.filter(([, b]) => !teachesSend(b)), evict: all.filter(([, b]) => teachesSend(b)).map(([n]) => n) } : { write: all, evict: [] };
+  const coordinatorOnly: Array<[string, string]> = [[FANOUT_RUN_SKILL_NAME, FANOUT_RUN_SKILL]]; // a loop member never launches a vague
+  return loopRun ? { write: all.filter(([, b]) => !teachesSend(b)), evict: [...all.filter(([, b]) => teachesSend(b)).map(([n]) => n), ...coordinatorOnly.map(([n]) => n)] } : { write: [...all, ...coordinatorOnly], evict: [] };
 }
 
 export async function installOrchestraHooks(

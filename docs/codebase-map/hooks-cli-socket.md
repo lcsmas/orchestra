@@ -215,7 +215,7 @@ Scripts and the Claude Code events they fire on:
 
 Also installs 7 **capability skills** as `<worktree>/.claude/skills/<name>/SKILL.md`
 (orchestra-spawn / -comms / -workspace-admin / -rename / -link / -status in
-`workspaces.ts`, and **orchestra-browser** from `src/shared/browser-skill.ts` — #399;
+`workspaces.ts`, **orchestra-browser** from `src/shared/browser-skill.ts` — #399, and **orchestra-fanout-run** from `src/shared/fanout-run-skill.ts` — launch the Boucle on a spec's tickets in a no-agent workspace, written by `genericSkillsFor` for every worktree but evicted for a loop member (`coordinatorOnly`), test `fanout-run-skill.test.ts`;
 the former -repos / -promote / -attach / -set-repo / -migrate-account are folded into
 -workspace-admin and evicted via `RETIRED_SKILLS`) so the agent discovers them. They are
 template literals, NOT tracked `.md` files — each is hashed

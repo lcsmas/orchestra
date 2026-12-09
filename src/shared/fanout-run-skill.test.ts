@@ -1,0 +1,45 @@
+// The bundled orchestra-fanout-run skill: model-invocable, self-contained, held to the CLI it teaches, installed for everyone but a loop member.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { FANOUT_RUN_SKILL, FANOUT_RUN_SKILL_NAME } from './fanout-run-skill.ts';
+import { FANOUT_POINTER } from './loop-member-skills.ts';
+import { TICKET_ID } from './fanout-plan.ts';
+
+const src = (p: string): string => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+
+test('frontmatter: its own name, a trigger description, and a model may invoke it', () => {
+  const fm = FANOUT_RUN_SKILL.match(/^---\n([\s\S]*?)\n---\n/);
+  assert.ok(fm, 'frontmatter block');
+  assert.match(fm[1], new RegExp(`^name: ${FANOUT_RUN_SKILL_NAME}$`, 'm'));
+  assert.match(fm[1], /^description: Launch a vague .*Use when the user asks to launch/m);
+  assert.doesNotMatch(fm[1], /disable-model-invocation/);
+});
+
+test('self-contained: it points at no other fan-out text (verified-fanout, a ledger, a raw send)', () => {
+  assert.doesNotMatch(FANOUT_RUN_SKILL, FANOUT_POINTER);
+});
+
+test('every flag it teaches is one the CLI parses', () => {
+  for (const [flag, file] of [['--no-agent', '../cli/index.ts'], ['--run-command', '../cli/index.ts'], ['--tickets', '../cli/fanout-run.ts'], ['--criteria-tests', '../cli/fanout-run.ts'], ['--print', '../cli/fanout-plan.ts']] as const) {
+    assert.ok(FANOUT_RUN_SKILL.includes(flag), `the skill names ${flag}`);
+    assert.ok(src(file).includes(`'${flag}'`), `${file} parses ${flag}`);
+  }
+});
+
+test('the id form it teaches passes the plan\'s id rule; the form it warns against is refused', () => {
+  assert.match(FANOUT_RUN_SKILL, /bare number \(`813`\)/);
+  assert.match('813', TICKET_ID);
+  assert.doesNotMatch('#813', TICKET_ID);
+});
+
+test('install: written for every worktree, evicted for a member of a run the loop leads', () => {
+  const ws = src('../main/workspaces.ts');
+  const fn = ws.slice(ws.indexOf('export function genericSkillsFor('), ws.indexOf('export async function installOrchestraHooks('));
+  assert.match(fn, /const coordinatorOnly: Array<\[string, string\]> = \[\[FANOUT_RUN_SKILL_NAME, FANOUT_RUN_SKILL\]\];/);
+  assert.match(fn, /evict: \[\.\.\.all\.filter\(\(\[, b\]\) => teachesSend\(b\)\)\.map\(\(\[n\]\) => n\), \.\.\.coordinatorOnly\.map\(\(\[n\]\) => n\)\]/);
+  assert.match(fn, /: \{ write: \[\.\.\.all, \.\.\.coordinatorOnly\], evict: \[\] \}/);
+  // hashed into HOOKS_VERSION, so an existing worktree gets it (and each edit) once
+  const hv = ws.slice(ws.indexOf('const HOOKS_VERSION ='), ws.indexOf('const HOOKS_VERSION =') + 4000);
+  assert.match(hv, /^\s+FANOUT_RUN_SKILL,$/m);
+});

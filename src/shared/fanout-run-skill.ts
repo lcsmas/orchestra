@@ -1,0 +1,50 @@
+/**
+ * The bundled `orchestra-fanout-run` skill (#811 follow-up): how an agent launches the Boucle (`orchestra fanout run`) on a spec's
+ * tickets for the human, in a no-agent workspace — so nobody types it in a terminal. Installed by `genericSkillsFor`
+ * (src/main/workspaces.ts) for every worktree except a member of a run the loop leads (a member never launches a vague).
+ * Self-contained on purpose: flags and exit codes stay in `orchestra fanout loop-help` (the CLI is their source of truth).
+ */
+
+export const FANOUT_RUN_SKILL_NAME = 'orchestra-fanout-run';
+
+export const FANOUT_RUN_SKILL = `---
+name: orchestra-fanout-run
+description: Launch a vague — \`orchestra fanout run\` on a spec's tickets (a spec issue, or a list of ticket ids), in a workspace with no agent, so the human never opens a terminal. Use when the user asks to launch, start or run a vague, a fanout run, or the tickets of a spec.
+---
+
+# Launch a vague — \`orchestra fanout run\`
+
+You **prepare** and **launch**. The loop then leads the vague alone (plan, implementers, reviews, CI, merges) until its closing report. Its flags and exit codes: \`orchestra fanout loop-help\`.
+
+## 1. Tickets
+
+From a spec issue: its open sub-issues (GitHub: \`gh api repos/<owner>/<repo>/issues/<n>/sub_issues\`). Write a GitHub issue as its bare number (\`813\`): an id starts with a letter or a digit, so \`#813\` is refused (\`[plan-bad-ticket-id]\`).
+
+Done when: every ticket id is listed, the spec itself is not among them, and no ticket is closed.
+
+## 2. Preconditions
+
+- Every file the spec and its tickets cite (research note, ADR, glossary section) is on the target branch: \`git ls-tree origin/<target> -- <path>\`. The implementers branch from the target; a file only on your branch is invisible to them.
+- \`orchestra fanout plan --tickets <ids> --print\` exits 0. It renders the plan agent's brief and spawns nothing.
+
+Done when: both hold — or you stopped and told the user which one failed and what is missing.
+
+## 3. Launch
+
+\`\`\`sh
+orchestra spawn --no-agent --name ops-<object> --run-command "orchestra fanout run --tickets <ids> --criteria-tests"
+\`\`\`
+
+- \`<ids>\`: comma-separated, no spaces (\`813,814,815\`).
+- \`<object>\`: the spec in human words plus its number (\`ops-slack-bot-812\`).
+- \`--criteria-tests\` when the tickets carry \`- [ ]\` acceptance criteria (each criterion gets an executable test its reviewer runs); drop it otherwise.
+- Other flags only when the user asked for them.
+
+The no-agent workspace is the run's coordinator: the host refuses \`fanout run\` from any other caller (\`[run-caller]\`).
+
+Done when: spawn printed the new workspace — its id is the run id.
+
+## 4. Report
+
+Two lines to the user: the workspace name and run id; how to follow it (its sidebar row, \`orchestra fanout audit <run>\`). Then end your turn: the loop alone reads the run's mail, so you neither wait on it nor message its members.
+`;
