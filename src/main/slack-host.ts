@@ -13,7 +13,10 @@ import { orchestraHome, onBroadcast } from './platform';
 import { serveRpc, type RpcWire } from '../shared/acces-mobile-rpc';
 import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
-import { configureFilLie } from './slack-fil-lie';
+import { configureFilLie, filLieKeyOfWorkspace } from './slack-fil-lie';
+import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
+import { setSlackReadDeps } from './slack-read-host';
+import { sessionKeys } from './session-identity-host';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import { sdkSend } from './agent-sdk';
@@ -97,8 +100,29 @@ function mobileBase(): string {
   return am.tailnetHost ? `https://${am.tailnetHost}:${am.servePort}` : '';
 }
 
+/** #815: the thread as the Slack process reads it, and the owner id that labels the owner's own messages. */
+const contextDeps: SlackContextDeps = {
+  ownerId: () => settings().slackUserId,
+  readThread: async (key) => threadMessagesFrom(await askSlackProcess('read-thread', { key })),
+};
+
+/** #815: `orchestra slack read` (hooks socket) → this workspace's fil lié thread, through the Slack process. Off / not running ⇒ 'unavailable'. */
+function registerSlackRead(): void {
+  setSlackReadDeps({
+    verify: (id, key) => sessionKeys().verify(id, key),
+    isLiveWorkspace: (id) => {
+      const ws = store.getWorkspace(id);
+      return !!ws && !ws.archived;
+    },
+    filLieKeyOf: filLieKeyOfWorkspace,
+    readThread: contextDeps.readThread,
+    ownerId: () => (settings().enabled ? settings().slackUserId || undefined : undefined),
+  });
+}
+
 function getRoutes(): SlackRoutes {
   routes ??= createSlackRoutes({
+    threadPrompt: (i) => slackThreadPrompt(i, contextDeps),
     settings,
     tokens: getSlackTokens,
     repos: () => store.repos,
@@ -233,6 +257,7 @@ async function reconcile(resetBackoff = true): Promise<void> {
 
 /** Boot: called once the store is loaded and the hooks socket is up. */
 export function startSlackBotHost(): void {
+  registerSlackRead();
   quitting = false;
   void reconcile();
 }

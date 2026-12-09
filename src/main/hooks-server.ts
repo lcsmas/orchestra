@@ -58,6 +58,7 @@ import { dispatchAccountsAdmin } from './accounts-admin';
 import { dispatchReloadSkillsRequest } from './agent-sdk';
 import { dispatchRestartRequest } from './restart-workspace.ts';
 import { dispatchIdentityRequest } from './session-identity-host.ts';
+import { dispatchSlackReadRequest } from './slack-read-host.ts';
 import { dispatchNoAgentStart } from './noagent.ts';
 import { dispatchHandoffRequest } from './handoff-host.ts';
 import { dispatchBrowserRequest } from './browser-cdp-host.ts';
@@ -622,6 +623,9 @@ export async function startHooksServer(): Promise<void> {
             // #395 / ADR 0009: `orchestra browser` asks for ITS workspace's agent-browser endpoint — `{id, key}` is verified against
             // the session-key registry (no key / stale key / another workspace's id = refused); the reply carries a proxy URL, never a key.
             send(200, await dispatchBrowserRequest(msg));
+          } else if (route === '/slackRead') {
+            // #815: `orchestra slack read` — more of THIS workspace's fil lié thread; `{id, key}` verified, the thread never an argument (slack-read-host.ts).
+            send(200, await dispatchSlackReadRequest(msg));
           } else {
             // Unknown route (incl. the retired `/event` activity POST — activity rides the spool, #378): answered empty, as ever.
             send(200, {});

@@ -195,7 +195,7 @@ test('agents the workspace spawned never post', async () => {
   }
 });
 
-test("a non-owner's mention runs nothing: no workspace, no prompt, no reaction, no reply", async () => {
+test("a non-owner's mention runs nothing: no workspace, no prompt, no reaction, no reply (only the private note)", async () => {
   const h = await harness();
   try {
     await connected(h);
@@ -203,7 +203,8 @@ test("a non-owner's mention runs nothing: no workspace, no prompt, no reaction, 
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(h.spawns.length, 0);
     assert.equal(h.sends.length, 0);
-    assert.deepEqual(h.fake.calls.filter((c) => c.method !== 'apps.connections.open'), []);
+    // #815: the colleague earns ONE private note (chat.postEphemeral, to them) — no 👀, no thread read, no post
+    assert.deepEqual(h.fake.calls.filter((c) => c.method !== 'apps.connections.open').map((c) => [c.method, c.body.user]), [['chat.postEphemeral', COLLEAGUE]]);
   } finally {
     await h.stop();
   }

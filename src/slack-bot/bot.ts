@@ -49,8 +49,14 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       if (decision.reason !== 'not-owner' && decision.reason !== 'not-linked') d.log(`event ignored: ${decision.reason}`);
       return;
     }
-    // A colleague's mention runs nothing and, for now, says nothing (the private note is a later ticket's).
-    if (decision.kind === 'ephemeral-note') return;
+    // A colleague's mention runs nothing and earns a private note (#815: only they see it). A colleague's DM is #819's.
+    if (decision.kind === 'ephemeral-note') {
+      if (!ev.dm) {
+        const r = await d.api.call('chat.postEphemeral', { channel: decision.channel, user: decision.user, text: decision.note, ...(decision.threadTs ? { thread_ts: decision.threadTs } : {}) });
+        if (!r.ok) d.log(`chat.postEphemeral: ${r.error ?? 'failed'}`);
+      }
+      return;
+    }
     if (decision.kind === 'answer') {
       if (decision.fallbackSend) await react('reactions.add', 'eyes', decision.channel, decision.ts);
       let ans: { ok?: boolean; handled?: boolean; error?: string };

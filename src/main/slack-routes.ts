@@ -41,6 +41,8 @@ export interface SlackRoutesDeps {
   repos: () => readonly { path: string }[];
   /** THE human-click spawn path (`dispatchSpawnRequest({…, origin:'human'})`): top-level, repo's Compte, default model + effort. */
   spawn: (input: { repoPath: string; task: string }) => Promise<{ ok: boolean; id?: string; error?: string; startError?: string }>;
+  /** #815: the demande's prompt with its Slack thread as labelled context (first demande = whole thread, later = since the bot's last reply). Absent ⇒ the bare request. */
+  threadPrompt?: (input: { key: string; ts: string; prompt: string; lastReplyTs?: string }) => Promise<string>;
   /** The composer's send (`sdkSend(…, 'human')`). */
   send: (workspaceId: string, text: string) => Promise<void>;
   /** The fil lié workspace: live, archived (a later demande unarchives it, #814) or gone (deleted: a new workspace takes over). */
@@ -151,13 +153,15 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (!gate.ok) return gate;
     const c = parseCommon(body);
     if ('error' in c) return { ok: false, error: c.error };
-    if (!resolveFilLie(c.key)) return { ok: false, error: 'not linked' };
+    const fl = resolveFilLie(c.key);
+    if (!fl) return { ok: false, error: 'not linked' };
     if (announce) deps.onDemande?.(now());
     // Every later demande of a fil lié goes through continueFilLie (#814, c6): same workspace / unarchived / re-created when deleted.
+    const prompt = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt, lastReplyTs: fl.lastReplyTs }) : c.prompt; // #815: the thread's context since the last reply
     const recreating = !starting.has(c.key);
     if (recreating) starting.add(c.key); // a re-created workspace's first turn may end before the fil lié is re-pointed: keep it (earlyTurnEnds)
     try {
-      const r = await continueFilLie(c.key, c.prompt, c.ts);
+      const r = await continueFilLie(c.key, prompt, c.ts);
       if (!r.ok) return { ok: false, error: r.error };
       if (r.how === 'recreated') {
         const early = earlyTurnEnds.get(r.workspaceId);
@@ -234,7 +238,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           deps.onDemande?.(now());
           starting.add(c.key);
           try {
-            const res = await deps.spawn({ repoPath, task: c.prompt });
+            const task = deps.threadPrompt ? await deps.threadPrompt({ key: c.key, ts: c.ts, prompt: c.prompt }) : c.prompt;
+            const res = await deps.spawn({ repoPath, task });
             if (!res.ok || !res.id) return { ok: false, error: res.startError ?? res.error ?? 'spawn failed' };
             recordFilLie(c.key, res.id);
             pending.set(res.id, [{ ts: c.ts, at: now() }]);
