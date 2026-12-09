@@ -2,7 +2,7 @@
 //  • `TURN_STATES` is the machine: `turnClassify` (fanout-loop.ts) returns one of them for every open ticket; `STATE_RULES` is exhaustive over it (the compiler and `fanout-loop-ladder.test.ts` refuse a state with no actor or no deadline).
 //  • Deadlines: `watchMs` (default 20 min, the p90 of a reviewer / correction step in the series-15 journals) × a per-state weight (a rebuild or a full CI run is heavier); `LoopOptions.deadlinesMin` overrides one state; `watchMs: 0` = off.
 //  • Any sign of life of the actor extends the deadline (a running / queued turn, a test process, a bus message, a CI check that moved, an Admission hold); only full silence past it fires.
-//  • The ladder, one rung per deadline of silence: ask (« where are you? » + what the state names, one message) → replace the actor → park with the state, the actor and its last statement. An actor that is the loop / CI goes straight to the park;
+//  • The ladder, one rung per deadline of silence: ask (« where are you? » + what the state names, one message) → replace the actor → park with the state, the actor and its last statement. An actor that is the loop goes straight to the park; a CI NEVER does (#823: its moves are life, a red is the implementer's `ci-red`, a frozen one is re-delivered + a person told once);
 //    a wait on another ticket (an upstream, an open point) is delegated to that ticket's own clock. Every rung is a typed `ladder` event (field `act`: the journal's own `step` is the loop step) (`fanout audit` counts them). A state change starts the ladder again.
 import type { LoopCtx } from './fanout-loop.ts';
 import type { LoopState } from './fanout-loop-side.ts';
