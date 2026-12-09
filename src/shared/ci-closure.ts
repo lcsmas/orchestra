@@ -34,6 +34,7 @@ const BUNDLE_BUILDS: { artifact: RegExp; script: string }[] = [
   { artifact: /dist-electron\/cli\.js/, script: 'build:cli' },
   { artifact: /dist-electron\/keeper\.js/, script: 'build:keeper' },
   { artifact: /dist-electron\/acces-mobile\.js/, script: 'build:acces-mobile' },
+  { artifact: /dist-electron\/slack-bot\.js/, script: 'build:slack-bot' },
   { artifact: /dist-electron\/(?:main|preload)\.js|dist\/(?:index\.html|assets|electron)|\bdist\//, script: 'vite build' },
 ];
 /** A directory a text names pulls in its files only when it is a small leaf-ish dir (`scripts/fixtures`); `src/`, `scripts/`, `src/shared` named in a message or an alias are not inputs. */
