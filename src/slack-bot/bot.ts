@@ -49,8 +49,15 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       if (decision.reason !== 'not-owner' && decision.reason !== 'not-linked') d.log(`event ignored: ${decision.reason}`);
       return;
     }
-    // A colleague's mention runs nothing and, for now, says nothing (the private note is a later ticket's).
-    if (decision.kind === 'ephemeral-note') return;
+    // A colleague's mention runs nothing and, for now, says nothing (the private note is a later ticket's). A colleague's DM runs nothing
+    // either and gets the note as a plain reply in THEIR DM (#819): it is their own conversation with the bot, nobody else sees it.
+    if (decision.kind === 'ephemeral-note') {
+      if (ev.dm) {
+        const r = await d.api.call('chat.postMessage', { channel: decision.channel, text: decision.note, unfurl_links: false, unfurl_media: false });
+        if (!r.ok) d.log(`chat.postMessage (dm refusal): ${r.error ?? 'failed'}`);
+      }
+      return;
+    }
     if (decision.kind === 'answer') {
       if (decision.fallbackSend) await react('reactions.add', 'eyes', decision.channel, decision.ts);
       let ans: { ok?: boolean; handled?: boolean; error?: string };

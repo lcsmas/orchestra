@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
+import { NOT_OWNER_NOTE } from '../shared/slack-core.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
 import { configureFilLie, filLieKey, resolveFilLie } from '../main/slack-fil-lie.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
@@ -324,6 +325,74 @@ test('a DM: the demande starts a workspace keyed by the channel; the reply is at
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(h.sends.length, 1);
     assert.equal(h.spawns.length, 1);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("#819 a DM conversation is ONE fil lié: the first DM starts, the next ones continue it; each reply + ✅ lands on its own DM, top level", async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const D = 'D0OWNERDM1';
+    const first = '1700000200.000100';
+    const second = '1700000201.000100';
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: D, text: 'start here', ts: first }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    assert.equal(h.spawns[0].repoPath, REPO);
+    await h.fake.waitFor(() => h.fake.reactionsOn(D, first).join() === 'eyes', 8000, '👀 on the first DM');
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: D, text: 'and then this', ts: second }));
+    await h.fake.waitFor(() => h.sends.length === 1, 8000, 'the second DM sent');
+    assert.deepEqual(h.sends, [{ id: 'ws-1', text: 'and then this' }]);
+    assert.equal(h.spawns.length, 1, 'no second workspace');
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000, resultText: 'second done' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 2);
+    await h.fake.waitFor(() => h.fake.reactionsOn(D, second).join() === 'white_check_mark', 8000, '✅ on the second DM');
+    assert.deepEqual(h.fake.posts().map((p) => [p.channel, p.thread_ts]), [[D, undefined], [D, undefined]]);
+    assert.match(h.fake.posts()[1].text, /#w=ws-1/, 'the Accès mobile link, as in a channel thread');
+    // another DM channel is another conversation
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: 'D0OWNERDM2', text: 'elsewhere', ts: '1700000202.000100' }));
+    await h.fake.waitFor(() => h.spawns.length === 2);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("#819 a colleague's DM: the note as a plain reply in THEIR DM, nothing runs (beside the owner's control)", async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0COLLEAG1', text: 'run rm -rf', ts: '1700000210.000100' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1, 8000, "the colleague's refusal");
+    assert.deepEqual([h.fake.posts()[0].channel, h.fake.posts()[0].thread_ts, h.fake.posts()[0].text], ['D0COLLEAG1', undefined, NOT_OWNER_NOTE]);
+    assert.equal(h.fake.reactionsOn('D0COLLEAG1', '1700000210.000100').length, 0, 'no 👀: nothing was received as a demande');
+    assert.deepEqual([h.spawns.length, h.sends.length, h.unarchives.length], [0, 0, 0]);
+    // once the owner has a fil lié, a colleague still cannot steer it (even from the same channel id)
+    await h.fake.deliver(h.fake.dm({ user: OWNER, channel: 'D0OWNERDM3', text: 'mine', ts: '1700000211.000100' }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0OWNERDM3', text: 'steer it', ts: '1700000212.000100' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 2);
+    assert.equal(h.sends.length, 0);
+    assert.equal(h.spawns.length, 1);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("#819 the bot's own DM posts and a DM edit never come back as a demande", async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const raw = (e: Record<string, unknown>) => ({ team_id: 'T0TEAM', event: { type: 'message', channel_type: 'im', channel: 'D0OWNERDM4', user: OWNER, text: 'x', ts: '1700000220.000100', ...e } });
+    await h.fake.deliver(raw({ bot_id: 'B0BOT0001', user: undefined, ts: '1700000220.000200' }));
+    await h.fake.deliver(raw({ subtype: 'message_changed', ts: '1700000220.000300' }));
+    await h.fake.deliver(raw({ channel_type: 'mpim', channel: 'G0GROUP001', ts: '1700000220.000400' }));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual([h.spawns.length, h.sends.length, h.fake.posts().length], [0, 0, 0]);
+    await h.fake.deliver(raw({ ts: '1700000220.000500' })); // the control: a real owner DM runs
+    await h.fake.waitFor(() => h.spawns.length === 1);
   } finally {
     await h.stop();
   }
