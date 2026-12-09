@@ -115,7 +115,7 @@ export function decideSlackEvent(event: SlackEvent, settings: SlackCoreSettings)
   if (event.plain) return event.linked ? { kind: 'answer', ...where, text: prompt, fallbackSend: false } : { kind: 'ignore', reason: 'not-linked' };
   if (event.linked && event.dm) return { kind: 'answer', ...where, text: prompt, fallbackSend: true };
   if (event.linked) return { kind: 'send', ...where, prompt };
-  if (!settings.defaultRepo) return { kind: 'ignore', reason: 'no-default-repo' };
+  // #816: `repoPath` is only the Settings default ('' = unset); the repo step (slack-repo.ts) picks the real one, or refuses with a reply.
   return { kind: 'start', ...where, prompt, repoPath: settings.defaultRepo };
 }
 

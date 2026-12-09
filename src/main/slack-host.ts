@@ -12,6 +12,7 @@ import { scoped } from './logger';
 import { orchestraHome, onBroadcast } from './platform';
 import { serveRpc, type RpcWire } from '../shared/acces-mobile-rpc';
 import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
+import { projectSlackRepos } from '../shared/slack-repo';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
 import { configureFilLie, filLieKeyOfWorkspace } from './slack-fil-lie';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
@@ -125,7 +126,7 @@ function getRoutes(): SlackRoutes {
     threadPrompt: (i) => slackThreadPrompt(i, contextDeps),
     settings,
     tokens: getSlackTokens,
-    repos: () => store.repos,
+    repos: () => projectSlackRepos(store.repos, store.accounts),
     // The phone launch's path: human defaults — the repo's Compte, default model + effort, top-level, bypassPermissions, generated branch.
     spawn: ({ repoPath, task }) => dispatchSpawnRequest({ repoPath, task, detached: true, defaultKind: 'workspace', origin: 'human' }),
     send: async (id, text) => {

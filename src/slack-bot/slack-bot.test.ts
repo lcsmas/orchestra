@@ -58,7 +58,7 @@ async function harness(opts: { settings?: Partial<SlackBotSettings>; tokens?: { 
   const routes = createSlackRoutes({
     settings: () => settings,
     tokens: async () => opts.tokens ?? TOKENS,
-    repos: () => [{ path: REPO }, { path: '/repos/other' }],
+    repos: () => [{ name: 'orchestra', path: REPO, hasAccount: true }, { name: 'other', path: '/repos/other', hasAccount: true }],
     spawn: async (i) => {
       spawns.push(i);
       const r = opts.spawnResult?.() ?? { ok: true, id: `ws-${++n}` };
@@ -408,7 +408,7 @@ test('an app restart between the mention and the turn end: the NEW main still ow
     return createSlackRoutes({
       settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
       tokens: async () => TOKENS,
-      repos: () => [{ path: REPO }],
+      repos: () => [{ name: 'orchestra', path: REPO, hasAccount: true }],
       spawn: async () => ({ ok: true, id: 'ws-7' }),
       send: async () => {},
       workspaceState: () => 'live',
@@ -442,7 +442,7 @@ test('a FAILED send leaves no owed reply: a later turn end of that workspace (ty
     const routes = createSlackRoutes({
       settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
       tokens: async () => TOKENS,
-      repos: () => [{ path: REPO }],
+      repos: () => [{ name: 'orchestra', path: REPO, hasAccount: true }],
       spawn: async () => ({ ok: true, id: 'ws-1' }),
       send: async () => { if (failing) throw new Error('session gone'); },
       workspaceState: () => 'live',
