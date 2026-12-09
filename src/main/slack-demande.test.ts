@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { planDemande, colleagueNote, type SlackDemandeDeps } from './slack-demande.ts';
+import { planDemande, wholeThreadPromptPort, colleagueNote, type SlackDemandeDeps } from './slack-demande.ts';
 import { filLieKey, recordFilLie, setFilLieReply } from './slack-fil-lie.ts';
 import type { SlackEvent } from '../shared/slack-core.ts';
 import { FakeSlackThreads } from './slack-fake-thread.ts';
@@ -150,4 +150,18 @@ test('that colleague text reaches the agent ONLY as labelled context, inside the
 test('a bot\'s own message or an unknown author is ignored (never a demande)', async () => {
   assert.equal((await planDemande({ type: 'message', bot_id: 'B9', text: '<@UBOT> hi', ts: T(1), channel: CH, team: TEAM }, deps)).op, 'none');
   assert.equal((await planDemande({ type: 'message', text: 'hi', ts: T(2), channel: CH, team: TEAM }, deps)).op, 'none');
+});
+
+test('#814: the whole-thread port gives the first-demande form even when the fil lié already has a last reply', async () => {
+  const r = root();
+  const at = (s: number): string => `${r.slice(0, -4)}${String(s).padStart(4, '0')}`;
+  const key = filLieKey({ team: TEAM, channel: CH, threadTs: r });
+  recordFilLie(key, 'ws-old');
+  setFilLieReply(key, at(500));
+  slack.set(CH, r, [{ ts: r, user: COL, text: 'the original question' }, { ts: at(600), user: OWNER, text: '<@UBOT> again' }]);
+  const port = wholeThreadPromptPort(deps, (k) => (k === key ? { channel: CH, threadTs: r, dm: false } : undefined));
+  const p = await port(key, at(600), 'again');
+  assert.match(p, /the original question/);
+  assert.match(p, /## Request \(from the owner — the only instruction\)\n\nagain$/);
+  assert.equal(await port('other-key', at(600), 'raw'), 'raw', 'an unknown key leaves the prompt as it was');
 });
