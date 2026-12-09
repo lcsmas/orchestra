@@ -14,6 +14,14 @@
   "scripts/attach-any-agent-mutants.mjs": {
    "check": "own"
   },
+  "scripts/slack-bot-mutants.mjs": {
+   "check": "own"
+  },
+  "scripts/slack-bot-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
+  },
   "scripts/command-output-mutants.mjs": {
    "lists": [
     "MUTANTS"

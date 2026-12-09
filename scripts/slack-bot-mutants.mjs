@@ -11,21 +11,21 @@ const TESTS = ['src/shared/slack-core.test.ts', 'src/main/slack-fil-lie.test.ts'
 
 /** id, file, [from, to], what the red test must be. */
 const MUTANTS = [
-  ['M1-owner-check-core', 'src/shared/slack-core.ts', ["if (event.user !== ownerUserId) {", 'if (false) {'], "the owner check in decideSlackEvent removed ⇒ a colleague's mention starts a workspace"],
-  ['M2-owner-check-main', 'src/main/slack-routes.ts', ["if (body.user !== s.slackUserId) return { ok: false, error: 'not-owner' };", ''], "main's owner re-check removed ⇒ a forged /slack/start runs"],
-  ['M3-token-in-process-log', 'src/slack-bot/index.ts', ["const api = createSlackApi(", "log(`hello ${hello.botToken} ${hello.appToken}`);\n  const api = createSlackApi("], 'the process prints a token'],
-  ['M4-token-in-host-log', 'src/main/slack-routes.ts', ["const apiBase = deps.apiBase?.();", "info(`hello ${t.bot} ${t.app}`);\n          const apiBase = deps.apiBase?.();"], 'main logs a token'],
+  ['M1-owner-check-core', 'src/shared/slack-core.ts', [["if (event.user !== ownerUserId) {", 'if (false) {']], "the owner check in decideSlackEvent removed ⇒ a colleague's mention starts a workspace"],
+  ['M2-owner-check-main', 'src/main/slack-routes.ts', [["if (body.user !== s.slackUserId) return { ok: false, error: 'not-owner' };", '']], "main's owner re-check removed ⇒ a forged /slack/start runs"],
+  ['M3-token-in-process-log', 'src/slack-bot/index.ts', [["const api = createSlackApi(", "log(`hello ${hello.botToken} ${hello.appToken}`);\n  const api = createSlackApi("]], 'the process prints a token'],
+  ['M4-token-in-host-log', 'src/main/slack-routes.ts', [["const apiBase = deps.apiBase?.();", "info(`hello ${t.bot} ${t.app}`);\n          const apiBase = deps.apiBase?.();"]], 'main logs a token'],
   ['M5-agents-post', 'src/main/slack-routes.ts', [["const link = findFilLieByWorkspace(workspaceId);\n    if (!link) return;", "const link = findFilLieByWorkspace(workspaceId) ?? findFilLieByWorkspace('ws-1');\n    if (!link) return;"], ["if (findFilLieByWorkspace(workspaceId)) return turnEnded(workspaceId, ev);", "return turnEnded(workspaceId, ev);"]], 'an unlinked workspace (a spawned agent) posts into the thread (both guards removed)'],
-  ['M6-double-reply', 'src/main/slack-routes.ts', ["if (lastTurn.get(workspaceId) === stamp) return;", ''], 'the same turn end posts twice'],
-  ['M11-reply-without-demande', 'src/main/slack-routes.ts', ["if (!target) return;", 'if (false) return;'], 'a turn typed in Orchestra (or an interrupt twin) posts a reply'],
-  ['M7-off-connects', 'src/main/slack-routes.ts', ["if (!s.enabled) return { ok: false, error: 'bot slack is off' };\n          const t", "const t"], 'feature off still hands the tokens out ⇒ the process connects'],
-  ['M8-no-clip', 'src/shared/slack-core.ts', ["else if (raw.length <= SLACK_REPLY_CLIP) body = escapeSlackText(raw);", "else if (true) body = escapeSlackText(raw);"], 'a long result is not clipped'],
-  ['M9-no-escape', 'src/shared/slack-core.ts', ["return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');", 'return text;'], 'an agent text can mention @channel'],
-  ['M10-unregistered-repo', 'src/main/slack-routes.ts', ["if (!deps.repos().some((r) => r.path === repoPath)) return { ok: false, error: 'unknown repo' };", ''], 'main creates a workspace in a repo that is not registered'],
-  ['M12-token-plaintext-fallback', 'src/main/secrets.ts', ["if (trimmed && !platform.isEncryptionAvailable()) throw new Error(NO_KEYRING_ERROR);", ''], 'no keyring ⇒ the Slack token is written in clear to secrets.json (the refusal removed)'],
-  ['M13-token-in-plain-file', 'src/main/slack-routes.ts', ["const apiBase = deps.apiBase?.();", "recordFilLie('T0LEAK:C0LEAK:1.1', t.bot);\n          const apiBase = deps.apiBase?.();"], 'a token lands in a plain file beside the fil lié table'],
-  ['M14-pending-not-persisted', 'src/main/slack-fil-lie.ts', ["pending: Object.fromEntries(pendingTable) };", "pending: {} };"], 'the pending demandes are memory-only ⇒ a turn that outlives an app restart posts nothing'],
-  ['M15-failed-send-stays-owed', 'src/main/slack-routes.ts', ["filter((x) => x.ts !== entry.ts)", "filter((x) => x !== entry)"], 'a failed send keeps its pending entry (copies never match) ⇒ a later turn end posts a reply nobody asked for'],
+  ['M6-double-reply', 'src/main/slack-routes.ts', [["if (lastTurn.get(workspaceId) === stamp) return;", '']], 'the same turn end posts twice'],
+  ['M11-reply-without-demande', 'src/main/slack-routes.ts', [["if (!target) return;", 'if (false) return;']], 'a turn typed in Orchestra (or an interrupt twin) posts a reply'],
+  ['M7-off-connects', 'src/main/slack-routes.ts', [["if (!s.enabled) return { ok: false, error: 'bot slack is off' };\n          const t", "const t"]], 'feature off still hands the tokens out ⇒ the process connects'],
+  ['M8-no-clip', 'src/shared/slack-core.ts', [["else if (raw.length <= SLACK_REPLY_CLIP) body = escapeSlackText(raw);", "else if (true) body = escapeSlackText(raw);"]], 'a long result is not clipped'],
+  ['M9-no-escape', 'src/shared/slack-core.ts', [["return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');", 'return text;']], 'an agent text can mention @channel'],
+  ['M10-unregistered-repo', 'src/main/slack-routes.ts', [["if (!deps.repos().some((r) => r.path === repoPath)) return { ok: false, error: 'unknown repo' };", '']], 'main creates a workspace in a repo that is not registered'],
+  ['M12-token-plaintext-fallback', 'src/main/secrets.ts', [["if (trimmed && !platform.isEncryptionAvailable()) throw new Error(NO_KEYRING_ERROR);", '']], 'no keyring ⇒ the Slack token is written in clear to secrets.json (the refusal removed)'],
+  ['M13-token-in-plain-file', 'src/main/slack-routes.ts', [["const apiBase = deps.apiBase?.();", "recordFilLie('T0LEAK:C0LEAK:1.1', t.bot);\n          const apiBase = deps.apiBase?.();"]], 'a token lands in a plain file beside the fil lié table'],
+  ['M14-pending-not-persisted', 'src/main/slack-fil-lie.ts', [["pending: Object.fromEntries(pendingTable) };", "pending: {} };"]], 'the pending demandes are memory-only ⇒ a turn that outlives an app restart posts nothing'],
+  ['M15-failed-send-stays-owed', 'src/main/slack-routes.ts', [["filter((x) => x.ts !== entry.ts)", "filter((x) => x !== entry)"]], 'a failed send keeps its pending entry (copies never match) ⇒ a later turn end posts a reply nobody asked for'],
 ];
 
 const run = () => spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=ExperimentalWarning', ...TESTS], { cwd: root, encoding: 'utf8', timeout: 240_000 });
