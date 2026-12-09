@@ -473,5 +473,6 @@ test('#820 ci.yml: every job\'s runs-on is the CI_RUNS_ON variable (default ubun
   const mu = fs.readFileSync(path.join(root, '.github', 'workflows', 'mutants.yml'), 'utf8');
   assert.match(mu, /^on:\n  schedule:/m); assert.match(mu, /^  workflow_dispatch:/m);
   assert.ok(!/^  push:/m.test(mu), 'no push trigger');
+  assert.match(mu, /max-parallel: 4\b/, '#820: the mutant matrix holds at most 4 runners');
   assert.match(mu, /fromJSON\(inputs\.runs_on \|\| vars\.CI_RUNS_ON/);
 });

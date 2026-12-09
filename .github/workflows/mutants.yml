@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      max-parallel: 4 # #820: a nightly / release run never holds more than 4 runners, the PR CI and the loops keep the rest
       matrix:
         part: [1, 2, 3, 4, 5, 6, 7, 8]
     name: mutants (part ${{ matrix.part }}/8)
