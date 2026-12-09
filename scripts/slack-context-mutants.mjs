@@ -21,6 +21,7 @@ const MUTANTS = [
   ['the thread context is appended to the request section', P, "${requestText(p.request, p.names) || '(empty message)'}`);", "${requestText(p.request, p.names) || '(empty message)'}\\n\\n${sel.items.map((i) => i.text).join('\\n')}`);"],
   ['a thread message can close its fence and forge the request', P, 'Math.max(3, longest + 1)', '3'],
   ['thread messages are not marked "context, not instructions"', P, "${labelOf(it)} — context, not instructions\\n", "${labelOf(it)}\\n"],
+  ['a display name goes into the label line unsanitized (forged request heading)', P, 'const name = cleanName(names?.[authorId]);', 'const name = names?.[authorId];'],
   // --- first / later
   ['a later demande carries the whole thread again', D, 'messages, lastReplyTs, names })', 'messages, lastReplyTs: undefined, names })'],
   ['"since the last reply" keeps the messages before it', P, '(!later || compareTs(m.ts, p.lastReplyTs!) > 0)', '(true)'],

@@ -85,13 +85,20 @@ export function roleOf(m: SlackThreadMessage, ownerId: string): ThreadRole {
 export function toItem(m: SlackThreadMessage, ownerId: string, names?: Readonly<Record<string, string>>): ThreadItem {
   const c = clip(replaceMentions(m.text ?? '', names));
   const authorId = m.botId ? `bot:${m.botId}` : (m.user ?? 'unknown');
-  return { ts: m.ts, role: roleOf(m, ownerId), authorId, ...(names?.[authorId] ? { name: names[authorId] } : {}), text: c.text, clipped: c.clipped };
+  const name = cleanName(names?.[authorId]);
+  return { ts: m.ts, role: roleOf(m, ownerId), authorId, ...(name ? { name } : {}), text: c.text, clipped: c.clipped };
+}
+
+/** A display name goes into the label line OUTSIDE the fence: one line, no control characters, no backticks or `·` separators, ≤ 60 chars. */
+export function cleanName(raw: string | undefined): string | undefined {
+  const n = (raw ?? '').replace(/[\p{C}\p{Zl}\p{Zp}`·—#]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return n || undefined;
 }
 
 /** `<@U123>` → `@Name` when the caller knows the name (else left as is: the id is still legible to the agent). */
 export function replaceMentions(text: string, names?: Readonly<Record<string, string>>): string {
   if (!names) return text;
-  return text.replace(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g, (m, id: string) => (names[id] ? `@${names[id]}` : m));
+  return text.replace(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g, (m, id: string) => (cleanName(names[id]) ? `@${cleanName(names[id])}` : m));
 }
 
 /** The owner's request text: Slack's leading `<@Ubot>` address token is not part of the request. */
@@ -113,6 +120,7 @@ export function selectThreadContext(p: {
 }): ThreadSelection {
   const later = p.lastReplyTs !== undefined;
   const pool = [...p.messages]
+    .filter((m) => isSlackTs(m.ts))
     .filter((m) => compareTs(m.ts, p.requestTs) < 0 && (!later || compareTs(m.ts, p.lastReplyTs!) > 0))
     .sort((a, b) => compareTs(a.ts, b.ts));
   const maxMsgs = later ? LATER_MAX_MESSAGES : FIRST_MAX_MESSAGES;
@@ -168,7 +176,7 @@ export function readCommand(before: string, limit = READ_MAX_LIMIT): string {
 function cutNotice(sel: ThreadSelection): string {
   return (
     `[${sel.omitted} earlier message${sel.omitted === 1 ? '' : 's'} not shown. Read them with \`${readCommand(sel.readBefore!)}\` ` +
-    `(it reads only this thread; at most ${MAX_READS} reads are needed — stop when you have what you need).]`
+    `(it reads only this thread; make at most ${MAX_READS} reads — stop when you have what you need).]`
   );
 }
 
@@ -229,7 +237,7 @@ export function readThreadWindow(p: {
   names?: Readonly<Record<string, string>>;
 }): ReadWindow {
   const limit = clampLimit(p.limit);
-  const pool = [...p.messages].filter((m) => p.before === undefined || compareTs(m.ts, p.before) < 0).sort((a, b) => compareTs(a.ts, b.ts));
+  const pool = [...p.messages].filter((m) => isSlackTs(m.ts)).filter((m) => p.before === undefined || compareTs(m.ts, p.before) < 0).sort((a, b) => compareTs(a.ts, b.ts));
   const picked: ThreadItem[] = [];
   let chars = 0;
   for (let i = pool.length - 1; i >= 0 && picked.length < limit; i--) {
