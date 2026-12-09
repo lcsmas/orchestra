@@ -23,7 +23,8 @@ import { applyTicketPatch, criteriaTestsOn, effectiveSpec, FanoutStateError, new
 import { judgeRun, type Ev, type Violation } from './fanout-loop-judge.ts';
 import { recordNomination } from './fanout-nominate.ts';
 import type { ContractPlanRequest } from './fanout-contract-point.ts';
-import { DEFAULT_OPTIONS, runLoop, type LoopOptions, type LoopResult } from './fanout-loop.ts';
+import { DEFAULT_OPTIONS, runLoop, type LoopDeps, type LoopOptions, type LoopResult } from './fanout-loop.ts';
+import type { LoopSignal } from './fanout-loop-pass.ts';
 
 export const STEP_KINDS_IMPLEMENTER = ['code', 'nominate', 'fix', 'connect', 'sync', 'retree', 'wait', 'die', 'choice', 'point', 'address', 'repush', 'push', 'recheck', 'fixnc'] as const; // fixnc (#751) = reports « fixed » with NO new commit (the PR body was edited); fix with `onOrder` waits for the loop's corrections batch; push (#744) = waits for the loop's EMPTY HEAD order, then pushes a commit of its own; die = the implementer's workspace ends (its branch stays); choice = `fanout choice` (#675: with `narrows` when the option cuts a ticket sentence)
 export const STEP_KINDS_REVIEWER = ['approve', 'changes', 'die', 'silent'] as const; // die = the reviewer's workspace ends with no record; silent = alive, never records
@@ -150,6 +151,11 @@ export class DummyWorld {
   readonly impls = new Map<string, Impl>();
   readonly revs = new Map<string, Rev>();
   private revCursor = new Map<string, number>();
+  /** the highest sequence ever posted (#823: what the wake signal reads) */
+  mailTop(): number { return this.mailbox.length; }
+  /** virtual ms at which mail `seq` was posted (#823: the mail → pass delay) */
+  mailAt(seq: number): number | null { return this.mailTimes.get(seq) ?? null; }
+  private mailTimes = new Map<number, number>();
   private mailbox: Array<LoopMail & { read: boolean }> = [];
   private timers: Array<{ at: number; n: number; fn: () => void }> = [];
   private n = 0;
@@ -234,6 +240,7 @@ export class DummyWorld {
     const seq = this.mailbox.length + 1;
     if (this.sc.faults?.stealMail) { this.ev('mail-read', ticket ?? undefined, { reader: 'thief', seq, kind }); this.mailbox.push({ seq, kind, sender, ticket, body, read: true }); return; }
     this.mailbox.push({ seq, kind, sender, ticket, body, read: false });
+    this.mailTimes.set(seq, this.t);
     this.ev('mail-posted', ticket ?? undefined, { seq, kind, sender, body: body.split('\n')[0] });
   }
   /** Unread = not ACKED: a message the loop was handed stays here until `ackMail` (a kill mid-batch loses nothing). */
@@ -812,9 +819,15 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
 /** #749 — the name of the test a dummy implementer wrote for a criterion (the dummy reviewer finds it in the file on the head). */
 export const dummyTestName = (ticket: string, n: number): string => `${ticket} criterion ${n} drives the real flow`;
 
+/** #823 — the fake bus's wake signal: new mail in the world's mailbox since the pass began (the same shape the live signal answers). */
+export function dummySignal(w: DummyWorld): LoopSignal {
+  let mark = 0, since: number | null = null;
+  const top = (): number => w.mailTop();
+  return { async mark() { mark = top(); since = null; }, async changed() { const t = top(); if (t <= mark) return null; since = w.mailAt(mark + 1); return `mail #${t}`; }, since() { return since; } };
+}
 export interface DummyRun { result: LoopResult; violations: Violation[]; world: DummyWorld; log: string[] }
 /** The whole seam in one call: seed, run the loop on the dummy fleet, judge the event log, dump it. The CLI (`fanout run --scenario`) and the tests both go through here. */
-export async function runDummyLoop(i: { home: string; run?: string; scenario: Scenario; options?: Partial<LoopOptions>; wrap?: (d: Dummy) => Dummy }): Promise<DummyRun> {
+export async function runDummyLoop(i: { home: string; run?: string; scenario: Scenario; options?: Partial<LoopOptions>; wrap?: (d: Dummy) => Dummy; /** #823: the loop's poll sleep ends when new mail reaches the (fake) bus — off by default, so every scenario keeps its cadence; `onPass` reads each pass's clock */ wake?: boolean; onPass?: LoopDeps['onPass']; /** #823: a call meter (the live loop wires `meterExec`) */ calls?: LoopDeps['calls'] }): Promise<DummyRun> {
   const run = i.run ?? i.scenario.run ?? 'dummy-run';
   let d = buildDummy({ home: i.home, run, scenario: i.scenario });
   if (i.wrap) d = i.wrap(d);
@@ -843,7 +856,7 @@ export async function runDummyLoop(i: { home: string; run?: string; scenario: Sc
       ? { decision: 'amend', reason: a.reason ?? 'the consumer meets the intent another way; the sentence fixed an order the intent does not need', contract: { must: a.must ?? `${req.contract.must}, in whatever order`, trigger: req.contract.trigger ?? { kind: 'state', name: `${req.owner}.${req.contract.id}`, read: [`${req.owner}.${req.contract.id}`] } } }
       : { decision: 'confirm', reason: a.reason ?? 'the sentence states behaviour the consumer lacks' };
   } : undefined;
-  const result = await runLoop({ home: i.home, run, caller: run, fleet: d.fleet, forge: d.forge, git: d.git, now: d.now, sleep: d.sleep, log: (l) => log.push(l), options, ...(d.githubStatus ? { githubStatus: d.githubStatus } : {}), ...(planner ? { planner } : {}), ...(contractPlanner ? { contractPlanner } : {}) });
+  const result = await runLoop({ home: i.home, run, caller: run, fleet: d.fleet, forge: d.forge, git: d.git, now: d.now, sleep: d.sleep, log: (l) => log.push(l), options, ...(i.wake ? { signal: dummySignal(d.world) } : {}), ...(i.onPass ? { onPass: i.onPass } : {}), ...(i.calls ? { calls: i.calls } : {}), ...(d.githubStatus ? { githubStatus: d.githubStatus } : {}), ...(planner ? { planner } : {}), ...(contractPlanner ? { contractPlanner } : {}) });
   { // #788: what is still alive when the loop is gone, and what the host (v413) then does to it
     const alive = [...d.world.impls.entries()].map(([ws, a]) => ({ ws, ticket: a.ticket })).concat([...d.world.revs.entries()].map(([ws, r]) => ({ ws, ticket: r.ticket })));
     d.world.ev('loop-exit', undefined, { live: alive.length, ended: d.world.ended });

@@ -161,7 +161,7 @@ test('B3 every kind of the vocabulary is emitted somewhere, and the kinds the br
 /** effect callee (suffix) → the kinds one of which the SAME top-level function must journal. */
 const EFFECTS: Record<string, string[]> = {
   'fleet.wake': ['order', 'wake', 'recheck', 'containers', 'criteria-ci'], 'fleet.send': ['order', 'answer'], 'fleet.replace': ['replace'], 'fleet.replaceReviewer': ['replace'], 'fleet.spawnReviewer': ['review-brief', 'replace'], 'fleet.start': ['start', 'replace'],
-  'forge.merge': ['merge'], 'forge.openPr': ['pr-open', 'start-check'], 'forge.reopen': ['reopen'], 'forge.rerun': ['ci-rerun', 'start-check', 'error'], 'forge.close': ['start-check', 'error'], 'forge.redeliver': ['ci-missing'],
+  'forge.merge': ['merge'], 'forge.openPr': ['pr-open', 'start-check'], 'forge.reopen': ['reopen'], 'forge.rerun': ['ci-rerun', 'start-check', 'error'], 'forge.close': ['start-check', 'error'], 'forge.redeliver': ['ci-missing', 'ladder'],
   'parkTicket': ['park'], 'ctx.park': ['park'],
 };
 /** effect sites whose event is written by their CALLER / by the step that runs first — each with who journals it. */
@@ -222,11 +222,12 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop-ladder.ts#stepLadder:fleet.replaceReviewer': 1, // #771: the second rung for a silent reviewer — `ladder` (replace) + `replace`
   'fanout-loop-ladder.ts#stepLadder:parkTicket': 1, // #771: the last rung — `ladder` (park) + `park` (reason deadline)
   'fanout-loop-containers.ts#stepContainers:fleet.wake': 1, // #753 rule 2: the ask to stop a waiting member's containers (journaled `containers` asked)
+  'fanout-loop-ladder.ts#frozenCi:forge.redeliver': 1, // #823: a CI frozen for its deadline is re-delivered by the ladder (the same close + reopen); journaled `ladder` redeliver / redeliver-failed
   'fanout-loop-ci-missing.ts#stepCiMissing:forge.redeliver': 1, // #775: a head whose CI never dispatched is re-delivered (close + reopen, no new sha); journaled `ci-missing` redeliver / redeliver-failed
   'fanout-loop-ci-claims.ts#gateCiClaims:parkTicket': 1, // #753 rule 1: a CI claim the forge never bears out, after the reviewer was told REREAD_MAX times (journaled `park`)
   'fanout-loop-ci-claims.ts#gateCiClaims:fleet.wake': 1, // #753 rule 1: the reviewer told to record again when the forge does not bear its CI claim out (journaled `criteria-ci` reread-asked)
   'fanout-loop-ci.ts#stepCi:forge.rerun': 2,
-  'fanout-loop-ci.ts#stepCi:fleet.wake': 1,
+  'fanout-loop-ci.ts#stepCi:fleet.wake': 2,
   'fanout-loop-ci.ts#stepCi:parkTicket': 1,
   'fanout-loop-ci.ts#stepPauseWatch:forge.rerun': 1,
   'fanout-loop-ci.ts#stepStartCheck:forge.openPr': 1,

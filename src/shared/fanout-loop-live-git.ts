@@ -26,7 +26,31 @@ export function createLiveGit(deps: LiveGitDeps): GitPort {
   const out = async (args: string[]): Promise<string | null> => { const r = await deps.git(args); return r.code === 0 ? r.stdout.trim() : null; };
   const verify = async (ref: string): Promise<string | null> => { const o = await out(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]); return o && SHA.test(o) ? o : null; };
   const isAncestor = async (a: string, b: string): Promise<boolean> => { const r = await deps.git(['merge-base', '--is-ancestor', a, b]); if (r.code === 0) return true; if (r.code === 1) return false; throw new FanoutStateError(`git merge-base --is-ancestor failed (exit ${r.code}): ${r.stderr.trim().slice(0, 200)}`); };
-  const refresh = async (branch: string): Promise<void> => { if (deps.fetch === false || !SAFE.test(branch)) return; await deps.git(['fetch', '--quiet', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]); }; // best effort: a missing remote branch is not an error
+  // #823 — a pass reads the same branch many times (head, tree, isMerged, per step, per ticket): ONE `ls-remote` per pass says where every remote branch is, and a branch is fetched at most once, only when the tracking ref is not already there. Off until `beginPass()` is heard (a caller with no pass keeps the fetch-every-read of #614).
+  let scoped = false;
+  let heads: Promise<Map<string, string> | null> | null = null;
+  let fetched = new Map<string, Promise<void>>();
+  const remoteHeads = (): Promise<Map<string, string> | null> => (heads ??= deps.git(['ls-remote', '--heads', remote]).then((r) => (r.code === 0 ? new Map(r.stdout.split('\n').flatMap((l) => { const m = /^([0-9a-f]{40,64})\s+refs\/heads\/(\S+)$/.exec(l.trim()); return m ? [[m[2], m[1]] as [string, string]] : []; })) : null), () => null));
+  const forget = (): void => { heads = null; fetched = new Map(); };
+  const fetchBranch = async (branch: string): Promise<void> => { await deps.git(['fetch', '--quiet', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]); };
+  const refresh = async (branch: string): Promise<void> => { // best effort: a missing remote branch is not an error here (the read that follows says what there is)
+    if (deps.fetch === false || !SAFE.test(branch)) return;
+    if (!scoped) { await fetchBranch(branch); return; }
+    let p = fetched.get(branch);
+    if (!p) {
+      p = (async () => {
+        const known = await remoteHeads();
+        if (known) {
+          const sha = known.get(branch);
+          if (!sha) return; // the remote has no such branch: nothing to fetch
+          if (await verify(`refs/remotes/${remote}/${branch}`) === sha) return; // the tracking ref is already there: nothing moved
+        }
+        await fetchBranch(branch);
+      })();
+      fetched.set(branch, p);
+    }
+    await p;
+  };
 
   /** A sha, a local branch or a remote branch → the commit it names. When both a local and a remote branch exist the one that CONTAINS the other wins (the newer); diverged → the remote's (what the forge shows). */
   async function resolve(ref: string): Promise<string | null> {
@@ -73,9 +97,11 @@ export function createLiveGit(deps: LiveGitDeps): GitPort {
       if (!commit || !SHA.test(commit)) throw new FanoutStateError('git commit-tree produced no commit');
       const push = await deps.git(['push', '--quiet', ...(onRemote ? ['--force'] : []), remote, `${commit}:refs/heads/${branch}`]);
       if (push.code !== 0) throw new FanoutStateError(`git push of the probe branch failed: ${push.stderr.trim().slice(0, 300)}`);
+      forget(); // the remote moved by our own push: the cached `ls-remote` is stale
       await refresh(branch);
       return { head: commit };
     },
+    beginPass() { scoped = true; forget(); },
     async twin(branch) { // #683: the remote's word (ls-remote), never a stale tracking ref
       const ls = await deps.git(['ls-remote', '--heads', remote]);
       if (ls.code !== 0) return null; // unreadable ⇒ unknown, never "gone"
@@ -86,6 +112,7 @@ export function createLiveGit(deps: LiveGitDeps): GitPort {
       if (!PROBE.test(branch)) throw new FanoutStateError(`refusing to delete a branch named ${JSON.stringify(branch)}: only the start check's probe (orchestra-start-check-<run>) is deleted here`);
       const r = await deps.git(['push', '--quiet', remote, '--delete', branch]);
       if (r.code !== 0 && !/remote ref does not exist/i.test(r.stderr)) throw new FanoutStateError(`git push --delete ${branch} failed: ${r.stderr.trim().slice(0, 300)}`);
+      forget();
       await deps.git(['update-ref', '-d', `refs/heads/${branch}`]); // a local copy, when there is one; a missing one is fine
       await deps.git(['update-ref', '-d', `refs/remotes/${remote}/${branch}`]);
     },

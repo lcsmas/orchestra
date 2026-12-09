@@ -59,6 +59,8 @@ export interface AuditSummary {
   idleReads?: { total: number; byReason: Record<string, number> };
   /** #775 — heads whose CI never dispatched (zero Actions runs while MERGEABLE for the window): `detected`, the re-deliveries (`redeliveries`, by how: close + reopen / dispatch; `failed` = the forge refused), what came of them (`recovered` by the `redelivery` or `itself`) and the heads left `unrecovered`. The forge's own outages are the `external` entry of `pauses`. Present ONLY when the journal holds a `ci-missing`. */
   ciMissing?: { detected: number; redeliveries: number; byVia: Record<string, number>; failed: number; recovered: number; recoveredBy: Record<string, number>; unrecovered: number; tickets: string[] };
+  /** #823 — the loop's passes, from its typed `pass` events (present ONLY when the journal holds one): count, median + max duration, and the delay between a mail / member record and the pass that took it (median + max, over the passes a trigger woke). Times in ms. */
+  passTimes?: { count: number; medianMs: number; maxMs: number; byReason: Record<string, number>; mailDelays: number; medianDelayMs: number | null; maxDelayMs: number | null };
   parks: Array<{ ticket: string; reason: string; cause: string | null; actor: string | null }>;
   merges: number; reopens: number; adopts: number; ciReruns: number; flaky: number;
   humanCommands: Array<{ at: string; kind: string; ticket: string | null; what: string }>;
@@ -76,6 +78,7 @@ export interface AuditSummary {
 const inc = (o: Record<string, number>, k: string, by = 1): void => { o[k] = (o[k] ?? 0) + by; };
 const str = (v: unknown): string => (v === undefined || v === null ? '' : String(v));
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+const medianOf = (xs: number[]): number => { const a = [...xs].sort((x, y) => x - y); const m = a.length >> 1; return a.length === 0 ? 0 : a.length % 2 ? a[m]! : Math.round((a[m - 1]! + a[m]!) / 2); };
 const sortedObj = (o: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
 
 export function summarize(i: AuditInput): AuditSummary {
@@ -96,6 +99,9 @@ export function summarize(i: AuditInput): AuditSummary {
   const breaks = i.events.filter((e) => e.kind === 'deadlock-break');
   s.deadlockBreaks = breaks.length;
   s.deadlockPoints = [...new Set(breaks.map((e) => str(e.point)))].sort((a, b) => Number(a) - Number(b));
+  const passMs: number[] = [], delayMs: number[] = [], passWhy: Record<string, number> = {};
+  for (const e of evs) if (e.kind === 'pass' && typeof e.ms === 'number') { passMs.push(e.ms); inc(passWhy, str(e.reason) || '?'); if (typeof e.delayMs === 'number') delayMs.push(e.delayMs); }
+  if (passMs.length) s.passTimes = { count: passMs.length, medianMs: medianOf(passMs), maxMs: Math.max(...passMs), byReason: sortedObj(passWhy), mailDelays: delayMs.length, medianDelayMs: delayMs.length ? medianOf(delayMs) : null, maxDelayMs: delayMs.length ? Math.max(...delayMs) : null };
   const open = new Map<string, LoopEvent>(); // pause by `by` → its start
   for (const e of evs) {
     if (typeof e.pass === 'number') s.passes = Math.max(s.passes, e.pass);
@@ -197,6 +203,7 @@ export function describe(e: LoopEvent): string {
   const who = e.actor ? ` → ${str(e.actor)}` : '';
   switch (e.kind) {
     case 'plan': return `${str(e.reason)}${e.tickets ? ` (${list(e.tickets).join(', ')})` : ''}`;
+    case 'pass': return `pass took ${(Number(e.ms) / 1000).toFixed(1)}s (${str(e.reason)}) — gh ${str(e.gh)} calls, git ${str(e.git)} calls, slowest: ${str(e.slowest)}`;
     case 'start': return `${str(e.reason)}${who}`;
     case 'order': return `ORDER ${str(e.order)}${e.n ? ` #${str(e.n)}` : ''}${who} ${head} — ${str(e.reason)}${e.upstream ? ` (upstream ${str(e.upstream)})` : ''}${e.findings ? ` [${list(e.findings).join(', ')}]` : ''}`.trim();
     case 'wake': return `WAKE ${str(e.role)}${who} — owing ${str(e.what)}`;
@@ -265,7 +272,7 @@ export function describe(e: LoopEvent): string {
 }
 
 /** Kinds that only say "still waiting" — a timeline of a ticket keeps them out unless asked (`--all`). */
-const QUIET = new Set(['skip', 'state', 'mail', 'stall-wait-start', 'stall-wait-end']);
+const QUIET = new Set(['skip', 'state', 'mail', 'pass', 'stall-wait-start', 'stall-wait-end']);
 
 const COLS = (e: LoopEvent): string => `${typeof e.pass === 'number' ? String(e.pass).padStart(4) : '   -'}  ${clock(e.ts)}  ${e.kind.padEnd(15)} `;
 export function renderTimeline(events: LoopEvent[], ticket: string, all: boolean): string[] {
@@ -279,6 +286,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   const L: string[] = [];
   L.push(title);
   L.push(`  journal       ${s.events} events${s.repeats ? ` (+${s.repeats} said again, not counted)` : ''}${s.badLines ? `, ${s.badLines} UNREADABLE line(s)` : ''} · ${s.passes} passes · ${s.from ? `${s.from} → ${s.to}` : 'empty'}`);
+  if (!ticketScope && s.passTimes) { const p = s.passTimes; const sec = (ms: number): string => `${(ms / 1000).toFixed(1)}s`; L.push(`  pass times    ${p.count} pass(es) · median ${sec(p.medianMs)} · max ${sec(p.maxMs)} · mail→pass delay ${p.medianDelayMs === null ? 'n/a (no mail woke a pass)' : `median ${sec(p.medianDelayMs)} · max ${sec(p.maxDelayMs ?? 0)} over ${p.mailDelays} wake(s)`}`); }
   if (!ticketScope) L.push(`  journal-write-failed  ${s.journalWriteFailed.count}${s.journalWriteFailed.count ? ` event(s) are MISSING from this journal (${s.journalWriteFailed.saidInJournal} of them said in it); last: ${s.journalWriteFailed.last ?? '?'} at ${s.journalWriteFailed.at ?? '?'}` : ''}`);
   if (!ticketScope) L.push(`  end           ${s.exit === null ? 'no exit event (the run is still going, or was killed)' : `exit ${s.exit}${s.endReason ? ` — ${s.endReason}` : ''}`}`);
   if (!ticketScope && s.release) L.push(`  release       ${s.release.archived} of ${s.release.members} member(s) stopped at the exit${s.release.left ? `, ${s.release.left} STILL LIVE (the rule: none)` : ''}${s.release.failed ? `, the host could not release in ${s.release.failed} exit(s)` : ''}${s.release.reaped ? `, ${s.release.reaped} run(s) ended by the host because their loop died` : ''}${s.release.kept ? `, ${s.release.kept} exit(s) kept the members (paused)` : ''}`);

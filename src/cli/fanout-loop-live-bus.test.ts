@@ -96,3 +96,27 @@ test('real bus: MUST-FAIL control — a reader that acks on read (`check` then `
   const after = await fleetOn(b.cli); // the restarted loop
   assert.deepEqual(await after.mail(), [], 'the question is gone — exactly what the live port must not do');
 });
+
+// #823 — the wake signal over the REAL bus: only mail the coordinator's own `check` would show moves it; the loop's own orders and other readers' mail never do; reading (`check`) and acking change nothing
+test('real bus (#823): the wake signal moves for mail addressed to the coordinator and for a broadcast of a member — never for the loop\'s own sends, another reader\'s mail, or a check / ack', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-bus-seq-'));
+  const db = bus.openBus(path.join(dir, 'bus.sqlite'));
+  t.after(() => { try { db.close(); } catch { /* closed */ } fs.rmSync(dir, { recursive: true, force: true }); });
+  const { mailSeqReader } = await import('./fanout-mail-seq.ts');
+  const seq = mailSeqReader(db, bus.ownRunRecipientSql(), RUN, RUN);
+  const send = (sender: string, recipient: string | null, kind: 'status' | 'question' = 'status'): void => { bus.send(db, { runId: RUN, sender, recipient, kind, body: 'x' }); };
+  const base = seq();
+  send(RUN, 'ws-a');                       // the loop's own order to a member
+  send('ws-a', 'ws-b');                    // member to member
+  send(RUN, null);                         // the loop's own broadcast
+  assert.equal(seq(), base, 'nothing the coordinator would not read moves the signal');
+  send('ws-a', RUN, 'question');           // a member asks the coordinator
+  const s1 = seq();
+  assert.ok(s1 > base, 'mail to the coordinator moves it');
+  send('ws-b', null);                      // a member's broadcast (the coordinator reads it too)
+  assert.ok(seq() > s1, 'a broadcast of a member moves it');
+  const lot = bus.check(db, RUN, RUN, 100);
+  const top = seq();
+  bus.ack(db, RUN, RUN, lot.delivery!.id);
+  assert.equal(seq(), top, 'check + ack do not move it');
+});

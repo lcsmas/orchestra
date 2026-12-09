@@ -143,6 +143,7 @@
     "test:fanout-bus-orders-mutants": "node scripts/fanout-bus-orders-mutants.mjs",
     "test:fanout-empty-carrier-mutants": "node scripts/fanout-empty-carrier-mutants.mjs",
     "test:fanout-reread-mutants": "node scripts/fanout-reread-mutants.mjs",
+    "test:fanout-wake-mutants": "node scripts/fanout-wake-mutants.mjs",
     "test:fanout-ci-missing-mutants": "node scripts/fanout-ci-missing-mutants.mjs",
     "test:fanout-run-end-mutants": "node scripts/fanout-run-end-mutants.mjs",
     "test:fanout-close-prs-mutants": "node scripts/fanout-close-prs-mutants.mjs",

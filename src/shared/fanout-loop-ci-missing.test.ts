@@ -191,7 +191,7 @@ test('live forge: `redeliver` closes then reopens the SAME pull request — no c
   };
   const f = createLiveForge({ gh, repo: 'o/r' });
   assert.equal(await f.actionsRuns!(7, HEAD.slice(0, 12)), 2);
-  assert.deepEqual(calls.find((c) => c[0] === 'run' && c[1] === 'list'), ['run', 'list', '--commit', HEAD, '--json', 'databaseId', '--limit', '5', '--repo', 'o/r']);
+  assert.deepEqual(calls.find((c) => c[0] === 'run' && c[1] === 'list'), ['run', 'list', '--commit', HEAD, '--json', 'databaseId', '--limit', '20', '--repo', 'o/r']); // #823: one list per head per pass shared with the CI-log read (--limit 20); actionsRuns still counts at most 5
   assert.equal(await f.actionsRuns!(7, 'b'.repeat(40)), null, 'a PR that moved off the head asked about: unknown, never « none »');
   calls.length = 0;
   assert.deepEqual(await f.redeliver!(7, HEAD), { via: 'reopen' });

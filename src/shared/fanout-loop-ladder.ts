@@ -2,7 +2,7 @@
 //  • `TURN_STATES` is the machine: `turnClassify` (fanout-loop.ts) returns one of them for every open ticket; `STATE_RULES` is exhaustive over it (the compiler and `fanout-loop-ladder.test.ts` refuse a state with no actor or no deadline).
 //  • Deadlines: `watchMs` (default 20 min, the p90 of a reviewer / correction step in the series-15 journals) × a per-state weight (a rebuild or a full CI run is heavier); `LoopOptions.deadlinesMin` overrides one state; `watchMs: 0` = off.
 //  • Any sign of life of the actor extends the deadline (a running / queued turn, a test process, a bus message, a CI check that moved, an Admission hold); only full silence past it fires.
-//  • The ladder, one rung per deadline of silence: ask (« where are you? » + what the state names, one message) → replace the actor → park with the state, the actor and its last statement. An actor that is the loop / CI goes straight to the park;
+//  • The ladder, one rung per deadline of silence: ask (« where are you? » + what the state names, one message) → replace the actor → park with the state, the actor and its last statement. An actor that is the loop goes straight to the park; a CI NEVER does (#823: its moves are life, a red is the implementer's `ci-red`, a frozen one is re-delivered + a person told once);
 //    a wait on another ticket (an upstream, an open point) is delegated to that ticket's own clock. Every rung is a typed `ladder` event (field `act`: the journal's own `step` is the loop step) (`fanout audit` counts them). A state change starts the ladder again.
 import type { LoopCtx } from './fanout-loop.ts';
 import type { LoopState } from './fanout-loop-side.ts';
@@ -13,13 +13,14 @@ import { busWakePending, receiptOf } from './fanout-loop-deliver.ts';
 import { batchTextOf } from './fanout-loop-corrections.ts';
 import { countsThrough, reviewOn } from './fanout-record.ts';
 import { parkTicket, type TicketStatus } from './fanout-state.ts';
+import { CI_REDELIVER_MAX } from './fanout-loop-ci-missing.ts';
 
 /** Every state a non-terminal ticket can be in, by whose move it is (`turnOf`'s answer, as a key). */
-export const TURN_STATES = ['start', 'implementing', 'nominated-read', 'nomination', 'connect-wait', 'connect', 'open-pr', 'review-spawn', 'review', 'reread', 'corrections', 'open-point', 'upstream', 'order', 'order-replace', 'ci'] as const;
+export const TURN_STATES = ['start', 'implementing', 'nominated-read', 'nomination', 'connect-wait', 'connect', 'open-pr', 'review-spawn', 'review', 'reread', 'corrections', 'open-point', 'upstream', 'order', 'order-replace', 'ci', 'ci-red'] as const;
 export type TurnState = (typeof TURN_STATES)[number];
 export type ActorKind = 'implementer' | 'reviewer' | 'loop' | 'ci' | 'upstream' | 'open-point';
-/** agent = ask → replace → park; loop = the loop's / CI's own step: straight to the park; delegate = the move is another ticket's (its clock runs, the park of that ticket parks this one). */
-export type Rungs = 'agent' | 'loop' | 'delegate';
+/** agent = ask → replace → park; loop = the loop's own step: straight to the park; ci (#823) = a CI that moves is never silent and a frozen one NEVER parks: re-deliver (#775) + ONE human escalation; delegate = the move is another ticket's (its clock runs, the park of that ticket parks this one). */
+export type Rungs = 'agent' | 'loop' | 'delegate' | 'ci';
 export interface StateRule { actor: ActorKind; /** × `watchMs` */ weight: number; rungs: Rungs; /** what the actor owes — the ask and the park say it */ owes: string }
 
 /** Weights from the typed journals of series 15 (v407–v410, 8 runs): reviewer record p50 2–4 min / p90 11 / max 21; correction → new head p50 5 / p90 10; code → nomination p50 12 / p90 32 / max 40; CONNECT → follows p50 20 / p90 29 (a rebuild + tests); approved → merge p50 7 / p90 18 / max 21. */
@@ -39,14 +40,15 @@ export const STATE_RULES: Record<TurnState, StateRule> = {
   upstream: { actor: 'upstream', weight: 1, rungs: 'delegate', owes: 'merge the upstream ticket' },
   order: { actor: 'implementer', weight: 1, rungs: 'agent', owes: 'push the head the loop\'s SYNC / FIX order asks for' },
   'order-replace': { actor: 'loop', weight: 1.5, rungs: 'loop', owes: 'start a fresh implementer on the same branch' },
-  ci: { actor: 'ci', weight: 3, rungs: 'loop', owes: 'finish its checks green on the head (a full run is the heavy step)' },
+  ci: { actor: 'ci', weight: 3, rungs: 'ci', owes: 'finish its checks green on the head (a full run is the heavy step)' },
+  'ci-red': { actor: 'implementer', weight: 1.5, rungs: 'agent', owes: 'fix the red check(s) on its head and push (the CI step sent it the failing log)' },
 };
 /** Which turn states a non-terminal ticket status can be in: a status added to `TICKET_STATUSES` without an entry here does not compile — the machine and its table cannot drift apart. */
 export const STATUS_TURN_STATES: Record<Exclude<TicketStatus, 'merged' | 'dropped' | 'parked'>, readonly TurnState[]> = {
   todo: ['start'],
   started: ['start', 'implementing', 'nominated-read', 'nomination', 'connect-wait', 'connect', 'order-replace'],
-  nominated: ['open-pr', 'review-spawn', 'review', 'reread', 'corrections', 'open-point', 'upstream', 'order', 'ci'],
-  gated: ['open-pr', 'review-spawn', 'review', 'reread', 'corrections', 'open-point', 'upstream', 'order', 'ci'],
+  nominated: ['open-pr', 'review-spawn', 'review', 'reread', 'corrections', 'open-point', 'upstream', 'order', 'ci', 'ci-red'],
+  gated: ['open-pr', 'review-spawn', 'review', 'reread', 'corrections', 'open-point', 'upstream', 'order', 'ci', 'ci-red'],
 };
 
 export const DEFAULT_WATCH_MS = 20 * 60_000;
@@ -67,9 +69,11 @@ export function parseDeadlines(spec: string): Partial<Record<TurnState, number>>
 }
 
 /** The next rung owed by an actor that has been silent for `quietMs`: pure. rung = rungs already climbed in this state. */
-export type Rung = 'ask' | 'replace' | 'park';
-export function nextRung(i: { rungs: Rungs; rung: number; quietMs: number; deadlineMs: number; canReplace: boolean; replacementsLeft: boolean }): Rung | null {
+export type Rung = 'ask' | 'replace' | 'park' | 'redeliver' | 'escalate';
+/** #823 — the rungs of a frozen CI: `redeliver` while the forge can and the head has tries left (the human is told with the FIRST), then `escalate` once if no re-delivery could tell them; NEVER `park`. */
+export function nextRung(i: { rungs: Rungs; rung: number; quietMs: number; deadlineMs: number; canReplace: boolean; replacementsLeft: boolean; ci?: { tries: number; canRedeliver: boolean; escalated: boolean } }): Rung | null {
   if (i.rungs === 'delegate' || i.quietMs < i.deadlineMs) return null;
+  if (i.rungs === 'ci') { const c = i.ci ?? { tries: 0, canRedeliver: false, escalated: false }; return c.canRedeliver && c.tries < CI_REDELIVER_MAX ? 'redeliver' : c.escalated ? null : 'escalate'; }
   if (i.rungs === 'loop') return 'park';
   if (i.rung === 0) return 'ask';
   if (i.rung === 1) return i.canReplace && i.replacementsLeft ? 'replace' : 'park';
@@ -123,6 +127,52 @@ export function holdClocks(ctx: LoopCtx): void {
   ctx.update((x) => withLoop(x, { ...x.loop, ladder: Object.fromEntries(Object.entries(x.loop.ladder ?? {}).map(([id, e]) => [id, { ...e, lifeAt: now }])) }));
 }
 
+/** #823 — the CI of a head as the ladder reads it: its signature moves when a job registers, starts or finishes (a re-run, a re-delivery); `red` = the checks red now. Written to `loop.ciRead`; a NEW signature is a sign of life of the CI (`noteLife`). */
+export const ciSigOf = (checks: Array<{ name: string; status: string; jobId?: string }>): string => checks.map((c) => `${c.name}=${c.status}:${c.jobId ?? ''}`).sort().join(',');
+async function readCiLife(ctx: LoopCtx, id: string, pr: number, head: string): Promise<void> {
+  let checks: Awaited<ReturnType<LoopCtx['deps']['forge']['checks']>>;
+  try { checks = await ctx.deps.forge.checks(pr, head); } catch { return; } // an unreadable forge is no sign either way (the outage rules own it)
+  const sig = ciSigOf(checks);
+  const red = checks.filter((c) => c.status === 'red').map((c) => c.name).sort();
+  const cur = ctx.st().loop.ciRead?.[id];
+  if (!cur || cur.head !== head || cur.sig !== sig) ctx.update((x) => withLoop(x, { ...x.loop, ciRead: { ...x.loop.ciRead, [id]: { head, sig, red, at: ctx.deps.now() } } }));
+  if (checks.length > 0) noteLife(ctx, id, `ci:${head}:${sig}`);
+}
+/** the frozen-CI counters of the ticket's CURRENT head (a new head starts again); #775's own re-deliveries of the head count too: at most `CI_REDELIVER_MAX` per head between the two. */
+function ciRungsOf(s: LoopState, id: string): { tries: number; canRedeliver: boolean; escalated: boolean } {
+  const head = s.tickets[id]?.head;
+  const f = s.loop.ciFrozen?.[id];
+  const m = s.loop.ciMissing?.[id];
+  const mine = f && f.head === head ? f : null;
+  return { tries: Math.max(mine?.n ?? 0, m && m.head === head ? m.attempts : 0), canRedeliver: !!s.tickets[id]?.pr, escalated: !!mine?.escalated };
+}
+/** #823 — a CI with no job registered, started or finished for the deadline: the loop re-delivers the head without a new sha (#775: close + reopen, never an empty commit) and tells a person ONCE; it never parks the ticket. */
+async function frozenCi(ctx: LoopCtx, id: string, rung: 'redeliver' | 'escalate', ids: { reason: string } & Record<string, unknown>, quietMin: number, climbed: () => void): Promise<void> {
+  const { deps } = ctx;
+  const s = ctx.st();
+  const t = s.tickets[id];
+  const head = t.head!;
+  const cur = s.loop.ciFrozen?.[id]?.head === head ? s.loop.ciFrozen![id] : { head, n: 0 };
+  const put = (v: typeof cur & { escalated?: true; lastAt?: string }): void => { ctx.update((x) => withLoop(x, { ...x.loop, ciFrozen: { ...x.loop.ciFrozen, [id]: v } })); };
+  let via: string | null = null, failed: string | null = null;
+  if (rung === 'redeliver') {
+    if (!deps.forge.redeliver || !t.pr) failed = 'this forge cannot re-deliver';
+    else {
+      put({ ...cur, n: cur.n + 1, lastAt: deps.now() }); // recorded BEFORE the call: a crash never re-delivers twice in a window
+      try { via = (await deps.forge.redeliver(t.pr!, head)).via; } catch (e) { failed = e instanceof Error ? e.message : String(e); }
+    }
+    if (via) ctx.did(`${id}: CI on PR #${t.pr} head ${head12(head)} FROZE (no job started or finished for ${quietMin} min) — re-delivered by ${via} (attempt ${cur.n + 1}), no new sha`, { kind: 'ladder', act: 'redeliver', ...ids, via, n: cur.n + 1, pr: t.pr, head: head12(head) });
+    else ctx.did(`${id}: CI on PR #${t.pr} head ${head12(head)} FROZE (${quietMin} min) — re-delivery failed (${failed}); next try after another deadline`, { kind: 'ladder', act: 'redeliver-failed', ...ids, n: cur.n + 1, pr: t.pr, head: head12(head), error: failed });
+  }
+  const again = ctx.st().loop.ciFrozen?.[id] ?? cur;
+  if (!again.escalated) { // ONE human escalation per frozen head: said in the log and as a typed event; the ticket stays where it is
+    put({ ...again, escalated: true });
+    ctx.did(`${id}: NEEDS A PERSON — the CI of PR #${t.pr} head ${head12(head)} is frozen (${quietMin} min with no job started or finished)${via ? ', re-delivered once' : ''}; the ticket is NOT parked`, { kind: 'ladder', act: 'escalate', ...ids, pr: t.pr, head: head12(head), what: 'frozen CI' });
+    ctx.event({ kind: 'escalate', role: 'ci', ticket: id, reason: 'ci-frozen', to: 'person', what: `CI frozen ${quietMin} min on ${head12(head)}`, head: head12(head), waitedMin: quietMin });
+  }
+  climbed();
+}
+
 /** The clock of every open ticket, one ladder for every state. */
 export async function stepLadder(ctx: LoopCtx, h: LadderHarness): Promise<void> {
   const { deps } = ctx;
@@ -132,10 +182,12 @@ export async function stepLadder(ctx: LoopCtx, h: LadderHarness): Promise<void> 
   const was = ctx.step;
   ctx.step = 'ladder';
   for (const id of (ctx.st().plan?.tickets ?? []).filter((x) => isOpen(ctx.st(), x))) await ctx.guard(`${id} ladder`, async () => {
-    const s = ctx.st();
-    if (!isOpen(s, id)) return;
-    const t = s.tickets[id];
+    if (!isOpen(ctx.st(), id)) return;
     const now = deps.now();
+    const t0 = ctx.st().tickets[id];
+    if (t0.pr && t0.head) { const c0 = h.classify(ctx.st(), id); if (c0.state === 'ci' || c0.state === 'ci-red') await readCiLife(ctx, id, t0.pr, t0.head); } // #823: the CI's own moves are its sign of life, read here whatever the delivery step decided
+    const s = ctx.st();
+    const t = s.tickets[id];
     const cls = h.classify(s, id);
     const rule = STATE_RULES[cls.state];
     const fp = fingerprint(s, id, cls.state);
@@ -150,12 +202,13 @@ export async function stepLadder(ctx: LoopCtx, h: LadderHarness): Promise<void> 
     const quiet = Date.parse(now) - quietFrom;
     const deadline = deadlineMsOf(cls.state, deps.options);
     const replaced = s.loop.replaced[`ladder:${id}`] ?? 0;
-    const rung = nextRung({ rungs: rule.rungs, rung: w.rung, quietMs: quiet, deadlineMs: deadline, canReplace: rule.actor === 'implementer' || (rule.actor === 'reviewer' && !!deps.fleet.replaceReviewer), replacementsLeft: replaced < (deps.options.maxReplacements ?? 2) });
+    const rung = nextRung({ rungs: rule.rungs, rung: w.rung, quietMs: quiet, deadlineMs: deadline, canReplace: rule.actor === 'implementer' || (rule.actor === 'reviewer' && !!deps.fleet.replaceReviewer), replacementsLeft: replaced < (deps.options.maxReplacements ?? 2), ci: ciRungsOf(s, id) });
     if (!rung) return;
     const waited = Date.parse(now) - Date.parse(w.since);
     const actor = ws ?? rule.actor;
     const ids = { ticket: id, role: rule.actor, actor, state: cls.state, reason: 'silence', deadlineMin: mins(deadline), waitedMin: mins(waited), quietMin: mins(quiet), rung: w.rung + 1 };
     const climbed = (): void => { ctx.update((x) => withLoop(x, { ...x.loop, ladder: { ...x.loop.ladder, [id]: { ...x.loop.ladder![id], rung: w.rung + 1, rungAt: now } } })); };
+    if (rung === 'redeliver' || rung === 'escalate') { await frozenCi(ctx, id, rung, ids, mins(quiet), climbed); return; }
     if (rung === 'ask' && ws) {
       const b = rule.actor === 'implementer' && cls.state === 'corrections' ? batchTextOf(s, id) : null; // « re-dispatch what the state names »: the batch of corrections; a state with its own order ladder (nomination, CONNECT, SYNC, review record) asks only
       const reminder = cls.state === 'implementing' ? `REMINDER — the next move is yours: ${rule.owes}. Push your branch and run \`orchestra fanout nominate ${id}\` / \`orchestra fanout status ${id} <code>\`.` : '';

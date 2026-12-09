@@ -201,6 +201,9 @@
   "scripts/fanout-reread-mutants.mjs": {
    "check": "own"
   },
+  "scripts/fanout-wake-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/fanout-ci-missing-mutants.mjs": {
    "check": "own"
   },
