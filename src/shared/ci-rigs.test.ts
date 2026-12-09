@@ -433,7 +433,14 @@ test('#758 mutantVerdict: rc 0 all green, 1 any red (a release becomes a pre-rel
   const t = mutantVerdict(want, [ok('a'), to('b', true), ok('c')]);
   assert.equal(t.rc, 3); assert.equal(t.red.length, 0); assert.match(t.timeouts[0], /`b` — timed out after 45 min.*0 failed, 0 surviving mutants/);
   assert.equal(mutantVerdict(want, [ok('a'), to('b', false), ok('c')]).rc, 1, 'a timeout with a surviving mutant is red');
-  assert.equal(mutantVerdict(want, [ok('a'), ok('c')]).rc, 1, 'no result is red');
+  assert.equal(mutantVerdict(want, [ok('a'), ok('c')]).rc, 4, '#820: no result is NO VERDICT (rc 4), not red — a cancelled run opens no issue');
+  const r0 = (tail: string) => ({ id: 'b', ok: false, why: 'command exited 2', counts: { run: 0, pass: 0, fail: 0 }, tail });
+  assert.equal(mutantVerdict(want, [ok('a'), r0('Error: spawn ENOENT'), ok('c')]).rc, 4, '#820: exit 2 with run=0 and no mutant line = no verdict');
+  assert.equal(mutantVerdict(want, [ok('a'), r0('ANCHOR-BAD M01: x matches 0×'), ok('c')]).rc, 1, 'a stale anchor is a real verdict');
+  assert.equal(mutantVerdict(want, [ok('a'), r0('SURVIVED M02 foo'), ok('c')]).rc, 1, 'a surviving mutant is a real verdict');
+  assert.equal(mutantVerdict(want, [ok('a'), { ...r0(''), counts: { run: 3, pass: 2, fail: 1 } }, ok('c')]).rc, 1, 'a red with run>0 is red');
+  assert.equal(mutantVerdict(want, [to('a', true), ok('c')]).rc, 3, 'timeout beats incomplete');
+  assert.equal(mutantVerdict(want, [r0('x'), { id: 'a', ok: false, why: 'command exited 1', counts: { run: 9, pass: 8, fail: 1 } }, ok('c')]).rc, 1, 'red beats incomplete');
   assert.equal(mutantVerdict(want, [to('a', true), { id: 'b', ok: false, why: 'command exited 1', counts: { run: 9, pass: 8, fail: 0 } }, ok('c')]).rc, 1, 'red + timeout = red');
   assert.equal(mutantVerdict(want, [{ ...to('a', true), timedOut: false }, ok('b'), ok('c')]).rc, 1, 'timeoutClean without timedOut is not a timeout');
 });

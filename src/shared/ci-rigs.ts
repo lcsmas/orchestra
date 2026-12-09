@@ -319,19 +319,22 @@ export function judgeTimeout(counts: Counts, log: string): { clean: boolean; why
 }
 
 /** The slice of a run-job result `mutantVerdict` reads. */
-export interface MutantResult { id: string; ok: boolean; why: string; timedOut?: boolean; timeoutClean?: boolean; counts: { run: number; pass: number; fail: number } }
+export interface MutantResult { id: string; ok: boolean; why: string; timedOut?: boolean; timeoutClean?: boolean; tail?: string; counts: { run: number; pass: number; fail: number } }
 
 /** The verdict of a Mutants run (scripts/ci/mutants-report.mjs): `red` = a rig with no result or red for any reason but a clean timeout (these mark a release a pre-release); `timeouts` = a rig
- *  that hit its cap with 0 failures and 0 surviving mutants (named as a TIMEOUT, never as red, no pre-release). `rc`: 1 any red, 3 only timeouts, 0 all green. */
-export function mutantVerdict(want: string[], results: MutantResult[]): { red: string[]; timeouts: string[]; rc: 0 | 1 | 3 } {
+ *  that hit its cap with 0 failures and 0 surviving mutants (named as a TIMEOUT, never as red, no pre-release). `rc`: 1 any red, 3 only timeouts, 4 only `incomplete` (#820: no verdict — cancelled / no result / run=0), 0 all green. */
+export function mutantVerdict(want: string[], results: MutantResult[]): { red: string[]; timeouts: string[]; incomplete: string[]; rc: 0 | 1 | 3 | 4 } {
   const byId = new Map(results.map((r) => [r.id, r]));
-  const red: string[] = []; const timeouts: string[] = [];
+  const red: string[] = []; const timeouts: string[] = []; const incomplete: string[] = [];
   for (const id of want) {
     const r = byId.get(id);
-    if (!r) red.push(`- \`${id}\` — NO RESULT (its job failed before reporting, or was cancelled)`);
+    // #820: no verdict ≠ a red verdict. A rig with no result (its job was cancelled / died before reporting) or that ran 0 arms with no mutant / anchor / control line in its tail never judged anything:
+    // `incomplete` (rc 4) — the run is not green (and a release is not vouched for), but it opens no issue; 243 of the 51 ci-mutants issues' lines were NO RESULT, 24 exit-2 run=0.
+    if (!r) incomplete.push(`- \`${id}\` — NO RESULT (its job failed before reporting, or was cancelled)`);
     else if (r.ok) continue;
     else if (r.timedOut === true && r.timeoutClean === true) timeouts.push(`- \`${id}\` — ${r.why}: ${r.counts.pass} arm(s) finished and passed, 0 failed, 0 surviving mutants; the rest did not run`);
+    else if (r.counts.run === 0 && r.timedOut !== true && !MUTANT_RED_LINE.test(r.tail ?? '')) incomplete.push(`- \`${id}\` — ${r.why} (run=0: no arm ran, no mutant verdict)`);
     else red.push(`- \`${id}\` — ${r.why} (run=${r.counts.run} pass=${r.counts.pass} fail=${r.counts.fail})`);
   }
-  return { red, timeouts, rc: red.length ? 1 : timeouts.length ? 3 : 0 };
+  return { red, timeouts, incomplete, rc: red.length ? 1 : timeouts.length ? 3 : incomplete.length ? 4 : 0 };
 }

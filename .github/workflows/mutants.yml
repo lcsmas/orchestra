@@ -61,7 +61,8 @@ jobs:
 
   report:
     needs: [mutants]
-    if: always()
+    # #820: a CANCELLED run (cancel-in-progress, a manual cancel) reports nothing and opens no issue
+    if: ${{ !cancelled() && needs.mutants.result != 'cancelled' }}
     runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     permissions:
@@ -85,10 +86,10 @@ jobs:
           rc=$?   # 0 green, 1 red, 3 = #758: only TIMEOUTs (no failure, no surviving mutant) — named as such, no pre-release
           cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
           # a failed part job the report did not see as red or timeout (no result at all is already red above) is red
-          if [ "${{ needs.mutants.result }}" != success ] && [ "$rc" = 0 ]; then rc=1; fi
+          if [ "${{ needs.mutants.result }}" != success ] && [ "$rc" = 0 ]; then rc=4; fi   # #820: a part job that failed without a rig verdict is NO VERDICT (rc 4), not a red mutant
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
       - name: Open a ci-mutants issue
-        if: steps.verdict.outputs.rc != '0'
+        if: steps.verdict.outputs.rc == '1' || steps.verdict.outputs.rc == '3'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -107,6 +108,15 @@ jobs:
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --label ci-mutants --title "ci-mutants: mutant rig(s) red at ${GITHUB_SHA::8} (${GITHUB_EVENT_NAME})" --body-file "$RUNNER_TEMP/body.md"
           fi
+      - name: A release with no verdict stays unvouched (pre-release, no issue)
+        if: steps.verdict.outputs.rc == '4' && github.event.inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 90); do
+            gh release edit "${{ github.event.inputs.release_tag }}" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false && break
+            sleep 20
+          done
       - name: Verdict
         if: steps.verdict.outputs.rc != '0'
         run: exit 1
