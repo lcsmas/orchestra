@@ -5,6 +5,8 @@
 export interface LoopSignal {
   mark(): Promise<void>;
   changed(): Promise<string | null>;
+  /** epoch ms at which the OLDEST thing that arrived after the mark landed (a bus message's `created_at`, a member record's `ts`); null = unknown. Read right after `changed()` answered: the audit's mail → pass delay. */
+  since?(): number | null;
 }
 
 /** The nap's constants: it looks every `checkMs`, lets a burst land for at most `burstMs` after the first sign (one pass reads the whole lot), and never sleeps past `pollMs`. */
@@ -42,6 +44,11 @@ export async function nap(i: { sleep(ms: number): Promise<void>; signal?: LoopSi
   return { by: 'poll' };
 }
 
+/** What a pass cost on the wire: `gh` and `git` processes, counted and timed (summed over concurrent calls) by the exec seam (`fanout-loop-meter.ts`). */
+export interface CallStats { gh: { n: number; ms: number }; git: { n: number; ms: number } }
+/** The meter the loop reads: `reset()` at the start of a pass, `snapshot()` at its end. */
+export interface CallMeter { reset(): void; snapshot(): CallStats }
+
 /** One pass's clock: `step(name, ms)` per step, `line(n)` = the line the log carries. Durations come from the loop's own `now()` (a fake clock gives exact numbers). */
 export class PassTimer {
   readonly steps: Array<{ step: string; ms: number }> = [];
@@ -49,9 +56,11 @@ export class PassTimer {
   constructor(startMs: number) { this.startMs = startMs; } // no parameter property: the test runner strips types only
   step(step: string, ms: number): void { this.steps.push({ step, ms }); }
   slowest(): { step: string; ms: number } | null { return this.steps.reduce<{ step: string; ms: number } | null>((a, s) => (!a || s.ms > a.ms ? s : a), null); }
-  line(pass: number, endMs: number): string {
+  /** #823: `pass N took Xs — gh K calls Ys, git K calls Ys, slowest: <step> Ys` (no meter wired = `gh/git not metered`) */
+  line(pass: number, endMs: number, calls?: CallStats | null): string {
     const s = this.slowest();
-    return `pass ${pass} took ${secs(endMs - this.startMs)} (slowest: ${s ? `${s.step} ${secs(s.ms)}` : 'none'})`;
+    const c = calls ? `gh ${calls.gh.n} call${calls.gh.n === 1 ? '' : 's'} ${secs(calls.gh.ms)}, git ${calls.git.n} call${calls.git.n === 1 ? '' : 's'} ${secs(calls.git.ms)}` : 'gh/git not metered';
+    return `pass ${pass} took ${secs(endMs - this.startMs)} — ${c}, slowest: ${s ? `${s.step} ${secs(s.ms)}` : 'none'}`;
   }
 }
 const secs = (ms: number): string => `${(Math.max(0, ms) / 1000).toFixed(1)}s`;

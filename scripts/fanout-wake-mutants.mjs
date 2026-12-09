@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// #823 — mutation sweep of "the Boucle wakes on mail and a pass costs seconds": each mutant edits a COPY of src/shared + src/cli (nothing in the repo) and must turn src/shared/fanout-loop-wake.test.ts red.
+// #823 — mutation sweep of "the Boucle wakes on mail and a pass costs seconds": each mutant edits a COPY of src/shared + src/cli (nothing in the repo) and must turn one of the TESTS red (wake, the richer pass log, the CI step).
 // Controls: the unmutated copy passes with 0 skipped; every anchor matches EXACTLY once; provably equivalent edits must SURVIVE.
 // ONE rig at a time (each mutant is one node test process). Run: node scripts/fanout-wake-mutants.mjs [--only M01,N02] [--check-anchors]   (pnpm run test:fanout-wake-mutants; exit 0 = every mutant killed)
 import fs from 'node:fs';
@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
-const TESTS = ['src/shared/fanout-loop-wake.test.ts'];
-const LP = 'src/shared/fanout-loop.ts', PS = 'src/shared/fanout-loop-pass.ts', SG = 'src/shared/fanout-loop-signal.ts', GT = 'src/shared/fanout-loop-live-git.ts', FG = 'src/shared/fanout-loop-live-forge.ts', DM = 'src/shared/fanout-loop-dummy.ts';
+const TESTS = ['src/shared/fanout-loop-wake.test.ts', 'src/shared/fanout-loop-pass-log.test.ts', 'src/shared/fanout-loop-ci.test.ts'];
+const LP = 'src/shared/fanout-loop.ts', PS = 'src/shared/fanout-loop-pass.ts', SG = 'src/shared/fanout-loop-signal.ts', GT = 'src/shared/fanout-loop-live-git.ts', FG = 'src/shared/fanout-loop-live-forge.ts', DM = 'src/shared/fanout-loop-dummy.ts', MT = 'src/shared/fanout-loop-meter.ts', AU = 'src/shared/fanout-audit.ts', CI = 'src/shared/fanout-loop-ci.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
@@ -26,13 +26,13 @@ export const MUTANTS = [
   ['N07-no-signal-still-slices', PS, [["if (!i.signal) { await i.sleep(i.pollMs); return { by: 'poll' }; }", "if (!i.signal) i = { ...i, signal: { async mark() {}, async changed() { return null; } } };"]]],
   ['N08-the-mark-is-never-taken', LP, [["try { await deps.signal.mark(); } catch (e) {", "try { await Promise.resolve(); } catch (e) {"]]],
   // the live signal
-  ['S01-mail-at-the-mark-wakes', SG, [["if (m > mail) parts.push(", "if (m >= mail) parts.push("]]],
-  ['S02-the-loops-own-lines-wake', SG, [["for (const l of lines) { if (!l.includes('\"pass\":null')) continue; try { if ((JSON.parse(l) as { pass?: unknown }).pass === null) n++; }", "for (const l of lines) { try { if (JSON.parse(l)) n++; }"]]],
-  ['S03-the-journal-is-not-read', SG, [["const records = now > size ? memberRecordsIn(tail(size)) : 0;", "const records = 0;"]]],
-  ['S04-the-token-does-not-move-with-more-mail', SG, [["parts.push(`new mail (#${m})`)", "parts.push('new mail')"]]],
-  ['S05-the-journal-baseline-is-never-taken', SG, [["async mark() { mail = await d.mailSeq(); size = sizeNow(); },", "async mark() { mail = await d.mailSeq(); },"]]],
+  ['S01-mail-at-the-mark-wakes', SG, [["if (m > mail) { parts.push(", "if (m >= mail) { parts.push("]]],
+  ['S02-the-loops-own-lines-wake', SG, [["    if (!l.includes('\"pass\":null')) continue;\n", ""], ["if (e.pass === null) { n++;", "if (e) { n++;"]]],
+  ['S03-the-journal-is-not-read', SG, [["const rec = now > size ? memberRecordsOf(tail(size)) : { n: 0, firstAt: null };", "const rec = { n: 0, firstAt: null as number | null };"]]],
+  ['S04-the-token-does-not-move-with-more-mail', SG, [["parts.push(`mail #${m}`);", "parts.push('mail');"]]],
+  ['S05-the-journal-baseline-is-never-taken', SG, [["async mark() { mail = await d.mailSeq(); size = sizeNow(); firstAt = null; },", "async mark() { mail = await d.mailSeq(); firstAt = null; },"]]],
   // the pass line
-  ['P01-no-pass-line', LP, [["    deps.log(timer.line(pass, end));\n", "    void timer;\n"]]],
+  ['P01-no-pass-line', LP, [["    deps.log(timer.line(pass, end, calls));", "    void timer;"]]],
   ['P02-slowest-is-the-fastest', PS, [["(!a || s.ms > a.ms ? s : a)", "(!a || s.ms < a.ms ? s : a)"]]],
   ['P03-a-step-is-not-timed', LP, [["try { await LOOP_STEP_FNS[step](ctx); } finally { timer.step(step, loopMs(deps.now()) - t0); }", "await LOOP_STEP_FNS[step](ctx);"]]],
   ['P04-the-pass-is-not-reported-to-the-observer', LP, [["try { deps.onPass?.({ pass, ms: end - timer.startMs, steps: timer.steps }); }", "try { void 0; }"]]],
@@ -57,8 +57,62 @@ export const MUTANTS = [
   ['F11-a-red-log-is-read-every-pass', FG, [["    if (kept !== undefined) return kept;\n    if (key && noLog.get(key) === unfinished) return undefined;", "    void kept;"]]],
   ['F12-a-log-that-is-not-there-yet-is-asked-every-pass', FG, [["    if (key && noLog.get(key) === unfinished) return undefined;", ""]]],
   ['F13-a-log-asked-again-never-when-a-job-finishes', FG, [["    if (key && noLog.get(key) === unfinished) return undefined;", "    if (key && noLog.has(key)) return undefined;"]]],
+  // the richer log (#823 scope 2): start line, state line, end line with the bill, sleeping line, the typed `pass` event, the audit
+  ['R01-no-start-line', LP, [["const passStart = (pass: number): void => { deps.log(`pass ${pass} start — ${wake.why === 'start' ? 'first pass' : wake.trigger}`); };", "const passStart = (_pass: number): void => { /* silent */ };"]]],
+  ['R02-the-start-reason-is-always-poll', LP, [["${wake.why === 'start' ? 'first pass' : wake.trigger}`); };", "poll`); };"]]],
+  ['R03-the-first-pass-has-no-name', LP, [["${wake.why === 'start' ? 'first pass' : wake.trigger}`); };", "${wake.trigger}`); };"]]],
+  ['R04-no-sleeping-line', LP, [["    deps.log(`sleeping until ${until}Z (poll)${deps.signal && signalOk ? ' or next mail' : ''}`);\n", ""]]],
+  ['R05-the-sleep-deadline-is-now', LP, [["const until = new Date(loopMs(deps.now()) + deps.options.pollMs).toISOString()", "const until = new Date(loopMs(deps.now())).toISOString()"]]],
+  ['R06-sleeping-always-offers-mail', LP, [["${deps.signal && signalOk ? ' or next mail' : ''}`);", " or next mail`);"]]],
+  ['R07-no-state-line', LP, [["    if (sum) deps.log(`pass ${pass} state — ${sum.line}`);\n", ""]]],
+  ['R08-the-state-line-has-no-head', LP, [["`${id} ${t.status}@${t.head ? t.head.slice(0, 8) : 'none'} waits", "`${id} ${t.status}@none waits"]]],
+  ['R09-the-state-line-names-nobody', LP, [["waits ${c.state}${who ? ` ${who}` : ''}`;", "waits ${c.state}`;"]]],
+  ['R10-a-held-ticket-names-no-upstream', LP, [["['upstream', 'connect-wait', 'connect', 'nomination'].includes(c.state) && open.length ?", "false ?"]]],
+  ['R11-the-settled-tickets-are-not-counted', LP, [["${done > 0 ? ` · ${done} merged or parked` : ''}`", "`"]]],
+  ['R12-the-end-line-has-no-bill', LP, [["    deps.log(timer.line(pass, end, calls));", "    deps.log(timer.line(pass, end));"]]],
+  ['R13-the-meter-is-never-reset', LP, [["    deps.calls?.reset();\n", ""]]],
+  ['R14-git-line-shows-gh-count', PS, [["git ${calls.git.n} call${calls.git.n === 1 ? '' : 's'}", "git ${calls.gh.n} call${calls.git.n === 1 ? '' : 's'}"]]],
+  ['R15-one-call-is-plural', PS, [["call${calls.gh.n === 1 ? '' : 's'} ${secs(calls.gh.ms)}", "calls ${secs(calls.gh.ms)}"]]],
+  ['R16-the-gh-time-is-the-git-time', PS, [["${secs(calls.gh.ms)}, git", "${secs(calls.git.ms)}, git"]]],
+  ['M01-the-meter-counts-nothing', MT, [["if (k) { k.n++; k.ms += Date.now() - t0; }", "if (k) { k.ms += Date.now() - t0; }"]]],
+  ['M02-the-meter-counts-every-process', MT, [["const k = cmd === 'gh' ? stats.gh : cmd === 'git' ? stats.git : null;", "const k = cmd === 'gh' ? stats.gh : stats.git;"]]],
+  ['M04-the-meter-time-is-not-summed', MT, [["k.ms += Date.now() - t0;", "k.ms = Math.max(k.ms, Date.now() - t0);"]]],
+  ['M05-reset-keeps-the-counts', MT, [["reset() { stats = { gh: { n: 0, ms: 0 }, git: { n: 0, ms: 0 } }; }", "reset() { /* kept */ }"]]],
+  ['E01-no-pass-event', LP, [["      ctx.event({ kind: 'pass', reason: wake.why,", "      void ({ kind: 'pass', reason: wake.why,"]]],
+  ['E02-the-event-reason-is-always-poll', LP, [["ctx.event({ kind: 'pass', reason: wake.why,", "ctx.event({ kind: 'pass', reason: 'poll',"]]],
+  ['E03-the-event-has-no-bill', LP, [["...(calls ? { gh: calls.gh.n, ghMs: calls.gh.ms, git: calls.git.n, gitMs: calls.git.ms } : {}),", ""]]],
+  ['E04-the-event-has-no-slowest-step', LP, [["...(slow ? { slowest: slow.step, slowestMs: slow.ms } : {}),", ""]]],
+  ['E05-the-event-has-no-mail', LP, [["...(wake.why === 'signal' ? { trigger: wake.trigger,", "...(false as boolean ? { trigger: wake.trigger,"]]],
+  ['E06-the-delay-is-zero', LP, [["delayMs: Math.max(0, timer.startMs - wake.since)", "delayMs: 0"]]],
+  ['E07-the-event-has-no-tickets', LP, [["...(sum ? { tickets: sum.tickets } : {}) });", "});"]]],
+  ['E08-a-poll-has-a-delay', LP, [["...(wake.why === 'signal' ? { trigger: wake.trigger,", "...(wake.why !== 'start' ? { trigger: wake.trigger,"]]],
+  ['E09-the-signal-never-says-when-it-landed', SG, [["firstAt = times.length ? Math.min(...times) : null;", "firstAt = null;"]]],
+  ['E10-the-delay-runs-from-the-newest', SG, [["firstAt = times.length ? Math.min(...times) : null;", "firstAt = times.length ? Math.max(...times) : null;"]]],
+  ['A01-the-audit-has-no-pass-times', AU, [["  if (passMs.length) s.passTimes = {", "  if (false as boolean) s.passTimes = {"]]],
+  ['A02-the-max-is-the-min', AU, [["maxMs: Math.max(...passMs)", "maxMs: Math.min(...passMs)"]]],
+  ['A03-the-median-is-the-first', AU, [["const m = a.length >> 1; return a.length === 0 ? 0 : a.length % 2 ? a[m]! : Math.round((a[m - 1]! + a[m]!) / 2);", "return a[0] ?? 0;"]]],
+  ['A04-an-even-median-takes-the-upper', AU, [["Math.round((a[m - 1]! + a[m]!) / 2)", "a[m]!"]]],
+  ['A05-the-delay-counts-every-pass', AU, [["if (typeof e.delayMs === 'number') delayMs.push(e.delayMs);", "delayMs.push(typeof e.delayMs === 'number' ? e.delayMs : 0);"]]],
+  ['A06-the-max-delay-is-the-median', AU, [["maxDelayMs: delayMs.length ? Math.max(...delayMs) : null", "maxDelayMs: delayMs.length ? medianOf(delayMs) : null"]]],
+  ['A07-the-line-is-not-printed', AU, [["  if (!ticketScope && s.passTimes) {", "  if (false as boolean) {"]]],
+  ['A08-a-pass-is-a-timeline-row', AU, [["const QUIET = new Set(['skip', 'state', 'mail', 'pass',", "const QUIET = new Set(['skip', 'state', 'mail',"]]],
+  ['A09-the-reasons-are-not-counted', AU, [["inc(passWhy, str(e.reason) || '?'); ", ""]]],
+  // an early red (#823 scope 2): a COMPLETED red on the current head reaches its author while other checks are pending — the rules of the settled path hold
+  ['C01-a-red-never-tells-early', CI, [["if (early.length === 0 || rc.told || carried(id)) continue;", "continue;"]]],
+  ['C02-a-flaky-check-is-told-early', CI, [["!rc.env.some((e) => e.name === c.name) && !rc.flaky.includes(c.name) && (redOn.get(c.name) ?? 0) < 2);", "!rc.env.some((e) => e.name === c.name) && (redOn.get(c.name) ?? 0) < 2);"]]],
+  ['C03-an-environment-red-is-told-early', CI, [["!stale(c) && !rc.env.some((e) => e.name === c.name) && !rc.flaky", "!stale(c) && !rc.flaky"]]],
+  ['C04-a-red-on-two-prs-is-told-early', CI, [["(redOn.get(c.name) ?? 0) < 2);", "(redOn.get(c.name) ?? 0) < 3);"]]],
+  ['C05-an-old-runs-red-is-told-early', CI, [["c.status === 'red' && !stale(c) && !rc.env.some((e) => e.name === c.name) && !rc.flaky", "c.status === 'red' && !rc.env.some((e) => e.name === c.name) && !rc.flaky"]]],
+  ['C06-a-carried-red-is-told-early', CI, [["if (early.length === 0 || rc.told || carried(id)) continue;", "if (early.length === 0 || rc.told) continue;"]]],
+  ['C07-the-early-message-is-repeated', CI, [["if (early.length === 0 || rc.told || carried(id)) continue;", "if (early.length === 0 || carried(id)) continue;"]]],
+  ['C08-the-same-failure-is-told-early-again', CI, [["if (rc.seen.includes(fp) || (rc.tells[names.join(',')] ?? 0) >= CI_TELLS_MAX) continue; // the same failure again", "if (false as boolean) continue; // the same failure again"]]],
+  ['C09-nobody-to-tell-is-told', CI, [["      if (!t.implementer) continue;\n      try { await deps.fleet.wake(t.implementer, renderCiMessage(r.pr, r.head, early, 'running')); }", "      try { await deps.fleet.wake(t.implementer as string, renderCiMessage(r.pr, r.head, early, 'running')); }"]]],
+  ['C10-the-early-message-claims-a-rerun', CI, [["renderCiMessage(r.pr, r.head, early, 'running')", "renderCiMessage(r.pr, r.head, early, false)"]]],
+  ['C11-the-early-tell-is-not-recorded', CI, [["told: { at: deps.now(), names }, seen: uniq([...x.seen, fp]), tells: { ...x.tells, [names.join(',')]: (x.tells[names.join(',')] ?? 0) + 1 } }), deps.now()));\n      res.told.push(id);", "}), deps.now()));\n      res.told.push(id);"]]],
+  ['C12-an-unreachable-author-is-recorded-as-told', CI, [["actor: t.implementer, error: (e as Error).message }); continue; }\n      state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, told: { at: deps.now(), names },", "actor: t.implementer, error: (e as Error).message }); }\n      state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, told: { at: deps.now(), names },"]]],
+  ['C13-an-early-tell-spends-a-rerun', CI, [["      res.told.push(id);\n      deps.log(`ci: ${id} #${r.pr}: author told early", "      res.told.push(id); await deps.forge.rerun(r.pr, names);\n      deps.log(`ci: ${id} #${r.pr}: author told early"]]],
   // equivalent: the wording of the wake log line
-  ['E01-wake-line-tail-wording', LP, [[" (poll sleep is ${Math.round(deps.options.pollMs / 1000)}s)`);\n    else if (r.by === 'broken')", " (the poll is ${Math.round(deps.options.pollMs / 1000)}s)`);\n    else if (r.by === 'broken')"]], 'equivalent'],
+  ['W01-wake-line-tail-wording', LP, [[" (poll sleep is ${Math.round(deps.options.pollMs / 1000)}s)`);", " (the poll is ${Math.round(deps.options.pollMs / 1000)}s)`);"]], 'equivalent'],
 ];
 
 function copyTree(from, to) {

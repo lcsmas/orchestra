@@ -10,6 +10,7 @@ import { DEFAULT_OPTIONS, runLoop, type LoopDeps, type LoopOptions, type LoopRes
 import { tokensOfFiles, transcriptFilesIn, workspacesOfTicket } from '../shared/fanout-report.ts';
 import { FanoutStateError, SeatRefusal, readState, stateFile, type FanoutState } from '../shared/fanout-state.ts';
 import { deliver, realDeps, recordedStateFor, upstreamsFromState, verifierSwitchFromState, type DeliverDeps } from './fanout-deliver.ts';
+import { meterExec } from '../shared/fanout-loop-meter.ts';
 import { createLoopSignal } from '../shared/fanout-loop-signal.ts';
 import { eventsFile } from '../shared/fanout-loop-events.ts';
 import { PLAN_REPO } from '../shared/fanout-plan-brief.ts';
@@ -72,6 +73,8 @@ export interface LiveRunInput {
   githubStatus?: () => Promise<import('../shared/fanout-loop-ports.ts').ForgeStatus>;
   /** #823 — the highest bus sequence of a message for the coordinator (index.ts reads the bus read-only): with it, new mail or a member's journal record ends the poll sleep. Absent = the plain `pollMs` sleep. */
   mailSeq?: () => number | Promise<number>;
+  /** #823 — when the oldest message above a sequence landed (epoch ms) */
+  mailSince?: (seq: number) => number | null;
   /** #823 — each pass's clock (a rig reads it) */
   onPass?: LoopDeps['onPass'];
 }
@@ -146,7 +149,8 @@ export function liveContractPlanner(i: { cli: Cli; run: string; log: (l: string)
 }
 
 export async function runLive(i: LiveRunInput): Promise<LoopResult> {
-  const exec = i.exec ?? realExec;
+  const metered = meterExec(i.exec ?? realExec); // #823: every gh / git process of a pass is counted and timed (the end line, the `pass` event)
+  const exec = metered.exec;
   const cliJs = i.cliJs ?? process.argv[1];
   const cli: Cli = (args) => exec(process.execPath, [cliJs, ...args], { cwd: i.cwd });
   const git = createLiveGit({ git: (args) => exec('git', args, { cwd: i.cwd }) });
@@ -169,8 +173,9 @@ export async function runLive(i: LiveRunInput): Promise<LoopResult> {
     options: { ...DEFAULT_OPTIONS, ...i.options, target, repo }, // #821: the state the loop creates carries the repository
     planner: livePlanner({ cli, run: i.run, log: i.log, noTreeCheck: i.options.noTreeCheck, repo }),
     contractPlanner: liveContractPlanner({ cli, run: i.run, log: i.log }),
+    calls: metered.meter,
     ...(i.onPass ? { onPass: i.onPass } : {}),
-    ...(i.mailSeq ? { signal: createLoopSignal({ mailSeq: i.mailSeq, journalFile: eventsFile(i.home, i.run) }) } : {}), // #823
+    ...(i.mailSeq ? { signal: createLoopSignal({ mailSeq: i.mailSeq, ...(i.mailSince ? { mailSince: i.mailSince } : {}), journalFile: eventsFile(i.home, i.run) }) } : {}), // #823
     githubStatus: i.githubStatus ?? createGithubStatus(), // #775: the HOST reads githubstatus (an outage of Actions is an external pause, not a stall)
   });
   return result;

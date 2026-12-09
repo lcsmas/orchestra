@@ -226,7 +226,7 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop-ci-claims.ts#gateCiClaims:parkTicket': 1, // #753 rule 1: a CI claim the forge never bears out, after the reviewer was told REREAD_MAX times (journaled `park`)
   'fanout-loop-ci-claims.ts#gateCiClaims:fleet.wake': 1, // #753 rule 1: the reviewer told to record again when the forge does not bear its CI claim out (journaled `criteria-ci` reread-asked)
   'fanout-loop-ci.ts#stepCi:forge.rerun': 2,
-  'fanout-loop-ci.ts#stepCi:fleet.wake': 1,
+  'fanout-loop-ci.ts#stepCi:fleet.wake': 2,
   'fanout-loop-ci.ts#stepCi:parkTicket': 1,
   'fanout-loop-ci.ts#stepPauseWatch:forge.rerun': 1,
   'fanout-loop-ci.ts#stepStartCheck:forge.openPr': 1,

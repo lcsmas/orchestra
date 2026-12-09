@@ -10,7 +10,7 @@ import { LoopKilled } from './fanout-loop-kill.ts';
 import { flakyAtMerge, stepCi as runCi, stepPauseWatch as runPauseWatch, stepStartCheck as runStartCheck } from './fanout-loop-ci.ts';
 import { runCorrections } from './fanout-loop-corrections.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
-import { PassTimer, nap, type LoopSignal } from './fanout-loop-pass.ts';
+import { PassTimer, nap, type CallMeter, type LoopSignal } from './fanout-loop-pass.ts';
 import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type EventOrDup } from './fanout-loop-events.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
 import { isFixedStatus, stepRereads } from './fanout-loop-reread.ts';
@@ -112,6 +112,8 @@ export interface LoopDeps {
   githubStatus?: () => Promise<ForgeStatus>;
   /** #823 — new mail for the run / a member's journal record ends the `pollMs` sleep at once (`fanout-loop-pass.ts`). Absent = the sleep is exactly `pollMs`. */
   signal?: LoopSignal;
+  /** #823 — counts + times the `gh` / `git` processes of a pass (the exec seam, `fanout-loop-meter.ts`): the pass's end line and its `pass` event carry them. Absent = `gh/git not metered`. */
+  calls?: CallMeter;
   /** #823 — each pass's clock, after it ran (the log line `pass N took …` is built from the same numbers; a test or a rig reads them here) */
   onPass?: (p: { pass: number; ms: number; steps: Array<{ step: string; ms: number }> }) => void;
 }
@@ -995,6 +997,19 @@ export const turnOf = (s: LoopState, id: string, live: (ws: string) => boolean):
 /** #701 — one state line of an active ticket. */
 export const stateLineOf = (s: LoopState, id: string, live: (ws: string) => boolean): string => `state ${id}: status=${s.tickets[id].status} head=${s.tickets[id].head ? s.tickets[id].head!.slice(0, 12) : 'none'} — ${stuckWhy(s, id)} — turn: ${turnOf(s, id, live)}`;
 
+/** #823 — one line for the whole run, every pass: per active ticket `T status@head waits <what> <who>` (`813 nominated@4951d842 waits review e990a312 · 814 started@bf168782 waits connect-wait 813`). */
+export function passSummaryOf(s: LoopState, live: (ws: string) => boolean): { line: string; tickets: string[] } {
+  const tickets = activeTickets(s).map((id) => {
+    const t = s.tickets[id];
+    const c = turnClassify(s, id, live);
+    const open = t.dependsOn.filter((u) => !ticketMerged(s, u));
+    const who = ['upstream', 'connect-wait', 'connect', 'nomination'].includes(c.state) && open.length ? open.join(',') : (/(?:implementer|reviewer) (\S+)/.exec(c.turn)?.[1] ?? '').slice(0, 8);
+    return `${id} ${t.status}@${t.head ? t.head.slice(0, 8) : 'none'} waits ${c.state}${who ? ` ${who}` : ''}`;
+  });
+  const done = Object.keys(s.tickets).length - tickets.length;
+  return { line: `${tickets.length ? tickets.join(' · ') : '(no active ticket)'}${done > 0 ? ` · ${done} merged or parked` : ''}`, tickets };
+}
+
 export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   let passes = 0;
   const deps: LoopDeps = { ...deps0, log: (line) => deps0.log(`${deps0.now()} ${line}`), fleet: wrapFleet(deps0.fleet, { home: deps0.home, run: deps0.run, now: () => deps0.now(), pass: () => passes, state: () => readLoopState(deps0.home, deps0.run) }) }; // #701: every line of the log carries its time; #747: every `fleet.wake` is journaled (`deliver`)
@@ -1036,17 +1051,38 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     updateLoopState(deps.home, deps.run, (cur) => { const { ended: _e, ...rest } = cur!.loop; return withLoop(cur!, rest); });
   }
   const beat = (): void => { try { writeBeat(deps.home, deps.run, deps.now()); } catch { /* the beat is the host's evidence, not a gate */ } };
+  /** #823 — why the NEXT pass starts: the first one, the poll deadline, or what the signal saw (`mail #N`, `2 records of a member`), with when it landed (the audit's mail → pass delay) */
+  let wake: { why: 'start' | 'poll' | 'signal'; trigger: string; since: number | null } = { why: 'start', trigger: 'start', since: null };
   /** #823 — the sleep between two passes: `pollMs` at most, ended at once by new mail / a member's journal record (when the port has a signal). */
   let signalOk = true;
   const rest = async (): Promise<void> => {
+    const until = new Date(loopMs(deps.now()) + deps.options.pollMs).toISOString().slice(11, 19);
+    deps.log(`sleeping until ${until}Z (poll)${deps.signal && signalOk ? ' or next mail' : ''}`);
     const r = await nap({ sleep: (ms) => deps.sleep(ms), ...(deps.signal && signalOk ? { signal: deps.signal } : {}), pollMs: deps.options.pollMs, ...(deps.options.napCheckMs !== undefined ? { checkMs: deps.options.napCheckMs } : {}), ...(deps.options.napBurstMs !== undefined ? { burstMs: deps.options.napBurstMs } : {}) });
-    if (r.by === 'signal') deps.log(`woken after ${(r.afterMs / 1000).toFixed(0)}s by ${r.token} (poll sleep is ${Math.round(deps.options.pollMs / 1000)}s)`);
-    else if (r.by === 'broken') { signalOk = false; deps.log(`wake signal unreadable (${r.error.slice(0, 120)}): back to the ${Math.round(deps.options.pollMs / 1000)}s poll`); }
+    if (r.by === 'signal') {
+      let since: number | null = null;
+      try { since = deps.signal?.since?.() ?? null; } catch { /* unknown */ }
+      wake = { why: 'signal', trigger: r.token, since };
+      deps.log(`woken after ${(r.afterMs / 1000).toFixed(0)}s by ${r.token} (poll sleep is ${Math.round(deps.options.pollMs / 1000)}s)`);
+    } else {
+      wake = { why: 'poll', trigger: 'poll', since: null };
+      if (r.by === 'broken') { signalOk = false; deps.log(`wake signal unreadable (${r.error.slice(0, 120)}): back to the ${Math.round(deps.options.pollMs / 1000)}s poll`); }
+    }
   };
-  /** #823 — one line per pass: what it cost and which step cost most */
-  const passDone = (timer: PassTimer, pass: number): void => {
+  /** #823 — the start line of EVERY pass, with its reason */
+  const passStart = (pass: number): void => { deps.log(`pass ${pass} start — ${wake.why === 'start' ? 'first pass' : wake.trigger}`); };
+  /** #823 — the end of EVERY pass, changed or not: one summary line (each ticket: state, head, what it waits on, who), the end line (duration, gh/git calls + times, slowest step), and the same numbers as a typed `pass` event. */
+  const passDone = (timer: PassTimer, pass: number, ctx: LoopCtx): void => {
     const end = loopMs(deps.now());
-    deps.log(timer.line(pass, end));
+    const calls = deps.calls?.snapshot() ?? null;
+    let sum: ReturnType<typeof passSummaryOf> | null = null;
+    try { const cur = readLoopState(deps.home, deps.run); if (cur) sum = passSummaryOf(cur, (ws) => deps.fleet.live(ws)); } catch { /* a summary is never a gate */ }
+    if (sum) deps.log(`pass ${pass} state — ${sum.line}`);
+    deps.log(timer.line(pass, end, calls));
+    const slow = timer.slowest();
+    try {
+      ctx.event({ kind: 'pass', reason: wake.why, ms: end - timer.startMs, ...(calls ? { gh: calls.gh.n, ghMs: calls.gh.ms, git: calls.git.n, gitMs: calls.git.ms } : {}), ...(slow ? { slowest: slow.step, slowestMs: slow.ms } : {}), ...(wake.why === 'signal' ? { trigger: wake.trigger, ...(wake.since !== null ? { delayMs: Math.max(0, timer.startMs - wake.since) } : {}) } : {}), ...(sum ? { tickets: sum.tickets } : {}) });
+    } catch { /* the journal is evidence, not a gate */ }
     try { deps.onPass?.({ pass, ms: end - timer.startMs, steps: timer.steps }); } catch { /* an observer never ends the loop */ }
   };
   beat();
@@ -1057,6 +1093,8 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     passes++;
     beat();
     const timer = new PassTimer(loopMs(deps.now()));
+    deps.calls?.reset();
+    passStart(passes);
     deps.git.beginPass?.(); deps.forge.beginPass?.(); // #823: what the ports read of the world in the last pass is forgotten; within this one it is read once
     if (deps.forge.prefetch) { try { const cur = readLoopState(deps.home, deps.run); if (cur) deps.forge.prefetch(activeTickets(cur).flatMap((id) => (typeof cur.tickets[id].pr === 'number' ? [cur.tickets[id].pr as number] : []))); } catch { /* a prefetch is a speed-up, never a gate */ } } // #823: every open PR of the run is read at once
     if (deps.signal && signalOk) { try { await deps.signal.mark(); } catch (e) { signalOk = false; deps.log(`wake signal unreadable (${(e instanceof Error ? e.message : String(e)).slice(0, 120)}): back to the ${Math.round(deps.options.pollMs / 1000)}s poll`); } } // what is already there is THIS pass's to read; what lands after ends the nap
@@ -1069,7 +1107,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
         lastProgress = loopMs(deps.now());
         holdClocks(ctx); // #771: every member is frozen — no ticket's deadline runs while the host's Pause lasts
         syncEvents(eventsFile(deps.home, deps.run));
-        passDone(timer, passes);
+        passDone(timer, passes, ctx);
         if (passes >= deps.options.maxPasses) return await finish(4, 'paused by the host: pass limit');
         await rest();
         continue;
@@ -1090,7 +1128,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
       throw e;
     }
     ctx.step = 'pass-end';
-    passDone(timer, passes);
+    passDone(timer, passes, ctx);
     if (ctx.progress.length || ctx.busy) lastProgress = loopMs(deps.now());
     const s = ctx.st();
     const every = deps.options.stateEvery ?? DEFAULT_STATE_EVERY;

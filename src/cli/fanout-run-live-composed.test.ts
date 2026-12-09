@@ -127,7 +127,7 @@ test('composed (#823): with the wake signal the real loop on the live fleet + li
   const postedOff = (off.world.events as Array<Record<string, unknown>>).filter((e) => e.ev === 'mail-posted').map((e) => e.t as number);
   for (const t of postedOff) { const next = off.checkedAt.find((c) => c >= t); if (next !== undefined) offDelays.push(next - t); }
   assert.ok(Math.max(...offDelays) > 5_000, `control: wake off, the slowest waited ${Math.max(...offDelays)} ms`);
-  assert.ok(on.logs.some((l) => /woken after \d+s by new mail/.test(l)), 'the wake is in the log');
+  assert.ok(on.logs.some((l) => /woken after \d+s by mail \#\d+/.test(l)), 'the wake is in the log');
   assert.ok(on.logs.filter((l) => /\bpass \d+ took /.test(l)).length === on.result.passes);
   // one `pr view` per PR per pass: with the loop announcing each pass, no pass reads the same PR twice outside a write
   const views = (f: FakeForge): number => f.calls.filter((c) => c[0] === 'pr' && c[1] === 'view').length;

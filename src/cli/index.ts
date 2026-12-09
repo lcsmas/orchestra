@@ -113,7 +113,7 @@ import { runStart } from './fanout-start.ts';
 import { runPlan } from './fanout-plan.ts';
 import { runContractPlan } from './fanout-contract-plan.ts';
 import { runFanoutRun } from './fanout-run.ts';
-import { mailSeqReader } from './fanout-mail-seq.ts';
+import { mailSeqReader, mailSinceReader } from './fanout-mail-seq.ts';
 import { runAudit } from './fanout-audit.ts';
 import { runAcceptance } from './fanout-acceptance.ts';
 import { runReview } from './fanout-review.ts';
@@ -2667,7 +2667,9 @@ async function main(argv: string[]): Promise<void> {
             const ri = args.indexOf('--run');
             if (!who || (ri >= 0 && args[ri + 1] !== who)) throw new CliFailure('no vouched coordinator'); // a `--run` that is not the caller is refused by the verb itself
             const { db } = await openBusForVerb();
-            fanoutDeps.mailSeq = mailSeqReader(db, (await import('../main/bus.ts')).ownRunRecipientSql(), who, who);
+            const scope = (await import('../main/bus.ts')).ownRunRecipientSql();
+            fanoutDeps.mailSeq = mailSeqReader(db, scope, who, who);
+            fanoutDeps.mailSince = mailSinceReader(db, scope, who, who);
           } catch (e) { if (!(e instanceof CliFailure)) throw e; process.exitCode = exitBefore; process.stderr.write('fanout run: the bus could not be opened for the wake signal — the loop polls every 60 s\n'); }
         }
         const rr = await runFanoutRun(args.slice(1), fanoutDeps, (body) => request('/fanoutAcceptance', body, { timeoutMs: 600_000 }));

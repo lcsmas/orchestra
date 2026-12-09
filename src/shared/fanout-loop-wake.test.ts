@@ -99,6 +99,26 @@ test('S1 the live signal: mail above the mark ends the nap; mail at or below it 
   assert.equal(await s.changed(), null, 'a new pass re-marks');
 });
 
+test('S1b the signal says WHEN the oldest new thing landed (the audit\'s mail → pass delay): the earlier of the bus message and the member record; none = null; a new mark forgets it', async () => {
+  let top = 3;
+  const dir = tmp(), journal = path.join(dir, 'events.jsonl');
+  const asked: number[] = [];
+  const s = createLoopSignal({ mailSeq: () => top, mailSince: (seq) => { asked.push(seq); return 5_000; }, journalFile: journal });
+  await s.mark();
+  assert.equal(await s.changed(), null);
+  assert.equal(s.since!(), null, 'nothing new: no time');
+  top = 4;
+  await s.changed();
+  assert.equal(s.since!(), 5_000, 'the bus message');
+  assert.deepEqual(asked, [3], 'asked for the first message ABOVE the mark');
+  fs.appendFileSync(journal, `${JSON.stringify({ kind: 'record', pass: null, ts: new Date(2_000).toISOString() })}\n`);
+  assert.match((await s.changed())!, /mail #4 \+ 1 record of a member/);
+  assert.equal(s.since!(), 2_000, 'the OLDEST of the two');
+  await s.mark();
+  assert.equal(await s.changed(), null);
+  assert.equal(s.since!(), null, 'a new pass starts clean');
+});
+
 test('S2 a member\'s journal record wakes the loop; the loop\'s own lines (a pass number) never do; a half-written line waits', async () => {
   const dir = tmp();
   const file = path.join(dir, 'events.jsonl');
@@ -206,12 +226,12 @@ test('L6 the loop tells its ports a pass begins — git and forge, once per pass
 });
 
 // ── P: the pass line ─────────────────────────────────────────────────────────────────────────────────────────────────
-test('P1 AC4 — every pass logs `pass N took Xs (slowest: <step> Ys)`, from the loop\'s own clock', async () => {
+test('P1 AC4 — every pass logs `pass N took Xs — gh K calls Ys, git K calls Ys, slowest: <step> Ys`, from the loop\'s own clock', async () => {
   const seen: Array<{ pass: number; ms: number; steps: Array<{ step: string; ms: number }> }> = [];
   const r = await runDummyLoop({ home: tmp(), scenario: load('slow-ci'), options: OPTS, onPass: (p) => seen.push(p) });
   const lines = r.log.filter((l) => /\bpass \d+ took /.test(l));
   assert.equal(lines.length, r.result.passes, 'one line per pass');
-  for (const l of lines) assert.match(l, /pass \d+ took \d+\.\ds \(slowest: [a-z]+ \d+\.\ds\)$/);
+  for (const l of lines) assert.match(l, /pass \d+ took \d+\.\ds — gh \d+ calls? \d+\.\ds, git \d+ calls? \d+\.\ds, slowest: [a-z]+ \d+\.\ds$|pass \d+ took \d+\.\ds — gh\/git not metered, slowest: [a-z]+ \d+\.\ds$/);
   assert.equal(seen.length, r.result.passes);
   assert.deepEqual(seen.map((p) => p.pass), lines.map((l) => Number(/pass (\d+) took/.exec(l)![1])));
   for (const p of seen) assert.deepEqual(p.steps.map((s) => s.step).slice(0, 3), ['reconcile', 'plan', 'start']);
@@ -220,8 +240,10 @@ test('P1 AC4 — every pass logs `pass N took Xs (slowest: <step> Ys)`, from the
 test('P2 the line names the step that took longest, with its seconds', () => {
   const t = new PassTimer(1_000);
   t.step('reconcile', 2_300); t.step('ci', 14_900); t.step('deliver', 400);
-  assert.equal(t.line(7, 1_000 + 18_000), 'pass 7 took 18.0s (slowest: ci 14.9s)');
-  assert.equal(new PassTimer(0).line(1, 0), 'pass 1 took 0.0s (slowest: none)');
+  assert.equal(t.line(7, 1_000 + 18_000), 'pass 7 took 18.0s — gh/git not metered, slowest: ci 14.9s');
+  assert.equal(t.line(7, 1_000 + 18_000, { gh: { n: 6, ms: 9_400 }, git: { n: 1, ms: 700 } }), 'pass 7 took 18.0s — gh 6 calls 9.4s, git 1 call 0.7s, slowest: ci 14.9s');
+  assert.equal(t.line(7, 1_000 + 18_000, { gh: { n: 1, ms: 400 }, git: { n: 2, ms: 700 } }), 'pass 7 took 18.0s — gh 1 call 0.4s, git 2 calls 0.7s, slowest: ci 14.9s');
+  assert.equal(new PassTimer(0).line(1, 0), 'pass 1 took 0.0s — gh/git not metered, slowest: none');
 });
 
 // ── G: the git port ──────────────────────────────────────────────────────────────────────────────────────────────────

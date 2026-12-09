@@ -93,9 +93,12 @@ test('MUST-FAIL: a check that never failed is not flaky; a green first run recor
 
 test('pending checks are waited for: no re-run, no message', async () => {
   const w = world();
-  w.script[1] = [red('unit'), pend('e2e')];
+  w.script[1] = [pend('unit'), pend('e2e')];
   await w.pass();
-  assert.equal(w.reruns.length, 0);
+  assert.equal(w.reruns.length + w.wakes.length, 0);
+  w.script[1] = [green('unit'), pend('e2e')];
+  await w.pass();
+  assert.equal(w.reruns.length + w.wakes.length, 0, 'green + pending: nothing to tell');
   w.script[1] = [];
   await w.pass();
   assert.equal(w.reruns.length, 0, 'no check yet = pending, not green and not red');
@@ -859,4 +862,105 @@ test('#655 two PRs red on the first run but GREEN on the re-run: no pause, both 
   assert.deepEqual(r.flaky.sort(), ['A:build', 'B:build']);
   assert.deepEqual(w.state.tickets.A.ci?.flaky, ['build']);
   assert.deepEqual(w.state.tickets.B.ci?.flaky, ['build']);
+});
+
+// ── #823: a COMPLETED red on the current head reaches its author on the next pass, even while other checks are pending ──
+const TAIL = 'AssertionError: expected 3 got 4 at orders.test.ts:12';
+test('EARLY1 a red check finished while others still run → the author is told on THIS pass (name + log), no re-run spent, no second message once the run is over', async () => {
+  const w = world();
+  w.script[1] = [red('typecheck', { logExtract: TAIL }), pend('unit'), pend('e2e')];
+  const r = await w.pass();
+  assert.deepEqual(r.told, ['A'], 'told at once');
+  assert.equal(w.wakes.length, 1);
+  assert.equal(w.wakes[0].ws, 'ws-A');
+  assert.match(w.wakes[0].text, /Check: typecheck/);
+  assert.match(w.wakes[0].text, /expected 3 got 4 at orders\.test\.ts:12/);
+  assert.match(w.wakes[0].text, /other checks of the run are still going/, 'the message says why there is no re-run');
+  assert.doesNotMatch(w.wakes[0].text, /after one automatic re-run/);
+  assert.equal(w.reruns.length, 0, 'a forge re-runs a run only once it is over: no re-run while jobs are pending');
+  assert.deepEqual(w.state.tickets.A.ci?.told?.names, ['typecheck']);
+  assert.ok(w.logs.some((l) => /author told early — typecheck/.test(l)));
+  await w.pass(); await w.pass();
+  assert.equal(w.wakes.length, 1, 'waiting for the fix does not re-send it');
+  w.script[1] = [red('typecheck', { logExtract: TAIL }), red('unit', { logExtract: 'FAIL unit' }), pend('e2e')]; // a second check of the same head fails: the author already holds this head's red
+  await w.pass();
+  assert.equal(w.wakes.length, 1, 'one message per head while the author fixes');
+  w.script[1] = [red('typecheck', { logExtract: TAIL }), green('unit'), green('e2e')]; // the run ends, same red: already told, the author owes the fix
+  await w.pass(); await w.pass();
+  assert.equal(w.wakes.length, 1, 'no second message when the whole run is over');
+  assert.equal(w.reruns.length, 0, 'and no re-run behind the early message');
+  assert.equal(w.state.tickets.A.status, 'started');
+});
+
+test('EARLY2 the rules are unchanged: a red that is flaky-listed, environment-marked, on two PRs, carried from an unmerged upstream, still stale, or with nobody to tell, WAITS for the whole run', async () => {
+  { // flaky: the check once went green after a re-run
+    const w = world();
+    w.script[1] = [red('unit'), green('lint')]; await w.pass();
+    w.script[1] = [green('unit'), green('lint')]; await w.pass();
+    assert.deepEqual(w.state.tickets.A.ci?.flaky, ['unit']);
+    w.script[1] = [red('unit', { jobId: 'unit-9' }), pend('e2e')]; await w.pass();
+    assert.equal(w.wakes.length, 0, 'flaky-listed: not told early');
+  }
+  { // environment: the same check red on two PRs
+    const w = two();
+    w.script[1] = [red('build'), pend('e2e')]; w.script[2] = [red('build'), pend('e2e')]; w.script[3] = [green('build')];
+    const r = await w.pass();
+    assert.equal(w.wakes.length + r.told.length, 0, 'red on 2 PRs: the environment\'s business, nobody told');
+    assert.equal(w.reruns.length, 0);
+  }
+  { // environment-marked by a pause (the human resumed; A's red is still the acknowledged one while the run goes on)
+    const w = two();
+    w.script[1] = [red('build')]; w.script[2] = [red('build')];
+    await toPause(w);
+    w.state = resumeRun(w.state, T);
+    assert.deepEqual(w.state.tickets.A.ci?.env.map((e) => e.name), ['build'], 'the pause marked it');
+    w.script[1] = [red('build', { jobId: 'build-1+' }), pend('e2e')]; w.script[2] = [green('build')]; w.script[3] = [green('build')];
+    await w.pass();
+    assert.equal(w.wakes.length, 0, 'an environment-marked red is not told early');
+  }
+  { // carried: B's red comes from A, which is not merged and not green
+    const w = world({ tickets: [{ id: 'A', pr: 1, head: sha('a') }, { id: 'B', pr: 2, head: sha('b'), deps: ['A'] }] });
+    w.script[1] = [pend('unit')]; w.script[2] = [red('typecheck'), pend('e2e')];
+    await w.pass();
+    assert.equal(w.wakes.length, 0, 'a red carried from an unmerged upstream is the upstream author\'s');
+  }
+  { // stale: the old run's red right after the re-run (same job id)
+    const w = world();
+    w.script[1] = [red('unit')]; await w.pass();
+    assert.equal(w.reruns.length, 1);
+    w.script[1] = [red('unit'), pend('e2e')]; await w.pass(); // still the OLD job id
+    assert.equal(w.wakes.length, 0, 'the old run\'s red is not a verdict');
+  }
+  { // nobody to tell
+    const w = world({ tickets: [{ id: 'A', pr: 1, head: sha('a'), implementer: null }] });
+    w.script[1] = [red('unit'), pend('e2e')];
+    const r = await w.pass();
+    assert.equal(w.wakes.length + r.told.length, 0);
+    assert.deepEqual(w.state.tickets.A.ci?.told ?? null, null, 'nothing recorded for an author that does not exist');
+  }
+});
+
+test('EARLY3 an author that cannot be woken is retried next pass (nothing recorded); a new head with the SAME failure and pending checks is not told again (the settled path parks it)', async () => {
+  const w = world();
+  w.script[1] = [red('unit', { logExtract: TAIL }), pend('e2e')];
+  const ctx = w.ctx();
+  ctx.deps.fleet.wake = async () => { throw new Error('gone'); };
+  await stepCi(ctx);
+  assert.equal(w.state.tickets.A.ci?.told ?? null, null);
+  assert.ok(w.logs.some((l) => /author not reachable/.test(l)));
+  await w.pass();
+  assert.equal(w.wakes.length, 1, 'the next pass tells');
+  w.push('A', sha('f')); // the author pushed a "fix"; the same failure comes back while the new run is still going
+  w.script[1] = [red('unit', { jobId: 'unit-2', logExtract: TAIL }), pend('e2e')];
+  await w.pass();
+  assert.equal(w.wakes.length, 1, 'the same failure again: not a new message');
+  assert.equal(w.state.tickets.A.status, 'started', 'and not parked until the run is over');
+  w.script[1] = [red('unit', { jobId: 'unit-2', logExtract: TAIL }), green('e2e')];
+  await w.pass(); // settled: the ticket's one re-run is still unspent (the early message spent none) — the old path re-runs it once, as for a no-job-id red
+  assert.equal(w.reruns.length, 1);
+  assert.equal(w.state.tickets.A.status, 'started');
+  w.script[1] = [red('unit', { jobId: 'unit-3', logExtract: TAIL }), green('e2e')];
+  await w.pass();
+  assert.equal(w.state.tickets.A.status, 'parked', 'the same failure twice parks, as before');
+  assert.equal(w.wakes.length, 1, 'parked, never told again');
 });

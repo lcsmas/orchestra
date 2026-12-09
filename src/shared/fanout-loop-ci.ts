@@ -107,9 +107,9 @@ export function flakyAtMerge(state: CiState, id: string, now: string): CiState {
 }
 
 /** The author's message: rendered by code, check name + log extract, nothing else to read. */
-export function renderCiMessage(pr: number, head: string, reds: CheckInfo[], noRerun = false): string {
+export function renderCiMessage(pr: number, head: string, reds: CheckInfo[], noRerun: boolean | 'running' = false): string {
   const blocks = reds.map((c) => `Check: ${c.name}${c.logExtract ? `\n\`\`\`\n${c.logExtract.slice(-CI_LOG_MAX)}\n\`\`\`` : '\n(no log extract available — read the check on the pull request)'}`);
-  return [`CI is red on your pull request #${pr} (head ${head.slice(0, 8)})${noRerun ? ' (no automatic re-run: the forge gave no job id to tell a new run from the old one)' : ' after one automatic re-run'}.`, ...blocks, 'Fix it on your branch and push; do not wait for anyone. If the same check is still red after your fix, your ticket is set aside.'].join('\n');
+  return [`CI is red on your pull request #${pr} (head ${head.slice(0, 8)})${noRerun === 'running' ? ' (told as soon as this check finished: other checks of the run are still going, and the forge re-runs a run only once it is over — no automatic re-run)' : noRerun ? ' (no automatic re-run: the forge gave no job id to tell a new run from the old one)' : ' after one automatic re-run'}.`, ...blocks, 'Fix it on your branch and push; do not wait for anyone. If the same check is still red after your fix, your ticket is set aside.'].join('\n');
 }
 
 export async function stepCi(ctx: CiCtx): Promise<CiResult> {
@@ -171,6 +171,10 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
     return res;
   }
 
+  // how many open PRs show each check red: the SAME check red on several is the environment's business (step 2, after a re-run) — never told early
+  const redOn = new Map<string, number>();
+  for (const r of rows) for (const n of new Set(r.checks.filter((c) => c.status === 'red').map((c) => c.name))) redOn.set(n, (redOn.get(n) ?? 0) + 1);
+
   // 3. each settled ticket.
   for (const r of rows) {
     const id = r.id;
@@ -178,7 +182,20 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
     const rc = rec(id, r.head);
     const stale = (c: CheckInfo): boolean => staleRed(rc, c, deps);
     const pending = r.checks.length === 0 || r.checks.some((c) => c.status === 'pending' || stale(c));
-    if (pending) continue;
+    if (pending) { // #823: a COMPLETED red on the current head reaches its author now, not when the whole run is over (813's red typecheck sat untold for 30+ min behind 11 queued jobs) — except where a rule says wait
+      const early = r.checks.filter((c) => c.status === 'red' && !stale(c) && !rc.env.some((e) => e.name === c.name) && !rc.flaky.includes(c.name) && (redOn.get(c.name) ?? 0) < 2);
+      if (early.length === 0 || rc.told || carried(id)) continue;
+      const names = early.map((c) => c.name).sort();
+      const fp = situationFingerprint({ openFindings: early.map(failureSignature), tree: 'ci' });
+      if (rc.seen.includes(fp) || (rc.tells[names.join(',')] ?? 0) >= CI_TELLS_MAX) continue; // the same failure again: the settled path parks it, early or not
+      if (!t.implementer) continue;
+      try { await deps.fleet.wake(t.implementer, renderCiMessage(r.pr, r.head, early, 'running')); }
+      catch (e) { deps.log(`ci: ${id} #${r.pr}: author not reachable (${(e as Error).message}) — next pass`, { kind: 'error', ticket: id, reason: 'ci-author-not-reachable', pr: r.pr, actor: t.implementer, error: (e as Error).message }); continue; }
+      state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, told: { at: deps.now(), names }, seen: uniq([...x.seen, fp]), tells: { ...x.tells, [names.join(',')]: (x.tells[names.join(',')] ?? 0) + 1 } }), deps.now()));
+      res.told.push(id);
+      deps.log(`ci: ${id} #${r.pr}: author told early — ${names.join(', ')} red while other checks are still running`, { kind: 'order', order: 'ci', ticket: id, reason: 'ci-red-early', pr: r.pr, actor: t.implementer, head: r.head.slice(0, 12), checks: names });
+      continue;
+    }
     const reds = r.checks.filter((c) => c.status === 'red');
     // a settled ticket forgets the environment marks of checks that are no longer red
     if (rc.env.some((e) => !reds.some((c) => c.name === e.name))) state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, env: x.env.filter((e) => reds.some((c) => c.name === e.name)) }), deps.now()));

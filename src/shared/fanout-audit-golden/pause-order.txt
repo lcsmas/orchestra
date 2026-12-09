@@ -50,7 +50,8 @@ RUN EVENTS
     75  01:14:00  end             release — all-settled (exit 0)
 
 RUN SUMMARY — pause-order
-  journal       69 events (+4 said again, not counted) · 75 passes · 2026-01-01T00:00:00.000Z → 2026-01-01T01:14:00.000Z
+  journal       144 events (+4 said again, not counted) · 75 passes · 2026-01-01T00:00:00.000Z → 2026-01-01T01:14:00.000Z
+  pass times    75 pass(es) · median 0.0s · max 0.0s · mail→pass delay n/a (no mail woke a pass)
   journal-write-failed  0
   end           exit 0 — all-settled
   release       4 of 4 member(s) stopped at the exit
