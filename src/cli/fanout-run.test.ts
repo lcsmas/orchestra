@@ -85,3 +85,11 @@ test('#723 --plan: a plan file with the old one-line text interface is refused [
   fs.writeFileSync(f, JSON.stringify({ ...old, interfaces: { A: [{ name: 'a.b', kind: 'column', shape: 'string', where: { path: 'src/a.ts', new: false } }] } }));
   assert.doesNotMatch((await runFanoutRun(['--plan', f, '--no-tree-check'], deps(DUMMY))).stderr, /\[run-plan-invalid\]/, 'the object form is a plan (it goes on to the live-ports step)');
 });
+
+test('#821: --repo is a known flag, validated as owner/name before anything runs; the usage names it', async () => {
+  assert.ok(RUN_USAGE.includes('--repo <owner/name>'));
+  const r = await runFanoutRun(['--tickets', '1', '--repo', 'not a repo'], deps(DUMMY));
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /^\[run-repo\].*--repo/);
+  assert.match((await runFanoutRun(['--tickets', '1', '--repo', 'lcsmas/orchestra'], deps(DUMMY))).stderr, /\[run-live-ports\]/, 'a valid --repo parses (it then stops at the missing host)');
+});

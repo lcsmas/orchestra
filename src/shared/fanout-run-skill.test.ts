@@ -21,7 +21,7 @@ test('self-contained: it points at no other fan-out text (verified-fanout, a led
 });
 
 test('every flag it teaches is one the CLI parses', () => {
-  for (const [flag, file] of [['--no-agent', '../cli/index.ts'], ['--run-command', '../cli/index.ts'], ['--tickets', '../cli/fanout-run.ts'], ['--switch', '../cli/fanout-state.ts'], ['--repo', '../cli/fanout-state.ts'], ['--criteria-tests', '../cli/fanout-run.ts'], ['--print', '../cli/fanout-plan.ts']] as const) {
+  for (const [flag, file] of [['--no-agent', '../cli/index.ts'], ['--run-command', '../cli/index.ts'], ['--tickets', '../cli/fanout-run.ts'], ['--repo', '../cli/fanout-run.ts'], ['--criteria-tests', '../cli/fanout-run.ts'], ['--print', '../cli/fanout-plan.ts']] as const) {
     assert.ok(FANOUT_RUN_SKILL.includes(flag), `the skill names ${flag}`);
     assert.ok(src(file).includes(`'${flag}'`), `${file} parses ${flag}`);
   }
@@ -42,4 +42,12 @@ test('install: written for every worktree, evicted for a member of a run the loo
   // hashed into HOOKS_VERSION, so an existing worktree gets it (and each edit) once
   const hv = ws.slice(ws.indexOf('const HOOKS_VERSION ='), ws.indexOf('const HOOKS_VERSION =') + 4000);
   assert.match(hv, /^\s+FANOUT_RUN_SKILL,$/m);
+});
+
+test('#821: the launch is a plain `fanout run` — no `state init`, no copied switch values (the loop owns them)', () => {
+  assert.doesNotMatch(FANOUT_RUN_SKILL, /state init/);
+  assert.doesNotMatch(FANOUT_RUN_SKILL, /--switch/);
+  assert.doesNotMatch(FANOUT_RUN_SKILL, /seatRecords|minorPolicy|verifier=|plan-tree-missing|seat-records-off/);
+  assert.match(FANOUT_RUN_SKILL, /--run-command "orchestra fanout run --tickets <ids> --criteria-tests"/);
+  assert.doesNotMatch(FANOUT_RUN_SKILL, /ORCHESTRA_WS_ID/, 'no run id is passed: the loop takes the workspace\'s own');
 });

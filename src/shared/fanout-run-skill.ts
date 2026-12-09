@@ -32,11 +32,10 @@ Done when: both hold — or you stopped and told the user which one failed and w
 ## 3. Launch
 
 \`\`\`sh
-orchestra spawn --no-agent --name ops-<object> --repo <repo path> --base <target> --run-command "orchestra fanout state init --run \\"\\$ORCHESTRA_WS_ID\\" --repo <owner/name> --switch seatRecords=on,verifier=off,minorPolicy=demonstrated && orchestra fanout run --tickets <ids> --criteria-tests"
+orchestra spawn --no-agent --name ops-<object> --repo <repo path> --base <target> --run-command "orchestra fanout run --tickets <ids> --criteria-tests"
 \`\`\`
 
-- The \`state init\` names the run's repository: without it the plan is refused (\`[plan-tree-missing]\`). Its switches are the loop's own; without them the plan is refused (\`[seat-records-off]\`).
-- \`\\$ORCHESTRA_WS_ID\` stays escaped: it must expand inside the new workspace, whose id is its run id. \`$ORCHESTRA_RUN_ID\` names the spawner's run there, not the new one.
+- Nothing to set up first: the loop creates the run's state itself, with its own switches and the workspace's GitHub repository (its \`origin\`). \`--repo <owner/name>\` only to target another repository; with none resolvable the run is refused before anything is spawned (\`[run-repo]\`).
 - \`<ids>\`: comma-separated, no spaces (\`813,814,815\`).
 - \`<object>\`: the spec in human words plus its number (\`ops-slack-bot-812\`).
 - \`--criteria-tests\` when the tickets carry \`- [ ]\` acceptance criteria (each criterion gets an executable test its reviewer runs); drop it otherwise.
