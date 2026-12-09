@@ -39,6 +39,7 @@ import { VagueEndormieSettings } from './VagueEndormieSettings';
 import { MemoryGuardSettings } from './MemoryGuardSettings';
 import { BrowserSettings } from './BrowserSettings';
 import { AccesMobileSettings } from './AccesMobileSettings';
+import { SlackBotSettings } from './SlackBotSettings';
 import { RepoScriptsModal } from './RepoScriptsModal';
 import { NewWorkspaceBranchPopover } from './NewWorkspaceBranchPopover';
 import { UsageBars } from './UsageBars';
@@ -168,6 +169,16 @@ function PhoneIcon() {
     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <rect x="6.5" y="2" width="11" height="20" rx="2" />
       <path d="M11 18.5h2" />
+    </svg>
+  );
+}
+
+// Hash in a speech bubble — Settings > Bot Slack (#813).
+function SlackIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M4 5.5h16v10H12l-4 3.5v-3.5H4z" />
+      <path d="M10 8v5M14 8v5M8.5 9.5h7M8.5 11.5h7" />
     </svg>
   );
 }
@@ -860,6 +871,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   const [blocHtmlOpen, setBlocHtmlOpen] = useState(false);
   const [vagueSettingsOpen, setVagueSettingsOpen] = useState(false);
   const [accesMobileOpen, setAccesMobileOpen] = useState(false);
+  const [slackBotOpen, setSlackBotOpen] = useState(false);
   const [voiceDictOpen, setVoiceDictOpen] = useState(false);
   const setHelpOpen = useStore((s) => s.setHelpOpen);
   const browserSettingsOpen = useStore((s) => s.browserSettingsOpen);
@@ -1826,6 +1838,16 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           >
             <PhoneIcon />
           </button>
+          {/* Bot slack (#813, ADR 0015): a mention in a Slack thread starts a workspace here — off by default, owner-only. */}
+          <button
+            className="header-icon-btn"
+            onClick={() => setSlackBotOpen(true)}
+            title="Bot Slack — mention your bot in a thread to start a workspace here"
+            aria-label="Bot Slack settings"
+            data-sb-open
+          >
+            <SlackIcon />
+          </button>
           {/* Fleet-bus mechanism switches (#118). The SETTINGS write lives here,
               never in the bus pane — the pane is read-only in v1. */}
           <button
@@ -2570,6 +2592,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
         {vagueSettingsOpen && <VagueEndormieSettings onClose={() => setVagueSettingsOpen(false)} />}
         {browserSettingsOpen && <BrowserSettings onClose={() => setBrowserSettingsOpen(false)} />}
         {accesMobileOpen && <AccesMobileSettings onClose={() => setAccesMobileOpen(false)} />}
+        {slackBotOpen && <SlackBotSettings onClose={() => setSlackBotOpen(false)} />}
         {voiceDictOpen && <VoiceDictionarySettings onClose={() => setVoiceDictOpen(false)} />}
         {accountsSettingsOpen && (
           <AccountsSettings

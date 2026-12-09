@@ -1,0 +1,48 @@
+// Bot slack (#813): the wiring pins — what must stay true about WHERE the feature lives.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const read = (rel: string): string => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+const code = (rel: string): string => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
+
+test('the Slack operations exist ONLY on the private fd-3 channel: no route on the hooks socket, no network code in main', () => {
+  assert.doesNotMatch(code('src/main/hooks-server.ts'), /\/slack\//);
+  for (const f of ['src/main/slack-host.ts', 'src/main/slack-routes.ts', 'src/main/slack-fil-lie.ts']) {
+    assert.doesNotMatch(code(f), /require\(['"]ws['"]\)|from ['"](ws|node:https?|node:net|node:tls|https?)['"]|\bfetch\(|WebSocket|slack\.com/, `${f} must open no socket for Slack`);
+  }
+  assert.match(code('src/main/slack-host.ts'), /serveRpc\(channel, getRoutes\(\)\.handlers/);
+  assert.match(code('src/main/slack-host.ts'), /stdio: \['pipe', 'pipe', 'pipe', 'pipe'\]/);
+});
+
+test('the Slack process gets an allowlisted env (no token, no API key) and nothing but the private channel', () => {
+  const host = code('src/main/slack-host.ts');
+  assert.match(host, /const env: NodeJS\.ProcessEnv = \{ ELECTRON_RUN_AS_NODE: '1', PATH: [^}]*\};/);
+  assert.doesNotMatch(host, /\.\.\.process\.env/);
+  assert.doesNotMatch(host, /env\.[A-Z_]*TOKEN/);
+  const proc = ['index.ts', 'bot.ts', 'socket.ts', 'api.ts'].map((f) => code(`src/slack-bot/${f}`)).join('\n');
+  assert.doesNotMatch(proc, /process\.env/, 'the process reads no environment variable: the tokens come over fd 3');
+});
+
+test('feature off by default; the tokens are in the keyring file, never store.json or the settings view', () => {
+  const store = code('src/main/store.ts');
+  assert.match(store, /getSlackBotSettings\(\): SlackBotSettings \{\s*return normalizeSlackBotSettings\(this\.data\.slackBot\);/);
+  assert.match(code('src/main/secrets.ts'), /slackTokens\?: Partial<Record<'bot' \| 'app', StoredSecret>>/);
+  assert.doesNotMatch(code('src/shared/slack-bot.ts'), /botToken|appToken/);
+});
+
+test('boot + quit + build wiring', () => {
+  const index = code('src/main/index.ts');
+  assert.match(index, /startSlackBotHost\(\);/);
+  assert.match(index, /stopSlackBotHost\(\);/);
+  const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+  assert.match(pkg.scripts['build:bundles'], /pnpm run build:slack-bot/);
+  assert.match(pkg.scripts['build:slack-bot'], /vite\.slack-bot\.config\.ts/);
+});
+
+test('a turn end posts only for a fil lié workspace, deduped per event', () => {
+  const routes = code('src/main/slack-routes.ts');
+  assert.match(routes, /const link = findFilLieByWorkspace\(workspaceId\);\s*if \(!link\) return;/);
+  assert.match(routes, /lastTurn\.get\(workspaceId\) === stamp\) return;/);
+});

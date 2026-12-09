@@ -1,0 +1,284 @@
+// Bot slack host (#813, ADR 0015): main's side. Owns the settings, the fil lié file and the Slack process — a separate process (the
+// Accès mobile shape, ADR 0006) that holds the Socket Mode connection and every Slack Web API call. Main opens NO socket for Slack:
+// it reaches the process only over the private fd-3 channel (`/slack/*` operations — never the hooks socket). Off by default; with the
+// feature off, or without both tokens, nothing is spawned and nothing connects. A crash of the process is restarted with backoff and
+// never takes the app down.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { store } from './store';
+import { scoped } from './logger';
+import { orchestraHome, onBroadcast } from './platform';
+import { serveRpc, type RpcWire } from '../shared/acces-mobile-rpc';
+import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
+import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
+import { configureFilLie } from './slack-fil-lie';
+import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
+import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
+import { sdkSend } from './agent-sdk';
+import {
+  patchSlackBotSettings,
+  redactSlackTokens,
+  type SlackBotHealth,
+  type SlackBotSetResult,
+  type SlackBotSettings,
+  type SlackBotSettingsView,
+  type SlackBotView,
+} from '../shared/slack-bot';
+
+const log = scoped('slack-bot');
+
+const MAX_BACKOFF_MS = 30_000;
+const STABLE_UPTIME_MS = 60_000;
+
+export function slackDir(): string {
+  return path.join(orchestraHome(), 'slack');
+}
+function installedBotPath(): string {
+  return path.join(orchestraHome(), 'bin', 'slack-bot.js');
+}
+
+/** Copy the bundle out of the install dir (asar / AppImage mount): ELECTRON_RUN_AS_NODE must not read from the asar. */
+function installBundle(): string | null {
+  const src = path.join(__dirname, 'slack-bot.js');
+  if (!fs.existsSync(src)) {
+    log.warn(`slack bundle missing at ${src} — bot slack unavailable`);
+    return null;
+  }
+  const dst = installedBotPath();
+  const body = fs.readFileSync(src);
+  try {
+    if (fs.existsSync(dst) && fs.readFileSync(dst).equals(body)) return dst;
+  } catch {
+    /* unreadable → rewrite */
+  }
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  const tmp = `${dst}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, body, { mode: 0o755 });
+  fs.renameSync(tmp, dst);
+  return dst;
+}
+
+// ---------- state ----------
+
+let child: ChildProcess | null = null;
+/** What the child last REPORTED over the channel; reset at every spawn. */
+let reported: SlackBotHealth = { state: 'disconnected', reason: 'connexion en cours' };
+let lastReason = '';
+let backoffMs = 1000;
+let retryTimer: NodeJS.Timeout | null = null;
+let quitting = false;
+let untap: (() => void) | null = null;
+let routes: SlackRoutes | null = null;
+
+// Seams the later tickets plug into at CONNECT — each is a one-line registration, nothing here knows their modules:
+//   #817 `setSlackDemandeListener(recordSlackDemande)` (Settings' « last demande »); #818 `setSlackAnswerPort(bridge.answerFromSlack)`;
+//   #815 `askSlackProcess('read-thread', { key })` (the thread's messages, read by the Slack process).
+let demandeListener: ((at: number) => void) | null = null;
+let answerPort: SlackRoutesDeps['answerFromSlack'] | null = null;
+export function setSlackDemandeListener(fn: ((at: number) => void) | null): void {
+  demandeListener = fn;
+}
+export function setSlackAnswerPort(fn: SlackRoutesDeps['answerFromSlack'] | null): void {
+  answerPort = fn;
+}
+/** Run an operation inside the Slack process and wait for its answer. Rejects when the process is not running. */
+export function askSlackProcess(op: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown> {
+  return getRoutes().request(op, body, timeoutMs);
+}
+
+function settings(): SlackBotSettings {
+  return store.getSlackBotSettings();
+}
+
+function mobileBase(): string {
+  const am = store.getAccesMobileSettings();
+  return am.tailnetHost ? `https://${am.tailnetHost}:${am.servePort}` : '';
+}
+
+function getRoutes(): SlackRoutes {
+  routes ??= createSlackRoutes({
+    settings,
+    tokens: getSlackTokens,
+    repos: () => store.repos,
+    // The phone launch's path: human defaults — the repo's Compte, default model + effort, top-level, bypassPermissions, generated branch.
+    spawn: ({ repoPath, task }) => dispatchSpawnRequest({ repoPath, task, detached: true, defaultKind: 'workspace', origin: 'human' }),
+    send: async (id, text) => {
+      await sdkSend(id, text, undefined, undefined, undefined, false, false, 'human');
+    },
+    workspaceState: (id) => {
+      const ws = store.getWorkspace(id);
+      return !ws ? 'gone' : ws.archived ? 'archived' : 'live';
+    },
+    unarchive: (id) => unarchiveWorkspace(id), // reopens the run the workspace coordinates (#437)
+    mobileBase,
+    // Test-only: the fake Slack's base URL, read from MAIN's own environment, never from a setting.
+    apiBase: () => process.env.ORCHESTRA_SLACK_API_BASE || undefined,
+    setHealth: (h) => {
+      reported = h;
+      if (h.state === 'disconnected' && h.reason) lastReason = h.reason;
+    },
+    onDemande: (at) => demandeListener?.(at),
+    answerFromSlack: (i) => (answerPort ? answerPort(i) : { handled: false }),
+    info: (l) => log.info(l),
+  });
+  return routes;
+}
+
+function scheduleRetry(why: string): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  const wait = backoffMs;
+  backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS);
+  lastReason = `${why} — nouvel essai dans ${Math.round(wait / 1000)} s`;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (!child && !quitting) void reconcile(false); // the doubled backoff stays: only a stable run (the exit handler) resets it
+  }, wait);
+}
+
+function stopChild(): void {
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  const c = child;
+  child = null;
+  if (c && c.exitCode === null && c.signalCode === null) {
+    log.info(`stopping slack process (pid=${c.pid})`);
+    c.stdin?.end();
+    c.kill('SIGTERM');
+  }
+}
+
+function startChild(): void {
+  const script = installBundle();
+  if (!script) {
+    scheduleRetry('slack bundle missing');
+    return;
+  }
+  configureFilLie(path.join(slackDir(), 'fil-lie.json'));
+  // Allowlisted env: nothing of main's environment (no API key, no token) reaches the network-facing process.
+  const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1', PATH: process.env.PATH ?? '/usr/bin:/bin' };
+  const startedAt = Date.now();
+  const viaBash = process.platform === 'linux' && fs.existsSync('/bin/bash');
+  const c = viaBash
+    ? spawn('/bin/bash', ['-c', CLOSE_INHERITED_FDS, 'orchestra-slack-bot', process.execPath, script], { env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
+    : spawn(process.execPath, [script], { env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
+  const channel = c.stdio[3] as unknown as (RpcWire & { on(e: 'error', cb: () => void): unknown }) | null;
+  if (channel) {
+    channel.on('error', () => {});
+    serveRpc(channel, getRoutes().handlers, (e) => log.warn('slack channel error', e));
+  }
+  child = c;
+  reported = { state: 'disconnected', reason: 'connexion en cours' };
+  log.info(`slack process starting (pid=${c.pid})`);
+  let lastErr = '';
+  c.stdout?.setEncoding('utf8');
+  c.stdout?.on('data', () => {});
+  c.stderr?.setEncoding('utf8');
+  c.stderr?.on('data', (chunk: string) => {
+    for (const raw of chunk.split('\n')) {
+      if (!raw.trim()) continue;
+      const line = redactSlackTokens(raw).replace(/^slack-bot: /, '').slice(0, 300);
+      lastErr = line.slice(0, 200);
+      log.warn(`slack-bot: ${line}`);
+    }
+  });
+  c.stdin?.on('error', () => {});
+  c.on('error', (e) => {
+    lastErr = redactSlackTokens(e.message);
+  });
+  c.on('exit', (code, signal) => {
+    if (child !== c) return; // a stop / restart we asked for
+    child = null;
+    if (quitting || !settings().enabled) return;
+    if (Date.now() - startedAt > STABLE_UPTIME_MS) backoffMs = 1000;
+    const error = lastErr || `exited (${signal ?? code})`;
+    log.warn(`slack process exited (${signal ?? code}): ${error} — restarting in ${backoffMs} ms`);
+    scheduleRetry(error);
+  });
+}
+
+/** Bring the process in line with the settings + tokens: on and paired ⇒ running; anything else ⇒ stopped, nothing connects. */
+async function reconcile(resetBackoff = true): Promise<void> {
+  try {
+    const s = settings();
+    if (!s.enabled) {
+      stopChild();
+      untap?.();
+      untap = null;
+      lastReason = '';
+      return;
+    }
+    if (!untap) untap = onBroadcast((channel, args) => {
+      if (channel === 'agent:event') getRoutes().onAgentEvent(String(args[0]), args[1] as { type: string });
+    });
+    const t = await slackTokensSet();
+    if (!t.bot || !t.app) {
+      stopChild();
+      lastReason = 'jetons Slack manquants';
+      return;
+    }
+    if (child) return;
+    if (resetBackoff) backoffMs = 1000;
+    startChild();
+  } catch (e) {
+    // An OPTIONAL feature never stops main's boot.
+    log.warn(`slack start failed: ${redactSlackTokens(e instanceof Error ? e.message : String(e))}`);
+    stopChild();
+    scheduleRetry('start failed');
+  }
+}
+
+/** Boot: called once the store is loaded and the hooks socket is up. */
+export function startSlackBotHost(): void {
+  quitting = false;
+  void reconcile();
+}
+
+export function stopSlackBotHost(): void {
+  quitting = true;
+  stopChild();
+  untap?.();
+  untap = null;
+}
+
+export function slackBotView(): SlackBotView {
+  const s = settings();
+  let health: SlackBotHealth;
+  if (!s.enabled) health = { state: 'off' };
+  else if (child && reported.state === 'connected') health = { state: 'connected' };
+  else health = { state: 'disconnected', reason: (child ? (reported.state === 'disconnected' ? reported.reason : undefined) : undefined) ?? (lastReason || undefined) };
+  return { settings: s, health };
+}
+
+export async function slackBotSettingsView(): Promise<SlackBotSettingsView> {
+  return { ...slackBotView(), tokens: await slackTokensSet() };
+}
+
+export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Promise<SlackBotSetResult> {
+  const res = patchSlackBotSettings(store.getSlackBotSettings(), patch);
+  if (!res.ok) return { ok: false, error: res.error, view: await slackBotSettingsView() };
+  const before = store.getSlackBotSettings();
+  await store.setSlackBotSettings(res.settings);
+  log.info(`settings changed — ${before.enabled ? 'ON' : 'OFF'}→${res.settings.enabled ? 'ON' : 'OFF'}`);
+  if (before.slackUserId !== res.settings.slackUserId) stopChild(); // the process reads the owner per event, but a fresh start is the clean cut
+  await reconcile();
+  return { ok: true, view: await slackBotSettingsView() };
+}
+
+/** A token pasted in Settings: stored in the keyring (never store.json), the process restarted so it reads the new one. */
+export async function setSlackBotToken(kind: SlackTokenKind, token: string): Promise<SlackBotSetResult> {
+  const t = token.trim();
+  if (t && !(kind === 'bot' ? /^xoxb-/ : /^xapp-/).test(t)) return { ok: false, error: kind === 'bot' ? 'the bot token starts with xoxb-' : 'the app-level token starts with xapp-', view: await slackBotSettingsView() };
+  try {
+    await setSlackToken(kind, t);
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err), view: await slackBotSettingsView() }; // « pas de trousseau » — nothing written
+  }
+  log.info(`slack ${kind} token ${t ? 'saved' : 'cleared'}`); // never the value
+  stopChild();
+  await reconcile();
+  return { ok: true, view: await slackBotSettingsView() };
+}
