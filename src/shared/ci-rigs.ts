@@ -27,6 +27,8 @@ export interface RigEntry {
   wallSec?: number;
   /** #820: the rig works ONLY in its own scratch copy (own mkdtemp, nothing written in the repo, no build, no fixed port, no compositor/Electron/Docker): its group runs `rigConcurrency` of them at a time. Guard: ci-rigs.test.ts. */
   parallel?: boolean;
+  /** #820: with `parallel`, the rig also gets its own network namespace (own loopback: a fixed port or a CDP port collides with nobody) and a private XDG_RUNTIME_DIR — for the Electron / compositor / browser rigs. */
+  netns?: boolean;
   /** #595: repo-root-relative globs this rig covers (src/shared/ci-paths.ts: `**`, `*`, `?`, a leading `!` negates, the last match wins). A PR runs the rig when it touches one; absent ⇒ runs always. LOCAL_ONLY rigs declare them too (the summary names the ones a change touches). */
   paths?: string[];
   /** #595: hand-owned `paths` entries the closure walk cannot see (a path built at run time); `rigs.mjs paths --write` appends them to the generated list. */
@@ -35,6 +37,8 @@ export interface RigEntry {
 export interface RigFile {
   /** #623: the non-mutant rigs fill the first `prGroups` groups (balanced); the mutant rigs (skipped on a pull_request) then go onto the lightest of ALL groups — a PR's wall time is its `prGroups` non-mutant groups. Used by `rigs.mjs assign`. */
   prGroups?: number;
+  /** #820: how many of the LAST rig groups start late (they wait for the runners typecheck + the suite shards release: ~1 min, then ~7 min); `assign` gives them a lighter load. */
+  lateGroups?: number;
   /** #820: how many `parallel` rigs one group runs at once (a hosted runner has 4 vCPUs; a mutant sweep sits at ~1.4 of them, waiting on timers). Default 1 = strictly sequential. */
   rigConcurrency?: number;
   /** How many jobs the RUNS_IN_CI rigs are spread over (D5, ledger #569). Each job installs once and runs its rigs in sequence. */
@@ -118,6 +122,7 @@ export function validateRigs(file: RigFile, required: string[]): string[] {
     if (r.class !== 'RUNS_IN_CI' && r.class !== 'LOCAL_ONLY') problems.push(`${r.id}: class must be RUNS_IN_CI or LOCAL_ONLY, got ${JSON.stringify(r.class)}`);
     if (!r.command?.trim()) problems.push(`${r.id}: empty command`);
     if (r.class === 'LOCAL_ONLY' && !r.reason?.trim()) problems.push(`${r.id}: LOCAL_ONLY without a reason`);
+    if (r.netns && !r.parallel) problems.push(`${r.id}: netns needs parallel`);
     if (r.group !== undefined && !(Number.isInteger(r.group) && r.group >= 1 && r.group <= (file.groups ?? DEFAULT_GROUPS))) problems.push(`${r.id}: group ${r.group} is outside 1..${file.groups ?? DEFAULT_GROUPS}`);
     if (r.paths !== undefined) {
       problems.push(...validatePatterns(`${r.id}: paths`, r.paths));
@@ -148,7 +153,8 @@ export const MAX_JOBS = 20;
 export const groupsOf = (file: Pick<RigFile, 'groups'>): number => file.groups ?? DEFAULT_GROUPS;
 export const suiteShardsOf = (file: Pick<RigFile, 'suiteShards'>): number => file.suiteShards ?? DEFAULT_SUITE_SHARDS;
 /** The jobs of one PR run that can run AT THE SAME TIME: `typecheck` + the suite shards + the rig groups (no inventory job: the matrices are static, pinned by ci-rigs.test.ts). The `suite` verdict job `needs` all of them, so it never overlaps them (#623: it does not count against the limit). */
-export const jobCount = (file: Pick<RigFile, 'groups' | 'suiteShards'>): number => 1 + suiteShardsOf(file) + groupsOf(file);
+/** #820: `lateGroups` rig groups are meant to QUEUE behind the first jobs (typecheck ~1 min, the suite shards ~7 min free their runners): they are not counted as simultaneous. */
+export const jobCount = (file: Pick<RigFile, 'groups' | 'suiteShards' | 'lateGroups'>): number => 1 + suiteShardsOf(file) + groupsOf(file) - (file.lateGroups ?? 0);
 const DEFAULT_WEIGHT_SEC = 300;
 /** The balance weight of a rig (seconds of its group's wall): `wallSec`, divided by `rigConcurrency` when the rig runs pooled (#820). */
 export const rigWeight = (file: Pick<RigFile, 'rigConcurrency'>, r: Pick<RigEntry, 'wallSec' | 'parallel'>): number => (r.wallSec ?? DEFAULT_WEIGHT_SEC) / (r.parallel ? Math.max(1, file.rigConcurrency ?? 1) : 1);

@@ -149,7 +149,7 @@ test('#594 ci.yml: static matrices pinned to ci-rigs.json (no inventory job), th
   assert.deepEqual(list('tests', 'shard'), iota(suiteShardsOf(file)), 'ci.yml `tests` matrix shard list != suiteShards of .github/ci-rigs.json (change both)');
   assert.deepEqual(list('tests', 'shards'), [suiteShardsOf(file)], 'ci.yml `shards` != suiteShards of .github/ci-rigs.json');
   assert.deepEqual(list('rigs', 'group'), iota(groupsOf(file)), 'ci.yml `rigs` matrix group list != groups of .github/ci-rigs.json (change both)');
-  assert.equal(list('tests', 'shard').length + list('rigs', 'group').length + 1, jobCount(file));
+  assert.equal(list('tests', 'shard').length + list('rigs', 'group').length + 1 - (file.lateGroups ?? 0), jobCount(file));
   assert.ok(jobCount(file) <= MAX_JOBS, `${jobCount(file)} jobs per PR`);
   // the `suite` job: its id IS the check name (no `name:`), runs after everything even when a need failed, and needs ALL of them (a skipped/cancelled need is red in the summary)
   const suite = jobs.get('suite') as string;
@@ -167,9 +167,11 @@ test('#594 ci-rigs.json: suiteShards + groups fit the job limit, rigs are balanc
   assert.ok(jobCount(file) <= MAX_JOBS);
   const groups = assignGroups(file);
   const w = (id: string): number => rigWeight(file, file.rigs.find((r) => r.id === id)!); // #820: a `parallel` rig weighs wallSec / rigConcurrency
-  const loads = groups.map((g) => g.reduce((n, id) => n + w(id), 0));
+  // #820: a late group starts when typecheck (60 s) / a suite shard (420 s) frees a runner — the same offsets `rigs.mjs assign` balances with
+  const late = file.lateGroups ?? 0;
+  const loads = groups.map((g, i) => g.reduce((n, id) => n + w(id), 0) + (i >= groups.length - late ? (i === groups.length - late ? 60 : 420) : 0));
   // #644: a pull_request skips the mutant rigs (#623), so ITS wall is the non-mutant load of each group: balanced within 8% (or one rig) and ≤ 610 s of rigs (acces-mobile alone) (+~50 s job overhead ≈ 9 min). The full run (mutants included) is bound by the 3 big mutant rigs: ≤ 25% over the mean.
-  const pr = groups.map((g) => g.filter((id) => !isMutantRig(id)).reduce((n, id) => n + w(id), 0));
+  const pr = groups.slice(0, file.prGroups ?? groups.length).map((g) => g.filter((id) => !isMutantRig(id)).reduce((n, id) => n + w(id), 0));
   const prMean = pr.reduce((a, b) => a + b, 0) / pr.length;
   const heaviest = Math.max(...file.rigs.filter((r) => r.class === 'RUNS_IN_CI' && !isMutantRig(r.id)).map((r) => rigWeight(file, r)));
   assert.ok(Math.max(...pr) <= Math.max(prMean * 1.08, heaviest) && Math.max(...pr) <= 610, `PR groups unbalanced: ${pr.join(', ')}`);
@@ -322,7 +324,9 @@ test('groups: every RUNS_IN_CI rig is in exactly one non-empty group, balanced b
   assert.deepEqual(groups.flat().sort(), ci, 'each rig exactly once');
   assert.ok(groups.every((g) => g.length > 0), 'no empty group (a job that runs no rig is red)');
   const w = (id: string): number => rigWeight(file, file.rigs.find((r) => r.id === id)!); // #820: a `parallel` rig weighs wallSec / rigConcurrency
-  const loads = groups.map((g) => g.reduce((n, id) => n + w(id), 0));
+  // #820: a late group starts when typecheck (60 s) / a suite shard (420 s) frees a runner — the same offsets `rigs.mjs assign` balances with
+  const late = file.lateGroups ?? 0;
+  const loads = groups.map((g, i) => g.reduce((n, id) => n + w(id), 0) + (i >= groups.length - late ? (i === groups.length - late ? 60 : 420) : 0));
   assert.ok(Math.max(...loads) <= Math.min(...loads) * 1.35, `unbalanced groups: ${loads.join(', ')}`);
   // new rig without a group: placed on the lightest group; must-FAIL: a group outside 1..N is a validation problem
   const mk = (id: string, extra: object = {}) => ({ id, command: 'x', class: 'RUNS_IN_CI' as const, ...extra });

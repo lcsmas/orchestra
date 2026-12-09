@@ -44,7 +44,9 @@ if (cmd === 'select') {
   // #623: two phases — the non-mutant rigs balanced over the first `prGroups` groups, then the mutant rigs (skipped on a pull_request) onto the lightest of all `groups`.
   const N = file.groups ?? 4, K = Math.min(file.prGroups ?? N, N);
   const w = (r) => rigWeight(file, r);
-  const load = Array(N).fill(0);
+  // #820: the last `lateGroups` groups start when typecheck (~1 min) / the suite shards (~7 min) free a runner: they begin with that much load.
+  const late = file.lateGroups ?? 0;
+  const load = Array.from({ length: N }, (_, g) => (g >= N - late ? (g === N - late ? 60 : 420) : 0));
   for (const r of file.rigs) delete r.group;
   const ci = file.rigs.filter((r) => r.class === 'RUNS_IN_CI');
   const place = (rs, upTo) => { for (const r of rs.sort((a, b) => w(b) - w(a) || a.id.localeCompare(b.id))) { const g = load.indexOf(Math.min(...load.slice(0, upTo))); r.group = g + 1; load[g] += w(r); } };

@@ -55,7 +55,16 @@ const runOne = (id) => new Promise((resolve) => {
   let copy = null;
   if (par(id)) { try { copy = makeRigCopy(root); } catch (e) { chunks.push(Buffer.from(`::warning::${id}: no private copy (${e.message}), running in the shared tree\n`)); } }
   const at = copy ?? root;
-  const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', path.join(at, 'scripts/ci/run-job.mjs'), 'rig', id], { cwd: at, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI_GROUP: '1', CI_DISCOVERY: '1' } });
+  const jobArgs = ['--experimental-strip-types', '--no-warnings', path.join(at, 'scripts/ci/run-job.mjs'), 'rig', id];
+  const env = { ...process.env, CI_GROUP: '1', CI_DISCOVERY: '1' };
+  let cmd = process.execPath, argv = jobArgs;
+  // `netns`: the rig (Electron / sway / fixed ports) gets a NETWORK NAMESPACE with its own loopback (nothing it listens on is seen by a sibling) and a private XDG_RUNTIME_DIR (its compositor / bus sockets);
+  // still the runner user: `unshare --net` as root, `lo` up, then setpriv back to uid/gid (Electron refuses to run as root without --no-sandbox).
+  if (copy && byId.get(id)?.netns === true) {
+    const xdg = path.join(copy, '.xdg'); fs.mkdirSync(xdg, { mode: 0o700 }); env.XDG_RUNTIME_DIR = xdg;
+    cmd = 'sudo'; argv = ['-E', 'env', `PATH=${process.env.PATH}`, 'unshare', '--net', '--', 'sh', '-c', 'ip link set lo up && exec setpriv --reuid "$0" --regid "$1" --init-groups -- "$@"', String(process.getuid()), String(process.getgid()), process.execPath, ...jobArgs];
+  }
+  const child = spawn(cmd, argv, { cwd: at, stdio: ['ignore', 'pipe', 'pipe'], env });
   child.stdout.on('data', (b) => chunks.push(b)); child.stderr.on('data', (b) => chunks.push(b));
   child.on('close', (status) => {
     if (copy) fs.rmSync(copy, { recursive: true, force: true });

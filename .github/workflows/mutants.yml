@@ -17,9 +17,11 @@ on:
 permissions:
   contents: read
 
+# #820: ONE run per ref, a newer push to master supersedes the older (it tests a superset of the same tree): 7 queued runs of 8 long parts starved PR CI / the release / the dispatch of the 20-job account limit for 1 h.
+# A tag dispatch (release_tag) and the nightly keep their own group (the event name is in it).
 concurrency:
-  group: mutants-${{ github.sha }}
-  cancel-in-progress: false
+  group: mutants-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
