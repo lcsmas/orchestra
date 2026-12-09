@@ -410,3 +410,26 @@ where the only step left is to relaunch.
 _Avoid_: nouvelle version (ambiguous between the two), outdated session (a
 session still running an older Claude Code than the installed one is a
 different thing)
+
+### Slack
+
+**Bot Slack** (Slack bot):
+One person's Slack app, tied to that person's Orchestra on their own computer.
+It acts only for its owner: a mention by anyone else runs nothing. Settled with
+the user 2026-12-09 (#811).
+_Avoid_: connector (Orca's word for its cloud service), integration, Slack app
+on its own (the Slack-side object, not the Orchestra concept)
+
+**Demande Slack** (Slack request):
+A mention of the bot slack in a channel or thread, or a direct message to it,
+written by its owner. It starts or continues the work of one fil lié. A message
+by anyone else in that thread is context, never a demande.
+_Avoid_: task, command, prompt (the prompt is what the agent receives from it)
+
+**Fil lié** (linked thread):
+A Slack thread, or a direct-message conversation, linked to exactly one
+workspace: the first demande slack creates the workspace, every later one in the
+same thread continues it. The workspace is an ordinary top-level one with its
+mission.
+_Avoid_: session (a workspace outlives its sessions), Slack workspace (that is
+Slack's own word for a team)
