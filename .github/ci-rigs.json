@@ -15237,13 +15237,16 @@
     "src/shared/slack-core.ts",
     "src/shared/slack-repo.ts",
     "src/shared/types.ts",
+    "src/slack-bot/bot.ts",
     "src/slack-bot/fake-slack.ts",
     "src/slack-bot/index.ts",
     "src/main/secrets.test.ts",
     "src/main/slack-fil-lie.test.ts",
     "src/main/slack-wiring.test.ts",
     "src/shared/slack-core.test.ts",
-    "src/slack-bot/slack-bot.test.ts"
+    "src/shared/slack-repo.test.ts",
+    "src/slack-bot/slack-bot.test.ts",
+    "src/slack-bot/slack-repo-choice.test.ts"
    ],
    "group": 2
   }
