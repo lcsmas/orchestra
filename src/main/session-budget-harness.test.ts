@@ -234,7 +234,7 @@ test('mutant mcp-process-extra (#210): anchors once on the shipped query() optio
 test('keeper mutant keeper-rss-ballast (#210): applied to the bundle COPY text, exactly once, PATTERN-GONE otherwise; the source loader leaves it alone', async () => {
   const head = '#!/usr/bin/env node\n"use strict";\nconst net = require("node:net");\n';
   const out = mutants.mutateKeeperBundle('keeper-rss-ballast', head);
-  assert.equal(out, '#!/usr/bin/env node\n"use strict";\nglobalThis.__sbBallast = Buffer.alloc(256 * 1024 * 1024, 1);\nconst net = require("node:net");\n');
+  assert.equal(out, '#!/usr/bin/env node\n"use strict";\nglobalThis.__sbBallast = Buffer.alloc(384 * 1024 * 1024, 1);\nconst net = require("node:net");\n');
   assert.throws(() => mutants.mutateKeeperBundle('keeper-rss-ballast', 'const net = require("node:net");\n'), /PATTERN-GONE.*matched 0×/);
   const built = `${REPO}/dist-electron/keeper.js`;
   if (fs.existsSync(built)) assert.equal([...fs.readFileSync(built, 'utf8').matchAll(mutants.KEEPER_MUTANTS['keeper-rss-ballast'].find)].length, 1, 'the BUILT keeper bundle still has the anchor');
