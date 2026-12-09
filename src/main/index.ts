@@ -225,6 +225,7 @@ import {
 import { stopAll } from './pty';
 import { startHooksServer, stopHooksServer } from './hooks-server';
 import { startAccesMobileHost, stopAccesMobileHost } from './acces-mobile-host';
+import { startSlackBotHost, stopSlackBotHost } from './slack-host';
 import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from './cli-shim';
 import {
   installKeeper,
@@ -514,6 +515,8 @@ async function createMainWindow() {
   await startHooksServer();
   // Accès mobile (#334, ADR 0006): starts the phone server process only if the human turned it on — needs the socket (just bound) + the store.
   startAccesMobileHost();
+  // Bot slack (#813, ADR 0015): the Slack process only if the human turned it on AND stored both tokens — never blocks boot.
+  startSlackBotHost();
   initBrowserCliHost(); // #395: sweeps daemons of an earlier run, follows panel teardown
   // Memory guard (#285): measures MemAvailable (10 s below the Admission threshold, 60 s above), decides, logs every transition,
   // exposes the state to `bus-status` + Settings. Holds nothing yet. Started with the hooks server (store is loaded above) so the
@@ -1027,6 +1030,7 @@ function shutdownSubsystems(): void {
   stopLoopScan();
   stopEventsSpool();
   stopAccesMobileHost(); // before the socket it relays to goes away
+  stopSlackBotHost();
   stopHooksServer();
   void disposeAllEndpoints(); // #395: close each workspace's CDP proxy + its agent-browser daemon
   stopUsagePolling();

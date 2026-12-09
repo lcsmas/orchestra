@@ -44,6 +44,8 @@ interface SecretsFile {
    *  secret too (it names reachable infrastructure), so it lives here beside the
    *  key rather than in store.json, which is plain config. */
   accountBaseUrls?: Record<string, StoredSecret>;
+  /** Bot slack (#813): the bot token (`xoxb-`) and the app-level token (`xapp-`), under `bot` / `app`. Never in store.json. */
+  slackTokens?: Partial<Record<'bot' | 'app', StoredSecret>>;
 }
 
 let cached: SecretsFile | null = null;
@@ -386,11 +388,39 @@ async function migrateBaseUrlsNow(fromStore: Array<{ id: string; baseUrl: string
   return moved;
 }
 
+// ---- bot slack tokens (#813) --------------------------------------------------
+
+export type SlackTokenKind = 'bot' | 'app';
+
+/** The two Slack tokens, decrypted — handed ONLY to the Slack process over its private channel; never to the renderer. */
+export async function getSlackTokens(): Promise<{ bot?: string; app?: string }> {
+  const data = await readFileSafe();
+  return { bot: decodeSecret(data.slackTokens?.bot, 'Slack bot token'), app: decodeSecret(data.slackTokens?.app, 'Slack app token') };
+}
+
+/** Which tokens are stored — the renderer shows « set » without the value ever crossing IPC. */
+export async function slackTokensSet(): Promise<{ bot: boolean; app: boolean }> {
+  const data = await readFileSafe();
+  return { bot: !!data.slackTokens?.bot?.value, app: !!data.slackTokens?.app?.value };
+}
+
+/** Store one Slack token (encrypted where the OS can). A blank value clears it. */
+export function setSlackToken(kind: SlackTokenKind, token: string): Promise<void> {
+  return serial(async () => {
+    const data = await readFileSafe();
+    const next = { ...(data.slackTokens ?? {}) };
+    const trimmed = token.trim();
+    if (trimmed) next[kind] = encodeSecret(trimmed, `Slack ${kind} token`);
+    else delete next[kind];
+    await writeFileSafe({ ...data, slackTokens: next });
+  });
+}
+
 // ---- encryption state + re-encryption (#389) ----------------------------------
 
 function* entriesOf(data: SecretsFile): Generator<{ enc: boolean }> {
   if (data.linearApiKey) yield { enc: data.enc === true };
-  for (const map of [data.accountApiKeys, data.accountBaseUrls]) {
+  for (const map of [data.accountApiKeys, data.accountBaseUrls, data.slackTokens]) {
     for (const v of Object.values(map ?? {})) if (v?.value) yield { enc: v.enc === true };
   }
 }
@@ -463,19 +493,19 @@ async function reencryptNow(): Promise<ReencryptResult> {
       reencrypted++;
     }
   }
-  for (const field of ['accountApiKeys', 'accountBaseUrls'] as const) {
-    const map = data[field];
+  for (const field of ['accountApiKeys', 'accountBaseUrls', 'slackTokens'] as const) {
+    const map = data[field] as Record<string, StoredSecret> | undefined;
     if (!map) continue;
     const out: Record<string, StoredSecret> = { ...map };
     for (const [id, secret] of Object.entries(map)) {
       if (!secret?.value || secret.enc) continue;
-      const sealed = seal(secret.value, `${field === 'accountApiKeys' ? 'API key' : 'base URL'} for account ${id}`);
+      const sealed = seal(secret.value, field === 'slackTokens' ? `Slack ${id} token` : `${field === 'accountApiKeys' ? 'API key' : 'base URL'} for account ${id}`);
       if (sealed) {
         out[id] = sealed;
         reencrypted++;
       }
     }
-    next[field] = out;
+    (next as Record<string, unknown>)[field] = out;
   }
   if (reencrypted > 0) await writeFileSafe(next);
   return { reencrypted, failed, skipped: null };

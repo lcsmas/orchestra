@@ -1,0 +1,138 @@
+// The Slack process's behaviour (#813): an event → the owner check → 👀 → main's `/slack/start` | `/slack/send`; main's reply items
+// → one thread post + the reaction swap. Every decision is `shared/slack-core.ts`; main re-checks everything on its side.
+
+import { decideSlackEvent, eventKey, parseFilLieKey, slackEventFrom, type SlackCoreSettings } from '../shared/slack-core.ts';
+import type { SlackApi } from './api.ts';
+
+export interface BotRpc {
+  call(route: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+}
+
+export interface BotDeps {
+  rpc: BotRpc;
+  api: SlackApi;
+  log: (line: string) => void;
+}
+
+const SEEN_MAX = 500;
+const SPAWN_TIMEOUT_MS = 90_000;
+
+export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void>; onReply(msg: unknown): Promise<void>; onMain(msg: unknown): Promise<void> } {
+  const seen = new Set<string>();
+
+  const react = async (method: 'reactions.add' | 'reactions.remove', name: string, channel: string, ts: string): Promise<void> => {
+    const r = await d.api.call(method, { name, channel, timestamp: ts });
+    // « already_reacted » / « no_reaction » are the idempotent outcomes; anything else is worth one line (error code only).
+    if (!r.ok && r.error !== 'already_reacted' && r.error !== 'no_reaction') d.log(`${method} ${name}: ${r.error ?? 'failed'}`);
+  };
+
+  async function onEvent(payload: unknown): Promise<void> {
+    const ev = slackEventFrom(payload);
+    if (!ev) return;
+    const id = `${ev.channel}:${ev.ts}`;
+    if (seen.has(id)) return; // Slack redelivers an unacked envelope; a demande runs once
+    seen.add(id);
+    if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value as string);
+
+    const s = (await d.rpc.call('/slack/settings', {})) as { ok?: boolean; enabled?: boolean } & Partial<SlackCoreSettings>;
+    if (!s?.ok || !s.enabled) return;
+    const settings: SlackCoreSettings = { slackUserId: String(s.slackUserId ?? ''), defaultRepo: String(s.defaultRepo ?? '') };
+    // Is this thread already linked? Only the owner's events are looked up — the DECISION (and its owner check) is the core's, before anything is sent
+    // anywhere, 👀 included.
+    let linked = false;
+    if (ev.user === settings.slackUserId) {
+      const looked = (await d.rpc.call('/slack/lookup', { key: eventKey(ev) })) as { linked?: boolean };
+      linked = looked?.linked === true;
+    }
+    const decision = decideSlackEvent({ ...ev, linked }, settings);
+    if (decision.kind === 'ignore') {
+      if (decision.reason !== 'not-owner' && decision.reason !== 'not-linked') d.log(`event ignored: ${decision.reason}`);
+      return;
+    }
+    // A colleague's mention runs nothing and, for now, says nothing (the private note is a later ticket's).
+    if (decision.kind === 'ephemeral-note') return;
+    if (decision.kind === 'answer') {
+      if (decision.fallbackSend) void react('reactions.add', 'eyes', decision.channel, decision.ts);
+      let ans: { ok?: boolean; handled?: boolean; error?: string };
+      try {
+        ans = (await d.rpc.call('/slack/answer', { key: decision.key, text: decision.text, ts: decision.ts, user: ev.user, fallbackSend: decision.fallbackSend }, SPAWN_TIMEOUT_MS)) as typeof ans;
+      } catch (e) {
+        ans = { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+      if (!ans?.ok) {
+        d.log(`answer refused: ${String(ans?.error ?? 'unknown').slice(0, 200)}`);
+        if (decision.fallbackSend) {
+          await react('reactions.remove', 'eyes', decision.channel, decision.ts);
+          await react('reactions.add', 'x', decision.channel, decision.ts);
+        }
+      } else if (ans.handled) await react('reactions.add', 'white_check_mark', decision.channel, decision.ts);
+      return;
+    }
+    void react('reactions.add', 'eyes', decision.channel, decision.ts);
+    const body =
+      decision.kind === 'start'
+        ? { key: decision.key, repoPath: decision.repoPath, prompt: decision.prompt, ts: decision.ts, user: ev.user }
+        : { key: decision.key, prompt: decision.prompt, ts: decision.ts, user: ev.user };
+    let res: { ok?: boolean; error?: string };
+    try {
+      res = (await d.rpc.call(decision.kind === 'start' ? '/slack/start' : '/slack/send', body, SPAWN_TIMEOUT_MS)) as { ok?: boolean; error?: string };
+    } catch (e) {
+      res = { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    if (!res?.ok) {
+      d.log(`${decision.kind} refused: ${String(res?.error ?? 'unknown').slice(0, 200)}`);
+      await react('reactions.remove', 'eyes', decision.channel, decision.ts);
+      await react('reactions.add', 'x', decision.channel, decision.ts);
+    }
+  }
+
+  async function onReply(msg: unknown): Promise<void> {
+    const m = msg as { t?: string; item?: { id?: number; channel?: string; threadTs?: string; text?: string; reaction?: string; reactionTs?: string } };
+    const it = m?.item;
+    if (m?.t !== 'reply' || !it || typeof it.id !== 'number' || !it.channel || typeof it.text !== 'string') return;
+    let ts: string | undefined;
+    for (let attempt = 0; attempt < 3 && !ts; attempt++) {
+      const r = await d.api.call('chat.postMessage', {
+        channel: it.channel,
+        text: it.text,
+        ...(it.threadTs ? { thread_ts: it.threadTs } : {}),
+        unfurl_links: false,
+        unfurl_media: false,
+      });
+      if (r.ok && typeof r.ts === 'string') ts = r.ts;
+      else {
+        d.log(`chat.postMessage: ${r.error ?? 'failed'}`);
+        await new Promise((res) => setTimeout(res, 2000 * (attempt + 1)));
+      }
+    }
+    if (!ts) return; // left unacked: main replays it to the next process
+    if (it.reactionTs && (it.reaction === 'white_check_mark' || it.reaction === 'x')) {
+      await react('reactions.remove', 'eyes', it.channel, it.reactionTs);
+      await react('reactions.add', it.reaction, it.channel, it.reactionTs);
+    }
+    await d.rpc.call('/slack/replied', { id: it.id, ts }).catch(() => {});
+  }
+
+  /** What main pushes on the event stream: a reply to post, or a request to run against Slack and answer (`/slack/response`). */
+  async function onMain(msg: unknown): Promise<void> {
+    const m = msg as { t?: string; id?: number; op?: string; body?: Record<string, unknown> };
+    if (m?.t === 'reply') return onReply(msg);
+    if (m?.t !== 'request' || typeof m.id !== 'number') return;
+    const respond = (o: Record<string, unknown>): Promise<unknown> => d.rpc.call('/slack/response', { id: m.id, ...o }).catch(() => {});
+    if (m.op !== 'read-thread') return void (await respond({ ok: false, error: 'unknown op' }));
+    // The thread (or a DM conversation) as plain items — what `orchestra slack read` and the first prompt are built from.
+    const where = parseFilLieKey(String(m.body?.key ?? ''));
+    if (!where) return void (await respond({ ok: false, error: 'bad key' }));
+    const r = where.threadTs
+      ? await d.api.call('conversations.replies', { channel: where.channel, ts: where.threadTs, limit: 200 })
+      : await d.api.call('conversations.history', { channel: where.channel, limit: 100 });
+    if (!r.ok || !Array.isArray(r.messages)) return void (await respond({ ok: false, error: String(r.error ?? 'no messages') }));
+    const items = (r.messages as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown }[])
+      .filter((x) => typeof x.ts === 'string')
+      .map((x) => ({ ts: x.ts as string, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { bot_id: x.bot_id } : {}), text: typeof x.text === 'string' ? x.text : '' }));
+    if (!where.threadTs) items.sort((a, b) => Number(a.ts) - Number(b.ts)); // history is newest-first
+    await respond({ ok: true, result: items });
+  }
+
+  return { onEvent, onReply, onMain };
+}
