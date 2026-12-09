@@ -145,8 +145,8 @@ export function validateRigs(file: RigFile, required: string[]): string[] {
 
 export const DEFAULT_GROUPS = 4;
 export const DEFAULT_SUITE_SHARDS = 1;
-/** GitHub's free-account concurrent-job limit: the jobs of ONE pull request must fit in it (#594). */
-export const MAX_JOBS = 20;
+/** GitHub's concurrent-job limit (Pro since 2026-12-09: 40; was 20 on the free plan): the jobs of ONE pull request must fit in it (#594). */
+export const MAX_JOBS = 40;
 export const groupsOf = (file: Pick<RigFile, 'groups'>): number => file.groups ?? DEFAULT_GROUPS;
 export const suiteShardsOf = (file: Pick<RigFile, 'suiteShards'>): number => file.suiteShards ?? DEFAULT_SUITE_SHARDS;
 /** The jobs of one PR run that can run AT THE SAME TIME: `typecheck` + the suite shards + the rig groups (no inventory job: the matrices are static, pinned by ci-rigs.test.ts). The `suite` verdict job `needs` all of them, so it never overlaps them (#623: it does not count against the limit). */

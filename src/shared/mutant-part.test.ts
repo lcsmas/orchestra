@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parsePart, partProblem, PART_BUDGET, sliceMutants } from '../../scripts/lib/mutant-part.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const RIGS = [{ script: 'scripts/fanout-audit-mutants.mjs', base: 'test:fanout-audit-mutants' }, { script: 'scripts/fanout-journal-mutants.mjs', base: 'test:fanout-journal-mutants' }, { script: 'scripts/fanout-ladder-mutants.mjs', base: 'test:fanout-ladder-mutants' }];
+const RIGS = [{ script: 'scripts/fanout-audit-mutants.mjs', base: 'test:fanout-audit-mutants' }, { script: 'scripts/fanout-journal-mutants.mjs', base: 'test:fanout-journal-mutants' }, { script: 'scripts/fanout-ladder-mutants.mjs', base: 'test:fanout-ladder-mutants' }, { script: 'scripts/fanout-contract-intent-mutants.mjs', base: 'test:fanout-contract-intent-mutants' }];
 
 test('sliceMutants: the parts partition the list — every mutant in exactly one part, in order, sizes within 1, for every (length, parts)', () => {
   for (let len = 1; len <= 70; len++) for (let parts = 1; parts <= Math.min(len, 9); parts++) {
