@@ -296,6 +296,7 @@ const api: OrchestraAPI = {
   accesMobile: () => ipcRenderer.invoke('settings:accesMobile'),
   setAccesMobile: (next) => ipcRenderer.invoke('settings:setAccesMobile', next),
   regenerateAccesMobileToken: () => ipcRenderer.invoke('settings:regenerateAccesMobileToken'),
+  slackStatus: () => ipcRenderer.invoke('settings:slackStatus'),
   refreshTickets: () => ipcRenderer.invoke('tickets:refresh'),
   removeTicket: (identifier) => ipcRenderer.invoke('tickets:remove', identifier),
   spawnFromTicket: (identifier, repoPath) =>

@@ -159,6 +159,7 @@ import { normalizeModelDefaults } from '../shared/model-defaults.ts';
 import { memoryGuardView, setMemoryGuardSettings } from './memory-guard-settings.ts';
 import { isBlocHtmlEnabled, setBlocHtmlEnabled } from './bloc-html-setting.ts';
 import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
+import { slackStatus } from './slack-status.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
 import { wakeHeldForMemory } from './admission-wake';
@@ -407,6 +408,7 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   accesMobile: 'settings:accesMobile',
   setAccesMobile: 'settings:setAccesMobile',
   regenerateAccesMobileToken: 'settings:regenerateAccesMobileToken',
+  slackStatus: 'settings:slackStatus',
   refreshTickets: 'tickets:refresh',
   removeTicket: 'tickets:remove',
   spawnFromTicket: 'tickets:spawn',
@@ -1217,6 +1219,8 @@ export const apiHandlers: ApiHandlerTable = {
   accesMobile: async () => accesMobileView(),
   setAccesMobile: async (next) => setAccesMobileSettings(next),
   regenerateAccesMobileToken: async () => regenerateAccesMobileToken(),
+  // Slack bot (#817): the host's connection state + the last demande's arrival; read-only, no token in it.
+  slackStatus: async () => slackStatus(),
 
   refreshTickets: async () => refreshPinnedTickets(),
 
