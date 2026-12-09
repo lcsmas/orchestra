@@ -52,7 +52,7 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     // A colleague's mention runs nothing and, for now, says nothing (the private note is a later ticket's).
     if (decision.kind === 'ephemeral-note') return;
     if (decision.kind === 'answer') {
-      if (decision.fallbackSend) void react('reactions.add', 'eyes', decision.channel, decision.ts);
+      if (decision.fallbackSend) await react('reactions.add', 'eyes', decision.channel, decision.ts);
       let ans: { ok?: boolean; handled?: boolean; error?: string };
       try {
         ans = (await d.rpc.call('/slack/answer', { key: decision.key, text: decision.text, ts: decision.ts, user: ev.user, fallbackSend: decision.fallbackSend }, SPAWN_TIMEOUT_MS)) as typeof ans;
@@ -68,7 +68,7 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       } else if (ans.handled) await react('reactions.add', 'white_check_mark', decision.channel, decision.ts);
       return;
     }
-    void react('reactions.add', 'eyes', decision.channel, decision.ts);
+    await react('reactions.add', 'eyes', decision.channel, decision.ts); // before main answers, or a fast refusal's ❌ could land first
     const body =
       decision.kind === 'start'
         ? { key: decision.key, repoPath: decision.repoPath, prompt: decision.prompt, ts: decision.ts, user: ev.user }
@@ -91,7 +91,8 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     const it = m?.item;
     if (m?.t !== 'reply' || !it || typeof it.id !== 'number' || !it.channel || typeof it.text !== 'string') return;
     let ts: string | undefined;
-    for (let attempt = 0; attempt < 3 && !ts; attempt++) {
+    // Slack hiccups (5xx, ratelimited) for up to ~2 min are ridden out here; past that the item stays unacked and main replays it to the next process.
+    for (let attempt = 0; attempt < 6 && !ts; attempt++) {
       const r = await d.api.call('chat.postMessage', {
         channel: it.channel,
         text: it.text,
@@ -102,7 +103,7 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       if (r.ok && typeof r.ts === 'string') ts = r.ts;
       else {
         d.log(`chat.postMessage: ${r.error ?? 'failed'}`);
-        await new Promise((res) => setTimeout(res, 2000 * (attempt + 1)));
+        await new Promise((res) => setTimeout(res, 2000 * 2 ** attempt));
       }
     }
     if (!ts) return; // left unacked: main replays it to the next process
@@ -110,7 +111,10 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
       await react('reactions.remove', 'eyes', it.channel, it.reactionTs);
       await react('reactions.add', it.reaction, it.channel, it.reactionTs);
     }
-    await d.rpc.call('/slack/replied', { id: it.id, ts }).catch(() => {});
+    for (let i = 0; i < 3; i++) {
+      // The post is done: confirm it, or a restart would replay (and double-post) the item.
+      if (await d.rpc.call('/slack/replied', { id: it.id, ts }).then(() => true, () => false)) break;
+    }
   }
 
   /** What main pushes on the event stream: a reply to post, or a request to run against Slack and answer (`/slack/response`). */

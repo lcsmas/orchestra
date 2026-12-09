@@ -30,8 +30,8 @@ export interface SlackOutboxItem {
   threadTs?: string;
   text: string;
   reaction: 'white_check_mark' | 'x';
-  /** The message the 👀 is on; absent when the turn was not started from Slack (typed in Orchestra). */
-  reactionTs?: string;
+  /** The message the 👀 is on (the demande this reply answers). */
+  reactionTs: string;
 }
 
 export interface SlackRoutesDeps {
@@ -68,7 +68,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   const now = deps.now ?? Date.now;
   const info = deps.info ?? (() => {});
   /** workspace id → the Slack message whose 👀 the next reply swaps (set by start / send). */
-  const pending = new Map<string, { ts: string; at: number }>();
+  const pending = new Map<string, { ts: string; at: number }[]>(); // one entry per demande not yet answered, oldest first
   const starting = new Set<string>();
   const outbox: SlackOutboxItem[] = [];
   const subscribers = new Set<(msg: unknown) => void>();
@@ -110,8 +110,10 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     const where = parseFilLieKey(link.key);
     if (!where) return;
     const failed = ev.isError || ev.stopReason === 'interrupted';
-    const target = pending.get(workspaceId);
-    pending.delete(workspaceId);
+    // A reply answers ONE demande from Slack: no entry ⇒ a turn typed in Orchestra, an auto-resume, or the synthetic twin of an interrupt — never a post.
+    const target = pending.get(workspaceId)?.shift();
+    if (!target) return;
+    if (!pending.get(workspaceId)?.length) pending.delete(workspaceId);
     const reply = formatSlackReply({
       text: ev.resultText ?? (ev.stopReason === 'interrupted' ? '(interrompu)' : null),
       outcome: failed ? 'failed' : 'ok',
@@ -119,7 +121,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       workspaceId,
       mobileBase: deps.mobileBase(),
     });
-    push({ id: nextId++, key: link.key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text: reply.text, reaction: reply.reaction, ...(target ? { reactionTs: target.ts } : {}) });
+    push({ id: nextId++, key: link.key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text: reply.text, reaction: reply.reaction, reactionTs: target.ts });
   }
 
   async function sendInto(body: Record<string, unknown>, announce: boolean): Promise<{ ok: boolean; error?: string }> {
@@ -131,12 +133,15 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (!fl) return { ok: false, error: 'not linked' };
     if (!deps.live(fl.workspaceId)) return { ok: false, error: 'unknown or archived workspace' };
     if (announce) deps.onDemande?.(now());
-    pending.set(fl.workspaceId, { ts: c.ts, at: now() });
+    const entry = { ts: c.ts, at: now() };
+    pending.set(fl.workspaceId, [...(pending.get(fl.workspaceId) ?? []), entry]);
     try {
       await deps.send(fl.workspaceId, c.prompt);
       return { ok: true };
     } catch (e) {
-      pending.delete(fl.workspaceId);
+      const rest = (pending.get(fl.workspaceId) ?? []).filter((x) => x !== entry);
+      if (rest.length) pending.set(fl.workspaceId, rest);
+      else pending.delete(fl.workspaceId);
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   }
@@ -183,7 +188,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
             const res = await deps.spawn({ repoPath, task: c.prompt });
             if (!res.ok || !res.id) return { ok: false, error: res.startError ?? res.error ?? 'spawn failed' };
             recordFilLie(c.key, res.id);
-            pending.set(res.id, { ts: c.ts, at: now() });
+            pending.set(res.id, [{ ts: c.ts, at: now() }]);
             info(`demande slack: workspace ${res.id} started for thread ${c.key}`);
             const early = earlyTurnEnds.get(res.id);
             earlyTurnEnds.delete(res.id);

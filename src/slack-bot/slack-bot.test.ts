@@ -364,3 +364,28 @@ test('main: onDemande fires for an owner event only; /slack/answer refuses a non
     await h.stop();
   }
 });
+
+test('a reply answers ONE demande: a turn typed in Orchestra, or the synthetic twin of an interrupt, posts nothing; two queued demandes get two replies', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000050.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000, resultText: 'typed in Orchestra' })); // no demande waits
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 3, at: 2001, stopReason: 'interrupted', isError: false, resultText: null })); // a twin
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(h.fake.posts().length, 1, 'no reply without a demande from Slack');
+    for (const [i, t] of ['1700000051.000100', '1700000052.000100'].entries()) await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: `more ${i}`, ts: t, threadTs: root }));
+    await h.fake.waitFor(() => h.sends.length === 2);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 4, at: 3000, resultText: 'first' }));
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 5, at: 4000, resultText: 'second' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 3);
+    // the swap follows the post: wait for it, then assert
+    await h.fake.waitFor(() => ['1700000051.000100', '1700000052.000100'].every((t) => h.fake.reactionsOn(CHAN, t).join() === 'white_check_mark'), 8000, 'both 👀 → ✅');
+  } finally {
+    await h.stop();
+  }
+});

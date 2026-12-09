@@ -132,7 +132,7 @@ function scheduleRetry(why: string): void {
   lastReason = `${why} — nouvel essai dans ${Math.round(wait / 1000)} s`;
   retryTimer = setTimeout(() => {
     retryTimer = null;
-    if (!child && !quitting) void reconcile();
+    if (!child && !quitting) void reconcile(false); // the doubled backoff stays: only a stable run (the exit handler) resets it
   }, wait);
 }
 
@@ -200,7 +200,7 @@ function startChild(): void {
 }
 
 /** Bring the process in line with the settings + tokens: on and paired ⇒ running; anything else ⇒ stopped, nothing connects. */
-async function reconcile(): Promise<void> {
+async function reconcile(resetBackoff = true): Promise<void> {
   try {
     const s = settings();
     if (!s.enabled) {
@@ -220,7 +220,7 @@ async function reconcile(): Promise<void> {
       return;
     }
     if (child) return;
-    backoffMs = 1000;
+    if (resetBackoff) backoffMs = 1000;
     startChild();
   } catch (e) {
     // An OPTIONAL feature never stops main's boot.

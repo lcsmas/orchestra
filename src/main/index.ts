@@ -1029,8 +1029,8 @@ function shutdownSubsystems(): void {
   stopAllWatchers(); // #330: cancels every pending watcher retry (each subsystem's own stop below is then a no-op for its watch)
   stopLoopScan();
   stopEventsSpool();
-  stopAccesMobileHost(); // before the socket it relays to goes away
   stopSlackBotHost();
+  stopAccesMobileHost(); // before the socket it relays to goes away
   stopHooksServer();
   void disposeAllEndpoints(); // #395: close each workspace's CDP proxy + its agent-browser daemon
   stopUsagePolling();
