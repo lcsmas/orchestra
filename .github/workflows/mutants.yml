@@ -1,14 +1,16 @@
-# #623: the mutant rigs (ids containing `mutants`, the role-guard matrices — `isMutantRig` in src/shared/ci-rigs.ts) never block a pull_request (ci.yml skips them). They run HERE: on every push to master,
+# #623: the mutant rigs (ids containing `mutants`, the role-guard matrices — `isMutantRig` in src/shared/ci-rigs.ts) never block a pull_request (ci.yml skips them). They run HERE: by hand and after a release (was: every push to master,
 # nightly, and by hand. A red run opens a GitHub issue labelled `ci-mutants` naming the failing rigs and the merge commit; #758: a rig that only hit its time cap (0 failed, 0 surviving) is a TIMEOUT — named, still a red run, never a pre-release. The parts are `mutantParts(file, 8)` of .github/ci-rigs.json.
 name: Mutants
 
+# #820: NO push / schedule trigger — a mutant run is 8 long jobs that competed with the PR CI for the 20-job account limit (jobs waited up to 53 min) and the loops run at night. It runs by hand
+# (workflow_dispatch) and from release.sh on the released tag (release_tag); a release's full-ci (ci.yml dispatch, every rig) is the pre-tag guarantee. `runs_on` moves it to the self-hosted pool.
 on:
-  push:
-    branches: [master]
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
     inputs:
+      runs_on:
+        description: 'runs-on as JSON (e.g. "ubuntu-latest" or ["self-hosted","x64","ci"]); empty = the repo variable CI_RUNS_ON, else ubuntu-latest'
+        required: false
+        default: ''
       release_tag:
         description: 'a release whose gate reused a pull_request run (release.sh): red => that release becomes a pre-release + the issue names it'
         required: false
@@ -28,7 +30,7 @@ env:
 
 jobs:
   mutants:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -59,7 +61,7 @@ jobs:
   report:
     needs: [mutants]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     permissions:
       contents: write
