@@ -96,6 +96,8 @@ test('delta files: a package.json that only edits rig scripts / a ci-rigs.json t
   s = run('.github/ci-rigs.json', rigs([e1]), rigs([{ ...e1, command: 'pnpm run other' }])); assert.ok(ids(s).includes('test:c'));
   // #820: a regenerated `pathSets` (adding a rig does it) selects no rig on its own; a rig whose run mode (`parallel` / `netns`) flips does run
   s = run('.github/ci-rigs.json', rigs([e1]), rigs([{ ...e1, parallel: true }])); assert.ok(ids(s).includes('test:c'));
+  // #820: a regenerated `pathSets` (adding a rig does it) selects no rig of its own; any other top-level key still runs everything
+  s = run('.github/ci-rigs.json', rigs([e1], { pathSets: { 'bundle:app': ['a.ts'] } }), rigs([e1], { pathSets: { 'bundle:app': ['a.ts', 'b.ts'], 'bundle:new': ['c.ts'] } })); assert.equal(s.mode, 'paths'); assert.ok(!ids(s).includes('test:c'));
   s = run('.github/ci-rigs.json', rigs([e1]), rigs([e1], { groups: 4 })); assert.equal(s.mode, 'all'); assert.match(s.fullReason!, /top-level `groups` changed/);
 });
 

@@ -91,7 +91,9 @@ const RIG_RUN_FIELDS = ['command', 'pre', 'passPattern', 'failPattern', 'timeout
 function rigsJsonDelta(before: string | null, after: string | null): Delta {
   const b = parse(before); const a = parse(after);
   if (!b || !a) return { full: '.github/ci-rigs.json is unreadable at the base or the head' };
-  for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) if (k !== 'rigs' && k !== '_doc' && !same(b[k], a[k])) return { full: `.github/ci-rigs.json: top-level \`${k}\` changed` };
+  // #820: `pathSets` is GENERATED (`rigs.mjs paths --write` rewrites it whenever a rig is added) from the import graph of the built bundles: the source files that moved are in the diff and select their rigs
+  // themselves, so a set edit selects nothing on its own (measured: 25 of the last 40 merged PRs fell back to EVERY rig on this one key). A `paths --check` at push time (#805) catches a stale set.
+  for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) if (k !== 'rigs' && k !== '_doc' && k !== 'pathSets' && !same(b[k], a[k])) return { full: `.github/ci-rigs.json: top-level \`${k}\` changed` };
   const byId = (x: Record<string, unknown>): Map<string, RigEntry> => new Map(((x.rigs ?? []) as RigEntry[]).map((r) => [r.id, r]));
   const rb = byId(b); const ra = byId(a); const ids: string[] = [];
   for (const [id, r] of ra) {

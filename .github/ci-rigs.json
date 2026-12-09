@@ -12,6 +12,7 @@
   ".github/workflows/**",
   ".github/actions/**",
   "scripts/ci/**",
+  "!scripts/ci/mutant-anchors.json",
   "src/shared/ci-closure.ts",
   "src/shared/ci-paths.ts",
   "src/shared/ci-rigs.ts"
@@ -28,7 +29,8 @@
   ".gitignore",
   "src/shared/fanout-freeze-captures/**",
   "src/shared/fixtures/**",
-  "src/shared/verified-fanout-refs/**"
+  "src/shared/verified-fanout-refs/**",
+  "scripts/ci/mutant-anchors.json"
  ],
  "pathSets": {
   "bundle:app": [
@@ -780,7 +782,7 @@
    "id": "test:resource-service",
    "command": "pnpm run test:resource-service",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 4 of 251 tests red, all in 'exec --mem' (a cap kill reported through the scope's systemd Result / cgroup counters — hosted-runner cgroup layout); the other 247 pass.",
+   "reason": "exit 1: 4 of 251 tests red, all in 'exec --mem' (a cap kill reported through the scope's systemd Result / cgroup counters \u2014 hosted-runner cgroup layout); the other 247 pass.",
    "paths": [
     "packages/resource-service/**",
     "!**/*.test.ts",
@@ -823,7 +825,7 @@
    "id": "test:resource-service-mutants",
    "command": "pnpm run test:resource-service-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'baseline suite is not green: refusing to mutate' — the same 4 'exec --mem' tests red on the runner.",
+   "reason": "exit 1: 'baseline suite is not green: refusing to mutate' \u2014 the same 4 'exec --mem' tests red on the runner.",
    "paths": [
     "packages/resource-service/**",
     "!**/*.test.ts",
@@ -889,7 +891,7 @@
    "id": "test:render",
    "command": "pnpm run test:render",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: queue-tray-render-smoke.mjs throws TypeError 'Cannot read properties of undefined (reading onTicketsUpdate)' — its stubbed `window` has no `orchestra` (the earlier smokes of the chain pass).",
+   "reason": "exit 1: queue-tray-render-smoke.mjs throws TypeError 'Cannot read properties of undefined (reading onTicketsUpdate)' \u2014 its stubbed `window` has no `orchestra` (the earlier smokes of the chain pass).",
    "paths": [
     "scripts/fixtures/**",
     "src/renderer/**",
@@ -1856,7 +1858,7 @@
    "id": "test:fanout-followup-mutants",
    "command": "pnpm run test:fanout-followup-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'MUTANT 31 ...: anchor found 0× (needs exactly 1) — the bundle shape changed, fix the rig'.",
+   "reason": "exit 1: 'MUTANT 31 ...: anchor found 0\u00d7 (needs exactly 1) \u2014 the bundle shape changed, fix the rig'.",
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-followup.mjs"
@@ -1877,7 +1879,7 @@
    "id": "test:spec-sentence-mutants",
    "command": "pnpm run test:spec-sentence-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1 on current master (#572): 'MUTANT 14 \"block: settled / decided findings still block\": anchor found 0× (needs exactly 1) — the bundle shape changed, fix the rig' (14/14 killed otherwise) — red on master, not env; passed on the previous master.",
+   "reason": "exit 1 on current master (#572): 'MUTANT 14 \"block: settled / decided findings still block\": anchor found 0\u00d7 (needs exactly 1) \u2014 the bundle shape changed, fix the rig' (14/14 killed otherwise) \u2014 red on master, not env; passed on the previous master.",
    "paths": [
     "@bundle:cli",
     "scripts/e2e-spec-sentence.mjs"
@@ -1921,7 +1923,7 @@
    "id": "test:fanout-acceptance-mutants",
    "command": "pnpm run test:fanout-acceptance-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: same as test:fanout-acceptance — 'the acceptance switch is OFF for this run' (default OFF since #559).",
+   "reason": "exit 1: same as test:fanout-acceptance \u2014 'the acceptance switch is OFF for this run' (default OFF since #559).",
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-acceptance-mutants.mjs"
@@ -3455,7 +3457,7 @@
    "id": "test:memcap-shot",
    "command": "pnpm run test:memcap-shot",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'decoded pixels: the amber chip really painted amber' fails ([9,11,0,0]) — software-GL rendering differs from the measured screens.",
+   "reason": "exit 1: 'decoded pixels: the amber chip really painted amber' fails ([9,11,0,0]) \u2014 software-GL rendering differs from the measured screens.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -3825,7 +3827,7 @@
    "id": "test:pause-trap",
    "command": "pnpm run test:pause-trap",
    "class": "LOCAL_ONLY",
-   "reason": "killed at the 30-min cap (600 arms counted, no verdict) — over the per-PR time budget.",
+   "reason": "killed at the 30-min cap (600 arms counted, no verdict) \u2014 over the per-PR time budget.",
    "paths": [
     "@bundle:cli",
     "@bundle:keeper",
@@ -3994,7 +3996,7 @@
    "id": "test:browser-reliquats",
    "command": "pnpm run test:browser-reliquats",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'BROWSER-RELIQUATS RIG: 3/4 arms PASS — FAILED: session_env' on the runner.",
+   "reason": "exit 1: 'BROWSER-RELIQUATS RIG: 3/4 arms PASS \u2014 FAILED: session_env' on the runner.",
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/browser-reliquats/rig.mjs",
@@ -4490,7 +4492,7 @@
    "id": "test:pause-trap-mutants",
    "command": "pnpm run test:pause-trap-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "killed at the 30-min cap (349 arms, no verdict) — over the per-PR time budget.",
+   "reason": "killed at the 30-min cap (349 arms, no verdict) \u2014 over the per-PR time budget.",
    "paths": [
     "@bundle:cli",
     "@bundle:keeper",
@@ -5889,7 +5891,7 @@
    "id": "test:admission-mutants",
    "command": "pnpm run test:admission-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'MUTANTS: 144/147 killed by their NAMED arm — NOT ALL: W19_roster_not_fleet, W19b_roster_all_fleet, W23_wake_wrapper_all_fleet = ANCHOR-BAD' (a mutant's anchor no longer matches the source).",
+   "reason": "exit 1: 'MUTANTS: 144/147 killed by their NAMED arm \u2014 NOT ALL: W19_roster_not_fleet, W19b_roster_all_fleet, W23_wake_wrapper_all_fleet = ANCHOR-BAD' (a mutant's anchor no longer matches the source).",
    "paths": [
     "@bundle:cli",
     "README.md",
@@ -6321,7 +6323,7 @@
    "id": "test:container-memory-mutants",
    "command": "pnpm run test:container-memory-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'MUTANTS: 108/111 killed by their NAMED test — NOT ALL: M71c, M75, M83b = ANCHOR-BAD' (mutant anchors no longer match the source).",
+   "reason": "exit 1: 'MUTANTS: 108/111 killed by their NAMED test \u2014 NOT ALL: M71c, M75, M83b = ANCHOR-BAD' (mutant anchors no longer match the source).",
    "paths": [
     "scripts/container-memory-mutants.mjs",
     "scripts/e2e-container-memory.mjs",
@@ -7060,7 +7062,7 @@
    "id": "test:roles-position-mutants",
    "command": "pnpm run test:roles-position-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "CONTROL rig RED on the runner (exit 4): same cause as test:roles-position — it needs the per-worktree generated .claude/skills files a running Orchestra installs.",
+   "reason": "CONTROL rig RED on the runner (exit 4): same cause as test:roles-position \u2014 it needs the per-worktree generated .claude/skills files a running Orchestra installs.",
    "timeoutMin": 30,
    "paths": [
     "@bundle:cli",
@@ -7646,7 +7648,7 @@
    "id": "test:composed-night-mutants",
    "command": "pnpm run test:composed-night-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "killed at the 30-min cap (84 pass; '292-stop-timeout-zero: NO VERDICT') — over the per-PR time budget.",
+   "reason": "killed at the 30-min cap (84 pass; '292-stop-timeout-zero: NO VERDICT') \u2014 over the per-PR time budget.",
    "paths": [
     "@bundle:cli",
     "@bundle:keeper",
@@ -7834,7 +7836,7 @@
    "id": "canary:pause-proof",
    "command": "pnpm run canary:pause-proof",
    "class": "LOCAL_ONLY",
-   "reason": "killed at the 30-min cap (141 arms pass, no verdict) — over the per-PR time budget.",
+   "reason": "killed at the 30-min cap (141 arms pass, no verdict) \u2014 over the per-PR time budget.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -8366,7 +8368,7 @@
    "id": "test:turn-boundary",
    "command": "pnpm run test:turn-boundary",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'turn-boundary-mutant-0: PASS (UNEXPECTED)' — the must-FAIL mutant does not go red against claude 2.1.325 ('turn-boundary: DIRTY (1)').",
+   "reason": "exit 1: 'turn-boundary-mutant-0: PASS (UNEXPECTED)' \u2014 the must-FAIL mutant does not go red against claude 2.1.325 ('turn-boundary: DIRTY (1)').",
    "paths": [
     "@bundle:keeper",
     "scripts/session-budget/**",
@@ -8645,7 +8647,7 @@
    "id": "test:vague",
    "command": "pnpm run test:vague",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1 after 1050 s: 'vague: DIRTY (1)' — and over the per-PR time budget.",
+   "reason": "exit 1 after 1050 s: 'vague: DIRTY (1)' \u2014 and over the per-PR time budget.",
    "paths": [
     "@bundle:keeper",
     "scripts/session-budget/**",
@@ -8782,7 +8784,7 @@
    "id": "test:pinned-node-mutants",
    "command": "pnpm run test:pinned-node-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'control (restored): rig 0/23 PASS — NOT PASS: (no line)' — the control rig prints no verdict lines on the runner (24 problems).",
+   "reason": "exit 1: 'control (restored): rig 0/23 PASS \u2014 NOT PASS: (no line)' \u2014 the control rig prints no verdict lines on the runner (24 problems).",
    "paths": [
     "@bundle:keeper",
     "scripts/.r2-register.mjs",
@@ -8804,7 +8806,7 @@
    "id": "test:pinned-node-pack",
    "command": "pnpm run test:pinned-node-pack",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'PINNED-NODE-PACK: FAIL (1 of 4): chain_good' — ENOENT resources/pinned-node/node after the electron-builder pack on the runner.",
+   "reason": "exit 1: 'PINNED-NODE-PACK: FAIL (1 of 4): chain_good' \u2014 ENOENT resources/pinned-node/node after the electron-builder pack on the runner.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -8828,7 +8830,7 @@
    "id": "test:pinned-node-app",
    "command": "pnpm run test:pinned-node-app",
    "class": "LOCAL_ONLY",
-   "reason": "exit 2: 'release/Orchestra.AppImage missing — pnpm run build first' (needs the electron-builder AppImage; release.yml builds it, ~2.1 GiB).",
+   "reason": "exit 2: 'release/Orchestra.AppImage missing \u2014 pnpm run build first' (needs the electron-builder AppImage; release.yml builds it, ~2.1 GiB).",
    "paths": [
     "@bundle:app",
     "CLAUDE.md",
@@ -8852,7 +8854,7 @@
    "id": "test:docker-relay",
    "command": "pnpm run test:docker-relay",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: arm kill_relay red — 'the relay is a NEW listener (socket inode changed)': false on the runner (527 s run).",
+   "reason": "exit 1: arm kill_relay red \u2014 'the relay is a NEW listener (socket inode changed)': false on the runner (527 s run).",
    "paths": [
     "@bundle:keeper",
     "scripts/.r2-register.mjs",
@@ -8875,7 +8877,7 @@
    "id": "test:memory-cap",
    "command": "pnpm run test:memory-cap",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'MEMORY-CAP RIG: 40/42 arms PASS — FAILED: unit_stop_takes_spared, net_margin_reads_k' (a detached claude-named orphan in the scope; keeper-leaf margin k) on the runner's cgroup layout.",
+   "reason": "exit 1: 'MEMORY-CAP RIG: 40/42 arms PASS \u2014 FAILED: unit_stop_takes_spared, net_margin_reads_k' (a detached claude-named orphan in the scope; keeper-leaf margin k) on the runner's cgroup layout.",
    "paths": [
     "@bundle:keeper",
     "scripts/memory-cap/**",
@@ -8910,7 +8912,7 @@
    "id": "test:memory-cap-browser",
    "command": "pnpm run test:memory-cap-browser",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'no session-bus address to hand the member' + 'a real headless Chromium ran: n=0' — needs a user D-Bus session and Chromium.",
+   "reason": "exit 1: 'no session-bus address to hand the member' + 'a real headless Chromium ran: n=0' \u2014 needs a user D-Bus session and Chromium.",
    "paths": [
     "@bundle:keeper",
     "scripts/memory-cap/**",
@@ -8958,7 +8960,7 @@
    "id": "test:memory-cap-mutants",
    "command": "pnpm run test:memory-cap-mutants",
    "class": "LOCAL_ONLY",
-   "reason": "killed at the 30-min cap (126 arms counted, 'SURVIVED watch-keeps-vanished') — over the per-PR time budget.",
+   "reason": "killed at the 30-min cap (126 arms counted, 'SURVIVED watch-keeps-vanished') \u2014 over the per-PR time budget.",
    "paths": [
     "@bundle:keeper",
     "scripts/memory-cap/**",
@@ -9486,7 +9488,7 @@
    "id": "test:command-output-e2e",
    "command": "pnpm run build:bundles && bash scripts/command-output/e2e-command-output.sh .",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'timeout 90000ms waiting for the app page target: fetch failed' — the Electron app never exposed a page target on the runner.",
+   "reason": "exit 1: 'timeout 90000ms waiting for the app page target: fetch failed' \u2014 the Electron app never exposed a page target on the runner.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -9516,7 +9518,7 @@
    "id": "test:cli-pipe",
    "command": "pnpm run test:cli-pipe",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: Electron under the rig dies 'Missing X server or $DISPLAY' (ozone_platform_x11) → RC=-1 on 6 arms.",
+   "reason": "exit 1: Electron under the rig dies 'Missing X server or $DISPLAY' (ozone_platform_x11) \u2192 RC=-1 on 6 arms.",
    "paths": [
     "@bundle:cli",
     "scripts/disk-guard.cjs",
@@ -10651,7 +10653,7 @@
    "id": "test:release-preflight",
    "command": "pnpm run test:release-preflight",
    "class": "LOCAL_ONLY",
-   "reason": "3 arms red on the runner: 'gh CLI not authenticated — run gh auth login' (the rig needs a GitHub token; CI has none by design).",
+   "reason": "3 arms red on the runner: 'gh CLI not authenticated \u2014 run gh auth login' (the rig needs a GitHub token; CI has none by design).",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11009,7 +11011,7 @@
    "id": "scripts/e2e-browser-cli-mutants.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-cli-mutants.sh \"$PWD\"",
    "class": "LOCAL_ONLY",
-   "reason": "killed at the 30-min cap on the runner (every mutant seen so far KILLED, no final verdict) — over the per-PR time budget.",
+   "reason": "killed at the 30-min cap on the runner (every mutant seen so far KILLED, no final verdict) \u2014 over the per-PR time budget.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11041,7 +11043,7 @@
    "id": "scripts/e2e-browser-cli-parity-mutants.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-cli-parity-mutants.sh \"$PWD\"",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'REFUSED: mutant skill-not-installed: … occurs 0x in index-….js (must be exactly 1) — the bundle changed, update the mutant' (the other mutants of the run are KILLED) — red on master, not env.",
+   "reason": "exit 1: 'REFUSED: mutant skill-not-installed: \u2026 occurs 0x in index-\u2026.js (must be exactly 1) \u2014 the bundle changed, update the mutant' (the other mutants of the run are KILLED) \u2014 red on master, not env.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11244,7 +11246,7 @@
    "id": "scripts/e2e-browser-hidden-drive.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-browser-hidden-drive.sh \"$PWD\"",
    "class": "LOCAL_ONLY",
-   "reason": "killed at the 20-min cap on the runner (53 arms counted, no verdict) — over the per-PR time budget.",
+   "reason": "killed at the 20-min cap on the runner (53 arms counted, no verdict) \u2014 over the per-PR time budget.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11706,7 +11708,7 @@
    "id": "scripts/e2e-keyring-mutants.mjs",
    "command": "pnpm run build:bundles && node scripts/e2e-keyring-mutants.mjs \"$PWD\"",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1 after 1091 s: '1/16 as required; 16 PROBLEM(S)' (E9: RED BUT NOT THE EXPECTED CLAUSE) — same missing Electron page target as e2e-keyring.sh.",
+   "reason": "exit 1 after 1091 s: '1/16 as required; 16 PROBLEM(S)' (E9: RED BUT NOT THE EXPECTED CLAUSE) \u2014 same missing Electron page target as e2e-keyring.sh.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11733,7 +11735,7 @@
    "id": "scripts/e2e-keyring.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-keyring.sh \"$PWD\"",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1 after 598 s: 'timeout 60000ms waiting for the app page target: fetch failed' (arms unlocked/locked…): no keyring-backed Electron page target on the runner.",
+   "reason": "exit 1 after 598 s: 'timeout 60000ms waiting for the app page target: fetch failed' (arms unlocked/locked\u2026): no keyring-backed Electron page target on the runner.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -11781,7 +11783,7 @@
    "id": "scripts/e2e-memory-guard-modal.mjs",
    "command": "node scripts/e2e-memory-guard-modal.mjs",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'MODAL RIG: RED fast_ipc/both-patches-reach-the-backend-in-order, …' — IPC calls [] (the modal component no longer matches the rig; red on master, not env).",
+   "reason": "exit 1: 'MODAL RIG: RED fast_ipc/both-patches-reach-the-backend-in-order, \u2026' \u2014 IPC calls [] (the modal component no longer matches the rig; red on master, not env).",
    "paths": [
     "scripts/e2e-memory-guard-modal.mjs",
     "src/renderer/components/MemoryGuardSettings.tsx",
@@ -11798,7 +11800,7 @@
    "id": "scripts/e2e-memory-guard.mjs",
    "command": "node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-memory-guard.mjs",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'MEMORY-GUARD RIG: RED walk,b_pause_due,b_pause_lift,hot (5/9)' — e.g. hot: the stored settings now carry capSoftGb/capHardGb/reliquatWaitMin the rig does not expect (red on master, not env).",
+   "reason": "exit 1: 'MEMORY-GUARD RIG: RED walk,b_pause_due,b_pause_lift,hot (5/9)' \u2014 e.g. hot: the stored settings now carry capSoftGb/capHardGb/reliquatWaitMin the rig does not expect (red on master, not env).",
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-memory-guard.mjs",
@@ -12086,7 +12088,7 @@
    "id": "scripts/e2e-r1-repro.mjs",
    "command": "node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-r1-repro.mjs",
    "class": "LOCAL_ONLY",
-   "reason": "a repro script: exits 0 and prints one JSON observation (stillCandidate…), no PASS/FAIL arm — a job that counts 0 arms is red by the no-silent-green rule, so it cannot gate.",
+   "reason": "a repro script: exits 0 and prints one JSON observation (stillCandidate\u2026), no PASS/FAIL arm \u2014 a job that counts 0 arms is red by the no-silent-green rule, so it cannot gate.",
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-r1-repro.mjs",
@@ -12116,7 +12118,7 @@
    "id": "scripts/e2e-rename-authority.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-rename-authority.sh \"$PWD\"",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 43/44 clauses; 'rig/completed — ABORTED: timeout 10000ms waiting for the inline rename input' (Electron UI drive).",
+   "reason": "exit 1: 43/44 clauses; 'rig/completed \u2014 ABORTED: timeout 10000ms waiting for the inline rename input' (Electron UI drive).",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -12428,7 +12430,7 @@
    "id": "scripts/e2e-browser-popups-mutants.mjs",
    "command": "pnpm run build:bundles && node scripts/e2e-browser-popups-mutants.mjs",
    "class": "LOCAL_ONLY",
-   "reason": "mutant run of the browser popups rig: same shape as e2e-browser-profiles-mutants.mjs, killed at the 15-min cap on the runner — over the per-PR time budget.",
+   "reason": "mutant run of the browser popups rig: same shape as e2e-browser-profiles-mutants.mjs, killed at the 15-min cap on the runner \u2014 over the per-PR time budget.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -12460,7 +12462,7 @@
    "id": "scripts/e2e-browser-profiles-mutants.mjs",
    "command": "pnpm run build:bundles && node scripts/e2e-browser-profiles-mutants.mjs",
    "class": "LOCAL_ONLY",
-   "reason": "killed at the 15-min cap on the runner (902 s; mutants P12, P13 … KILLED so far, no final verdict) — over the per-PR time budget.",
+   "reason": "killed at the 15-min cap on the runner (902 s; mutants P12, P13 \u2026 KILLED so far, no final verdict) \u2014 over the per-PR time budget.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -12572,7 +12574,7 @@
    "id": "scripts/e2e-memory-banner.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-memory-banner.sh \"$PWD\"",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'VERDICT: RED: ctl/host-headroom — VOID: MemAvailable 14.4 GB / MemTotal 15.6 GB leaves no room (need MemAvailable > 7.5 and ≥ 7 GB headroom); nothing was measured'.",
+   "reason": "exit 1: 'VERDICT: RED: ctl/host-headroom \u2014 VOID: MemAvailable 14.4 GB / MemTotal 15.6 GB leaves no room (need MemAvailable > 7.5 and \u2265 7 GB headroom); nothing was measured'.",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -12597,7 +12599,7 @@
    "id": "scripts/e2e-memory-guard-ui.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-memory-guard-ui.sh \"$PWD\"",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'VERDICT: RED: ctl/host-headroom — VOID: MemAvailable 14.4 GB / MemTotal 15.6 GB leaves no room'; nothing was measured (needs a larger host).",
+   "reason": "exit 1: 'VERDICT: RED: ctl/host-headroom \u2014 VOID: MemAvailable 14.4 GB / MemTotal 15.6 GB leaves no room'; nothing was measured (needs a larger host).",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -12644,7 +12646,7 @@
    "id": "scripts/e2e-usage-resume-chain.mjs",
    "command": "node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-usage-resume-chain.mjs",
    "class": "LOCAL_ONLY",
-   "reason": "exit 1: 'CHAIN FAIL (1) — 28 checks, 27 ok' (FAIL: a notice IS still produced (the user is warned)) — red on master, not env.",
+   "reason": "exit 1: 'CHAIN FAIL (1) \u2014 28 checks, 27 ok' (FAIL: a notice IS still produced (the user is warned)) \u2014 red on master, not env.",
    "paths": [
     "scripts/.r2-register.mjs",
     "scripts/e2e-usage-resume-chain.mjs",
@@ -12656,7 +12658,7 @@
    "id": "scripts/e2e-no-agent-workspace.sh",
    "command": "pnpm run build:bundles && bash scripts/e2e-no-agent-workspace.sh \"$PWD\"",
    "class": "LOCAL_ONLY",
-   "reason": "#612 measured on the local built app only (headless sway, real claude CLI on the fake API); never run on the hosted runner — promote once a runner run is green. The 2 h `--soak` mode is never a CI job. Mutants: node scripts/no-agent-workspace-mutants.mjs <app-dir> (7 × a full rig run).",
+   "reason": "#612 measured on the local built app only (headless sway, real claude CLI on the fake API); never run on the hosted runner \u2014 promote once a runner run is green. The 2 h `--soak` mode is never a CI job. Mutants: node scripts/no-agent-workspace-mutants.mjs <app-dir> (7 \u00d7 a full rig run).",
    "paths": [
     "@bundle:app",
     "@bundle:cli",
@@ -12706,7 +12708,7 @@
    "id": "scripts/e2e-live-ports-scratch.mjs",
    "command": "node --experimental-strip-types scripts/e2e-live-ports-scratch.mjs",
    "class": "LOCAL_ONLY",
-   "reason": "needs `gh` auth, the network and a SCRATCH repository (ORCHESTRA_SCRATCH_REPO=<owner>/<…scratch…>, never this repo; keep it PRIVATE); it exits 1 without it. Real PR host: start-check probe, flaky job re-run, merge commit through deliver.",
+   "reason": "needs `gh` auth, the network and a SCRATCH repository (ORCHESTRA_SCRATCH_REPO=<owner>/<\u2026scratch\u2026>, never this repo; keep it PRIVATE); it exits 1 without it. Real PR host: start-check probe, flaky job re-run, merge commit through deliver.",
    "paths": [
     ".github/workflows/ci.yml",
     ".github/workflows/mutants.yml",
@@ -12724,7 +12726,7 @@
    "id": "scripts/e2e-fanout-run-live-scratch.mjs",
    "command": "node --experimental-strip-types scripts/e2e-fanout-run-live-scratch.mjs",
    "class": "LOCAL_ONLY",
-   "reason": "needs `gh` auth, the network and a PRIVATE SCRATCH repository (ORCHESTRA_SCRATCH_REPO=<owner>/<…scratch…>); it refuses a public one and exits 1 without it. The built CLI `fanout run` on the live ports, fake host + scripted implementer, real gh/git/bus.",
+   "reason": "needs `gh` auth, the network and a PRIVATE SCRATCH repository (ORCHESTRA_SCRATCH_REPO=<owner>/<\u2026scratch\u2026>); it refuses a public one and exits 1 without it. The built CLI `fanout run` on the live ports, fake host + scripted implementer, real gh/git/bus.",
    "paths": [
     "@bundle:cli",
     "scripts/e2e-fanout-run-live-scratch.mjs",
