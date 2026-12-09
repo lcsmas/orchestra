@@ -253,7 +253,10 @@ unit-tested) deep-scans its undocumented response for the authorization link
 (field-name-agnostic on purpose), `platform.openExternal` opens it in the
 SYSTEM browser, and the flow polls `mcpServerStatus()` (2s cadence, 3-min
 cap) until the fresh token lands and the CLI reconnects — the row shows
-"waiting for authentication…" (`.av-mcp-authwait`) meanwhile. A server
+"waiting for authentication…" (`.av-mcp-authwait`) meanwhile. The loop is
+`pollMcpAuth` (`src/main/mcp-auth-poll.ts`): it waits the 2 s on EVERY
+iteration even after `mcpAuthenticate` settles, and stops once the session is
+stopped/replaced (a dead-session hot loop froze the main process, 2026-12-09). A server
 MISSING from the status list is terminal (no 3-min poll for a removed name);
 a "ProcessTransport is not ready" throw (↻ clicked seconds after a cold
 /mcp open, racing the subprocess boot) retries ONCE after 3s; every outcome
