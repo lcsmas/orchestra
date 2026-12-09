@@ -45,14 +45,25 @@ export const DM_REFUSAL = (ownerId: string) => `Ce bot n'agit que pour <@${owner
 
 /** A DM from a person: not a bot, not an edit/delete/join notice, with text. Our own replies and edits must never loop back in. */
 export function isPersonDm(ev: SlackDmEvent): ev is SlackDmEvent & { user: string; channel: string; ts: string; text: string } {
-  return ev.type === 'message' && ev.channel_type === 'im' && !ev.subtype && !ev.bot_id
+  return ev.type === 'message' && ev.channel_type === 'im' && (!ev.subtype || ev.subtype === 'file_share') && !ev.bot_id
     && !!ev.user && !!ev.channel && !!ev.ts && typeof ev.text === 'string' && ev.text.trim() !== '';
 }
 
 export interface SlackDmHandler { handle(ev: SlackDmEvent): Promise<void> }
 
+const quiet = async (f: () => Promise<unknown> | undefined) => { try { await f(); } catch { /* best effort: a Slack hiccup never loses a demande */ } };
+
 export function createSlackDmHandler(deps: SlackDmDeps): SlackDmHandler {
   const seen = new Set<string>(); // Socket Mode redelivers an unacked event: one DM = one demande
+  const chains = new Map<string, Promise<void>>(); // per fil lié: two quick DMs never both start, and they keep their order
+  const serial = (key: string, job: () => Promise<void>) => {
+    const run = (chains.get(key) ?? Promise.resolve()).then(job);
+    const tail = run.catch(() => {});
+    chains.set(key, tail);
+    void tail.then(() => { if (chains.get(key) === tail) chains.delete(key); });
+    return run;
+  };
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
   return {
     async handle(ev) {
       if (!isPersonDm(ev)) return;
@@ -65,29 +76,34 @@ export function createSlackDmHandler(deps: SlackDmDeps): SlackDmHandler {
       const decision = deps.decide(ev, settings);
       if (decision.kind === 'ignore') return;
       if (decision.kind === 'ephemeral-note') { // a colleague's DM: a plain reply in THEIR DM, nothing runs
-        await deps.postDm(ev.channel, DM_REFUSAL(settings.slackUserId));
+        await quiet(() => deps.postDm(ev.channel, DM_REFUSAL(settings.slackUserId)));
         return;
       }
       const key = deps.filLieKey({ team: ev.team ?? '', channel: ev.channel });
-      if (decision.kind === 'answer') { await deps.answer?.(key, ev.text, ev.ts); return; }
+      if (decision.kind === 'answer') { await quiet(() => deps.answer?.(key, ev.text, ev.ts)); return; }
       // start | send: the owner's demande; the fil lié table (not the event) says whether it starts or continues
-      await deps.react(ev.channel, ev.ts, 'eyes');
-      const fail = async (error: string) => {
-        await deps.unreact(ev.channel, ev.ts, 'eyes');
-        await deps.react(ev.channel, ev.ts, 'x');
-        await deps.postDm(ev.channel, `Échec : ${error}`);
-      };
-      try {
-        if (deps.resolveFilLie(key)) {
-          const r = await deps.continueFilLie(key, ev.text, ev.ts);
-          if (!r.ok) await fail(r.error ?? 'envoi impossible');
-        } else {
-          const r = await deps.start({ key, repoPath: settings.defaultRepo, prompt: ev.text, ts: ev.ts });
-          if (!r.ok) await fail(r.error);
+      // the decision may carry the parsed repo / cleaned prompt (#816); otherwise the default repo and the raw text
+      const prompt = str(decision.prompt) ?? ev.text;
+      const repoPath = str(decision.repoPath) ?? settings.defaultRepo;
+      await serial(key, async () => {
+        await quiet(() => deps.react(ev.channel, ev.ts, 'eyes'));
+        const fail = async (error: string) => {
+          await quiet(() => deps.unreact(ev.channel, ev.ts, 'eyes'));
+          await quiet(() => deps.react(ev.channel, ev.ts, 'x'));
+          await quiet(() => deps.postDm(ev.channel, `Échec : ${error}`));
+        };
+        try {
+          if (deps.resolveFilLie(key)) {
+            const r = await deps.continueFilLie(key, prompt, ev.ts);
+            if (!r.ok) await fail(r.error ?? 'envoi impossible');
+          } else {
+            const r = await deps.start({ key, repoPath, prompt, ts: ev.ts });
+            if (!r.ok) await fail(r.error);
+          }
+        } catch (e) {
+          await fail(e instanceof Error ? e.message : String(e));
         }
-      } catch (e) {
-        await fail(e instanceof Error ? e.message : String(e));
-      }
+      });
     },
   };
 }

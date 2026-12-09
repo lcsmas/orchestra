@@ -117,3 +117,33 @@ test("an owner's DM that decideSlackEvent calls an answer goes to the answer por
   assert.deepEqual(answers, ['T1/D1:option 2']);
   assert.deepEqual([host.starts, slack.reactions], [[], []]);
 });
+
+test('two quick DMs before the start lands: one workspace, the second continues, order kept', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const { h, host } = rig({
+    start: async (req) => { await gate; host.starts.push(req); host.table.set(req.key, 'w1'); return { ok: true, id: 'w1' }; },
+  });
+  const a = h.handle(dm({ ts: '1.1', text: 'one' }));
+  const b = h.handle(dm({ ts: '2.1', text: 'two' }));
+  release();
+  await Promise.all([a, b]);
+  assert.deepEqual(host.starts.map((s) => s.prompt), ['one']);
+  assert.deepEqual(host.sends.map((s) => s.prompt), ['two']);
+});
+
+test('a rejecting reaction never loses the demande, nor the failure report', async () => {
+  const { h, host, slack } = rig({ react: async () => { throw new Error('ratelimited'); } });
+  await h.handle(dm());
+  assert.equal(host.starts.length, 1);
+  const r2 = rig({ react: async () => { throw new Error('ratelimited'); }, unreact: async () => { throw new Error('x'); }, start: async () => ({ ok: false, error: 'nope' }) });
+  await r2.h.handle(dm());
+  assert.deepEqual(r2.slack.dms, [{ channel: 'D1', text: 'Échec : nope' }]);
+  assert.deepEqual(slack.dms, []);
+});
+
+test("the decision's parsed repo and prompt (#816) are used; an attachment DM is a demande", async () => {
+  const { h, host } = rig({ decide: () => ({ kind: 'start', repoPath: '/repos/api-v2', prompt: 'do X' }) });
+  await h.handle(dm({ text: 'in api-v2, do X', subtype: 'file_share' }));
+  assert.deepEqual(host.starts.map((s) => [s.repoPath, s.prompt]), [['/repos/api-v2', 'do X']]);
+});
