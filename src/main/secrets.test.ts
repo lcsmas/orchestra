@@ -13,6 +13,9 @@ import {
   getAccountApiKey,
   getAccountBaseUrl,
   getLinearApiKey,
+  getSlackTokens,
+  NO_KEYRING_ERROR,
+  setSlackToken,
   getSecretsState,
   reencryptPlaintextSecrets,
   setAccountApiKey,
@@ -393,4 +396,19 @@ test('the state carries WHY the backend was chosen (Settings words an isolated i
   assert.equal((await getSecretsState()).selectionReason, 'isolated-instance');
   setKeyringSelectionReason('locked-service');
   assert.equal((await getSecretsState()).selectionReason, 'locked-service');
+});
+
+test('#813: no keyring ⇒ a Slack token is REFUSED and nothing is written (never the plaintext fallback); with a keyring it is sealed', async () => {
+  fake.available = false;
+  await assert.rejects(() => setSlackToken('bot', 'xoxb-NEVER-IN-CLEAR'), (e: Error) => e.message === NO_KEYRING_ERROR && /pas de trousseau/.test(e.message));
+  await assert.rejects(() => setSlackToken('app', 'xapp-NEVER-IN-CLEAR'));
+  assert.equal(fs.existsSync(file()) ? raw().includes('NEVER-IN-CLEAR') : false, false, 'no token in secrets.json');
+  assert.deepEqual(await getSlackTokens(), { bot: undefined, app: undefined });
+  await setSlackToken('bot', ''); // clearing never needs a keyring
+  fake.available = true;
+  await setSlackToken('bot', 'xoxb-SEALED-ONE');
+  reload();
+  assert.equal(onDisk().slackTokens.bot.enc, true);
+  assert.equal(raw().includes('SEALED-ONE'), false, 'sealed on disk');
+  assert.equal((await getSlackTokens()).bot, 'xoxb-SEALED-ONE');
 });
