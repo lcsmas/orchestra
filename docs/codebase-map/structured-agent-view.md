@@ -1812,10 +1812,6 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
     Gate: `scripts/answerable-cards-render-smoke.mjs` (chained into
     `pnpm run test:render`), mutation-tested on the dismiss-must-not-accept,
     required-field-gate and `rel=noreferrer` guards.
-  - **Main-side tap (#818).** `tapAnswerableEvents` (`agent-sdk.ts:677`, called from `emit`) lets main observe `permission-request` / `answerable-resolved`
-    of every workspace; its one consumer is the Slack question bridge (`src/main/slack-question.ts`: a fil lié's parked AskUserQuestion is posted once in
-    the thread, the owner's reply goes through `sdkAnswerAskUserQuestion`, first answer wins; pure text/parse core `src/shared/slack-question.ts`;
-    rig `pnpm run test:slack-question`, mutants `slack-q-*` in `scripts/session-budget/mutants.mjs`).
   - **Wiring gate — `scripts/verify-answerable-wiring.mjs`** (`pnpm run
     test:wiring`, also chained into `test:render`; issue #50). The render smoke
     proves the CARDS draw; nothing proved they are still REACHED. Deleting

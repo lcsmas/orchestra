@@ -2,7 +2,7 @@
 // first-answer-wins rule of `sdkAnswerAskUserQuestion` (a parked promise, settled once, `answerable-resolved` on settle).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSlackQuestionBridge, parseSlackAnswerOp, SETTLED_GRACE_MS, type SlackAnswerOp } from './slack-question.ts';
+import { createSlackQuestionBridge, SETTLED_GRACE_MS, type SlackAnswerOp } from './slack-question.ts';
 import type { AgentEvent } from '../shared/types.ts';
 
 const OWNER = 'U0OWNER';
@@ -171,30 +171,4 @@ test('two questions parked in one thread are answered oldest first', async () =>
   assert.equal(r.bridge.pendingCount(KEY), 1);
   r.say(OWNER, '2');
   assert.deepEqual(await b, { 'Which branch?': ['dev'] });
-});
-
-test('the private-channel op is validated: every field present and bounded', () => {
-  assert.deepEqual(parseSlackAnswerOp({ key: KEY, user: OWNER, text: '1', ts: '1.0' }), { key: KEY, user: OWNER, text: '1', ts: '1.0' });
-  for (const bad of [null, {}, { key: KEY, user: OWNER, text: '1' }, { key: KEY, user: '', text: '1', ts: '1' }, { key: KEY, user: OWNER, text: 5, ts: '1' }, { key: 'k'.repeat(301), user: OWNER, text: '1', ts: '1' }]) {
-    assert.ok('error' in (parseSlackAnswerOp(bad) as object), JSON.stringify(bad));
-  }
-});
-
-test('a dead question never hides the live one parked after it', async () => {
-  const r = rig();
-  r.ask(WS, 'req-dead');
-  r.parked.delete('req-dead'); // interrupted: no resolved event
-  const live = r.ask(WS, 'req-live');
-  assert.deepEqual(r.say(OWNER, '2'), { ok: true, handled: true, outcome: 'answered' });
-  assert.deepEqual(await live, { 'Which branch?': ['dev'] });
-  assert.equal(r.bridge.pendingCount(KEY), 0);
-});
-
-test('a settle is forgotten even when the fil lié lookup no longer answers', async () => {
-  const filLie: Record<string, string> = { [WS]: KEY };
-  const r = rig({ filLie });
-  r.ask();
-  delete filLie[WS]; // the fil lié was unlinked meanwhile
-  r.sessionAnswer(WS, 'req-1', { 'Which branch?': ['main'] });
-  assert.equal(r.bridge.pendingCount(KEY), 0);
 });

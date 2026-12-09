@@ -661,22 +661,6 @@ function emit(wsId: string, event: AgentEvent): void {
     slog.trace(`emit ${event.type} ws=${wsId} seq=${(event as { seq?: number }).seq ?? '?'}`);
   }
   platform.broadcast('agent:event', wsId, event);
-  for (const tap of answerableTaps) {
-    try {
-      tap(wsId, event);
-    } catch (e) {
-      slog.warn(`answerable tap threw ws=${wsId}: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
-}
-
-/** #818: main-side observers of the parked-question lifecycle (`permission-request`, `answerable-resolved`) — the Slack
- *  bridge posts a fil lié's question and forgets it once settled anywhere. Called from {@link emit}; a throwing tap never
- *  breaks the stream. Returns the unsubscribe. */
-const answerableTaps = new Set<(wsId: string, event: AgentEvent) => void>();
-export function tapAnswerableEvents(tap: (wsId: string, event: AgentEvent) => void): () => void {
-  answerableTaps.add(tap);
-  return () => answerableTaps.delete(tap);
 }
 
 /** Normalize an SDK message and broadcast every event it produces. The sidebar status dot is driven by

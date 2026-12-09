@@ -70,10 +70,12 @@ const { initPlatform } = await import(`${REPO}/src/main/platform/index.ts`);
 let turnEnds = 0;
 let errorEvent = null;
 let sawReply = 0;
+let bridge = null;
 initPlatform({
   kind: 'headless-slack-question-rig',
   broadcast: (channel, _wsId, ev) => {
     if (channel !== 'agent:event' || !ev) return;
+    bridge?.onAgentEvent(_wsId, ev); // main's broadcast tap, as slack-host.ts feeds it in production
     if (ev.type === 'turn-end') turnEnds++;
     if (ev.type === 'error' && !errorEvent) errorEvent = ev;
     if (JSON.stringify(ev).includes('REPLY-AFTER-ASK') && ev.type !== 'permission-request') sawReply++;
@@ -102,14 +104,13 @@ await store.upsertWorkspace({
 
 /** FAKE SLACK: everything the bot would post in the thread. */
 const thread = [];
-const bridge = createSlackQuestionBridge({
+bridge = createSlackQuestionBridge({
   filLieKeyOf: (wsId) => (wsId === WS_ID ? KEY : undefined),
   postInThread: async (key, text) => void thread.push({ key, text }),
   ownerAllows: (op) => op.user === OWNER,
   answer: (wsId, requestId, answers) => sdk.sdkAnswerAskUserQuestion(wsId, requestId, answers),
   now: () => Date.now(),
 });
-sdk.tapAnswerableEvents(bridge.onAgentEvent);
 
 const deadline = Date.now() + timeoutMs;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

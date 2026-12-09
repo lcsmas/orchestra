@@ -33,6 +33,8 @@ export interface SlackOutboxItem {
   reaction: 'white_check_mark' | 'x';
   /** The message the 👀 is on (the demande this reply answers). */
   reactionTs: string;
+  /** #818: a plain note in the thread (an agent's question, a hint) — no reaction, and it is NOT the bot's last reply (`lastReplyTs` stays). */
+  note?: boolean;
 }
 
 export interface SlackRoutesDeps {
@@ -53,7 +55,7 @@ export interface SlackRoutesDeps {
   /** An OWNER event reached `/slack/start`, `/slack/send` or `/slack/answer` (after the owner gate): « last demande » for Settings (#817). */
   onDemande?: (at: number) => void;
   /** #818: offer an owner's thread message to a pending question. `handled: true` = it answered one (nothing else runs). Absent ⇒ never handled. */
-  answerFromSlack?: (input: { key: string; workspaceId: string; text: string; ts: string }) => Promise<{ handled: boolean }> | { handled: boolean };
+  answerFromSlack?: (input: { key: string; workspaceId: string; user: string; text: string; ts: string }) => Promise<{ handled: boolean }> | { handled: boolean };
   info?: (line: string) => void;
   now?: () => number;
 }
@@ -62,6 +64,8 @@ export interface SlackRoutes {
   handlers: RpcHandlers;
   /** main → the Slack process: run `op` there and wait for its answer (`/slack/response`). Rejects when no process is attached or on timeout. */
   request(op: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+  /** #818: post `text` in the fil lié's thread as a plain note (no reaction, `lastReplyTs` untouched). False when the key is unknown. */
+  postNote(key: string, text: string): boolean;
   /** Feed one `agent:event` of any workspace; only a `turn-end` of a fil lié workspace posts. */
   onAgentEvent(workspaceId: string, event: { type: string } & Partial<SlackTurnEnd>): void;
   pendingReplies(): number;
@@ -259,7 +263,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           if (!fl) return { ok: false, error: 'not linked' };
           deps.onDemande?.(now());
           if (deps.answerFromSlack) {
-            const r = await deps.answerFromSlack({ key: c.key, workspaceId: fl.workspaceId, text: c.prompt, ts: c.ts });
+            const r = await deps.answerFromSlack({ key: c.key, workspaceId: fl.workspaceId, user: String(body.user), text: c.prompt, ts: c.ts });
             if (r.handled) return { ok: true, handled: true };
           }
           if (body.fallbackSend !== true) return { ok: true, handled: false };
@@ -281,7 +285,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const i = outbox.findIndex((o) => o.id === id);
           if (i < 0) return { ok: true };
           const [item] = outbox.splice(i, 1);
-          if (typeof body.ts === 'string' && SLACK_TS.test(body.ts)) setFilLieReply(item.key, body.ts);
+          if (!item.note && typeof body.ts === 'string' && SLACK_TS.test(body.ts)) setFilLieReply(item.key, body.ts);
           return { ok: true };
         }
         default:
@@ -300,6 +304,12 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   return {
     handlers,
     request,
+    postNote(key, text) {
+      const where = parseFilLieKey(key);
+      if (!where) return false;
+      push({ id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text, reaction: 'white_check_mark', reactionTs: '', note: true });
+      return true;
+    },
     onAgentEvent(workspaceId, event) {
       if (event.type !== 'turn-end') return;
       const ev: SlackTurnEnd = {

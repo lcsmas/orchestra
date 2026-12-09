@@ -8,25 +8,13 @@ import { parseAskUserQuestion, type AskQuestion } from '../shared/ask-user-quest
 import { formatSlackAnswerHint, formatSlackQuestion, parseSlackAnswer, SLACK_ALREADY_ANSWERED_NOTE } from '../shared/slack-question.ts';
 import type { AgentEvent } from '../shared/types.ts';
 
-/** What the Slack process sends main for a thread message the owner check classified as an answer (`POST /slack/answer`). */
+/** An owner's thread message offered to a pending question (`/slack/answer`, after the route's owner gate; main re-checks `user` in `ownerAllows`). */
 export interface SlackAnswerOp {
   key: string;
-  /** The Slack user id of the author, re-checked by main — never trusted from the process. */
+  /** The Slack user id of the author. */
   user: string;
   text: string;
   ts: string;
-}
-
-/** Validate the private-channel message of `POST /slack/answer` (main re-checks everything the process sends). */
-export function parseSlackAnswerOp(msg: unknown): SlackAnswerOp | { error: string } {
-  const m = (msg && typeof msg === 'object' ? msg : {}) as Record<string, unknown>;
-  const str = (v: unknown, max: number) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : undefined);
-  const key = str(m.key, 300);
-  const user = str(m.user, 64);
-  const ts = str(m.ts, 64);
-  const text = typeof m.text === 'string' && m.text.length <= 40_000 ? m.text : undefined;
-  if (!key || !user || !ts || text === undefined) return { error: 'bad answer op' };
-  return { key, user, text, ts };
 }
 
 export type SlackAnswerOutcome =
