@@ -58,6 +58,6 @@ export function slackStatusCopy(status: SlackStatus, now: number): SlackStatusCo
     return { tone: 'bad', headline: 'Disconnected from Slack', reason: health.reason?.trim() || 'no reason reported by the Slack process', lastDemande };
   }
   // off: nothing connects. Say which of the three causes the human can fix (health.reason when the host names one).
-  const reason = health.reason?.trim() || (settings.enabled ? 'enabled, but a token or your Slack user id is missing' : 'the feature is off (default)');
+  const reason = health.reason?.trim() || (settings.enabled ? 'enabled, but not connected — the Slack host gave no reason (a token or your Slack user id may be missing)' : 'the feature is off (default)');
   return { tone: 'off', headline: 'Off — nothing connects', reason, lastDemande };
 }

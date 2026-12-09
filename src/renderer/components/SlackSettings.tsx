@@ -15,14 +15,16 @@ const POLL_MS = 2000;
 export function SlackSettings({ onClose }: Props) {
   const [status, setStatus] = useState<SlackStatus | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [failures, setFailures] = useState(0);
 
   const refresh = useCallback(async () => {
     if (document.hidden) return;
     try {
       setStatus(await window.orchestra.slackStatus());
       setNow(Date.now());
+      setFailures(0);
     } catch {
-      /* keep the last good status */
+      setFailures((n) => n + 1); // a frozen « Connected » must not stay on screen: see `stale` below
     }
   }, []);
 
@@ -32,7 +34,8 @@ export function SlackSettings({ onClose }: Props) {
     return () => clearInterval(t);
   }, [refresh]);
 
-  const copy = status ? slackStatusCopy(status, now) : null;
+  const stale = failures >= 3;
+  const copy = status && !stale ? slackStatusCopy(status, now) : null;
   const s = status?.view.settings;
 
   return createPortal(
@@ -54,7 +57,7 @@ export function SlackSettings({ onClose }: Props) {
             <span className="field-label">Connection</span>
           </div>
           <div data-slack-state={copy?.tone ?? 'loading'} role="status">
-            <strong data-slack-headline>{copy?.headline ?? 'Loading…'}</strong>
+            <strong data-slack-headline>{stale ? 'Status unavailable' : (copy?.headline ?? 'Loading…')}</strong>
             {copy?.reason && (
               <div className="field-hint" data-slack-reason>
                 {copy.reason}

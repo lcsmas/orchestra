@@ -16,7 +16,9 @@ const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/slack/app-mani
 const botScopes: string[] = manifest.oauth_config.scopes.bot;
 const botEvents: string[] = manifest.settings.event_subscriptions.bot_events;
 
-const METHOD_RE = /['"`]((?:chat|reactions|conversations|users|apps|auth|files|views|pins|bots|emoji|team|search|dnd|usergroups)\.[a-z][A-Za-z]+)['"`]/g;
+const FAMILIES = 'chat|reactions|conversations|users|apps|auth|files|views|pins|bots|emoji|team|search|dnd|usergroups';
+// a quoted name ('chat.postMessage'), a URL tail (…/api/chat.postMessage, `${base}/chat.postMessage`), or a client call (web.chat.postMessage(…))
+const METHOD_RE = new RegExp(`(?:['"\`/]|\\b(?:client|web|app|slack)\\.)((?:${FAMILIES})\\.[a-z][A-Za-z]+)(?=['"\`(?\\s,)]|$)`, 'g');
 
 /** Slack Web API methods named in a source text. */
 export function slackMethodsIn(text: string): string[] {
@@ -36,6 +38,10 @@ function slackSources(dir = path.join(ROOT, 'src')): string[] {
 
 test('the scanner sees a planted method call (an instrument that cannot fail proves nothing)', () => {
   assert.deepEqual(slackMethodsIn("await call('chat.postMessage', {}); const x = 'not.amethod';"), ['chat.postMessage']);
+  assert.deepEqual(slackMethodsIn("fetch('https://slack.com/api/reactions.add', {})"), ['reactions.add']);
+  assert.deepEqual(slackMethodsIn('fetch(`${base}/conversations.replies?x=1`)'), ['conversations.replies']);
+  assert.deepEqual(slackMethodsIn('await client.chat.postEphemeral({ channel })'), ['chat.postEphemeral']);
+  assert.deepEqual(slackMethodsIn('const a = this.users.info;'), []);
 });
 
 test('every Slack Web API method the sources call is in the scope table', () => {

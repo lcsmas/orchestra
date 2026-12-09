@@ -27,7 +27,7 @@ test('off: never reads connected, and names which cause the human can fix', () =
   assert.equal(offByDefault.tone, 'off');
   assert.match(offByDefault.reason!, /feature is off/);
   const noToken = slackStatusCopy({ view: view('off', undefined, true), lastDemandeAt: null }, NOW);
-  assert.match(noToken.reason!, /token or your Slack user id is missing/);
+  assert.match(noToken.reason!, /gave no reason.*token or your Slack user id may be missing/);
   assert.equal(slackStatusCopy({ view: view('off', 'no tokens in the keyring'), lastDemandeAt: null }, NOW).reason, 'no tokens in the keyring');
 });
 

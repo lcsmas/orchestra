@@ -12,6 +12,7 @@ export const SLACK_METHOD_SCOPES: Readonly<Record<string, readonly string[]>> = 
   'chat.postMessage': ['chat:write'],
   'chat.postEphemeral': ['chat:write'],
   'conversations.replies': ['channels:history', 'groups:history', 'im:history'],
+  // DM channels only (im:read); a channel / group id would need channels:read / groups:read — do not call it for those.
   'conversations.info': ['im:read'],
   'users.info': ['users:read'],
   'auth.test': [],
