@@ -14289,7 +14289,9 @@
    "timeoutMin": 25,
    "wallSec": 400,
    "paths": [
+    ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
     "src/shared/accounts.ts",
     "src/shared/browser-chip.ts",
     "src/shared/browser-tab-memory.ts",
@@ -14374,7 +14376,8 @@
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
     "src/shared/fanout-audit.test.ts",
-    "src/shared/fanout-loop-ladder.test.ts"
+    "src/shared/fanout-loop-ladder.test.ts",
+    "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
    "group": 17
@@ -14386,7 +14389,9 @@
    "timeoutMin": 25,
    "wallSec": 400,
    "paths": [
+    ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
     "src/shared/accounts.ts",
     "src/shared/browser-chip.ts",
     "src/shared/browser-tab-memory.ts",
@@ -14471,7 +14476,8 @@
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
     "src/shared/fanout-audit.test.ts",
-    "src/shared/fanout-loop-ladder.test.ts"
+    "src/shared/fanout-loop-ladder.test.ts",
+    "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
    "group": 16
@@ -14483,7 +14489,9 @@
    "timeoutMin": 25,
    "wallSec": 400,
    "paths": [
+    ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
     "src/shared/accounts.ts",
     "src/shared/browser-chip.ts",
     "src/shared/browser-tab-memory.ts",
@@ -14568,7 +14576,8 @@
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
     "src/shared/fanout-audit.test.ts",
-    "src/shared/fanout-loop-ladder.test.ts"
+    "src/shared/fanout-loop-ladder.test.ts",
+    "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
    "group": 11
@@ -14580,7 +14589,9 @@
    "timeoutMin": 25,
    "wallSec": 400,
    "paths": [
+    ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
     "src/shared/accounts.ts",
     "src/shared/browser-chip.ts",
     "src/shared/browser-tab-memory.ts",
@@ -14665,7 +14676,8 @@
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
     "src/shared/fanout-audit.test.ts",
-    "src/shared/fanout-loop-ladder.test.ts"
+    "src/shared/fanout-loop-ladder.test.ts",
+    "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
    "group": 10
@@ -14777,7 +14789,9 @@
    "timeoutMin": 25,
    "wallSec": 400,
    "paths": [
+    ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
     "src/shared/accounts.ts",
     "src/shared/browser-chip.ts",
     "src/shared/browser-tab-memory.ts",
@@ -14862,7 +14876,8 @@
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
     "src/shared/fanout-audit.test.ts",
-    "src/shared/fanout-loop-ladder.test.ts"
+    "src/shared/fanout-loop-ladder.test.ts",
+    "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
    "group": 9
@@ -14874,7 +14889,9 @@
    "timeoutMin": 25,
    "wallSec": 400,
    "paths": [
+    ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
     "src/shared/accounts.ts",
     "src/shared/browser-chip.ts",
     "src/shared/browser-tab-memory.ts",
@@ -14959,7 +14976,8 @@
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
     "src/shared/fanout-audit.test.ts",
-    "src/shared/fanout-loop-ladder.test.ts"
+    "src/shared/fanout-loop-ladder.test.ts",
+    "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
    "group": 14
@@ -14971,7 +14989,9 @@
    "timeoutMin": 25,
    "wallSec": 400,
    "paths": [
+    ".github/ci-rigs.json",
     "scripts/fanout-ladder-mutants.mjs",
+    "scripts/lib/mutant-part.mjs",
     "src/shared/accounts.ts",
     "src/shared/browser-chip.ts",
     "src/shared/browser-tab-memory.ts",
@@ -15056,7 +15076,8 @@
     "src/shared/session-identity.ts",
     "src/shared/types.ts",
     "src/shared/fanout-audit.test.ts",
-    "src/shared/fanout-loop-ladder.test.ts"
+    "src/shared/fanout-loop-ladder.test.ts",
+    "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
    "group": 15
