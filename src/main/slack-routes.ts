@@ -145,7 +145,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       await deps.send(fl.workspaceId, c.prompt);
       return { ok: true };
     } catch (e) {
-      const rest = (pending.get(fl.workspaceId) ?? []).filter((x) => x !== entry);
+      const rest = (pending.get(fl.workspaceId) ?? []).filter((x) => x.ts !== entry.ts); // by ts: the table hands back copies
       if (rest.length) pending.set(fl.workspaceId, rest);
       else pending.delete(fl.workspaceId);
       return { ok: false, error: e instanceof Error ? e.message : String(e) };

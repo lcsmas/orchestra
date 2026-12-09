@@ -422,3 +422,33 @@ test('an app restart between the mention and the turn end: the NEW main still ow
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a FAILED send leaves no owed reply: a later turn end of that workspace (typed in Orchestra) posts nothing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-failsend-test-'));
+  configureFilLie(path.join(dir, 'fil-lie.json'));
+  try {
+    let failing = false;
+    const routes = createSlackRoutes({
+      settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
+      tokens: async () => TOKENS,
+      repos: () => [{ path: REPO }],
+      spawn: async () => ({ ok: true, id: 'ws-1' }),
+      send: async () => { if (failing) throw new Error('session gone'); },
+      live: () => true,
+      mobileBase: () => 'https://box.tail-net.ts.net:8445',
+      setHealth: () => {},
+    });
+    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000030.000100' });
+    await routes.handlers.call('/slack/start', { key, repoPath: REPO, prompt: 'go', ts: '1700000030.000100', user: OWNER });
+    routes.onAgentEvent('ws-1', turnEnd()); // the first demande's turn: one reply
+    assert.equal(routes.pendingReplies(), 1);
+    failing = true;
+    const res = (await routes.handlers.call('/slack/send', { key, prompt: 'again', ts: '1700000031.000100', user: OWNER })) as { ok: boolean };
+    assert.equal(res.ok, false);
+    routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000 })); // a turn nobody asked from Slack
+    assert.equal(routes.pendingReplies(), 1, 'the failed demande is not owed a reply');
+  } finally {
+    configureFilLie(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

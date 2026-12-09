@@ -27,8 +27,8 @@ A DM fil lié (key = team:channel) is replied to at the top level (no `thread_ts
 
 Tests: `src/shared/slack-core.test.ts` (core), `src/main/slack-fil-lie.test.ts`, `src/main/slack-wiring.test.ts` (pins: no `/slack/` on the hooks socket, no socket code in main, allowlisted env, boot wiring),
 `src/slack-bot/slack-bot.test.ts` (the REAL process spawned like main spawns it + the fake Slack + main's real routes / fil lié file, fake spawn: owner mention, one reply, ❌, agents never post,
-non-owner, forged start, redelivery, linked thread, reconnect, token scan). Mutants `pnpm run test:slack-bot-mutants` (`scripts/slack-bot-mutants.mjs`, M1–M14: owner check in the core and in main,
-token in the process / main log, spawned agents post, double reply, feature off still hands tokens out, no clip, no escape, unregistered repo, token written in clear without a keyring (M12) / into a plain file (M13), pending demandes memory-only (M14) — each turns a test red).
+non-owner, forged start, redelivery, linked thread, reconnect, token scan). Mutants `pnpm run test:slack-bot-mutants` (`scripts/slack-bot-mutants.mjs`, M1–M15: owner check in the core and in main,
+token in the process / main log, spawned agents post, double reply, feature off still hands tokens out, no clip, no escape, unregistered repo, token written in clear without a keyring (M12) / into a plain file (M13), pending demandes memory-only (M14), a failed send stays owed (M15) — each turns a test red).
 Built-app rig `pnpm run test:slack-bot` (`scripts/e2e-slack-bot.{sh,mjs}`, LOCAL_ONLY until a runner run is green): off by default, tokens through the real IPC, one process with no token in argv/environ,
 the owner's mention → ONE top-level workspace → the real CLI against the fake Anthropic API → one reply + 👀→✅, a colleague runs nothing, SIGKILL of the process ⇒ restart + next mention answered, token scan, off again.
 Traps: the `/bin/bash -c` wrapper sources the SYSTEM bashrc when its stdin is a socketpair, so the process's environ carries a few distro keys (assert what of MAIN's env crosses, not the exact set);
