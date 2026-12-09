@@ -10,6 +10,7 @@ import { LoopKilled } from './fanout-loop-kill.ts';
 import { flakyAtMerge, stepCi as runCi, stepPauseWatch as runPauseWatch, stepStartCheck as runStartCheck } from './fanout-loop-ci.ts';
 import { runCorrections } from './fanout-loop-corrections.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
+import { PassTimer, nap, type LoopSignal } from './fanout-loop-pass.ts';
 import { DUP, appendEvent, eventsFile, head12, syncEvents, type EventInput, type EventOrDup } from './fanout-loop-events.ts';
 import { stepOpenPoints as runOpenPoints } from './fanout-loop-points.ts';
 import { isFixedStatus, stepRereads } from './fanout-loop-reread.ts';
@@ -54,6 +55,9 @@ export interface LoopOptions {
   /** #774 rule 5 — `--prompt-orders` (default OFF): the live fleet tries the host's prompt path (#747's op `order`) before the bus. OFF = every order is a bus message the member acks, and the loop reads the receipt. */
   promptOrders?: boolean;
   pollMs: number;
+  /** #823 — the nap between passes looks for new mail every this many ms (default 1000) and lets a burst land for at most `napBurstMs` (default 3000) before the ONE pass that reads it */
+  napCheckMs?: number;
+  napBurstMs?: number;
   /** No progress for this long ⇒ every unfinished ticket is parked (cause `situation`) and the run ends: the loop never waits for a person (decision 11). */
   stallMs: number;
   maxPasses: number;
@@ -106,6 +110,10 @@ export interface LoopDeps {
   contractPlanner?: (req: ContractPlanRequest) => Promise<unknown>;
   /** #775 — the forge's own status (githubstatus), read by the HOST: `down` = a declared Actions outage, journaled as an EXTERNAL pause (no clock runs, no agent counted). Absent / a throw = unknown, never an outage. */
   githubStatus?: () => Promise<ForgeStatus>;
+  /** #823 — new mail for the run / a member's journal record ends the `pollMs` sleep at once (`fanout-loop-pass.ts`). Absent = the sleep is exactly `pollMs`. */
+  signal?: LoopSignal;
+  /** #823 — each pass's clock, after it ran (the log line `pass N took …` is built from the same numbers; a test or a rig reads them here) */
+  onPass?: (p: { pass: number; ms: number; steps: Array<{ step: string; ms: number }> }) => void;
 }
 export interface LoopResult { exit: 0 | 1 | 2 | 3 | 4; report: Report; passes: number; reason?: string }
 
@@ -1028,6 +1036,19 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     updateLoopState(deps.home, deps.run, (cur) => { const { ended: _e, ...rest } = cur!.loop; return withLoop(cur!, rest); });
   }
   const beat = (): void => { try { writeBeat(deps.home, deps.run, deps.now()); } catch { /* the beat is the host's evidence, not a gate */ } };
+  /** #823 — the sleep between two passes: `pollMs` at most, ended at once by new mail / a member's journal record (when the port has a signal). */
+  let signalOk = true;
+  const rest = async (): Promise<void> => {
+    const r = await nap({ sleep: (ms) => deps.sleep(ms), ...(deps.signal && signalOk ? { signal: deps.signal } : {}), pollMs: deps.options.pollMs, ...(deps.options.napCheckMs !== undefined ? { checkMs: deps.options.napCheckMs } : {}), ...(deps.options.napBurstMs !== undefined ? { burstMs: deps.options.napBurstMs } : {}) });
+    if (r.by === 'signal') deps.log(`woken after ${(r.afterMs / 1000).toFixed(0)}s by ${r.token} (poll sleep is ${Math.round(deps.options.pollMs / 1000)}s)`);
+    else if (r.by === 'broken') { signalOk = false; deps.log(`wake signal unreadable (${r.error.slice(0, 120)}): back to the ${Math.round(deps.options.pollMs / 1000)}s poll`); }
+  };
+  /** #823 — one line per pass: what it cost and which step cost most */
+  const passDone = (timer: PassTimer, pass: number): void => {
+    const end = loopMs(deps.now());
+    deps.log(timer.line(pass, end));
+    try { deps.onPass?.({ pass, ms: end - timer.startMs, steps: timer.steps }); } catch { /* an observer never ends the loop */ }
+  };
   beat();
   const beatTimer = setInterval(beat, 60_000); // a pass can wait minutes on a plan agent: the loop says it lives meanwhile
   beatTimer.unref();
@@ -1035,6 +1056,10 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   for (;;) {
     passes++;
     beat();
+    const timer = new PassTimer(loopMs(deps.now()));
+    deps.git.beginPass?.(); deps.forge.beginPass?.(); // #823: what the ports read of the world in the last pass is forgotten; within this one it is read once
+    if (deps.forge.prefetch) { try { const cur = readLoopState(deps.home, deps.run); if (cur) deps.forge.prefetch(activeTickets(cur).flatMap((id) => (typeof cur.tickets[id].pr === 'number' ? [cur.tickets[id].pr as number] : []))); } catch { /* a prefetch is a speed-up, never a gate */ } } // #823: every open PR of the run is read at once
+    if (deps.signal && signalOk) { try { await deps.signal.mark(); } catch (e) { signalOk = false; deps.log(`wake signal unreadable (${(e instanceof Error ? e.message : String(e)).slice(0, 120)}): back to the ${Math.round(deps.options.pollMs / 1000)}s poll`); } } // what is already there is THIS pass's to read; what lands after ends the nap
     const ctx = newCtx(deps, passes, seen, waits);
     reportJournalGap(deps, passes);
     try {
@@ -1044,15 +1069,17 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
         lastProgress = loopMs(deps.now());
         holdClocks(ctx); // #771: every member is frozen — no ticket's deadline runs while the host's Pause lasts
         syncEvents(eventsFile(deps.home, deps.run));
+        passDone(timer, passes);
         if (passes >= deps.options.maxPasses) return await finish(4, 'paused by the host: pass limit');
-        await deps.sleep(deps.options.pollMs);
+        await rest();
         continue;
       }
       if (gate === 'resumed') lastProgress = loopMs(deps.now());
       let cut = false; // a paused run skips the rest of the steps: no wait is judged ended then
       for (const step of LOOP_STEPS) {
         ctx.step = step;
-        await LOOP_STEP_FNS[step](ctx);
+        const t0 = loopMs(deps.now());
+        try { await LOOP_STEP_FNS[step](ctx); } finally { timer.step(step, loopMs(deps.now()) - t0); }
         // a paused run (decision 8: the same check red on several PRs, or a pause set by hand) starts, merges and answers nothing more until it is resumed
         if (step === 'reconcile' || step === 'ci') { const cur = readLoopState(deps.home, deps.run); if (cur && pausedOf(cur)) { cut = true; break; } }
       }
@@ -1063,6 +1090,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
       throw e;
     }
     ctx.step = 'pass-end';
+    passDone(timer, passes);
     if (ctx.progress.length || ctx.busy) lastProgress = loopMs(deps.now());
     const s = ctx.st();
     const every = deps.options.stateEvery ?? DEFAULT_STATE_EVERY;
@@ -1081,7 +1109,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
       syncEvents(eventsFile(deps.home, deps.run));
       return await finish(3, reason);
     }
-    await deps.sleep(deps.options.pollMs);
+    await rest();
   }
   } catch (e) { // #788 rule 1: a loop that dies (an unexpected throw, a kill) still releases its members; the error goes on
     if (!(e instanceof LoopKilled)) await endMembers(1, `crashed: ${e instanceof Error ? e.message : String(e)}`);

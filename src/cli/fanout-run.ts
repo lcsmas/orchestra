@@ -67,7 +67,7 @@ export async function runFanoutRun(args: string[], deps: FanoutDeps, host?: Host
       const run = assertRunId(p.vals['--run'] ?? caller);
       if (!caller || caller !== run) throw new SeatRefusal('run-caller', `only the run's coordinator (${run}) leads it${caller ? `, not ${caller}` : ' — the host could not vouch this session (is Orchestra running, and is this the live session of the workspace? an ORCHESTRA_WS_ID in the env is not proof)'}`);
       const log: string[] = [];
-      const result = await runLive({ home: homeOf(deps.env), run, caller, env: deps.env, cwd: deps.cwd, options, host, log: (l) => { log.push(l); process.stderr.write(`${l}\n`); } });
+      const result = await runLive({ home: homeOf(deps.env), run, caller, env: deps.env, cwd: deps.cwd, options, host, ...(deps.mailSeq ? { mailSeq: deps.mailSeq } : {}), log: (l) => { log.push(l); process.stderr.write(`${l}\n`); } });
       const out = { exit: result.exit, passes: result.passes, ...(result.reason ? { reason: result.reason } : {}), report: result.report };
       return { code: result.exit, stdout: `${JSON.stringify(out)}\n`, stderr: runReportText(result.report) };
     }

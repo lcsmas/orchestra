@@ -113,6 +113,7 @@ import { runStart } from './fanout-start.ts';
 import { runPlan } from './fanout-plan.ts';
 import { runContractPlan } from './fanout-contract-plan.ts';
 import { runFanoutRun } from './fanout-run.ts';
+import { mailSeqReader } from './fanout-mail-seq.ts';
 import { runAudit } from './fanout-audit.ts';
 import { runAcceptance } from './fanout-acceptance.ts';
 import { runReview } from './fanout-review.ts';
@@ -2659,6 +2660,15 @@ async function main(argv: string[]): Promise<void> {
           await settleHostIdentity();
           if (hostIdentity?.source !== 'host') fail('refusing to run: the host could not vouch this session (is Orchestra running, and is this the live session of the run\'s no-agent workspace? an ORCHESTRA_WS_ID in the env is not proof). Nothing was started.');
           fanoutDeps.vouchedCaller = (process.env.ORCHESTRA_WS_ID || process.env.ORCHESTRA_WS_ID_IDENTITY || '').trim() || null;
+          // #823: the loop wakes on new mail — its own reader's highest sequence, read off the bus (a bus that cannot be opened = the plain poll sleep, said once)
+          const exitBefore = process.exitCode;
+          try {
+            const who = fanoutDeps.vouchedCaller; // the host-vouched coordinator: its run is its own id (`fanout run` refuses any other)
+            const ri = args.indexOf('--run');
+            if (!who || (ri >= 0 && args[ri + 1] !== who)) throw new CliFailure('no vouched coordinator'); // a `--run` that is not the caller is refused by the verb itself
+            const { db } = await openBusForVerb();
+            fanoutDeps.mailSeq = mailSeqReader(db, (await import('../main/bus.ts')).ownRunRecipientSql(), who, who);
+          } catch (e) { if (!(e instanceof CliFailure)) throw e; process.exitCode = exitBefore; process.stderr.write('fanout run: the bus could not be opened for the wake signal — the loop polls every 60 s\n'); }
         }
         const rr = await runFanoutRun(args.slice(1), fanoutDeps, (body) => request('/fanoutAcceptance', body, { timeoutMs: 600_000 }));
         if (rr.stdout) process.stdout.write(rr.stdout);

@@ -6,10 +6,12 @@ import { createLiveFleet, type Cli, type Host } from '../shared/fanout-loop-live
 import { createLiveForge, type MergeAnswer } from '../shared/fanout-loop-live-forge.ts';
 import { createLiveGit, type Exec, type ExecResult } from '../shared/fanout-loop-live-git.ts';
 import { createGithubStatus } from '../shared/fanout-loop-live-status.ts';
-import { DEFAULT_OPTIONS, runLoop, type LoopOptions, type LoopResult } from '../shared/fanout-loop.ts';
+import { DEFAULT_OPTIONS, runLoop, type LoopDeps, type LoopOptions, type LoopResult } from '../shared/fanout-loop.ts';
 import { tokensOfFiles, transcriptFilesIn, workspacesOfTicket } from '../shared/fanout-report.ts';
 import { FanoutStateError, SeatRefusal, readState, stateFile, type FanoutState } from '../shared/fanout-state.ts';
 import { deliver, realDeps, recordedStateFor, upstreamsFromState, verifierSwitchFromState, type DeliverDeps } from './fanout-deliver.ts';
+import { createLoopSignal } from '../shared/fanout-loop-signal.ts';
+import { eventsFile } from '../shared/fanout-loop-events.ts';
 import { PLAN_REPO } from '../shared/fanout-plan-brief.ts';
 import { acceptanceFromState } from './fanout-acceptance.ts';
 import { followUpFromState } from './fanout-followup.ts';
@@ -68,6 +70,10 @@ export interface LiveRunInput {
   exec?: Exec;
   /** #775 — the forge's status read (default: the public githubstatus API); a rig injects a fake */
   githubStatus?: () => Promise<import('../shared/fanout-loop-ports.ts').ForgeStatus>;
+  /** #823 — the highest bus sequence of a message for the coordinator (index.ts reads the bus read-only): with it, new mail or a member's journal record ends the poll sleep. Absent = the plain `pollMs` sleep. */
+  mailSeq?: () => number | Promise<number>;
+  /** #823 — each pass's clock (a rig reads it) */
+  onPass?: LoopDeps['onPass'];
 }
 
 /** `deliver`'s readers of the run state, bound to the LOOP's home (never to whatever ORCHESTRA_HOME the process happens to carry): the same state the loop is leading. */
@@ -163,6 +169,8 @@ export async function runLive(i: LiveRunInput): Promise<LoopResult> {
     options: { ...DEFAULT_OPTIONS, ...i.options, target, repo }, // #821: the state the loop creates carries the repository
     planner: livePlanner({ cli, run: i.run, log: i.log, noTreeCheck: i.options.noTreeCheck, repo }),
     contractPlanner: liveContractPlanner({ cli, run: i.run, log: i.log }),
+    ...(i.onPass ? { onPass: i.onPass } : {}),
+    ...(i.mailSeq ? { signal: createLoopSignal({ mailSeq: i.mailSeq, journalFile: eventsFile(i.home, i.run) }) } : {}), // #823
     githubStatus: i.githubStatus ?? createGithubStatus(), // #775: the HOST reads githubstatus (an outage of Actions is an external pause, not a stall)
   });
   return result;

@@ -49,9 +49,9 @@ export const MUTANTS = [
   ['M26-audit-loop-proofs-not-added-up', AU, [["l.loopCi += Number(e.loopCi) || 0;", "l.loopCi = Number(e.loopCi) || 0;"]]],
   ['M27-audit-line-omitted', AU, [["if (s.criteriaSources?.loopRead) {", "if (false as boolean) {"]]],
   // R5 — the live forge
-  ['M28-live-reads-the-log-of-a-job-that-did-not-run', LF, [["if (done && status !== 'skipped' && j.databaseId !== undefined) scanned", "if (j.databaseId !== undefined) scanned"]]],
+  ['M28-live-reads-the-log-of-a-job-that-did-not-run', LF, [["if (done && status !== 'skipped' && j.databaseId !== undefined) {", "if (j.databaseId !== undefined) {"]]],
   ['M29-live-swallows-an-unreadable-log', LF, [["'--log', ...repoArgs]), files);", "'--log', ...repoArgs]).catch(() => ''), files);"]]],
-  ['M30-live-reads-the-runs-of-another-head', LF, [["{ return null; }\n      const runs = await json<Array<{ databaseId: number }>>", "{}\n      const runs = await json<Array<{ databaseId: number }>>"]]],
+  ['M30-live-reads-the-runs-of-another-head', LF, [["{ return null; }\n      // #823: what the Actions logs say", "{}\n      // #823: what the Actions logs say"]]],
   // the wording the reviewer is given
   ['M31-brief-does-not-say-the-loop-reads-the-log', CT, [["The LOOP reads the CI log of this head itself", "A CI log exists"]]],
   ['M32-role-text-does-not-say-it', CT, [["the loop reads the head's CI log itself and refuses", "the head's CI log may refuse"]]],
