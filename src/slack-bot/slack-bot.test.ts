@@ -389,3 +389,36 @@ test('a reply answers ONE demande: a turn typed in Orchestra, or the synthetic t
     await h.stop();
   }
 });
+
+test('an app restart between the mention and the turn end: the NEW main still owes the reply (👀 swapped, one post)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-restart-test-'));
+  const file = path.join(dir, 'fil-lie.json');
+  const mk = () => {
+    configureFilLie(file); // what a boot does: read the table from disk
+    return createSlackRoutes({
+      settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
+      tokens: async () => TOKENS,
+      repos: () => [{ path: REPO }],
+      spawn: async () => ({ ok: true, id: 'ws-7' }),
+      send: async () => {},
+      live: () => true,
+      mobileBase: () => 'https://box.tail-net.ts.net:8445',
+      setHealth: () => {},
+    });
+  };
+  try {
+    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000020.000100' });
+    const before = mk();
+    const res = (await before.handlers.call('/slack/start', { key, repoPath: REPO, prompt: 'go', ts: '1700000020.000100', user: OWNER })) as { ok: boolean };
+    assert.equal(res.ok, true);
+    const after = mk(); // the app restarted: a NEW routes object, the table re-read from disk
+    assert.equal(after.pendingReplies(), 0);
+    after.onAgentEvent('ws-7', turnEnd());
+    assert.equal(after.pendingReplies(), 1, 'the turn that outlived the restart still posts ONE reply');
+    after.onAgentEvent('ws-7', turnEnd({ seq: 2, at: 2000 })); // a second turn nobody asked for: nothing
+    assert.equal(after.pendingReplies(), 1);
+  } finally {
+    configureFilLie(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

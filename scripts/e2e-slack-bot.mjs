@@ -9,7 +9,8 @@
 //               prompt reaches the REAL CLI, 👀 then ONE thread reply (result, duration, `#w=<id>` link) and ✅; no second reply
 //   colleague/* a colleague's mention ⇒ no workspace, no model request, nothing sent to Slack
 //   supervise/* SIGKILL the Slack process ⇒ the app lives, a new process comes back (backoff) and answers the next mention
-//   leak/*      neither token is in any file of the scratch world but the keyring file, nor in the app log
+//   leak/*      neither token is in ANY file of the scratch world (secrets.json included: sealed `enc:true`, #813 f1) nor in the app log; the
+//               rig runs its own PRIVATE session bus + unlocked gnome-keyring (scratch HOME + XDG_RUNTIME_DIR) — never the human's keyring
 //   off-again/* turning it off in Settings ⇒ the process is gone and Slack sees no connection
 // Usage: scripts/e2e-slack-bot.sh <app-dir> [--out <dir>]
 import { execFileSync, spawn } from 'node:child_process';
@@ -85,10 +86,21 @@ fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: worl
 const stubDir = path.join(world.d, 'bin'); fs.mkdirSync(stubDir, { recursive: true });
 fs.symlinkSync(fs.realpathSync(path.join(LIVE_HOME, '.local/bin/claude')), path.join(stubDir, 'claude'));
 const cdpPort = await freePort();
+// A PRIVATE keyring: own session bus + gnome-keyring on a scratch HOME / XDG_RUNTIME_DIR (the control socket never touches the human's). Without a keyring
+// the app REFUSES a Slack token (« pas de trousseau », unit-tested + mutant M12), so the rig needs a real one to store the two tokens sealed.
+const keyringRun = path.join(world.d, 'krun'); fs.mkdirSync(keyringRun, { recursive: true, mode: 0o700 }); mustBeScratch('keyring run dir', keyringRun);
+const busOut = sh('dbus-daemon', ['--session', '--fork', '--print-address', '--print-pid'], { env: { PATH: '/usr/bin:/bin', HOME: world.fakeHome } }).trim().split('\n');
+const BUS_ADDR = busOut[0], BUS_PID = Number(busOut[1]);
+const keyringEnv = { PATH: '/usr/bin:/bin', HOME: world.fakeHome, XDG_RUNTIME_DIR: keyringRun, XDG_DATA_HOME: path.join(world.fakeHome, '.local/share'), DBUS_SESSION_BUS_ADDRESS: BUS_ADDR };
+const keyringD = spawn('gnome-keyring-daemon', ['--foreground', '--unlock', '--components=secrets'], { env: keyringEnv, stdio: ['pipe', fs.openSync(path.join(world.d, 'keyring.log'), 'w'), fs.openSync(path.join(world.d, 'keyring.log'), 'a')] });
+keyringD.stdin.end('rig-keyring-pw');
+process.on('exit', () => { for (const k of [keyringD.pid, BUS_PID]) { try { process.kill(k, 'SIGTERM'); } catch { /* */ } } });
+await sleep(2500); // let MY daemon own org.freedesktop.secrets before any probe — a probe first would D-Bus-activate a LOCKED one that wins the name
+await waitFor(() => { try { return /<false>/.test(sh('gdbus', ['call', '--session', '--dest', 'org.freedesktop.secrets', '--object-path', '/org/freedesktop/secrets/aliases/default', '--method', 'org.freedesktop.DBus.Properties.Get', 'org.freedesktop.Secret.Collection', 'Locked'], { env: keyringEnv })); } catch (e) { throw new Error(`${String(e.stderr ?? e).slice(0, 200)} | bus ${BUS_ADDR} | keyring.log: ${fs.readFileSync(path.join(world.d, 'keyring.log'), 'utf8').slice(0, 300)}`); } }, 20000, 'the private keyring to answer unlocked');
 const env = { PATH: `${stubDir}:/usr/local/bin:/usr/bin:/bin`, HOME: world.fakeHome, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, XDG_CONFIG_HOME: path.join(world.fakeHome, '.config'), XDG_CACHE_HOME: path.join(world.fakeHome, '.cache'),
   WAYLAND_DISPLAY: RIG_WAYLAND, SWAYSOCK: process.env.SWAYSOCK, ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
   ORCHESTRA_HOME: world.ohome, ORCHESTRA_DEBUG_PORT: String(cdpPort), ORCHESTRA_SELF_TUNE_CMD: '/bin/true', CLAUDE_CONFIG_DIR: world.cfg, LANG: 'C.UTF-8',
-  SECRET_CANARY_FROM_MAIN: 'must-not-reach-the-slack-process', ORCHESTRA_SLACK_API_BASE: fakeSlack.apiBase,
+  SECRET_CANARY_FROM_MAIN: 'must-not-reach-the-slack-process', DBUS_SESSION_BUS_ADDRESS: BUS_ADDR, ORCHESTRA_KEYRING: 'probe', ORCHESTRA_SLACK_API_BASE: fakeSlack.apiBase,
   ANTHROPIC_BASE_URL: fakeApi.url, ANTHROPIC_API_KEY: 'sk-ant-fake-rig-key', HTTPS_PROXY: fakeApi.proxyUrl, HTTP_PROXY: fakeApi.proxyUrl, NO_PROXY: '127.0.0.1,localhost' };
 for (const k of ['HOME', 'ORCHESTRA_HOME', 'CLAUDE_CONFIG_DIR']) mustBeScratch(`env.${k}`, env[k]);
 sh('swaymsg', ['output', 'HEADLESS-1', 'resolution', '1400x900']);
@@ -121,7 +133,9 @@ try {
   const rc = await cdp.send('Page.getResourceContent', { frameId, url: bundle });
   const served = Buffer.from(rc.content, rc.base64Encoded ? 'base64' : 'utf8');
   clause('ctl/app-identity', target.url.includes(APP_DIR) && md5(served) === md5(fs.readFileSync(path.join(APP_DIR, 'dist', bundle.split('/dist/')[1]))), `target ${target.url}; served ${path.basename(bundle)} md5 ${md5(served)} == the build's`);
-  clause('ctl/scratch-env', environOf(app.pid).includes(`ORCHESTRA_HOME=${world.ohome}`) && !environOf(app.pid).some((e) => e.startsWith('DISPLAY=')), `ORCHESTRA_HOME=${world.ohome}, no DISPLAY`);
+  // With a keyring bound the main process's environ no longer shows ORCHESTRA_HOME (measured: no entry at all), so the scratch proof is ALSO an open fd under the scratch home.
+  const heldUnderScratch = (() => { try { return fs.readdirSync(`/proc/${app.pid}/fd`).map((n) => { try { return fs.readlinkSync(`/proc/${app.pid}/fd/${n}`); } catch { return ''; } }).filter((l) => l.startsWith(world.ohome + path.sep)); } catch { return []; } })();
+  clause('ctl/scratch-env', (environOf(app.pid).includes(`ORCHESTRA_HOME=${world.ohome}`) || heldUnderScratch.length > 0) && !environOf(app.pid).some((e) => e.startsWith('DISPLAY=')), `ORCHESTRA_HOME=${world.ohome}: environ entries ${JSON.stringify(environOf(app.pid).filter((e) => e.startsWith('ORCHESTRA_HOME=')))}, ${heldUnderScratch.length} open file(s) under it (e.g. ${heldUnderScratch[0] ?? 'none'}); no DISPLAY entry`);
 
   // off by default
   await sleep(6000);
@@ -198,13 +212,15 @@ try {
   await waitFor(() => fakeSlack.posts().length >= 2, 120000, 'the second reply');
   clause('supervise/answers-after-restart', (await wsList()).length === wsN + 1 && fakeSlack.posts()[1].thread_ts === TS2, `workspaces ${wsN} -> ${(await wsList()).length}; second reply in thread ${fakeSlack.posts()[1].thread_ts}`);
 
-  // leak scan: both tokens, every file but the keyring file
+  // leak scan: both tokens, EVERY file of the scratch world (secrets.json included)
   const secretsFile = path.join(storeDir, 'secrets.json');
   const hits = []; let scanned = 0;
-  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) { if (e.name === 'node_modules') continue; walk(f); continue; } if (!e.isFile() || f === secretsFile) continue; try { if (fs.statSync(f).size > 64 * 1024 * 1024) continue; const b = fs.readFileSync(f); scanned++; if (Object.values(TOKENS).some((t) => b.includes(t))) hits.push(f); } catch { /* */ } } };
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) { if (e.name === 'node_modules') continue; walk(f); continue; } if (!e.isFile()) continue; try { if (fs.statSync(f).size > 64 * 1024 * 1024) continue; const b = fs.readFileSync(f); scanned++; if (Object.values(TOKENS).some((t) => b.includes(t))) hits.push(f); } catch { /* */ } } };
   walk(world.ohome); walk(world.fakeHome);
   const state = await cdp.eval(`window.orchestra.secretsState ? window.orchestra.secretsState() : null`).catch(() => null);
-  clause('leak/no-token-outside-the-keyring-file', hits.length === 0 && scanned > 20 && fs.existsSync(path.join(world.ohome, 'logs')), `${scanned} files scanned under the scratch ORCHESTRA_HOME + HOME, hits: ${JSON.stringify(hits)}; secrets.json ${fs.existsSync(secretsFile) ? 'present' : 'ABSENT'} (encrypted: ${state?.encrypted ?? 'n/a'})`);
+  const sealed = (() => { try { const j = JSON.parse(fs.readFileSync(secretsFile, 'utf8')); return { bot: j.slackTokens?.bot?.enc, app: j.slackTokens?.app?.enc }; } catch { return null; } })();
+  clause('leak/tokens-sealed-never-clear-in-secrets-json', sealed?.bot === true && sealed?.app === true, `secrets.json slackTokens enc flags ${JSON.stringify(sealed)} (the leak scan below reads secrets.json too)`);
+  clause('leak/no-token-in-any-file', hits.length === 0 && scanned > 20 && fs.existsSync(path.join(world.ohome, 'logs')), `${scanned} files scanned under the scratch ORCHESTRA_HOME + HOME, hits: ${JSON.stringify(hits)}; secrets.json ${fs.existsSync(secretsFile) ? 'present' : 'ABSENT'} (encrypted: ${state?.encrypted ?? 'n/a'})`);
 
   // off again
   const off = await cdp.eval(`window.orchestra.setSlackBot({ enabled: false })`);
@@ -226,6 +242,7 @@ try {
   await sleep(1500);
   for (const p of mine) { try { process.kill(p, 'SIGKILL'); } catch { /* */ } }
   console.log(`teardown: killed ${mine.length} rig process(es) by identity, ${mine.filter((p) => alive(p)).length} left; fake Slack calls ${fakeSlack.calls.length}, fake API requests ${fakeApi.requests.length}`);
+  for (const k of [keyringD.pid, BUS_PID]) { try { process.kill(k, 'SIGTERM'); } catch { /* */ } }
   try { await fakeSlack.close(); await fakeApi.close?.(); } catch { /* */ }
   fs.writeFileSync(path.join(world.d, 'result.json'), JSON.stringify({ results }, null, 2));
 }

@@ -271,7 +271,11 @@ export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Pro
 export async function setSlackBotToken(kind: SlackTokenKind, token: string): Promise<SlackBotSetResult> {
   const t = token.trim();
   if (t && !(kind === 'bot' ? /^xoxb-/ : /^xapp-/).test(t)) return { ok: false, error: kind === 'bot' ? 'the bot token starts with xoxb-' : 'the app-level token starts with xapp-', view: await slackBotSettingsView() };
-  await setSlackToken(kind, t);
+  try {
+    await setSlackToken(kind, t);
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err), view: await slackBotSettingsView() }; // « pas de trousseau » — nothing written
+  }
   log.info(`slack ${kind} token ${t ? 'saved' : 'cleared'}`); // never the value
   stopChild();
   await reconcile();

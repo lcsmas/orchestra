@@ -5,7 +5,7 @@
 
 import { parseFilLieKey, formatSlackReply } from '../shared/slack-core.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
-import { findFilLieByWorkspace, recordFilLie, resolveFilLie, setFilLieReply } from './slack-fil-lie.ts';
+import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes } from './slack-fil-lie.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 
 const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
@@ -68,7 +68,12 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   const now = deps.now ?? Date.now;
   const info = deps.info ?? (() => {});
   /** workspace id → the Slack message whose 👀 the next reply swaps (set by start / send). */
-  const pending = new Map<string, { ts: string; at: number }[]>(); // one entry per demande not yet answered, oldest first
+  // one entry per demande not yet answered, oldest first — persisted beside the fil lié table (#813 f2: a turn may outlive an app restart)
+  const pending = {
+    get: (ws: string) => { const l = pendingDemandes(ws); return l.length ? l : undefined; },
+    set: (ws: string, list: { ts: string; at: number }[]) => setPendingDemandes(ws, list),
+    delete: (ws: string) => setPendingDemandes(ws, []),
+  };
   const starting = new Set<string>();
   const outbox: SlackOutboxItem[] = [];
   const subscribers = new Set<(msg: unknown) => void>();
@@ -111,9 +116,10 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     if (!where) return;
     const failed = ev.isError || ev.stopReason === 'interrupted';
     // A reply answers ONE demande from Slack: no entry ⇒ a turn typed in Orchestra, an auto-resume, or the synthetic twin of an interrupt — never a post.
-    const target = pending.get(workspaceId)?.shift();
+    const owed = pending.get(workspaceId) ?? [];
+    const target = owed.shift();
     if (!target) return;
-    if (!pending.get(workspaceId)?.length) pending.delete(workspaceId);
+    pending.set(workspaceId, owed);
     const reply = formatSlackReply({
       text: ev.resultText ?? (ev.stopReason === 'interrupted' ? '(interrompu)' : null),
       outcome: failed ? 'failed' : 'ok',

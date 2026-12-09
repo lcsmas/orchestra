@@ -12,10 +12,21 @@ export interface FilLie {
   lastReplyTs?: string;
 }
 
+/** One Slack demande whose turn has not ended yet: the message whose 👀 the reply swaps, and when it arrived. */
+export interface PendingDemande {
+  ts: string;
+  at: number;
+}
+
 interface FilLieFile {
   version: 1;
   entries: Record<string, FilLie>;
+  /** workspace id → its demandes still owed a reply, oldest first — persisted so a turn that outlives an app restart still posts (#813 f2). */
+  pending?: Record<string, PendingDemande[]>;
 }
+
+/** A demande older than this is dropped on load: its turn will never end (workspace gone) — never answer a day-old mention. */
+export const PENDING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** The key of the table: team + channel + thread ts; a direct message is one conversation, so channel only. */
 export function filLieKey(p: { team: string; channel: string; threadTs?: string }): string {
@@ -24,11 +35,13 @@ export function filLieKey(p: { team: string; channel: string; threadTs?: string 
 
 let file: string | null = null;
 let table: Map<string, FilLie> | null = null;
+let pendingTable: Map<string, PendingDemande[]> = new Map();
 
 /** Point the table at its file (main: `$ORCHESTRA_HOME/slack/fil-lie.json`). Drops the in-memory copy. */
 export function configureFilLie(filePath: string | null): void {
   file = filePath;
   table = null;
+  pendingTable = new Map();
 }
 
 function load(): Map<string, FilLie> {
@@ -45,6 +58,13 @@ function load(): Map<string, FilLie> {
           m.set(k, { workspaceId: e.workspaceId, ...(typeof e.lastReplyTs === 'string' && e.lastReplyTs ? { lastReplyTs: e.lastReplyTs } : {}) });
         }
       }
+      if (parsed?.pending && typeof parsed.pending === 'object') {
+        for (const [ws, list] of Object.entries(parsed.pending)) {
+          if (!Array.isArray(list)) continue;
+          const ok = list.filter((d): d is PendingDemande => !!d && typeof d.ts === 'string' && !!d.ts && typeof d.at === 'number' && Date.now() - d.at < PENDING_MAX_AGE_MS);
+          if (ok.length) pendingTable.set(ws, ok.map((d) => ({ ts: d.ts, at: d.at })));
+        }
+      }
     } catch {
       /* missing or torn file ⇒ an empty table: the next demande of a thread simply starts a new workspace */
     }
@@ -57,7 +77,7 @@ function save(): void {
   if (!file || !table) return;
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const body: FilLieFile = { version: 1, entries: Object.fromEntries(table) };
+  const body: FilLieFile = { version: 1, entries: Object.fromEntries(table), pending: Object.fromEntries(pendingTable) };
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(body), { mode: 0o600 });
@@ -101,4 +121,18 @@ export function filLieKeyOfWorkspace(workspaceId: string): string | undefined {
 
 export function filLieWorkspaceIds(): Set<string> {
   return new Set([...load().values()].map((e) => e.workspaceId));
+}
+
+/** The demandes of a workspace still owed a reply, oldest first. */
+export function pendingDemandes(workspaceId: string): PendingDemande[] {
+  load();
+  return (pendingTable.get(workspaceId) ?? []).map((d) => ({ ...d }));
+}
+
+/** Replace a workspace's pending demandes (empty ⇒ none) and persist them beside the table. */
+export function setPendingDemandes(workspaceId: string, list: PendingDemande[]): void {
+  load();
+  if (list.length) pendingTable.set(workspaceId, list.map((d) => ({ ...d })));
+  else pendingTable.delete(workspaceId);
+  save();
 }

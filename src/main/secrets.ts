@@ -404,12 +404,15 @@ export async function slackTokensSet(): Promise<{ bot: boolean; app: boolean }> 
   return { bot: !!data.slackTokens?.bot?.value, app: !!data.slackTokens?.app?.value };
 }
 
-/** Store one Slack token (encrypted where the OS can). A blank value clears it. */
+export const NO_KEYRING_ERROR = 'pas de trousseau — le jeton Slack n\'est jamais écrit en clair (installez ou déverrouillez un trousseau, ex. gnome-keyring)';
+
+/** Store one Slack token in the keyring ONLY — with no keyring it REFUSES (never the 0600 plaintext fallback of the other secrets, #813). A blank value clears it. */
 export function setSlackToken(kind: SlackTokenKind, token: string): Promise<void> {
   return serial(async () => {
+    const trimmed = token.trim();
+    if (trimmed && !platform.isEncryptionAvailable()) throw new Error(NO_KEYRING_ERROR);
     const data = await readFileSafe();
     const next = { ...(data.slackTokens ?? {}) };
-    const trimmed = token.trim();
     if (trimmed) next[kind] = encodeSecret(trimmed, `Slack ${kind} token`);
     else delete next[kind];
     await writeFileSafe({ ...data, slackTokens: next });
