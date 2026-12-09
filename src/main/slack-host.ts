@@ -19,9 +19,11 @@ import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './
 import { setSlackReadDeps } from './slack-read-host';
 import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
+import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
-import { sdkSend } from './agent-sdk';
+import type { AgentEvent } from '../shared/types';
+import { sdkAnswerAskUserQuestion, sdkSend } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -94,6 +96,23 @@ export function askSlackProcess(op: string, body: Record<string, unknown>, timeo
   return getRoutes().request(op, body, timeoutMs);
 }
 
+/** #818: an agent's question in a fil lié is posted in its thread; the owner's reply resolves it (first answer wins). The owner is re-checked here. */
+let questions: SlackQuestionBridge | null = null;
+function getQuestions(): SlackQuestionBridge {
+  questions ??= createSlackQuestionBridge({
+    filLieKeyOf: filLieKeyOfWorkspace,
+    postInThread: async (key, text) => void getRoutes().postNote(key, text),
+    ownerAllows: (op) => {
+      const s = settings();
+      return s.enabled && !!s.slackUserId && op.user === s.slackUserId;
+    },
+    answer: sdkAnswerAskUserQuestion,
+    now: Date.now,
+    log: (l) => log.info(l),
+  });
+  return questions;
+}
+
 function settings(): SlackBotSettings {
   return store.getSlackBotSettings();
 }
@@ -147,7 +166,7 @@ function getRoutes(): SlackRoutes {
       if (h.state === 'disconnected' && h.reason) lastReason = h.reason;
     },
     onDemande: (at) => demandeListener?.(at),
-    answerFromSlack: (i) => (answerPort ? answerPort(i) : { handled: false }),
+    answerFromSlack: (i) => (answerPort ? answerPort(i) : { handled: getQuestions().answerFromSlack(i).handled }),
     info: (l) => log.info(l),
   });
   return routes;
@@ -239,7 +258,9 @@ async function reconcile(resetBackoff = true): Promise<void> {
       return;
     }
     if (!untap) untap = onBroadcast((channel, args) => {
-      if (channel === 'agent:event') getRoutes().onAgentEvent(String(args[0]), args[1] as { type: string });
+      if (channel !== 'agent:event') return;
+      getRoutes().onAgentEvent(String(args[0]), args[1] as { type: string });
+      getQuestions().onAgentEvent(String(args[0]), args[1] as AgentEvent);
     });
     const t = await slackTokensSet();
     if (!t.bot || !t.app) {
