@@ -110,7 +110,24 @@ const keeper = await import(`${REPO}/src/main/keeper-client.ts`);
 const sdkDelivery = await import(`${REPO}/src/main/sdk-delivery.ts`);
 const host = await import(`${REPO}/src/main/relance-host.ts`);
 const { RELANCE_MIN_AGE_MS } = await import(`${REPO}/src/shared/relance.ts`);
+// #847: HOST_ROLE=hostd — this process IS the daemon of the scratch home (`fleetHost: 'daemon'` seeded BEFORE the store loads, then the daemon's own entry runs the start list, relance sweep included);
+// the control arm (`relance=false`) is the daemon with ORCHESTRA_RELANCE=0, the production off switch
+const hostRole = process.env.HOST_ROLE === 'hostd' ? 'hostd' : 'app';
+const hostLib = await import(`${REPO}/scripts/lib/host-role.mjs`);
+if (hostRole === 'hostd') hostLib.seedFleetHost(path.join(orchHome, 'orchestra', 'store.json'), 'daemon');
 await store.load?.();
+let daemon = null;
+if (hostRole === 'hostd') {
+  try {
+    if (process.env.HOST_CLIENT === 'attached') throw new hostLib.HostdAbsent('HOST_CLIENT=attached needs the app attach protocol (#457), which this tree does not have');
+    if (!relance) process.env.ORCHESTRA_RELANCE = '0';
+    daemon = await hostLib.enterHostdInProcess({ repo: REPO, home: orchHome });
+  } catch (e) {
+    console.log(JSON.stringify({ relance: { arm, hostRole, ...(e instanceof hostLib.HostdAbsent ? { hostVoid: e.message } : { error: `daemon start: ${String(e?.stack ?? e)}` }) } }));
+    process.exit(0);
+  }
+  hostLib.armStopAt(hostRole);
+}
 
 const deadline = Date.now() + timeoutMs;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -188,7 +205,7 @@ async function launch(id, scripts, server = false) {
   if (!(await waitFor(() => fs.readdirSync(path.join(sigDir, markOf(id))).filter((n) => n.startsWith('pid-')).length >= need, 10_000))) throw new Error(`${id}: the Bash tool did not launch ${need} detached script(s)`);
 }
 
-const out = { arm, mutant, relance, scenarios: {} };
+const out = { arm, mutant, relance, hostRole, scenarios: {} };
 let error = null;
 try {
   // the coordinator exists (a member needs a live parent) but never runs; `ws-solo` has none
@@ -211,7 +228,7 @@ try {
   out.scenarios.veille.sessionLiveBefore = sdkDelivery.sdkSessionLive('ws-veille');
   // let the kernel feed list every script, THEN start the mechanism: what lives now is the baseline, not an end
   await waitFor(() => ['ws-basic', 'ws-survivor', 'ws-group', 'ws-veille', 'ws-solo'].every((id) => (listedEver.get(id) ?? 0) >= 1), 5_000);
-  if (relance) host.startRelanceHost();
+  if (relance && hostRole === 'app') host.startRelanceHost(); // hostd: the daemon's start list started it (above)
   await sleep(RELANCE_MIN_AGE_MS + 6_000); // the baseline: the scripts must be KNOWN for the minimum age before their end can count
   out.baselineTurns = Object.fromEntries(['basic', 'survivor', 'group', 'veille', 'solo'].map((m) => [m, relanceTurns(`ws-${m}`).length]));
   out.listedEver = Object.fromEntries([...listedEver]);
@@ -247,6 +264,8 @@ try {
 }
 
 clearInterval(kernel);
+// the daemon is still the host at the end of the run (identity + socket): a daemon stopped mid-rig reads RED here
+if (daemon) out.daemon = await hostLib.witness(daemon);
 host.stopRelance?.();
 // release everything still holding, then tear the sessions down
 for (const id of wsIds) {

@@ -130,8 +130,23 @@ const vagueHost = await import(`${REPO}/src/main/vague-endormie-host.ts`);
 const vagueMod = await import(`${REPO}/src/main/vague-endormie.ts`);
 const { getLastActivity } = await import(`${REPO}/src/main/hibernation-activity.ts`);
 ({ applyAgentEvent: applyEvt } = await import(`${REPO}/src/main/activity.ts`));
+// #847: HOST_ROLE=hostd — this process IS the daemon of the scratch home (`fleetHost: 'daemon'` seeded BEFORE the store loads, then the daemon's own entry); the rig's measured sweep is re-seated below
+const hostRole = process.env.HOST_ROLE === 'hostd' ? 'hostd' : 'app';
+const hostLib = await import(`${REPO}/scripts/lib/host-role.mjs`);
+if (hostRole === 'hostd') hostLib.seedFleetHost(path.join(orchHome, 'orchestra', 'store.json'), 'daemon');
 await store.load?.();
 bus.initBus(); // the REAL bus file under the scratch ORCHESTRA_HOME: the roster's released / waiting / held reads are the shipped queries
+let daemon = null;
+if (hostRole === 'hostd') {
+  try {
+    if (process.env.HOST_CLIENT === 'attached') throw new hostLib.HostdAbsent('HOST_CLIENT=attached needs the app attach protocol (#457), which this tree does not have');
+    daemon = await hostLib.enterHostdInProcess({ repo: REPO, home: orchHome });
+  } catch (e) {
+    console.log(JSON.stringify({ vague: { arm, hostRole, ...(e instanceof hostLib.HostdAbsent ? { hostVoid: e.message } : { error: `daemon start: ${String(e?.stack ?? e)}` }) } }));
+    process.exit(0);
+  }
+  hostLib.armStopAt(hostRole);
+}
 
 const deadline = Date.now() + timeoutMs;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -217,7 +232,7 @@ async function launch(v, scripts) {
   if (!(await waitFor(() => fs.readdirSync(dirOf(`ws-impl-${v}`)).filter((n) => n.startsWith('pid-')).length >= scripts, 10_000))) throw new Error(`${id}: the Bash tool did not launch ${scripts} detached script(s)`);
 }
 
-const out = { arm, mutant, vague, quietMs: QUIET_MS, processMs: PROCESS_MS, vagues: {} };
+const out = { arm, mutant, vague, hostRole, quietMs: QUIET_MS, processMs: PROCESS_MS, vagues: {} };
 let error = null;
 try {
   // a: idle member with a task, nothing alive.   b: same + a live detached script (protects < 45 s, then is named).   c: a member whose turn runs for a while (active).
@@ -254,6 +269,8 @@ try {
     },
   };
   out.deliverAgeMs = deliverAge;
+  // hostd: the daemon's start list already runs the production sweep (10-minute delays) — stop it and re-seat the rig's shortened one (the control arm leaves it stopped); the rest of the daemon's services keep running
+  if (hostRole === 'hostd') { vagueMod.stopVagueEndormie(); vagueMod.__resetVagueEndormieForTests(); }
   if (vague) vagueMod.startVagueEndormie(vagueDeps, 2_000);
   const t0 = Date.now();
   // c: a member turn that stays `running` for 26 s on a slow model reply — no tool in flight
@@ -334,6 +351,8 @@ try {
 }
 
 clearInterval(kernel);
+// the daemon is still the host at the end of the run (identity + socket): a daemon stopped mid-rig reads RED here, whatever else the arms saw
+if (daemon) out.daemon = await hostLib.witness(daemon);
 vagueMod.stopVagueEndormie?.();
 for (const id of wsIds) {
   try { for (const n of fs.readdirSync(dirOf(id))) if (n.startsWith('pid-')) fs.writeFileSync(path.join(dirOf(id), `rel-${n.slice(4)}`), ''); } catch { /* none */ }

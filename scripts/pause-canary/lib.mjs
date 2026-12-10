@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { uid, branchOf, namesOf } from './ids.mjs';
 import { isTurnStart } from './bars.mjs';
 import { privateRuntimeDir } from '../lib/rig-runtime.mjs';
+import { startHostdChild, pointerSocket } from '../lib/host-role.mjs';
 
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -247,7 +248,7 @@ export function startBusReader(rig, readerTree) {
   return { q, close: () => { try { child.stdin.end(); child.kill(); } catch { /* gone */ } } };
 }
 
-export async function launchApp(rig, { extraEnv = {} } = {}) {
+export async function launchApp(rig, { extraEnv = {}, hostRole = null } = {}) {
   const WL = process.env.WAYLAND_DISPLAY;
   const port = await new Promise((res) => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => res(p)); }); });
   const baseEnv = {
@@ -256,12 +257,25 @@ export async function launchApp(rig, { extraEnv = {} } = {}) {
     ORCHESTRA_HOME: rig.H, CLAUDE_CONFIG_DIR: rig.cfg, ...extraEnv,
   };
   assertScratch('ORCHESTRA_HOME', baseEnv.ORCHESTRA_HOME); assertScratch('CLAUDE_CONFIG_DIR', baseEnv.CLAUDE_CONFIG_DIR); assertScratch('HOME', baseEnv.HOME);
+  // #847: HOST_ROLE=hostd — the DAEMON (the packaged binary, ORCHESTRA_ROLE=hostd, no window) is brought up FIRST on the rig's home with `fleetHost: 'daemon'` seeded; the window below is then the app role, a CLIENT of it
+  let daemon = null;
+  if (hostRole?.role === 'hostd') {
+    daemon = await startHostdChild({ bin: rig.appBin, args: ['--ozone-platform=wayland'], env: baseEnv, home: rig.H, storeFile: path.join(rig.H, 'userData', 'orchestra', 'store.json'), logFile: path.join(rig.H, 'hostd.log') });
+    say(`HOSTD pid=${daemon.identity.pid}@${daemon.identity.startTicks} socket=${pointerSocket(rig.H)} (the window below is its client)`);
+  }
+  // #847: HOST_CLIENT=none — NO window: the human's prompts go in through Accès mobile (the phone's `/api/send`, the daemon's own window-less human channel)
+  if (daemon && hostRole.client === 'none') {
+    const human = await mobileHuman(rig, baseEnv);
+    say(`HOSTD no window: human prompts through Accès mobile socket ${human.socket}`);
+    const cli = (who, args, o = {}) => runCli(rig, baseEnv, who, args, o);
+    return { app: null, port: null, cdp: null, human, cli, baseEnv, daemon, kill: () => { daemon.stop('SIGTERM'); } };
+  }
   const logf = path.join(rig.H, 'app.log');
   const app = spawn(rig.appBin, ['--ozone-platform=wayland'], { cwd: rig.H, env: { ...baseEnv, ORCHESTRA_DEBUG_PORT: String(port), ORCHESTRA_SELF_TUNE_CMD: '/bin/true' }, stdio: ['ignore', fs.openSync(logf, 'w'), fs.openSync(logf, 'a')] });
   say(`APP pid=${app.pid} cdp=${port} PACKAGED ${rig.appBin}`);
   let target;
   for (let i = 0; i < 120 && !target; i++) { await sleep(500); try { const t = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); target = t.find((x) => x.type === 'page' && x.url.includes('index.html')); } catch { /* not up */ } }
-  if (!target) throw new Error('ABORT no page target');
+  if (!target) throw new Error(daemon && app.exitCode !== null ? `VOID-HOSTD-ATTACH the window exited (code ${app.exitCode}) while the daemon held the host lock` : 'ABORT no page target');
   const env = fs.readFileSync(`/proc/${app.pid}/environ`, 'utf8').split('\0');
   const hasEnv = (k) => env.find((l) => l.startsWith(`${k}=`)) ?? `${k}=<unset>`;
   say(`APP-ENV ${hasEnv('WAYLAND_DISPLAY')} ${hasEnv('DISPLAY')} ${hasEnv('ORCHESTRA_HOME')} ${hasEnv('CLAUDE_CONFIG_DIR')} ${hasEnv('HOME')}`);
@@ -275,7 +289,39 @@ export async function launchApp(rig, { extraEnv = {} } = {}) {
   if (!swayHas) throw new Error('ABORT the app pid is not in MY sway tree');
   const cdp = await cdpConnect(target.webSocketDebuggerUrl);
   const cli = (who, args, o = {}) => runCli(rig, baseEnv, who, args, o);
-  return { app, port, cdp, cli, baseEnv, kill: () => killTree(app.pid) };
+  return { app, port, cdp, cli, baseEnv, daemon, kill: () => { killTree(app.pid); if (daemon) daemon.stop('SIGTERM'); } };
+}
+
+/** The daemon's window-less human channel (#847): Accès mobile `/api/send` on its 0600 Unix socket, as the allowed login with the token file. `send(id, text)` = the composer's `agentSdkSend` (main's `sdkSend(..., 'human')`). */
+export const MOBILE_LOGIN = 'pc@x.test';
+export async function mobileHuman(rig, baseEnv) {
+  const hash = createHash('sha256').update(rig.H).digest('hex').slice(0, 12);
+  const cands = [path.join(baseEnv.XDG_RUNTIME_DIR, `orchestra-acces-mobile-${hash}.sock`), path.join(rig.H, 'acces-mobile', `orchestra-acces-mobile-${hash}.sock`)];
+  const tokenFile = path.join(rig.H, 'acces-mobile', 'token');
+  let socket = null;
+  for (let i = 0; i < 120 && !socket; i++) { socket = cands.find((c) => fs.existsSync(c) && fs.existsSync(tokenFile)) ?? null; if (!socket) await sleep(500); }
+  if (!socket) throw new Error(`VOID-HOSTD-MOBILE the daemon never opened the Accès mobile socket (${cands.join(' | ')}) — no window-less human channel`);
+  const call = (method, p, body) => new Promise((resolve, reject) => {
+    const data = body === undefined ? null : JSON.stringify(body);
+    const r = http.request({ socketPath: socket, path: p, method, headers: { 'Tailscale-User-Login': MOBILE_LOGIN, Authorization: `Bearer ${fs.readFileSync(tokenFile, 'utf8').trim()}`, ...(data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}) } }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, body: b })); });
+    r.on('error', reject); r.setTimeout(60000, () => r.destroy(new Error('mobile send timeout'))); if (data) r.write(data); r.end();
+  });
+  // the phone server refuses writes beyond MAX_WRITES_IN_FLIGHT (4, src/acces-mobile/server.ts) with a 429: pace to 3 in flight, and retry a 429 (the canary fires one send per worker at once)
+  let inFlight = 0; const waiting = [];
+  const slot = async () => { while (inFlight >= 3) await new Promise((r) => waiting.push(r)); inFlight++; };
+  const free = () => { inFlight--; waiting.shift()?.(); };
+  const send = async (id, text) => {
+    await slot();
+    try {
+      for (let i = 0; ; i++) {
+        const r = await call('POST', `/api/send?id=${encodeURIComponent(id)}`, { text });
+        if (r.status === 200) return r.body;
+        if (r.status !== 429 || i >= 20) throw new Error(`mobile send ${id}: HTTP ${r.status} ${r.body.slice(0, 200)}`);
+        await sleep(1500);
+      }
+    } finally { free(); }
+  };
+  return { socket, call, send };
 }
 
 function killTree(pid) { try { for (const k of execFileSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }).split('\n').filter(Boolean)) { try { process.kill(Number(k)); } catch { /* gone */ } } } catch { /* none */ } try { process.kill(pid); } catch { /* gone */ } }

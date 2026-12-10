@@ -29,6 +29,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { roleFromEnv, emitRoleLine, voidExit, seedFleetHost, enterHostdInProcess, HostdAbsent, witness, armStopAt } from './lib/host-role.mjs';
+
+// #847: HOST_ROLE=app|hostd (+ HOST_CLIENT=none|attached; HOST_ROLE_STOP_AT_MS = the must-FAIL arm: the daemon is stopped that long into the night). hostd = THIS process is the daemon of the scratch home
+// (`fleetHost: 'daemon'` seeded before the store loads, then the daemon's own entry runs its start list); the night's hand wiring then re-seats the services it measures. The night's result line of the role is printed last.
+const { role: HOST_ROLE, client: HOST_CLIENT } = roleFromEnv();
+const RIG_ID = 'test:composed-night';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(process.env.RIG_REPO ?? path.join(HERE, '..'));
@@ -82,11 +88,14 @@ async function arm(name, fn) {
   const t0 = Date.now();
   T(`── arm ${name}`);
   try { await fn(); } catch (e) { cur.error = String(e?.stack ?? e).split('\n').slice(0, 3).join(' ⏎ '); }
+  if (daemon) { const w = await witness(daemon); check('daemon_still_the_host_at_the_end_of_the_arm', w.ok ? true : w.why, true); }   // a daemon stopped mid-night reads RED from the arm it died in
   cur.ms = Date.now() - t0;
   if (UPTO === name) stop = true;
 }
 let stop = false;
 let lastRed = 0;
+let hostLine = null;
+let daemon = null;
 function report() {
   let red = 0;
   for (const r of results) {
@@ -98,11 +107,20 @@ function report() {
   }
   const missing = ARM_NAMES.filter((n) => !results.some((r) => r.name === n));
   const partial = !!UPTO;
+  hostLine = { verdict: red === 0 && !partial && missing.length === 0 ? 'PASS' : 'FAIL', why: `${partial ? 'PARTIAL — not a complete night: ' : ''}` + `${results.length - red}/${results.length} arms${partial ? `, stopped after ${UPTO}` : ''}` };
   console.log(`COMPOSED NIGHT: ${red === 0 && !partial && missing.length === 0 ? 'ALL PASS' : red === 0 ? (partial ? 'PARTIAL PASS' : 'INCOMPLETE') : `RED ${results.filter((r) => r.error || r.checks.some((c) => !c.ok)).map((r) => r.name).join(',')}`} (${results.length - red}/${results.length} arms${partial ? `, stopped after ${UPTO}` : ''}${missing.length && !partial ? `, NOT RUN: ${missing.join(',')}` : ''}) tree ${REPO}`);
   lastRed = red;
   return red === 0 && !partial && missing.length === 0;
 }
-const hang = setTimeout(() => { console.log('FAIL deadline — the night hung (300 s)'); report(); process.exit(1); }, 300_000);
+// a night that ends with no verdict (the daemon of HOST_ROLE=hostd stopped under it, then the process exited 0) is RED, never silence
+let finished = false;
+process.on('exit', () => {
+  if (finished) return;
+  console.log('FAIL the night ended with no verdict — the process was stopped under it');
+  emitRoleLine({ rig: RIG_ID, role: HOST_ROLE, client: HOST_CLIENT, verdict: 'FAIL', why: 'the night ended with no verdict (the host was stopped under it)' });
+  process.exitCode = 1;
+});
+const hang = setTimeout(() => { console.log('FAIL deadline — the night hung (300 s)'); report(); finished = true; if (hostLine) emitRoleLine({ rig: RIG_ID, role: HOST_ROLE, client: HOST_CLIENT, ...hostLine }); process.exit(1); }, 300_000);
 hang.unref?.();
 
 // ── modules from the tree under test (RIG_REPO). Optional ones are absent on an older tree: their arms then read RED on the clause, never on an import error ──
@@ -119,8 +137,22 @@ initPlatform({
 // an EXISTING install has a store.json (load() otherwise leaves `loadedFromDisk` false and the memory Pause / the alert wait for a store that is "not loaded yet")
 fs.mkdirSync(path.join(tmpHome, 'orchestra'), { recursive: true });
 fs.writeFileSync(path.join(tmpHome, 'orchestra', 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [], selfTuneRuns: [] }));
+if (HOST_ROLE === 'hostd') seedFleetHost(path.join(tmpHome, 'orchestra', 'store.json'), 'daemon');
 const { store } = await import(`${REPO}/src/main/store.ts`);
 await store.load?.();
+if (HOST_ROLE === 'hostd') {
+  try {
+    if (HOST_CLIENT === 'attached') throw new HostdAbsent('HOST_CLIENT=attached needs the app attach protocol (#457), which this tree does not have');
+    daemon = await enterHostdInProcess({ repo: REPO, home: process.env.ORCHESTRA_HOME, handOver: true });
+  } catch (e) {
+    finished = true; // the exit guard below is for a night that ends with no verdict; a VOID / a failed start already printed its own line
+    if (e instanceof HostdAbsent) voidExit(RIG_ID, HOST_ROLE, HOST_CLIENT, e.message);
+    console.log(`FAIL daemon start — ${String(e?.stack ?? e).split('\n').slice(0, 3).join(' ⏎ ')}`);
+    emitRoleLine({ rig: RIG_ID, role: HOST_ROLE, client: HOST_CLIENT, verdict: 'FAIL', why: `the daemon did not start: ${String(e?.message ?? e)}` });
+    process.exit(1);
+  }
+  armStopAt(HOST_ROLE);
+}
 const busMod = await import(`${REPO}/src/main/bus.ts`);
 const busRuns = await import(`${REPO}/src/main/bus-runs.ts`);
 const busPause = await import(`${REPO}/src/main/bus-pause.ts`);
@@ -687,5 +719,7 @@ await arm('n10_third_episode', async () => {
 });
 
 const allOk = report();
+finished = true;
+if (hostLine) emitRoleLine({ rig: RIG_ID, role: HOST_ROLE, client: HOST_CLIENT, ...hostLine });
 if (lastRed === 0) fs.rmSync(tmpHome, { recursive: true, force: true });   // a green (or green-so-far) night leaves nothing behind; a red one keeps its scratch for debugging
 process.exit(allOk ? 0 : 1);
