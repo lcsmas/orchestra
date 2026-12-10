@@ -1,7 +1,8 @@
 // #460 — the unit text and the start decision, pure. The real `systemctl --user` proof is scripts/hostd-unit/hostd-unit.rig.test.ts.
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hostdForegroundEnv, renderHostdUnit, resolveHostdCommand, HOSTD_UNSET_ENV, restartHostdUnit, wireHostdUnitRestart } from './hostd-unit.ts';
+import { hostdForegroundEnv, renderHostdUnit, resolveHostdCommand, HOSTD_UNSET_ENV, restartHostdUnit, wireHostdUnitRestart, wireHostdUnitRestartFrom } from './hostd-unit.ts';
 import { decideHostdStart, ensureHostd } from '../cli/ensure-hostd.ts';
 
 test('the unit: KillMode=process, headless ozone, no display, restart policy, journal, linger-friendly target', () => {
@@ -121,4 +122,12 @@ test('ensureHostd: a start that never answers throws (the verb says so); a faili
   const x = deps({ env: { ORCHESTRA_NO_AUTOSTART: '1' }, unit: () => 'ours' });
   assert.equal(await ensureHostd(x.d), 'none');
   assert.deepEqual(x.calls, []);
+});
+
+test('the daemon boot wires restartHostdUnit into the module\'s setHostdUnitRestart when it exists (#846 point), and says so when it does not', () => {
+  let got: unknown = null;
+  assert.equal(wireHostdUnitRestartFrom({ setHostdUnitRestart: (fn: unknown) => { got = fn; } }), true);
+  assert.equal(typeof got, 'function');
+  assert.equal(wireHostdUnitRestartFrom({}), false);
+  assert.match(readFileSync(new URL('./hostd.ts', import.meta.url), 'utf8'), /wireHostdUnitRestartFrom\(appUpdateHost\)/, 'runHostd calls it after the socket is bound');
 });

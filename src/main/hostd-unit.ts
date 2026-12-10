@@ -233,3 +233,11 @@ export function hostdForegroundEnv(base: HostdEnv, extra: Record<string, string>
 export function wireHostdUnitRestart(set: (fn: () => Promise<{ ok: boolean; error?: string }>) => void): void {
   set(() => restartHostdUnit());
 }
+
+/** The daemon's boot call: hands `restartHostdUnit` to `app-update-host`'s `setHostdUnitRestart` (#846) when that module has it — true = wired. Takes the module (namespace) so this branch builds with or without #846. */
+export function wireHostdUnitRestartFrom(mod: object): boolean {
+  const set = (mod as { setHostdUnitRestart?: unknown }).setHostdUnitRestart;
+  if (typeof set !== 'function') return false;
+  wireHostdUnitRestart(set as Parameters<typeof wireHostdUnitRestart>[0]);
+  return true;
+}
