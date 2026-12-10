@@ -139,6 +139,8 @@ export interface Workspace {
   noAgent?: boolean;
   /** #612 — the shell command of a {@link noAgent} workspace (`orchestra spawn --run-command`), started detached by `POST /noagent/start`. */
   runCommand?: string;
+  /** #850 — started by a Slack demande (a fil lié workspace): its sessions carry the `orchestra slack reply` notice from their very first start, before the fil lié table links it. Main-side only. */
+  slackFilLie?: boolean;
   /** Model this workspace's agent runs on (a Claude Code model arg: an alias
    * like `haiku`/`sonnet`/`opus` or a full model id). Set at creation by
    * `/spawn`'s `model` param (`orchestra spawn --model`); absent = the login's
@@ -433,9 +435,9 @@ export interface Workspace {
    * would land in the STALE run. The `.orchestra/bus-switches` notice file has
    * already been rewritten for the NEW run, so the mismatch clears the instant
    * the session restarts (which re-reads the env). While this is set the pane
-   * shows a 'stale run' marker and the store-less CLI refuses bus sends (it keys
-   * on the `.orchestra/bus-run-stale` marker the admin path writes alongside
-   * this flag). Cleared by a conversation-preserving `orchestra restart`.
+   * shows a 'stale run' marker (#460: the CLI's marker-file send guard is gone — a
+   * keyed session is answered by the host per call, ADR 0008). Cleared by a
+   * conversation-preserving `orchestra restart`.
    * Stored ABSENT rather than `false` so store.json accrues no dead key. */
   busRunStale?: boolean;
   /** Epoch ms when the idle sweeper HIBERNATED this workspace — stopped its

@@ -993,7 +993,8 @@ test('#689: a PR that turns CONFLICTING after an upstream merged (no Actions run
   assert.equal(orders.length, 1, 'one order was enough');
   assert.match(String(orders[0].text), /^SYNC main/);
   assert.ok(!r.log.some((l) => /T2: merge refused by the forge/.test(l)), 'the loop knew BEFORE the merge call: the forge never had to refuse');
-  assert.ok(r.log.some((l) => /T2: not deliverable — merge-conflict/.test(l)), 'the refusal is the conflict, not zero-steps');
+  assert.ok(r.log.some((l) => /T2: (not deliverable — merge-conflict|conflicting — order 1 sent)/.test(l)), 'the order is the conflict\'s (#856: the loop\'s own reading, or the delivery\'s refusal), not zero-steps');
+  assert.ok(!r.log.some((l) => /T2: not deliverable — zero-steps/.test(l)), 'never read as a CI that has no steps');
   assert.deepEqual(r.result.report.parked, []);
   assert.deepEqual(r.violations, []);
 });
