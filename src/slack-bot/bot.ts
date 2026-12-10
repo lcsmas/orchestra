@@ -5,7 +5,7 @@ import { decideSlackEvent, eventKey, parseFilLieKey, slackEventFrom, type SlackC
 import { escapeSlackText } from '../shared/slack-core.ts';
 import { routeStartDemande } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
-import type { SlackApi } from './api.ts';
+import { slackErrorText, type SlackApi } from './api.ts';
 
 export interface BotRpc {
   call(route: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -164,10 +164,10 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     // The thread (or a DM conversation) as plain items — what `orchestra slack read` and the first prompt are built from.
     const where = parseFilLieKey(String(m.body?.key ?? ''));
     if (!where) return void (await respond({ ok: false, error: 'bad key' }));
-    const r = where.threadTs
-      ? await d.api.call('conversations.replies', { channel: where.channel, ts: where.threadTs, limit: 200 })
-      : await d.api.call('conversations.history', { channel: where.channel, limit: 100 });
-    if (!r.ok || !Array.isArray(r.messages)) return void (await respond({ ok: false, error: String(r.error ?? 'no messages') }));
+    const method = where.threadTs ? 'conversations.replies' : 'conversations.history';
+    const sent = where.threadTs ? { channel: where.channel, ts: where.threadTs, limit: 200 } : { channel: where.channel, limit: 100 };
+    const r = await d.api.call(method, sent);
+    if (!r.ok || !Array.isArray(r.messages)) return void (await respond({ ok: false, error: slackErrorText(method, r, sent) }));
     const items = (r.messages as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown }[])
       .filter((x) => typeof x.ts === 'string')
       .map((x) => ({ ts: x.ts as string, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { bot_id: x.bot_id } : {}), text: typeof x.text === 'string' ? x.text : '' }));
