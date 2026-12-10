@@ -39,10 +39,9 @@ test('W3 `/noagent/start` is a plain host route: the runner takes the host\'s so
   assert.match(code('restart-workspace.ts'), /noAgent === true\) return restartNoAgent\(ws, fresh, \(wid\) => dispatchNoAgentStart\(\{ id: wid \}\)\)/);
 });
 
-test('W4 the dead-loop reaper: exported once, idempotent (a second start is a no-op), stoppable, and the host\'s bus boot block starts it', () => {
+test('W4 the dead-loop reaper: exported once, idempotent (a second start is a no-op), and the host\'s bus boot block starts it', () => {
   const w = code('fanout-acceptance-wiring.ts');
-  assert.match(w, /export function startFanoutLoopReaper\(\): void \{\n\s*if \(reaperTimer\) return;/);
-  assert.match(w, /export function stopFanoutLoopReaper\(\): void/);
+  assert.match(w, /export function startFanoutLoopReaper\(\): void \{\n\s*if \(reaperStarted\) return;/);
   assert.match(code('host-services.ts'), /import \{ startFanoutLoopReaper \} from '\.\/fanout-acceptance-wiring\.ts'/);
   assert.match(code('host-services.ts'), /try \{ startFanoutLoopReaper\(\); \}/);
   assert.match(code('host-services.ts'), /startPauseTrap\(pauseTrapDeps\)/);

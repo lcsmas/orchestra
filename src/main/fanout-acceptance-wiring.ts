@@ -149,10 +149,10 @@ const productionDeps: AcceptanceHostDeps = {
 };
 
 /** #788 — a loop that was killed never ran its own release: at app start and every 10 min the host ends the runs whose loop stopped beating for 10 min (not paused, not ended) — archives their members, closes them on the bus, journals it. */
-let reaperTimer: NodeJS.Timeout | null = null;
+let reaperStarted = false;
 
 export function startFanoutLoopReaper(): void {
-  if (reaperTimer) return; // #845: ONE reaper per host process, whichever host path (app, hostd) starts it
+  if (reaperStarted) return; // #845: ONE reaper per host process, whichever host path (app, hostd) starts it
   const look = (): void => {
     reapDeadLoops({
       home: orchestraHome(), now: () => Date.now(),
@@ -164,15 +164,9 @@ export function startFanoutLoopReaper(): void {
       log: (l) => log.info(l),
     }).catch((e) => log.warn('fanout: the dead-loop reaper failed', e));
   };
+  reaperStarted = true;
   look();
-  reaperTimer = setInterval(look, LOOP_REAP_EVERY_MS);
-  reaperTimer.unref();
-}
-
-/** Stop the reaper (host shutdown, tests). */
-export function stopFanoutLoopReaper(): void {
-  if (reaperTimer) clearInterval(reaperTimer);
-  reaperTimer = null;
+  setInterval(look, LOOP_REAP_EVERY_MS).unref();
 }
 
 export function dispatchFanoutAcceptanceRequest(msg: Record<string, unknown>): Promise<AcceptanceHostResult> {
