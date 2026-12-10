@@ -168,7 +168,7 @@ if (!ORCHESTRA_CLI_MODE) {
 if (!ORCHESTRA_CLI_MODE && process.env.ORCHESTRA_HOME) {
   app.setPath('userData', path.join(process.env.ORCHESTRA_HOME, 'userData'));
 }
-import { initPlatform, platform } from './platform';
+import { initPlatform, orchestraHome, platform } from './platform';
 import { createElectronPlatform } from './platform/electron';
 import { flushBrowserTabs, flushProfileStorage, initBrowserPanels } from './browser-panel';
 import { initBrowserProfiles } from './browser-profiles-host';
@@ -284,9 +284,22 @@ import { sweepStaleSelfTuneRuns } from './self-tune';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
 import { probeDependencies } from './deps';
 import { initLogger, log, isLevelEnabled } from './logger';
+import { attachHostdClient, defaultAttachSocketPath, hostdSocketPresent, HostdLinkError, type HostdClient } from './hostd-client';
+import { captureIpcHandle, installForwarders, HOST_LINK_CHANNEL } from './hostd-methods';
+import { startHostdAttachServer, stopHostdAttachServer } from './hostd-host';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
 
 let mainWindow: BrowserWindow | null = null;
+
+// #457 (B2a, ADR 0013). The daemon role (ORCHESTRA_ROLE=hostd, #456) runs the SAME registrars as the app, with `ipcMain.handle` captured: every host channel then answers over the attach socket
+// (hostd-host.ts) instead of to a window. Installed before the first registration below. The app role is untouched.
+const hostdIpc = !ORCHESTRA_CLI_MODE && process.env.ORCHESTRA_ROLE === 'hostd' ? captureIpcHandle(ipcMain) : null;
+// The app is a CLIENT of the daemon when its attach socket exists (confirmed by the attach itself in whenReady). A client never takes Electron's single-instance lock: the daemon holds it, and the
+// client lock is the attach socket's own (one attached app at a time — a second launch is refused with a message).
+const hostdSocket = defaultAttachSocketPath(orchestraHome());
+const maybeClient = !ORCHESTRA_CLI_MODE && !hostdIpc && hostdSocketPresent(hostdSocket);
+/** The live daemon link when this app runs as a client (set in whenReady); null = the app hosts the fleet itself. */
+let hostdLink: HostdClient | null = null;
 
 // The platform seam (src/main/platform/): every subsystem broadcasts, opens
 // URLs, reads app paths, etc. through it instead of touching Electron. The
@@ -515,6 +528,7 @@ async function createMainWindow() {
   await startHooksServer();
   // Accès mobile (#334, ADR 0006): starts the phone server process only if the human turned it on — needs the socket (just bound) + the store.
   startAccesMobileHost();
+  if (hostdIpc) await startHostdAttachServer(hostdIpc.handlers); // #457: the daemon serves its host channels to the attached app
   // Bot slack (#813, ADR 0015): the Slack process only if the human turned it on AND stored both tokens — never blocks boot.
   startSlackBotHost();
   initBrowserCliHost(); // #395: sweeps daemons of an earlier run, follows panel teardown
@@ -874,6 +888,64 @@ async function createMainWindow() {
   });
 }
 
+/** #457 — the window of an app attached to the daemon: no store, no host service. Host channels forward over the link, host pushes land on the same channels, the link state rides `hostd:link`. */
+async function createClientWindow(link: HostdClient): Promise<void> {
+  Menu.setApplicationMenu(null);
+  const windowIcon = path.join(__dirname, '../dist/icon.png');
+  mainWindow = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 900,
+    minHeight: 600,
+    title: 'Orchestra',
+    backgroundColor: '#0b0d10',
+    autoHideMenuBar: true,
+    ...(fs.existsSync(windowIcon) ? { icon: windowIcon } : {}),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  mainWindow.setMenuBarVisibility(false);
+  const win = mainWindow;
+  const { forwarded, stubbed } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS);
+  log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${stubbed.length} terminal channel(s) stubbed`);
+  const send = (channel: string, ...args: unknown[]) => {
+    if (!win.isDestroyed()) win.webContents.send(channel, ...args);
+  };
+  link.onPush((channel, args) => send(channel, ...args));
+  let wasDown = false;
+  link.onLink((state) => {
+    send(HOST_LINK_CHANNEL, state);
+    if (state.state === 'reconnecting') wasDown = true;
+    // the daemon is back: everything the window holds is rebuildable from the host, so reload it (agents were running throughout)
+    if (state.state === 'attached' && wasDown) {
+      wasDown = false;
+      log.info(`daemon reattached (pid ${state.hostPid}${state.restarted ? ', restarted' : ''}) — reloading the window`);
+      if (!win.isDestroyed()) win.webContents.reload();
+    }
+  });
+  win.webContents.on('did-finish-load', () => send(HOST_LINK_CHANNEL, link.link()));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    void openUrlExternally(url, 'window-open');
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame || event.url === 'about:srcdoc') return;
+    event.preventDefault();
+    log.warn(onBlocNavigationAttempt(event.url, blocFrameInfo(event)));
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    const current = win.webContents.getURL();
+    if (url === current) return;
+    if (VITE_DEV_SERVER_URL && url.startsWith(VITE_DEV_SERVER_URL)) return;
+    event.preventDefault();
+    void openUrlExternally(url, 'will-navigate');
+  });
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+  if (VITE_DEV_SERVER_URL) await win.loadURL(VITE_DEV_SERVER_URL);
+  else await win.loadFile(path.join(__dirname, '../dist/index.html'));
+}
+
 function getMainWindow(): BrowserWindow {
   if (!mainWindow) throw new Error('main window not ready');
   return mainWindow;
@@ -1032,6 +1104,7 @@ function shutdownSubsystems(): void {
   stopSlackBotHost();
   stopAccesMobileHost(); // before the socket it relays to goes away
   stopHooksServer();
+  void stopHostdAttachServer();
   void disposeAllEndpoints(); // #395: close each workspace's CDP proxy + its agent-browser daemon
   stopUsagePolling();
   stopAccountUsagePolling();
@@ -1087,7 +1160,7 @@ if (!ORCHESTRA_CLI_MODE) {
   //
   // This is the only backend fence: Orchestra's backend runs exclusively inside
   // the Electron main process, so app-vs-app is the whole hazard space.
-  if (!app.requestSingleInstanceLock()) {
+  if (!maybeClient && !app.requestSingleInstanceLock()) {
     // We lost the race: a primary instance already holds the lock and will get
     // our launch via its `second-instance` handler (focusing its window). Exit
     // immediately — `app.exit(0)`, not `app.quit()` — so the lifecycle wiring
@@ -1126,6 +1199,35 @@ if (!ORCHESTRA_CLI_MODE) {
           (keyringDecision.probeMs != null ? ` (probe ${keyringDecision.probeMs} ms)` : '') +
           ` [${keyringDecision.facts}]`,
       );
+    }
+    if (maybeClient) {
+      // #457: a daemon may be serving the fleet. Attach (the client lock is the daemon's: ONE app at a time); no daemon behind a stale socket file → this app is the host, as ever.
+      try {
+        hostdLink = await attachHostdClient({ appVersion: app.getVersion() });
+      } catch (e) {
+        if (e instanceof HostdLinkError && e.reason === 'refused') {
+          log.warn(`attach to the daemon refused: ${e.message}`);
+          dialog.showErrorBox('Orchestra', e.message);
+          app.exit(0);
+          return;
+        }
+        log.info(`no daemon behind ${hostdSocket} (${e instanceof Error ? e.message : String(e)}) — this app is the host`);
+        if (!app.requestSingleInstanceLock()) {
+          log.info('another Orchestra instance is already running — exiting');
+          app.exit(0);
+          return;
+        }
+      }
+    }
+    if (hostdLink) {
+      try {
+        await createClientWindow(hostdLink);
+        log.info('main window ready (client of the daemon)');
+      } catch (e) {
+        log.error('client startup failed', e);
+        throw e;
+      }
+      return;
     }
     try {
       // Dependency probing spawns subshells; don't make the user wait at a
@@ -1179,7 +1281,8 @@ if (!ORCHESTRA_CLI_MODE) {
   app.on('window-all-closed', () => {
     log.info('window-all-closed — shutting down');
     setAppQuitting(); // keeper bridges: treat everything from here as detach
-    shutdownSubsystems();
+    if (hostdLink) hostdLink.close();
+    else shutdownSubsystems(); // a client never started the host: its quit touches nothing host-side (it would unlink the DAEMON's hooks socket)
     if (process.platform !== 'darwin') app.quit();
   });
 
@@ -1190,10 +1293,11 @@ if (!ORCHESTRA_CLI_MODE) {
     // their detached keepers (keeper-client.ts). Deliberately NO sdkStop here —
     // surviving quit is the feature; shutdownSubsystems stays SDK-free.
     setAppQuitting();
-    shutdownSubsystems();
+    if (hostdLink) hostdLink.close();
+    else shutdownSubsystems();
   });
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+    if (BrowserWindow.getAllWindows().length === 0) void (hostdLink ? createClientWindow(hostdLink) : createMainWindow());
   });
 }

@@ -62,6 +62,8 @@ import type {
 import type { ResourceSnapshot } from './resources';
 
 /** Outcome of {@link OrchestraAPI.migrateWorkspaceAccount}. */
+import type { HostLinkState } from './hostd-protocol';
+
 export interface MigrateAccountResult {
   ok: boolean;
   id?: string;
@@ -198,6 +200,8 @@ export interface OrchestraAPI {
   watchersStatus: () => Promise<WatchersStatus>;
   /** Live push: the whole watcher status, ONLY when the degraded set changes (a watcher degraded, recovered, or was stopped while degraded). Returns an unsubscribe fn. */
   onWatchersUpdate: (cb: (status: WatchersStatus) => void) => () => void;
+  /** #457 — the app's link to the daemon (`hostd:link`): attached (and whether the daemon restarted), reconnecting, refused (another app holds the client lock). Pushed by the app itself, never by the host; re-sent after a renderer reload. Returns an unsubscribe fn. */
+  onHostLink: (cb: (state: HostLinkState) => void) => () => void;
   /** Live push: the whole overview, rebuilt from the bus whenever a Pause column / roster / Bilan row changes (CLI, host sweep and these writes alike). Returns an unsubscribe fn. */
   onPauseOverviewUpdate: (cb: (overview: PauseUiOverview) => void) => () => void;
   /** Pause douce (`soft`) or dure (`hard`; over a douce still waiting it escalates). Acts as workspace `wsId` — a worker row comes back `refused`, nothing written. */
