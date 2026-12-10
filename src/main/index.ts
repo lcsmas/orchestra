@@ -8,6 +8,7 @@ import { APPIMAGE_PATH } from './app-image';
 import { stripProcessLocalEnv } from '../shared/child-env';
 import { shouldMuteAudio } from '../shared/audio-mute';
 import { processKindFromEnv, type ProcessKind } from '../shared/host-role';
+import { setHostSidecarsRole } from './host-sidecars';
 
 // ---------------------------------------------------------------- CLI mode ---
 // The same binary doubles as the `orchestra` CLI: `Orchestra.AppImage cli …`
@@ -26,6 +27,7 @@ const ORCHESTRA_CLI_MODE = (() => {
 
 // #455: the role of this process — `hostd` (ORCHESTRA_ROLE=hostd: windowless, runs only the host) or `app` (the window; today also the host).
 const ROLE: ProcessKind = processKindFromEnv(process.env);
+setHostSidecarsRole(ROLE === 'hostd' ? 'daemon' : 'app'); // #844: `bus-status` says which role hosts the sidecars; the env var is stripped below
 // #457 (B2a): the daemon role captures ipcMain so every host channel is served over the attach socket (hostd-host.ts); an app that meets a live daemon is its CLIENT (`hostdLink`, set in whenReady).
 const hostdIpc = !ORCHESTRA_CLI_MODE && ROLE === 'hostd' ? captureIpcHandle(ipcMain) : null;
 let attachAsClient = false;

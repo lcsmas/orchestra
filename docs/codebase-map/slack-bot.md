@@ -1,7 +1,7 @@
 # Bot slack — a mention of the owner's bot in a thread starts a workspace on THIS computer and answers in the thread (#813, spec #812)
 
 Vocabulary: CONTEXT.md § Slack (**Bot slack**, **Demande slack**, **Fil lié**). Receiving hop: **ADR 0015** — Socket Mode from the laptop, no server (a
-demande sent while the app is closed is lost). Shape: **ADR 0006** (the Accès mobile sidecar). Orca research: `docs/research/orca-slack-bot-811.md`.
+demande sent while the app is closed is lost — #844: with the daemon as host the bot runs with no app, see `hostd.md`). Shape: **ADR 0006** (the Accès mobile sidecar). Orca research: `docs/research/orca-slack-bot-811.md`.
 Tracer #813; the next tickets build on its frozen names (`decideSlackEvent`, `formatSlackReply`, `filLieKey` / `resolveFilLie`, `/slack/start`, `/slack/send`, `slackBotView`).
 
 **The owner check is the ONE gate on what runs** (sessions run in `bypassPermissions`): `decideSlackEvent` ignores any `event.user !== settings.slackUserId`
