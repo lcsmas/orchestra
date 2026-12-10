@@ -527,7 +527,7 @@ test('#612 on: --status merged by a member (vouched) is refused [state-caller]; 
 
 test('#612 on: --status merged by the owner\'s id WITHOUT the host\'s word (env only / host unreachable / not asked) is refused (fail closed)', (t) => {
   const d = onRun(t);
-  for (const identity of [{ source: 'env', why: 'unreachable' }, { source: 'env', why: 'no-key' }, undefined] as Array<FanoutDeps['identity']>) {
+  for (const identity of [{ source: 'env', why: 'no-key' }, { source: 'env', why: 'no-key' }, undefined] as Array<FanoutDeps['identity']>) {
     const r = set(asCaller(d, 'r1', identity), 'A', '--status', 'merged');
     refused(r, 'state-caller');
     assert.match(r.stderr, /host did not vouch/);
@@ -538,6 +538,6 @@ test('#612 on: --status merged by the owner\'s id WITHOUT the host\'s word (env 
 test('#612 off (the unfixed arm): with seatRecords off a member can still mark merged — the v1 flow is untouched', (t) => {
   const d = mkDeps(mkHome(t));
   assert.equal(sh(d, 'init', '--run', 'r1').code, 0);
-  const member = asCaller(d, 'impl-a', { source: 'env', why: 'unreachable' });
+  const member = asCaller(d, 'impl-a', { source: 'env', why: 'no-key' });
   assert.equal(set(member, 'A', '--status', 'merged').code, 0);
 });

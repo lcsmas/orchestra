@@ -524,7 +524,7 @@ governed by the flags of the **innermost** run of its two parties).
   and then restarts conversation-preserving (#111 `dispatchRestartRequest`,
   `fresh:false`, via a dynamic import that breaks the workspaces↔restart-workspace
   cycle) OR — with `--no-restart` — marks stale (`markWorkspaceStaleRun`: the
-  `.orchestra/bus-run-stale` marker + the `busRunStale` store flag). Best-effort per
+  the `busRunStale` store flag; #460: no marker file). Best-effort per
   workspace (D1). Wired into `dispatchAttachRequest` (both branches) and `dispatchAdoptRepoRequest` (the
   moved worktree path) (#440 removed the promote and demote callers).
 - **#439 — attach / detach under ANY agent: the bus half of the reconcile.** `dispatchAttachRequest` asks the pure `decideAttachTarget`
@@ -563,10 +563,9 @@ governed by the flags of the **innermost** run of its two parties).
   is the shared marker+flag writer both the explicit `--no-restart` branch and this
   fallback call. (The #171 rig `verify-promote-run-refresh.mjs` drove the removed promote verb; #440 retired it.)
 - **`--no-restart`** — CLI flag on `attach`/`detach`/`adopt-repo` (forwarded through
-  `/attach`, `/adoptRepo`). Marks the workspace 'stale run'; the store-less CLI
-  `send` REFUSES from it (`refuseIfStaleRun`, keyed on the `.orchestra/bus-run-stale`
-  marker — a NEW pre-send gate, NOT the #144 recipient predicate) until a restart.
-  `dispatchRestartRequest` calls `clearBusRunStale` (marker + flag) on every restart,
+  `/attach`, `/adoptRepo`). Marks the workspace 'stale run' (pane flag; #460 removed the CLI marker guard
+  `refuseIfStaleRun` and the `.orchestra/bus-run-stale` file).
+  `dispatchRestartRequest` calls `clearBusRunStale` (flag) on every restart,
   so the block self-heals. The bus PANE lists stale workspaces via `BusStaleRunView`
   (`listStaleRunWorkspaces` seam → `busSnapshot.staleRunWorkspaces` → `BusStaleRunList`).
 - **Acceptance** — `reparent-run.test.ts` (pure decision, mutant arms),

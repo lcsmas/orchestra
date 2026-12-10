@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { shellEnvSync } from 'shell-env';
+import { applyLoginEnv } from './login-env';
 import { startFanoutLoopReaper } from './fanout-acceptance-wiring.ts';
 import { APPIMAGE_PATH } from './app-image';
 import { stripProcessLocalEnv } from '../shared/child-env';
@@ -80,7 +80,7 @@ let ozoneRelaunching = false;
 // launch-time environment, which for GUI launches has no rc additions.
 // #455: the windowless role has no window to place: it wants the `headless` platform (#404 F-B1: without it Chromium exits "Failed to initialize Wayland platform"
 // with no display). `appendSwitch('ozone-platform')` is too late for the browser process (see above — measured: the daemon still tried Wayland), so the daemon takes the
-// SAME early channel as the app: the hint in the launch environment, relaunching itself once when it is missing (a systemd unit, #460, sets it and never relaunches).
+// SAME early channel as the app: the hint in the launch environment, relaunching itself once when it is missing (a systemd unit or the foreground mode, #460, sets it and never relaunches).
 if (!ORCHESTRA_CLI_MODE && process.platform === 'linux') {
   const override = process.env.ORCHESTRA_OZONE;
   const want =
@@ -160,14 +160,7 @@ if (!ORCHESTRA_CLI_MODE) {
 // user who genuinely exports an npm_* var from their rc gets it back via the
 // shellEnvSync merge, since that runs after this and re-sources their rc.
 if (!ORCHESTRA_CLI_MODE) {
-  for (const key of Object.keys(process.env)) {
-    if (key.startsWith('npm_')) delete process.env[key];
-  }
-  try {
-    Object.assign(process.env, shellEnvSync());
-  } catch {
-    // shell-env already falls back internally; ignore any unexpected failure.
-  }
+  applyLoginEnv(process.env); // #460: the SAME function the windowless daemon runs, so an agent it spawns gets the env the app would give it
 }
 
 // ORCHESTRA_HOME relocates ALL of this instance's mutable state — userData
