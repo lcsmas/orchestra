@@ -30,3 +30,14 @@ Focus / notifications (#842), the browser through the host (#843), parked-reques
 
 ## Tests
 `src/main/hostd-transport.test.ts` (real registrars + api-handlers + store/bus + real socket, with must-FAIL arms), `hostd-wiring.test.ts`, `src/shared/host-api-split.test.ts`.
+
+## Criteria tests (#457)
+1. src/shared/host-api-split.test.ts::#457 C1 — every OrchestraAPI member is in HOST_API_METHODS or FRONTEND_ONLY_API_METHODS (+ must-FAIL arm: a new member in neither list)
+2. src/main/hostd-transport.test.ts::#457 C2 — the ~20 host channels answer through the transport; bus pane + Pause banner read REAL state (+ must-FAIL: no bus → « not open »)
+3. src/main/hostd-transport.test.ts::#457 C3 — sidebar + live status of a member during a réveil reach the attached app (+ must-FAIL: no push subscription)
+4. src/main/hostd-transport.test.ts::#457 C4 — streamed events, permission/AskUserQuestion reply, interrupt, rewind, 30 MB PDF send (+ must-FAIL: over-cap line refused by id)
+5. src/main/hostd-transport.test.ts::#457 C5 — daemon restart: same client reattaches, parked request re-raised (+ must-FAIL: no reconnect); pre-review test: `hostd.parked` pull after window load
+6. src/main/hostd-transport.test.ts::#457 C6 — second app refused, first keeps working (+ must-FAIL arm); token/0600 test for the socket
+7. each claim above carries its must-FAIL arm in the same file.
+
+NOT verified: no packaged-app / headless-sway drive (the app role's `createClientWindow`, `did-finish-load` replay and window reload are pinned by hostd-wiring.test.ts source checks only); interactive terminals are stubbed while attached; #846 / #843 / #458 modules are bound through seams (not on any branch yet).
