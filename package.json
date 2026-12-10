@@ -158,6 +158,7 @@
     "test:fanout-ci-read-mutants": "node scripts/fanout-ci-read-mutants.mjs",
     "test:fanout-reprise-mutants": "node scripts/fanout-reprise-mutants.mjs",
     "test:old-channel-closed": "pnpm run build:cli && node --experimental-strip-types --import ./scripts/.r2-register.mjs scripts/e2e-old-channel-closed.mjs",
+    "test:fanout-hostd": "pnpm run build:cli && node --experimental-strip-types --import ./scripts/.r2-register.mjs scripts/e2e-fanout-hostd.mjs",
     "test:git-identity-mutants": "node scripts/git-identity-mutants.mjs",
     "test:admission-mutants": "node scripts/admission-mutants.mjs",
     "test:reliquats-shot": "bash scripts/e2e-contained-rig.sh node scripts/reliquats-screenshot.mjs",
