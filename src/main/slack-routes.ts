@@ -3,10 +3,10 @@
 // RE-CHECKS everything the process sends — the owner, the shape, the registered repo — it never trusts the process's decision.
 // Electron-free (every effect is injected) so `node --test` drives the real guards, the real fil lié table and the real Slack process.
 
-import { parseFilLieKey, formatSlackReply } from '../shared/slack-core.ts';
+import { parseFilLieKey, formatSlackReply, formatSlackFollowUp } from '../shared/slack-core.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
-import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes } from './slack-fil-lie.ts';
+import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, setStoredAgentPosts, storedAgentPosts } from './slack-fil-lie.ts';
 import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 
@@ -14,6 +14,9 @@ const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 export const SLACK_PROMPT_MAX = 32_000;
 /** A turn end seen before its workspace was linked (the spawn returns around the first output) is kept this long. */
 const EARLY_TURN_END_MS = 60_000;
+/** #850: `orchestra slack reply` waits this long for Slack's ts; past it the post stays queued (retried, never re-sent by the caller). */
+const AGENT_POST_WAIT_MS = 25_000;
+export const AGENT_POST_MAX = 12_000;
 
 export interface SlackTurnEnd {
   seq: number;
@@ -37,6 +40,8 @@ export interface SlackOutboxItem {
   /** #818: a plain note in the thread (an agent's question, a hint) — no reaction, and it is NOT the bot's last reply (`lastReplyTs` stays). */
   note?: boolean;
 }
+
+export type AgentPostResult = { ok: true; ts?: string; queued?: true } | { ok: false; error: string };
 
 export interface SlackRoutesDeps {
   settings: () => SlackBotSettings;
@@ -70,6 +75,8 @@ export interface SlackRoutes {
   request(op: string, body: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
   /** #818: post `text` in the fil lié's thread as a plain note (no reaction, `lastReplyTs` untouched). False when the key is unknown. */
   postNote(key: string, text: string): boolean;
+  /** #850: the fil lié workspace's own message in its thread (`orchestra slack reply`). Refused for any workspace without a fil lié; queued until Slack confirms (survives a process / app restart), never posted twice. */
+  postFromAgent(workspaceId: string, text: string): Promise<AgentPostResult>;
   /** Feed one `agent:event` of any workspace; only a `turn-end` of a fil lié workspace posts. */
   onAgentEvent(workspaceId: string, event: { type: string } & Partial<SlackTurnEnd>): void;
   pendingReplies(): number;
@@ -91,6 +98,12 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
   const lastTurn = new Map<string, string>();
   const earlyTurnEnds = new Map<string, { at: number; ev: SlackTurnEnd }>();
   let nextId = 1;
+  const agentWaiters = new Map<number, (ts: string) => void>();
+  // #850: agent posts Slack never confirmed (an app restart in between) are re-offered to the next Slack process.
+  for (const p of storedAgentPosts()) {
+    outbox.push({ id: p.id, key: p.key, channel: p.channel, ...(p.threadTs ? { threadTs: p.threadTs } : {}), text: p.text, reaction: 'white_check_mark', reactionTs: '', note: true });
+    nextId = Math.max(nextId, p.id + 1);
+  }
   const asks = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   let nextAsk = 1;
 
@@ -303,6 +316,10 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           const i = outbox.findIndex((o) => o.id === id);
           if (i < 0) return { ok: true };
           const [item] = outbox.splice(i, 1);
+          const stored = storedAgentPosts();
+          if (stored.some((p) => p.id === id)) setStoredAgentPosts(stored.filter((p) => p.id !== id));
+          if (typeof body.ts === 'string' && SLACK_TS.test(body.ts)) agentWaiters.get(id)?.(body.ts);
+          agentWaiters.delete(id);
           if (!item.note && typeof body.ts === 'string' && SLACK_TS.test(body.ts)) setFilLieReply(item.key, body.ts);
           return { ok: true };
         }
@@ -327,6 +344,36 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       if (!where) return false;
       push({ id: nextId++, key, channel: where.channel, ...(where.threadTs ? { threadTs: where.threadTs } : {}), text, reaction: 'white_check_mark', reactionTs: '', note: true });
       return true;
+    },
+    async postFromAgent(workspaceId, text) {
+      const s = deps.settings();
+      if (!s.enabled) return { ok: false, error: 'bot slack is off in this Orchestra' };
+      // The ONE gate: the caller's workspace IS a fil lié (the host-resolved id, never an argument) — an agent it spawned, or any other workspace, has no entry.
+      const link = findFilLieByWorkspace(workspaceId);
+      if (!link) return { ok: false, error: 'this workspace is not linked to a Slack thread — only the workspace a Slack demande started can post there' };
+      const where = parseFilLieKey(link.key);
+      if (!where) return { ok: false, error: 'bad fil lié key' };
+      const raw = text.trim();
+      if (!raw) return { ok: false, error: 'nothing to post: the text is empty' };
+      if (raw.length > AGENT_POST_MAX) return { ok: false, error: `the text is too long (${raw.length} > ${AGENT_POST_MAX} characters) — post the outcome, not the log` };
+      if (!subscribers.size) return { ok: false, error: 'the Slack process is not running — nothing was posted' };
+      const id = nextId++;
+      const posted = formatSlackFollowUp({ text: raw, workspaceId, mobileBase: deps.mobileBase() });
+      const threadTs = where.threadTs;
+      setStoredAgentPosts([...storedAgentPosts(), { id, key: link.key, channel: where.channel, ...(threadTs ? { threadTs } : {}), text: posted, at: now() }]);
+      const confirmed = new Promise<string | undefined>((resolve) => {
+        const timer = setTimeout(() => {
+          agentWaiters.delete(id);
+          resolve(undefined);
+        }, AGENT_POST_WAIT_MS);
+        agentWaiters.set(id, (ts) => {
+          clearTimeout(timer);
+          resolve(ts);
+        });
+      });
+      push({ id, key: link.key, channel: where.channel, ...(threadTs ? { threadTs } : {}), text: posted, reaction: 'white_check_mark', reactionTs: '', note: true });
+      const ts = await confirmed;
+      return ts ? { ok: true, ts } : { ok: true, queued: true };
     },
     onAgentEvent(workspaceId, event) {
       if (event.type !== 'turn-end') return;
