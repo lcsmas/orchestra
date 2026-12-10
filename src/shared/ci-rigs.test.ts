@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assignGroups, isMutantRig, rigWeight, judgeTimeout, mutantParts, mutantVerdict, groupsOf, jobCount, judgeArm, judgeShards, tapFails, tapFailBlocks, judge, MAX_JOBS, parseRigCounts, parseTapSummary, readRigFile, requiredRigIds, suiteShardsOf, tapSkips, validateRigs, type RigFile, type ShardResult } from './ci-rigs.ts';
+import { assignGroups, isMutantRig, isOffPrRig, rigWeight, judgeTimeout, mutantParts, mutantVerdict, groupsOf, jobCount, judgeArm, judgeShards, tapFails, tapFailBlocks, judge, MAX_JOBS, parseRigCounts, parseTapSummary, readRigFile, requiredRigIds, suiteShardsOf, tapSkips, validateRigs, type RigFile, type ShardResult } from './ci-rigs.ts';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -171,9 +171,10 @@ test('#594 ci-rigs.json: suiteShards + groups fit the job limit, rigs are balanc
   const late = file.lateGroups ?? 0;
   const loads = groups.map((g, i) => g.reduce((n, id) => n + w(id), 0) + (i >= groups.length - late ? (i === groups.length - late ? 60 : 420) : 0));
   // #644: a pull_request skips the mutant rigs (#623), so ITS wall is the non-mutant load of each group: balanced within 8% (or one rig) and ≤ 610 s of rigs (acces-mobile alone) (+~50 s job overhead ≈ 9 min). The full run (mutants included) is bound by the 3 big mutant rigs: ≤ 25% over the mean.
-  const pr = groups.slice(0, file.prGroups ?? groups.length).map((g) => g.filter((id) => !isMutantRig(id)).reduce((n, id) => n + w(id), 0));
+  const off = new Set(file.rigs.filter(isOffPrRig).map((r) => r.id)); // #265: mutant rigs AND `nightly` ones
+  const pr = groups.slice(0, file.prGroups ?? groups.length).map((g) => g.filter((id) => !off.has(id)).reduce((n, id) => n + w(id), 0));
   const prMean = pr.reduce((a, b) => a + b, 0) / pr.length;
-  const heaviest = Math.max(...file.rigs.filter((r) => r.class === 'RUNS_IN_CI' && !isMutantRig(r.id)).map((r) => rigWeight(file, r)));
+  const heaviest = Math.max(...file.rigs.filter((r) => r.class === 'RUNS_IN_CI' && !isOffPrRig(r)).map((r) => rigWeight(file, r)));
   assert.ok(Math.max(...pr) <= Math.max(prMean * 1.08, heaviest) && Math.max(...pr) <= 610, `PR groups unbalanced: ${pr.join(', ')}`);
   const mean = loads.reduce((a, b) => a + b, 0) / loads.length;
   assert.ok(Math.max(...loads) <= mean * 1.25, `groups unbalanced: ${loads.join(', ')}`);
@@ -362,7 +363,7 @@ test('#623 isMutantRig: the `mutants` rigs and the role-guard matrices, nothing 
 
 test('#623 the committed file: every mutant rig is in exactly one mutants.yml part, the non-mutant rigs sit in the first prGroups groups, and mutants.yml pins its part list', () => {
   const file = readRigFile(root);
-  const want = file.rigs.filter((r) => r.class === 'RUNS_IN_CI' && isMutantRig(r.id)).map((r) => r.id).sort();
+  const want = file.rigs.filter((r) => r.class === 'RUNS_IN_CI' && isOffPrRig(r)).map((r) => r.id).sort(); // #265: mutant rigs + the `nightly` ones
   assert.ok(want.length > 10, 'the mutant rigs exist');
   const wf = fs.readFileSync(path.join(root, '.github', 'workflows', 'mutants.yml'), 'utf8');
   const parts = (/part: \[([\d, ]+)\]/.exec(wf)?.[1] ?? '').split(',').map((x) => Number(x.trim()));
@@ -373,14 +374,29 @@ test('#623 the committed file: every mutant rig is in exactly one mutants.yml pa
   assert.ok(!/branches: \[master\]/.test(wf) && /^  schedule:/m.test(wf), '#820: no push trigger, the nightly stays');
   const k = file.prGroups as number;
   assert.ok(Number.isInteger(k) && k >= 1 && k <= groupsOf(file));
-  for (const r of file.rigs) if (r.class === 'RUNS_IN_CI' && !isMutantRig(r.id)) assert.ok((r.group as number) <= k, `${r.id} (group ${r.group}) must sit in the first ${k} groups: the others are skipped on a pull_request`);
+  for (const r of file.rigs) if (r.class === 'RUNS_IN_CI' && !isOffPrRig(r)) assert.ok((r.group as number) <= k, `${r.id} (group ${r.group}) must sit in the first ${k} groups: the others are skipped on a pull_request`);
 });
 
 test('#623 mutantParts: longest-first onto the lightest part, deterministic, every rig once', () => {
-  const r = (id: string, wallSec: number) => ({ id, command: 'x', class: 'RUNS_IN_CI' as const, wallSec });
+  const r = (id: string, wallSec: number, extra: object = {}) => ({ id, command: 'x', class: 'RUNS_IN_CI' as const, wallSec, ...extra });
   const f: RigFile = { rigs: [r('a-mutants', 100), r('b-mutants', 90), r('c-mutants', 60), r('d-mutants', 50), r('plain', 999)] };
   assert.deepEqual(mutantParts(f, 2), [['a-mutants', 'd-mutants'], ['b-mutants', 'c-mutants']]);
   assert.deepEqual(mutantParts(f, 1)[0], ['a-mutants', 'b-mutants', 'c-mutants', 'd-mutants']);
+  // #265: a `nightly` rig (not a mutant by id) joins the parts; `plain` stays out
+  const g: RigFile = { rigs: [...f.rigs, r('slow-e2e', 70, { nightly: true })] };
+  assert.deepEqual(mutantParts(g, 1)[0], ['a-mutants', 'b-mutants', 'c-mutants', 'd-mutants', 'slow-e2e']);
+});
+
+test('#265 nightly: validation refuses a non-true / LOCAL_ONLY flag; the committed file flags the right rigs', () => {
+  const r = (id: string, extra: object = {}) => ({ id, command: 'x', class: 'RUNS_IN_CI' as const, ...extra });
+  assert.deepEqual(validateRigs({ groups: 1, rigs: [r('a', { nightly: true, group: 1 })] }, ['a']), []);
+  assert.match(validateRigs({ groups: 1, rigs: [r('a', { nightly: false, group: 1 })] }, ['a']).join(), /nightly must be true/);
+  assert.match(validateRigs({ groups: 1, rigs: [r('a', { group: 1 }), { id: 'b', command: 'x', class: 'LOCAL_ONLY' as const, reason: 'r', nightly: true }] }, ['a', 'b']).join(), /b: nightly must be true and only on a RUNS_IN_CI/);
+  const real = readRigFile(root);
+  const nightly = real.rigs.filter((x) => x.nightly).map((x) => x.id);
+  assert.ok(nightly.length > 40 && nightly.every((id) => real.rigs.find((x) => x.id === id)?.class === 'RUNS_IN_CI'));
+  assert.ok(nightly.includes('test:fanout-ladder-mutants') && nightly.includes('test:bloc-html'), 'the kept fanout-loop mutants and a demoted e2e rig are flagged');
+  assert.ok(!nightly.includes('scripts/e2e-acces-mobile.sh') && !nightly.includes('test:pause-reliquats'), 'the security / pause-kill rigs stay on the PR path');
 });
 
 test('#623 a pull_request selection skips the mutant rigs (even on a shared-file change that selects every rig); ci-full and a dispatch keep them', () => {
@@ -392,10 +408,12 @@ test('#623 a pull_request selection skips the mutant rigs (even on a shared-file
     return JSON.parse(r.stdout) as { ids: string[]; skipped: { id: string; why: string }[] };
   };
   const pr = run({ CI_PATH_SELECTION: '1' });
-  assert.ok(pr.ids.length > 50 && pr.ids.every((id) => !isMutantRig(id)), 'no mutant rig runs on a PR');
+  const offIds = new Set(readRigFile(root).rigs.filter(isOffPrRig).map((x) => x.id)); // #265: mutant + `nightly` rigs
+  assert.ok(pr.ids.length > 50 && pr.ids.every((id) => !offIds.has(id)), 'no mutant / nightly rig runs on a PR');
   assert.ok(pr.skipped.some((s) => isMutantRig(s.id) && /never on a pull_request/.test(s.why)));
-  assert.ok(run({ CI_PATH_SELECTION: '1', CI_FULL_REASON: 'the ci-full label forces every rig' }).ids.some(isMutantRig), 'ci-full keeps them');
-  assert.ok(run({ CI_PATH_SELECTION: '0' }).ids.some(isMutantRig), 'a dispatch / local run keeps them');
+  assert.ok(pr.skipped.some((s) => !isMutantRig(s.id) && offIds.has(s.id) && /never on a pull_request/.test(s.why)), 'a nightly e2e rig is skipped on a PR too');
+  assert.ok(run({ CI_PATH_SELECTION: '1', CI_FULL_REASON: 'the ci-full label forces every rig' }).ids.some((id) => offIds.has(id)), 'ci-full keeps them');
+  assert.ok(run({ CI_PATH_SELECTION: '0' }).ids.some((id) => offIds.has(id)), 'a dispatch / local run keeps them');
 });
 
 // ---- #758: a timeout reads as a timeout, never as a red mutant run ----------------------------------------------------------------------------------------

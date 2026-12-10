@@ -11,12 +11,6 @@
     "MUTANTS"
    ]
   },
-  "scripts/attach-any-agent-mutants.mjs": {
-   "check": "own"
-  },
-  "scripts/slack-bot-mutants.mjs": {
-   "check": "own"
-  },
   "scripts/slack-bot-mutants.mjs": {
    "lists": [
     "MUTANTS"
@@ -43,83 +37,6 @@
    ],
    "file": "scripts/e2e-contained-rig.sh"
   },
-  "scripts/e2e-fanout-acceptance-forced.mjs": {
-   "lists": [
-    {
-     "name": "BUNDLE_MUTANTS",
-     "file": "dist-electron/cli.js"
-    },
-    {
-     "name": "HOST_MUTANTS",
-     "dir": "src/shared"
-    }
-   ],
-   "build": "build:cli"
-  },
-  "scripts/e2e-fanout-checks.mjs": {
-   "lists": [
-    "mutants"
-   ]
-  },
-  "scripts/e2e-fanout-closeout.mjs": {
-   "lists": [
-    "mutants"
-   ],
-   "file": "dist-electron/cli.js",
-   "build": "build:cli"
-  },
-  "scripts/e2e-fanout-freeze-check.mjs": {
-   "lists": [
-    "mutants"
-   ],
-   "file": "dist-electron/cli.js",
-   "build": "build:cli"
-  },
-  "scripts/e2e-fanout-harness-amend.mjs": {
-   "lists": [
-    {
-     "name": "BUNDLE_MUTANTS",
-     "file": "dist-electron/cli.js"
-    },
-    {
-     "name": "HOST_MUTANTS",
-     "dir": "src/shared"
-    }
-   ],
-   "build": "build:cli"
-  },
-  "scripts/e2e-fanout-harness-brief.mjs": {
-   "lists": [
-    {
-     "name": "BUNDLE_MUTANTS",
-     "file": "dist-electron/cli.js"
-    },
-    {
-     "name": "HOST_MUTANTS",
-     "dir": "src/shared"
-    }
-   ],
-   "build": "build:cli"
-  },
-  "scripts/e2e-fanout-jest-config.mjs": {
-   "lists": [
-    "mutants"
-   ],
-   "file": "dist-electron/cli.js",
-   "build": "build:cli"
-  },
-  "scripts/e2e-fanout-open.mjs": {
-   "lists": [
-    "mutants"
-   ],
-   "file": "dist-electron/cli.js",
-   "build": "build:cli"
-  },
-  "scripts/e2e-fanout-plan.mjs": {
-   "lists": [
-    "mutants"
-   ]
-  },
   "scripts/e2e-fanout-record.mjs": {
    "lists": [
     "mutants"
@@ -129,23 +46,6 @@
    "lists": [
     "mutants"
    ]
-  },
-  "scripts/e2e-fanout-seat-records.mjs": {
-   "lists": [
-    "mutants"
-   ]
-  },
-  "scripts/e2e-fanout-start.mjs": {
-   "lists": [
-    "mutants"
-   ]
-  },
-  "scripts/e2e-fanout-tree-verdict.mjs": {
-   "lists": [
-    "mutants"
-   ],
-   "file": "dist-electron/cli.js",
-   "build": "build:cli"
   },
   "scripts/fanout-audit-mutants.mjs": {
    "lists": [
@@ -157,34 +57,10 @@
     "MUTANTS"
    ]
   },
-  "scripts/fanout-loop-skill-mutants.mjs": {
-   "lists": [
-    "mutants"
-   ]
-  },
-  "scripts/fanout-park-mutants.mjs": {
-   "check": "own"
-  },
   "scripts/fanout-relaunch-mutants.mjs": {
    "lists": [
     "MUTANTS"
    ]
-  },
-  "scripts/fanout-review-mutants.mjs": {
-   "check": "own"
-  },
-  "scripts/fanout-star-mutants.mjs": {
-   "lists": [
-    "MUTANTS"
-   ]
-  },
-  "scripts/subagent-model-mutants.mjs": {
-   "lists": [
-    "MUTANTS"
-   ]
-  },
-  "scripts/mail-strangers-mutants.mjs": {
-   "check": "own"
   },
   "scripts/fanout-contract-intent-mutants.mjs": {
    "check": "own"
@@ -224,9 +100,6 @@
     "MUTANTS"
    ]
   },
-  "scripts/old-channel-closed-mutants.mjs": {
-   "check": "own"
-  },
   "scripts/pause-canary/memhog-bars.mutants.mjs": {
    "lists": [
     "MEMHOG_MUTANTS",
@@ -244,28 +117,10 @@
    "dir": "scripts/pause-canary",
    "file": "scripts/pause-canary/bars.mjs"
   },
-  "scripts/plain-parent-mutants.mjs": {
-   "check": "own"
-  },
-  "scripts/reliquats-memory-mutants.mjs": {
-   "check": "own"
-  },
-  "scripts/run-close-mutants.mjs": {
-   "check": "own"
-  },
   "scripts/scope-net-mutants.mjs": {
    "lists": [
     "MUTANTS"
    ]
-  },
-  "scripts/session-identity-mutants.mjs": {
-   "check": "own"
-  },
-  "scripts/spawn-dispatch-mutants.mjs": {
-   "check": "own"
-  },
-  "scripts/top-level-run-mutants.mjs": {
-   "check": "own"
   },
   "scripts/fanout-criteria-tests-mutants.mjs": {
    "check": "own"

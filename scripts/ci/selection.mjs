@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { selectRigs } from '../../src/shared/ci-paths.ts';
-import { isMutantRig } from '../../src/shared/ci-rigs.ts';
+import { isOffPrRig } from '../../src/shared/ci-rigs.ts';
 import { createWalker, repoTree } from '../../src/shared/ci-closure.ts';
 
 export const pathSelectionOn = () => process.env.CI_PATH_SELECTION === '1';
@@ -30,9 +30,10 @@ export function currentSelection(root, file, o = {}) {
   const sel = selectRigs(file, changed, full, ctx);
   // #623: on a pull_request a mutant rig never runs or blocks (mutants.yml: by hand + on the released tag, #820); only an explicit full run (`ci-full` label) keeps it.
   if (pathSelectionOn() && !process.env.CI_FULL_REASON && !o.full && !o.keepMutants) { // `keepMutants`: the anchor check (#665) wants the mutant rigs the paths select
-    const why = 'mutant rig: runs by hand + on the released tag (mutants.yml), never on a pull_request (#623)';
-    const moved = sel.ran.filter((r) => isMutantRig(r.id));
-    if (moved.length) return { ...sel, mode: 'paths', ran: sel.ran.filter((r) => !isMutantRig(r.id)), skipped: [...sel.skipped.filter((r) => !isMutantRig(r.id)), ...moved.map((r) => ({ id: r.id, why }))] };
+    const why = 'mutant / nightly rig: runs by hand + on the released tag + nightly (mutants.yml), never on a pull_request (#623, #265)';
+    const off = new Set(file.rigs.filter(isOffPrRig).map((r) => r.id)); // #265: mutant rigs AND the `nightly` ones
+    const moved = sel.ran.filter((r) => off.has(r.id));
+    if (moved.length) return { ...sel, mode: 'paths', ran: sel.ran.filter((r) => !off.has(r.id)), skipped: [...sel.skipped.filter((r) => !off.has(r.id)), ...moved.map((r) => ({ id: r.id, why }))] };
   }
   return sel;
 }

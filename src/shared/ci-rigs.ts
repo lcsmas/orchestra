@@ -29,6 +29,8 @@ export interface RigEntry {
   parallel?: boolean;
   /** #820: how many of the group's `rigConcurrency` pool slots a `parallel` rig holds while it runs (default 1; a heavy one — several children on the 4 vCPUs — holds 3, so two run at once). */
   slots?: number;
+  /** #265: RUNS_IN_CI only — the rig leaves the pull_request path (like a mutant rig, `isOffPrRig`) and runs in mutants.yml (nightly cron, by hand, after a release). A full run (dispatch / `ci-full`) still runs it. */
+  nightly?: boolean;
   /** #595: repo-root-relative globs this rig covers (src/shared/ci-paths.ts: `**`, `*`, `?`, a leading `!` negates, the last match wins). A PR runs the rig when it touches one; absent ⇒ runs always. LOCAL_ONLY rigs declare them too (the summary names the ones a change touches). */
   paths?: string[];
   /** #595: hand-owned `paths` entries the closure walk cannot see (a path built at run time); `rigs.mjs paths --write` appends them to the generated list. */
@@ -127,6 +129,7 @@ export function validateRigs(file: RigFile, required: string[]): string[] {
     if (r.class !== 'RUNS_IN_CI' && r.class !== 'LOCAL_ONLY') problems.push(`${r.id}: class must be RUNS_IN_CI or LOCAL_ONLY, got ${JSON.stringify(r.class)}`);
     if (!r.command?.trim()) problems.push(`${r.id}: empty command`);
     if (r.class === 'LOCAL_ONLY' && !r.reason?.trim()) problems.push(`${r.id}: LOCAL_ONLY without a reason`);
+    if (r.nightly !== undefined && (r.nightly !== true || r.class !== 'RUNS_IN_CI')) problems.push(`${r.id}: nightly must be true and only on a RUNS_IN_CI rig`);
     if (r.group !== undefined && !(Number.isInteger(r.group) && r.group >= 1 && r.group <= (file.groups ?? DEFAULT_GROUPS))) problems.push(`${r.id}: group ${r.group} is outside 1..${file.groups ?? DEFAULT_GROUPS}`);
     if (r.paths !== undefined) {
       problems.push(...validatePatterns(`${r.id}: paths`, r.paths));
@@ -296,12 +299,15 @@ export function judgeArm(status: number | null, output: string, expectAbort?: st
 /** #623: a mutant rig proves other rigs can fail; it never gates a pull_request (it runs on push to master + nightly, `.github/workflows/mutants.yml`, and in a full run: dispatch / `ci-full`). */
 export const isMutantRig = (id: string): boolean => /mutants/.test(id) || /^test:role-guard-matrix/.test(id);
 
-/** The RUNS_IN_CI mutant rigs spread over `n` parts, longest-first onto the lightest part (by `wallSec`). Deterministic; the parts of `mutants.yml`. */
+/** #265: a rig that never runs on a pull_request: a mutant rig (by id) or a `nightly` one (by entry). */
+export const isOffPrRig = (r: Pick<RigEntry, 'id' | 'nightly'>): boolean => isMutantRig(r.id) || r.nightly === true;
+
+/** The RUNS_IN_CI off-PR rigs (mutant + `nightly`) spread over `n` parts, longest-first onto the lightest part (by `wallSec`). Deterministic; the parts of `mutants.yml`. */
 export function mutantParts(file: RigFile, n: number): string[][] {
   const parts: string[][] = Array.from({ length: n }, () => []);
   const load = Array<number>(n).fill(0);
   const w = (r: RigEntry): number => rigWeight(file, r);
-  for (const r of file.rigs.filter((x) => x.class === 'RUNS_IN_CI' && isMutantRig(x.id)).sort((a, b) => w(b) - w(a) || a.id.localeCompare(b.id))) {
+  for (const r of file.rigs.filter((x) => x.class === 'RUNS_IN_CI' && isOffPrRig(x)).sort((a, b) => w(b) - w(a) || a.id.localeCompare(b.id))) {
     const g = load.indexOf(Math.min(...load));
     parts[g].push(r.id); load[g] += w(r);
   }

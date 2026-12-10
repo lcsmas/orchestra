@@ -35,7 +35,6 @@ const NAMES_IT_TO_REFUSE = new Set([
   'scripts/e2e-contained-rig-selftest.sh',
   'scripts/e2e-contained-rig-mutants.mjs',
   'scripts/lib/rig-runtime.mjs',
-  'scripts/refuse-real-runtime.mjs',
 ]);
 // Reviewed bypasses, NOT yet migrated (each builds its own sway/env under the real runtime dir, or needs the
 // real systemd user manager). A new entry needs a reason a reviewer accepts; the goal is an empty list.
@@ -134,22 +133,17 @@ test('every migrated driver TOP-LEVEL-imports the helper (resolvable), calls it,
   }
 });
 
-// An ALLOW-listed script must not be one `pnpm run test:*` away: package.json routes it through the refusal shim instead.
+// An ALLOW-listed script must not be one `pnpm run test:*` away: package.json has no script for it (#265: the refusal shim is gone).
 function directRefs(pkgScripts: Record<string, string>, rels: string[]): string[] {
   return Object.entries(pkgScripts).filter(([, cmd]) => rels.some((r) => cmd.includes(r))).map(([name]) => name).sort();
 }
-test('no package.json script runs an ALLOW-listed (real-runtime) script directly; the refusal shim exits 3 naming why', async () => {
+test('no package.json script runs an ALLOW-listed (real-runtime) script directly', async () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
-  assert.deepEqual(directRefs(pkg.scripts, Object.keys(ALLOW)), [], 'a pnpm script reaches a real-runtime script — route it through scripts/refuse-real-runtime.mjs');
-  const shimmed = Object.entries(pkg.scripts).filter(([, c]) => c.includes('scripts/refuse-real-runtime.mjs')).map(([n]) => n).sort();
-  assert.deepEqual(shimmed, ['test:bus-pane', 'test:ctx-scroll-shot', 'test:disk-guard-ui', 'test:human-gates-shot', 'test:network-visibility-shot', 'test:renderer-cpu', 'test:restart-row-shot'], 'the seven one-command-away scripts are refused');
+  assert.deepEqual(directRefs(pkg.scripts, Object.keys(ALLOW)), [], 'a pnpm script reaches a real-runtime script — migrate it to scripts/e2e-contained-rig.sh first');
+  // #265: the seven refusal shims (`scripts/refuse-real-runtime.mjs`, exit 3) were dropped with their rigs: no package.json script may reach a real-runtime script at all.
+  assert.deepEqual(Object.entries(pkg.scripts).filter(([, c]) => c.includes('refuse-real-runtime')).map(([n]) => n), [], 'the refusal shims are gone');
   // must-FAIL arm: the detector does flag a direct reference
   assert.deepEqual(directRefs({ 'test:x': 'node scripts/verify-bus-pane.mjs', 'test:y': 'node scripts/other.mjs' }, ['scripts/verify-bus-pane.mjs']), ['test:x']);
-  const { spawnSync } = await import('node:child_process');
-  const r = spawnSync(process.execPath, [path.join(repo, 'scripts', 'refuse-real-runtime.mjs'), 'test:x'], { encoding: 'utf8' });
-  assert.equal(r.status, 3);
-  assert.match(r.stderr, /REFUSED: `pnpm run test:x`/);
-  assert.match(r.stderr, /Nothing was run/);
 });
 
 test('handedEnvProblems: what a driver handed the app (the instrument that replaces the blind /proc/<pid>/environ read) passes the good env and names each bad one', () => {

@@ -785,7 +785,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `peer-group` item rendered by `PeerMessageGroup.tsx` (built in ToolGroup's
   image; `.av-peer-run*` classes). Gate: `scripts/peer-rows-render-smoke.mjs`
   (collapsed + expanded + a human-turn CONTROL whose text mimics a peer
-  envelope), wired into `pnpm run test:render`.
+  envelope), wired into `test:render` (dropped, #265).
 - **Avis de tâche (task notices) → quiet rows** (#273). The CLI's
   `<task-notification>` turns (origin badge `task notification`, live and
   backfill) used to render as a user bubble of raw XML. `parseTaskNotice`
@@ -798,7 +798,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `task-notices` item → `TaskNoticeGroup.tsx` (lone notice = one row; ≥2 =
   "N task notices · K failed"; `.av-tnotice*`). Gates: `task-notices.test.ts`
   (incl. must-FAIL envelopes) + `scripts/task-notice-rows-render-smoke.mjs` in
-  `test:render`. Jump-to-origin-card follow-up: #274.
+  `test:render` (dropped, #265). Jump-to-origin-card follow-up: #274.
 - **Bus wake orders + deliveries → first-class rows** (issue #145, "Variant A —
   quiet rows", the human's mockup pick). Two fleet-bus artefacts used to render
   as raw noise indistinguishable from the conversation: a WAKE arrived as a
@@ -838,7 +838,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   the raw `ack` Bash card (the badge conveys it); an unparseable check falls
   through to a normal tool card. Gates: `scripts/bus-rows-render-smoke.mjs`
   (collapsed/expanded wake, PENDING vs ACKED delivery + the flip, empty lot, and
-  the G3/G4 must-FAIL controls), wired into `pnpm run test:render`; and
+  the G3/G4 must-FAIL controls), wired into `test:render` (dropped, #265); and
   `scripts/bus-rows-screenshot.mjs` — the G6 headless-sway screenshot gate (DOM
   half + pixel half: `document.fonts.ready` + a settle frame, a byte-size floor
   between the glyph-less and painted populations, and the acked/pending captures
@@ -942,7 +942,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   arms — marked→neutral, crash-no-marker→error — the fold carry, and live==
   backfill equivalence, each mutation-proven) + `scripts/restart-row-render-smoke.mjs`
   (neutral row, no error class, expandable trigger, per-producer detail), wired
-  into `pnpm run test:render`.
+  into `test:render` (dropped, #265).
 - **Fold robustness** — the fold's default case tolerates unknown event types
   at runtime (compile-time exhaustiveness kept via a `never` assignment); the
   store's RAF flush try/catches per workspace so one bad event can't discard a
@@ -1259,7 +1259,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   synchronous measure→render chain that guards React error #185
   (`MAX_SYNC_MEASURE_PASSES = 12`; a trip logs `row-measure loop guard tripped`).
   Four defects, all fixed, gated by `scripts/renderer-cpu-profile.mjs` (built
-  app, headless sway, CDP; `pnpm run test:renderer-cpu`; 7 named clauses) and,
+  app, headless sway, CDP; `test:renderer-cpu` (dropped, #265); 7 named clauses) and,
   for the dev-only one, by unit tests:
   (1) the per-frame counter reset was a **perpetual self-rescheduling rAF per
   mounted pane** — 62 app-rAF/s each, measured 372/s at 6 panes, even idle; it is
@@ -1363,7 +1363,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `aggregateDiff` / `summarizeToolRun` / `diffCounts` / `fileBase` were deleted with it). State =
   « no `toolResult` ⇒ running » (the phone's rule), not the old `!result && !done` — `ToolCard`'s pending tint/status word use the same `toolState`, so a line and the card it opens never disagree; a tool whose result never arrives (hard kill, truncated backfill) shows `…` for good, on the phone too. ToolGroup's memo is `toolRowsEqual` (`tool-util.ts`: id + label + state + `toolMessageEqual`, so a result landing flips the line — unit-tested, e2e `L8`). TodoWrite stays
   standalone (`isStandaloneTool`). CSS: `.av-tool-run` (block) + `.av-tool-line*` — see
-  `agent-view-design.md`. Gates: `scripts/tool-lines-render-smoke.mjs` (in `test:render`) and
+  `agent-view-design.md`. Gates: `scripts/tool-lines-render-smoke.mjs` (in `test:render` (dropped, #265)) and
   `scripts/e2e-tool-lines.sh` (built app, own headless sway; `--expect-red` on a master build).
 - **`src/renderer/components/agent/*`** — `MessageBubble` (renders text via
   `MarkdownView`; renders `null` when a message has no text and isn't thinking;
@@ -1810,10 +1810,10 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
     `src/shared/elicitation-form.ts` (unit-tested: hostile-schema degradation,
     required-boolean-`false`-is-an-answer, blank-is-not-zero numeric coercion).
     Gate: `scripts/answerable-cards-render-smoke.mjs` (chained into
-    `pnpm run test:render`), mutation-tested on the dismiss-must-not-accept,
+    `test:render` (dropped, #265)), mutation-tested on the dismiss-must-not-accept,
     required-field-gate and `rel=noreferrer` guards.
   - **Wiring gate — `scripts/verify-answerable-wiring.mjs`** (`pnpm run
-    test:wiring`, also chained into `test:render`; issue #50). The render smoke
+    test:wiring`, also chained into `test:render` (dropped, #265); issue #50). The render smoke
     proves the CARDS draw; nothing proved they are still REACHED. Deleting
     `onElicitation: makeOnElicitation(session)` from the `query()` launch site
     (`agent-sdk.ts:1229-1231`) was **measured** to leave both standing
