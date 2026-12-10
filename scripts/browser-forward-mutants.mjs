@@ -29,7 +29,7 @@ const MUTANTS = [
   ['a detach leaves the call in flight', C, "failAll(link, 'the Orchestra app detached before it answered — open Orchestra and retry');", 'void 0;'],
   ['a handler error is answered as a success', C, "(e: unknown) => write({ rp: f.rq, error: e instanceof Error ? e.message : String(e) }),", "(e: unknown) => write({ rp: f.rq, result: { ok: true, binary: '/x', wsUrl: 'ws://x', env: {} } }),"],
   // --- claim 4: tab memory
-  ['a detached app leaves its tab source installed', S, '      installed = false;\n      set(null);', '      installed = false;'],
+  ['a detached app leaves its tab source (and its last copy) installed', S, '    snap = null;\n    if (installed) {\n      installed = false;\n      set(null);\n    }\n', ''],
   ['a detached app reads as an empty panel (0 MB), not « no panel »', S, '      installed = false;\n      set(null);', '      installed = false;\n      set({ tabs: () => [], nonTabPids: () => [] });'],
   ['a copy the app stopped refreshing is trusted forever', S, 'if (!snap || now() - snap.at > maxAgeMs)', 'if (!snap)'],
   ['the follower overrides the panels the process owns (app-host)', S, 'if (!enabled() || !attached()) return false;', 'if (!attached()) return false;'],

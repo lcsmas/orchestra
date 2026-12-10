@@ -297,6 +297,14 @@ test('C4b a copy the app stopped refreshing is not trusted: past its age the rea
   assert.equal(currentBrowserTabMemory(undefined, undefined, table), undefined);
 });
 
+test('C4d an attached app with no panel module is « no panel » too, not an empty (0 MB) one', async () => {
+  const follower = followBrowserTabSource({ enabled: () => true, intervalMs: 3_600_000 });
+  cleanups.push(() => follower.stop());
+  await attachApp({ [BROWSER_TAB_SOURCE_METHOD]: () => snapshotBrowserTabSource(null) });
+  assert.equal(await follower.refreshNow(), false);
+  assert.equal(currentBrowserTabMemory(undefined, undefined, table), undefined);
+});
+
 test('C4c an app-host (it owns its panels) is never touched by the follower: its own source survives an attach/detach', async () => {
   const own = appSource([['wsA', 't1', 33]]);
   setBrowserTabSource(own);
