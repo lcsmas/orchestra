@@ -641,8 +641,7 @@ any such op, `reconcileRunAfterReparent` (`workspaces.ts`) re-derives the anchor
 and calls `writeBusSwitchState(worktreePath, newRunId)` for the new run, then
 restarts the session conversation-preserving (#111) so its `$ORCHESTRA_RUN_ID` env
 is re-read — or, with `--no-restart`, marks the workspace 'stale run' (the
-`busRunStale` store flag + a `.orchestra/bus-run-stale` marker) and the store-less
-CLI `send` refuses from it until restart. See `docs/codebase-map/workspaces.md`
+`busRunStale` store flag; #460: no marker file any more). See `docs/codebase-map/workspaces.md`
 §"Re-parenting re-derives the bus run (#142)". The pane lists stale workspaces via
 `BusSnapshot.staleRunWorkspaces` (`registerStaleRunSource` seam).
 
@@ -2856,7 +2855,7 @@ and neither clobbers the other:
 
 | Gate | Fires from | When | Message |
 |---|---|---|---|
-| #142 `refuseIfStaleRun()` | the `.orchestra/bus-run-stale` marker FILE, **before any bus opens** | this workspace was re-parented with `--no-restart` | `staleRunRefusalMessage` |
+| ~~#142 `refuseIfStaleRun()`~~ | **removed by #460** (the marker file and its guard are gone; a keyed session is answered by the host) | — | — |
 | #155 run-existence | the opened bus (`runExists`), after openBusForVerb | `run_id` has no `runs` row (#433: `default` is no longer exempt) | `unknownRunRefusalMessage` |
 | #175 → **#436** recipient routing | `routeMail()` in `bus-verbs.ts`, inside send/ask/gate-open, before any write | the recipient's run (`toRunId`, else `--to` when it anchors a row) is NOT related to the send run (`getRelatedRunIds(recipientRun)` ∌ send run): `status`/`question` are FILED IN THE RECIPIENT'S RUN; `dispatch`, a gate and every other kind are refused; a recipient run with no row is refused | inline, names the reason + the `status`/`ask` way through |
 
@@ -2900,11 +2899,7 @@ agent's next CLI call, in the same turn, with no restart (before: #171 — promo
 | CLI side | `src/shared/session-identity.ts` `resolveHostIdentity` / `identityEnv`; `src/cli/index.ts` `settleHostIdentity()` (before the verb `switch`, for `HOST_IDENTITY_VERBS` = send/check/ack/ask/token/gate/run/bus-status; 3 s timeout) and `liveEnv()` — every former `process.env.ORCHESTRA_RUN_ID` / `…_COORDINATOR_GENERATION` read goes through it (pinned: a raw read is a failing test). A host answer overrides BOTH baked values (host `generation:null` = unfenced; never a live run with a frozen generation). **`superseded` refuses every identity verb** — `check`/`ack`/`token` included (a zombie must not eat the live session's mail). |
 | Host side of a move / first spawn (was "of promote" before #440) | `workspaces.ts` `reconcileRunAfterReparent`: a LIVE session (or a keeper-DETACHED CLI — `readTrackedKeeperPid` alive, app restarted and not yet reattached) whose workspace has a registered key (`hasSessionKey`) → `decideReparentAction` → `host-resolved` (`shared/reparent-run.ts`): notice rewritten, **marker file only** (`writeStaleRunMarkerFile`), **no restart, no `busRunStale` pane state**; reported as `hostResolved` (promote/attach/detach/demote/adopt results; the CLI prints "new run in effect at the next CLI call"). A keyless live session (pre-#379 keeper) keeps the old restart / mark-stale path; a cold one stays notice-only. |
 
-**TRANSITIONAL FALLBACK (removed with #136, when a host daemon answers whenever sessions live).** No key (pre-#379 keeper, plain shell, sandbox), host unreachable
-(app quit while detached keepers live; hung host → 3 s), or `unregistered` (also an app older than #379, which answers `{}` on an unknown route) → the CLI uses
-its baked env, and `send` is refused when the `bus-run-stale` marker names a run other than the env's (the marker is looked up in the env root(s) `$ORCHESTRA_WORKSPACE_PATH` / `$ORCHESTRA_WORKTREE` when set — from any cwd, never the cwd then: a session sitting in a SIBLING worktree must not read that worktree's marker — and only WITHOUT an env root (an old keeper) in the cwd and EVERY ancestor: `staleMarkerPaths`; a keyed session whose host is down is told to reopen Orchestra / retry, not to `orchestra restart`) (`staleMarkerBlocksSend`: a marker naming the run the
-env ALREADY carries — a bash-mode `!cmd` with a freshly built env — does not block; an unreadable marker blocks). `check`/`ack` are always allowed there. While the host
-answers, the marker is ignored. This is why the marker file is still written on a host-resolved move (attach / detach / adopt): the session's baked env IS the old run if the app goes away.
+**NO FALLBACK (#460, ADR 0008 note).** A caller with no session key (a human's shell, sandbox) reads its own env. A KEYED session whose host does not answer (after `ensureHostd` started the daemon — `hostd.md`; a hung host → 3 s), answers `{}` (an app older than #379) or says `unregistered` is REFUSED with `HostCannotVouchError` → `refused: …` before any bus opens — `send`, `check`, `ack` alike. The `.orchestra/bus-run-stale` marker is no longer written or read.
 
 **Consumers beyond the bus verbs.** `orchestra fanout acceptance freeze` (#515 M1) and `orchestra fanout review` / `state set --run-decision` (#588: `resolveCaller` in `src/shared/fanout-caller.ts`, hooks-cli-socket.md § fanout review) take the host's `ok` as the ONLY proof of the caller — `ORCHESTRA_WS_ID` alone is forgeable (measured).
 

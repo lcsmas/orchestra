@@ -10,8 +10,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   decideReparentAction,
-  staleRunMarkerBody,
-  staleRunRefusalMessage,
   type ReparentCandidate,
 } from './reparent-run.ts';
 
@@ -78,32 +76,4 @@ test('#379 a keyless live session (pre-#379 keeper) keeps today\'s restart / mar
   assert.deepEqual(decideReparentAction(LIVE({ hostAnswers: false }), false), { kind: 'restart' });
   assert.deepEqual(decideReparentAction(LIVE({ hostAnswers: false }), true), { kind: 'mark-stale' });
   assert.deepEqual(decideReparentAction(LIVE(), false), { kind: 'restart' }, 'absent = keyless');
-});
-
-// ── The marker + refusal wording (G4) ────────────────────────────────────────
-
-test('the stale marker names the NEW run and prescribes restart', () => {
-  const body = staleRunMarkerBody('run-new-42');
-  assert.match(body, /^stale run:/, 'first line must be the stale-run headline');
-  assert.match(body, /new run: run-new-42/, 'must name the run the send WOULD land in');
-  assert.match(body, /orchestra restart/, 'must prescribe the conversation-preserving fix');
-});
-
-test('the CLI refusal echoes the marker first line + names the fix', () => {
-  // The refusal the human sees and the file the guard reads are the SAME string
-  // (carry-forward 2: the marker assertion is as specific as the claim).
-  const firstLine = staleRunMarkerBody('run-x').split('\n', 1)[0];
-  const msg = staleRunRefusalMessage(firstLine);
-  assert.match(msg, /^refused:/);
-  assert.ok(msg.includes(firstLine.trim()), 'refusal must quote the marker headline');
-  assert.match(msg, /orchestra restart/, 'refusal must name the unblock command');
-});
-
-test('a marker that MENTIONS "run" without the stale headline still round-trips its first line', () => {
-  // carry-forward 2 disproof arm: the refusal is keyed on the first line VERBATIM,
-  // not a substring search for "run", so a body whose first line is not the
-  // headline cannot silently produce an empty/mismatched refusal.
-  const msg = staleRunRefusalMessage('not-the-headline but mentions run');
-  assert.ok(msg.includes('not-the-headline but mentions run'));
-  assert.doesNotMatch(msg, /^refused:\s*$/m, 'must never emit an empty refusal reason');
 });

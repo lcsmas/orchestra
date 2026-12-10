@@ -1,0 +1,28 @@
+# The fleet host as a daemon — systemd unit, the CLI that starts it (#460, ADR 0013)
+
+Spec #448; tickets #456 (the `hostd` role + lock, `runHostd`), #459 (lock holder migrates), **#460 (this doc: unit + `ensureHostd` + ADR 0008 fallback removed)**, #846 (relaunch → `restartHostdUnit`).
+Verify every `file:line` against live source; anchors below are by symbol.
+
+## The unit — `src/main/hostd-unit.ts` (pure node, no electron import)
+- `renderHostdUnit(opts)` — deterministic text. The lines that matter:
+  - `KillMode=process` + `SendSIGKILL=no`: a stop / restart signals ONLY the main process. Keepers, tool commands, Docker relays and Reliquats of a top-level / plain agent live in THIS unit's cgroup (only a member WITH a coordinator runs in its own `systemd-run --user --scope`, `shared/memory-scope.ts`), so the default `control-group` would kill every session. Only the rig's must-FAIL arm passes `killMode: 'control-group'`.
+  - `ExecStart="<bin>" … "--ozone-platform=headless"` (without it Electron SIGSEGVs with no display, #404) + `Environment=ORCHESTRA_ROLE=hostd` + `UnsetEnvironment=DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK ELECTRON_OZONE_PLATFORM_HINT` (the user manager imports the compositor's variables after a desktop login; a stale one makes Chromium dial a dead socket).
+  - `Restart=on-failure` `RestartSec=5` `StartLimitBurst=5/300 s`: a crash restarts, a clean exit (a second host that found the lock held, `systemctl stop`) does not. Logs: the journal (`journalctl --user -u orchestra-hostd`); the foreground-spawned host logs to `<home>/hostd.log`.
+  - `[Install] WantedBy=default.target`; `installHostdUnit` also runs `loginctl enable-linger` (linger ON by default; `--no-linger` opts out; a failure is a warning, not an error).
+- `installHostdUnit` / `uninstallHostdUnit` / `startHostdUnit` / `stopHostdUnit` / `restartHostdUnit` (`systemctl --user`; `restartHostdUnit` is the one #846's relaunch calls — keepers keep pid + start time) / `hostdUnitInstalled` (`ours` = our marker line is the first line; a foreign file is never overwritten or removed).
+- `ORCHESTRA_HOSTD_UNIT_NAME` renames the unit ONLY to `orchestra-hostd-test-<8 hex>.service` (a rig); anything else throws. `hostdUnitHome` reads the `ORCHESTRA_HOME` the unit pins: a CLI of another instance (dev build) never starts this unit.
+- `resolveHostdCommand`: `ORCHESTRA_HOSTD_BIN`(+`_ARGS` JSON) > `$APPIMAGE` > the electron exec > the agent shim's `exec "<AppImage>" cli`. `wireHostdUnitRestart(setter)` hands `restartHostdUnit` to app-update-host's `setHostdUnitRestart` — the daemon boot (#456 `runHostd`) calls it (#846 open point; neither is on this branch).
+- Env: the host captures the login-shell env at START (`src/main/login-env.ts` `applyLoginEnv` = what `main/index.ts` ran inline: drop `npm_*`, merge `$SHELL -ilc env`; shell-env reads the PASSWD shell, not `$SHELL`). The unit pins `HOME` / `SHELL`; the snapshot is per daemon lifetime — `orchestra hostd restart` refreshes it.
+
+## The CLI starts it — `src/cli/ensure-hostd.ts`
+`request()` (`cli/index.ts`) retries ONCE after `ensureHostd()` when the socket is unreachable (`ECONNREFUSED` / `ENOENT` / no pointer). `ensureHostd`: a host answers → nothing; OUR unit installed + a user manager → `systemctl --user start`; else `fleetHost = daemon` (store.json) → a detached foreground host (`<bin> --ozone-platform=headless`, `ORCHESTRA_ROLE=hostd`, no display); else nothing (the app is the host — a second host is never started behind it). `ORCHESTRA_NO_AUTOSTART=1` disables it (rigs). A started host that never answers (`ORCHESTRA_HOSTD_WAIT_MS`, 60 s) throws a message naming the journal / log.
+`orchestra hostd install|uninstall|start|stop|restart|status|print-unit|run` — `src/cli/hostd-cmd.ts`; `run` = the foreground mode (a container's command, no systemd).
+
+## ADR 0008 fallback removed
+Gone: `refuseIfStaleRun`, the `.orchestra/bus-run-stale` marker (written by nobody, read by nobody), the env fallback. `resolveHostIdentity` (shared/session-identity.ts) now THROWS `HostCannotVouchError` for a keyed session whose host does not answer / cannot vouch; the CLI `fail()`s before any bus opens (the vouched fanout verbs keep their own `refusing to …` lines). A keyless caller (a human's shell) reads its env. Session keys persist (`session-keys.json`, hashes), so a cold daemon vouches. Grep gate `scripts/check-no-bus-run-stale.mjs` (test `src/cli/no-bus-run-stale.test.ts`; a test that asserts absence opts in with `// gate: asserts-absence`).
+
+## Boot with nobody logged in
+The keyring is locked until the first login: Slack (« jetons Slack manquants ») and accounts whose env needs `${VAR}` / a stored key stay down. Accepted, and SHOWN: `orchestra bus-status` prints a `down:` block (`shared/host-down.ts`, host side `main/host-down.ts` ← `/busStatus` in `hooks-server.ts`; the cause « keyring locked since boot » comes from `secrets.ts keyringSelectionReason()`).
+
+## Rigs
+`pnpm run test:hostd-unit` — `scripts/hostd-unit/hostd-unit.rig.test.ts`: REAL `systemctl --user`, unique unit names + a stale-unit sweep. Criteria 1 (KillMode, with the `control-group` must-FAIL arm), 2, 3, 4, 6, 7. The host the unit runs is `scripts/hostd-unit/host-standin.mjs` (the real `applyLoginEnv` + the real session-key registry, kept honest by its header) until `runHostd` (#456) is on master; `ORCHESTRA_HOSTD_BIN` points the rig at the packaged app. LOCAL_ONLY in `.github/ci-rigs.json` (no user manager on a hosted runner). Criterion 5: `src/cli/host-down.test.ts`; criterion 8: `src/cli/no-bus-run-stale.test.ts`; unit text + decisions: `src/main/hostd-unit.test.ts`.

@@ -1,0 +1,98 @@
+// #460 — the unit text and the start decision, pure. The real `systemctl --user` proof is scripts/hostd-unit/hostd-unit.rig.test.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { hostdForegroundEnv, renderHostdUnit, resolveHostdCommand, HOSTD_UNSET_ENV, restartHostdUnit, wireHostdUnitRestart } from './hostd-unit.ts';
+import { decideHostdStart, ensureHostd } from '../cli/ensure-hostd.ts';
+
+test('the unit: KillMode=process, headless ozone, no display, restart policy, journal, linger-friendly target', () => {
+  const t = renderHostdUnit({ exec: '/opt/Orchestra.AppImage', env: { ORCHESTRA_HOME: '/h' } });
+  assert.match(t, /^KillMode=process$/m);
+  assert.match(t, /^SendSIGKILL=no$/m);
+  assert.match(t, /^ExecStart="\/opt\/Orchestra\.AppImage" "--ozone-platform=headless"$/m);
+  assert.match(t, /^Environment="ORCHESTRA_ROLE=hostd"$/m);
+  assert.match(t, new RegExp(`^UnsetEnvironment=${HOSTD_UNSET_ENV.join(' ')}$`, 'm'));
+  assert.match(t, /^Restart=on-failure$/m);
+  assert.match(t, /^RestartSec=5$/m);
+  assert.match(t, /^StartLimitBurst=5$/m);
+  assert.match(t, /^StandardOutput=journal$/m);
+  assert.match(t, /^WantedBy=default\.target$/m);
+  assert.match(renderHostdUnit({ exec: '/x', killMode: 'control-group' }), /^KillMode=control-group$/m, 'only the rig\'s must-FAIL arm asks for it');
+});
+
+test('the unit refuses a relative exec, a newline in a value, a bad env name; quotes %, $ and "', () => {
+  assert.throws(() => renderHostdUnit({ exec: 'app' }));
+  assert.throws(() => renderHostdUnit({ exec: '/x', env: { A: 'a\nExecStart=/bin/evil' } }));
+  assert.throws(() => renderHostdUnit({ exec: '/x', env: { 'A B': 'x' } }));
+  const t = renderHostdUnit({ exec: '/x y/app', args: ['--p=%h$HOME"'] });
+  assert.match(t, /^ExecStart="\/x y\/app" "--p=%%h\$\$HOME\\"" "--ozone-platform=headless"$/m);
+});
+
+test('which binary hosts: override > AppImage > electron exec > the agent shim', () => {
+  assert.deepEqual(resolveHostdCommand({ ORCHESTRA_HOSTD_BIN: '/b', ORCHESTRA_HOSTD_ARGS: '["a"]', APPIMAGE: '/i' }), { exec: '/b', args: ['a'] });
+  assert.deepEqual(resolveHostdCommand({ APPIMAGE: '/i' }), { exec: '/i', args: [] });
+  assert.deepEqual(resolveHostdCommand({}, { electron: true, execPath: '/e' }), { exec: '/e', args: [] });
+  assert.deepEqual(resolveHostdCommand({}, { shimBody: '#!/bin/sh\nexec "/s/App.AppImage" cli "$@"\n' }), { exec: '/s/App.AppImage', args: [] });
+  assert.equal(resolveHostdCommand({}), null);
+});
+
+test('foreground env: role set, display variables dropped', () => {
+  const e = hostdForegroundEnv({ DISPLAY: ':0', WAYLAND_DISPLAY: 'w', PATH: '/p' });
+  assert.equal(e.ORCHESTRA_ROLE, 'hostd');
+  assert.equal(e.DISPLAY, undefined);
+  assert.equal(e.WAYLAND_DISPLAY, undefined);
+  assert.equal(e.PATH, '/p');
+});
+
+test('restartHostdUnit refuses when no unit of ours is installed; wireHostdUnitRestart hands it to app-update-host\'s setter (#846 point)', async () => {
+  const r = await restartHostdUnit({ envRead: { ORCHESTRA_HOSTD_UNIT_NAME: 'orchestra-hostd-test-00000000.service', XDG_CONFIG_HOME: '/nonexistent-460' } });
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? '', /not installed/);
+  let got: unknown = null;
+  wireHostdUnitRestart((fn) => { got = fn; });
+  assert.equal(typeof got, 'function');
+});
+
+const deps = (o: Partial<Parameters<typeof ensureHostd>[0]> & { answers?: boolean[] }) => {
+  const answers = o.answers ?? [false];
+  let i = 0;
+  const calls: string[] = [];
+  return {
+    calls,
+    d: {
+      env: {},
+      probe: async () => answers[Math.min(i++, answers.length - 1)],
+      unit: () => 'none' as const,
+      startUnit: () => { calls.push('unit'); return { ok: true }; },
+      fleetHost: () => 'app' as const,
+      startForeground: () => { calls.push('foreground'); return { ok: true }; },
+      sleep: async () => {},
+      waitMs: 50,
+      log: () => {},
+      ...o,
+    },
+  };
+};
+
+test('ensureHostd: a host that answers is left alone; unit first; foreground only when the daemon hosts the fleet; never behind an app host', async () => {
+  let x = deps({ answers: [true] });
+  assert.equal(await ensureHostd(x.d), 'answering');
+  assert.deepEqual(x.calls, []);
+  x = deps({ answers: [false, false, true], unit: () => 'ours' });
+  assert.equal(await ensureHostd(x.d), 'unit');
+  assert.deepEqual(x.calls, ['unit']);
+  x = deps({ answers: [false, true], fleetHost: () => 'daemon' });
+  assert.equal(await ensureHostd(x.d), 'foreground');
+  assert.deepEqual(x.calls, ['foreground']);
+  x = deps({ answers: [false] });
+  assert.equal(await ensureHostd(x.d), 'none');
+  assert.deepEqual(x.calls, [], 'fleetHost = app and no unit: nothing is started');
+  assert.equal(decideHostdStart({ unit: () => 'ours', fleetHost: () => 'app' }), 'unit');
+});
+
+test('ensureHostd: a start that never answers throws (the verb says so); a failing start throws; ORCHESTRA_NO_AUTOSTART=1 starts nothing', async () => {
+  await assert.rejects(ensureHostd(deps({ answers: [false], unit: () => 'ours' }).d), /nothing answered/);
+  await assert.rejects(ensureHostd(deps({ unit: () => 'ours', startUnit: () => ({ ok: false, error: 'boom' }) }).d), /boom/);
+  const x = deps({ env: { ORCHESTRA_NO_AUTOSTART: '1' }, unit: () => 'ours' });
+  assert.equal(await ensureHostd(x.d), 'none');
+  assert.deepEqual(x.calls, []);
+});

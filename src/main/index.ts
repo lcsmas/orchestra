@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { shellEnvSync } from 'shell-env';
+import { applyLoginEnv } from './login-env';
 import { startFanoutLoopReaper } from './fanout-acceptance-wiring.ts';
 import { APPIMAGE_PATH } from './app-image';
 import { stripProcessLocalEnv } from '../shared/child-env';
@@ -147,14 +147,7 @@ if (!ORCHESTRA_CLI_MODE) {
 // user who genuinely exports an npm_* var from their rc gets it back via the
 // shellEnvSync merge, since that runs after this and re-sources their rc.
 if (!ORCHESTRA_CLI_MODE) {
-  for (const key of Object.keys(process.env)) {
-    if (key.startsWith('npm_')) delete process.env[key];
-  }
-  try {
-    Object.assign(process.env, shellEnvSync());
-  } catch {
-    // shell-env already falls back internally; ignore any unexpected failure.
-  }
+  applyLoginEnv(process.env); // #460: the SAME function the windowless daemon runs, so an agent it spawns gets the env the app would give it
 }
 
 // ORCHESTRA_HOME relocates ALL of this instance's mutable state — userData

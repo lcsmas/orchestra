@@ -235,7 +235,7 @@ more: the Run / nvim / login terminals are not agents.)
 Standalone Node HTTP client (no npm deps) that POSTs to the socket. **Bus identity (#379/ADR 0008):**
 before any identity verb (`HOST_IDENTITY_VERBS`: send/check/ack/ask/token/gate/run/bus-status) the CLI POSTs `/identity {id, key}` (`$ORCHESTRA_SESSION_KEY`, 3 s timeout)
 and reads the run + coordinator generation from the host's answer through `liveEnv()` instead of the env baked at session start; a superseded session is refused,
-and without a key / with the host unreachable / unvouched it falls back to the baked env + the `bus-run-stale` marker guard on `send` (transitional, removed with #136).
+and without a key it reads its own env; a KEYED session the host does not answer / cannot vouch is REFUSED (#460: the ADR 0008 fallback and the `bus-run-stale` marker are removed; the CLI starts the daemon first — `hostd.md`).
 `orchestra attach|detach` print "new run in effect at the next CLI call (resolved by the host, no restart)" for such sessions. Details: [bus.md](bus.md) → Session identity resolved by the HOST. Reads
 `$ORCHESTRA_SOCK`/pointer for the socket and, for self-identity (sent as `from`),
 `$ORCHESTRA_WS_ID` with a fallback to `$ORCHESTRA_WS_ID_IDENTITY`

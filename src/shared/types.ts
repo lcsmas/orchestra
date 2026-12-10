@@ -433,9 +433,9 @@ export interface Workspace {
    * would land in the STALE run. The `.orchestra/bus-switches` notice file has
    * already been rewritten for the NEW run, so the mismatch clears the instant
    * the session restarts (which re-reads the env). While this is set the pane
-   * shows a 'stale run' marker and the store-less CLI refuses bus sends (it keys
-   * on the `.orchestra/bus-run-stale` marker the admin path writes alongside
-   * this flag). Cleared by a conversation-preserving `orchestra restart`.
+   * shows a 'stale run' marker (#460: the CLI's marker-file send guard is gone — a
+   * keyed session is answered by the host per call, ADR 0008). Cleared by a
+   * conversation-preserving `orchestra restart`.
    * Stored ABSENT rather than `false` so store.json accrues no dead key. */
   busRunStale?: boolean;
   /** Epoch ms when the idle sweeper HIBERNATED this workspace — stopped its

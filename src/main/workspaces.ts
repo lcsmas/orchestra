@@ -125,7 +125,6 @@ import { decideAttachTarget } from '../shared/attach-target.ts';
 import { forwardMailToOthers, moveRefusalFor, relatedRunsOf, rederiveRunOnBus, runClosedAt } from './bus-reparent-run.ts';
 import {
   decideReparentAction,
-  staleRunMarkerBody,
   type ReparentCandidate,
 } from '../shared/reparent-run.ts';
 import type { BusStaleRunView } from '../shared/bus-view.ts';
@@ -1795,12 +1794,6 @@ export async function dispatchDeleteWorkspaceRequest(input: {
 
 // ---------- Re-parent run reconcile (#142) ----------
 
-/** The path of the stale-run marker the store-less CLI reads to refuse a send
- *  that would land in the OLD run (see src/shared/reparent-run.ts). */
-function staleRunMarkerPath(worktreePath: string): string {
-  return path.join(worktreePath, '.orchestra', 'bus-run-stale');
-}
-
 /**
  * Snapshot the CURRENT bus-run anchor of a workspace and every descendant whose
  * run it governs, taken BEFORE a re-parent mutates the store. The caller mutates
@@ -1863,22 +1856,9 @@ async function rederiveBusRunAfterReparent(ws: Workspace, relatedBefore: readonl
   }
 }
 
-/** The marker FILE alone (no store flag, no pane state). #379: a host-resolved session gets only this — the guard the CLI's
- *  FALLBACK reads when the host cannot answer; while the host answers it is ignored. Cleared with the restart (`clearBusRunStale`). */
-async function writeStaleRunMarkerFile(ws: Workspace, newRunId: string): Promise<void> {
-  await mkdir(path.join(ws.worktreePath, '.orchestra'), { recursive: true });
-  await writeFile(staleRunMarkerPath(ws.worktreePath), staleRunMarkerBody(newRunId));
-}
-
-/** #142/#171 — mark a workspace 'stale run': write the `.orchestra/bus-run-stale`
- *  marker (so the store-less CLI refuses bus sends that would land in the OLD
- *  run) BEFORE flipping the store flag (so a reader that sees the flag can always
- *  find the file, and the refusal is armed before the pane says 'stale'). Shared
- *  by the reconcile's explicit `--no-restart` branch AND the #171 fallback when a
- *  restart is refused/deferred. `newRunId` is the run named in the marker body —
- *  the run the session will adopt at its next idle `orchestra restart`. */
-async function markWorkspaceStaleRun(ws: Workspace, newRunId: string): Promise<void> {
-  await writeStaleRunMarkerFile(ws, newRunId);
+/** #142/#171 — mark a workspace 'stale run' (the pane flag; #460: no marker file any more — a keyed session is answered by the host per call, ADR 0008).
+ *  Shared by the reconcile's explicit `--no-restart` branch AND the #171 fallback when a restart is refused/deferred, for a session the host cannot answer. */
+async function markWorkspaceStaleRun(ws: Workspace, _newRunId: string): Promise<void> {
   const updated: Workspace = { ...ws, busRunStale: true };
   await store.upsertWorkspace(updated);
   platform.broadcast('workspace:update', updated);
@@ -1894,8 +1874,7 @@ async function markWorkspaceStaleRun(ws: Workspace, newRunId: string): Promise<v
  *     restart conversation-preserving so the env is re-read (`orchestra restart`,
  *     issue #111);
  *   - anchor changed, live session, `--no-restart` → rewrite the notice, mark the
- *     workspace 'stale run' (pane) and write the `.orchestra/bus-run-stale` marker
- *     so the store-less CLI refuses its bus sends until it restarts.
+ *     workspace 'stale run' (pane flag) until it restarts.
  *
  * `oldAnchors` is the pre-mutation snapshot from {@link snapshotRunAnchors}; the
  * NEW anchor is resolved live against the just-mutated store. Best-effort per
@@ -1951,8 +1930,6 @@ async function reconcileRunAfterReparent(
 
       if (action.kind === 'host-resolved') {
         // ADR 0008: no restart, no 'stale' pane state — the session's next bus call asks the host and gets the new run.
-        // The marker FILE is still written: if the app goes away the CLI falls back to its baked env (the OLD run).
-        await writeStaleRunMarkerFile(ws, newAnchorId);
         hostResolved.push(ws.id);
         continue;
       }
@@ -2046,18 +2023,13 @@ export function listStaleRunWorkspaces(): BusStaleRunView[] {
     .map((w) => ({ wsId: w.id, branch: w.branch, newRunId: resolveWaveRunId(w) }));
 }
 
-/** Clear the 'stale run' state — drop the record flag + remove the marker file.
+/** Clear the 'stale run' state — drop the record flag.
  *  Called by a conversation-preserving restart (which re-derives the run) and
  *  usable from the restart path so a manual `orchestra restart` also un-stales.
  *  Best-effort and idempotent (a workspace that was never stale is untouched). */
 export async function clearBusRunStale(id: string): Promise<void> {
   const ws = store.getWorkspace(id);
   if (!ws) return;
-  try {
-    await rm(staleRunMarkerPath(ws.worktreePath), { force: true });
-  } catch (e) {
-    log.warn(`reparent-run: could not remove stale marker for ${id}`, e);
-  }
   if (ws.busRunStale) {
     const updated: Workspace = { ...ws, busRunStale: undefined };
     await store.upsertWorkspace(updated);
