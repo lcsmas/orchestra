@@ -1,5 +1,5 @@
 // #460 rig — the fleet host's systemd USER unit, against a REAL `systemctl --user` (unique unit names `orchestra-hostd-test-<8 hex>.service`, a stale-unit sweep, everything removed in `after`).
-// The unit text is renderHostdUnit's; the host the unit runs is scripts/hostd-unit/host-standin.mjs (the Electron daemon of #456 is not on this branch — see its header). Run: `pnpm run test:hostd-unit`.
+// The unit text is renderHostdUnit's; the host of the unit-text arms is scripts/hostd-unit/host-standin.mjs; the `REAL Electron daemon` arms run the built bundle (`vite build`). Run: `pnpm run test:hostd-unit`.
 // Criteria: 1 KillMode (+ must-FAIL arm) · 2 no display / headless · 3 agent env == app env · 4 logout (linger) · 6 CLI starts the daemon (unit, vouched verb from a cold daemon, foreground fallback) · 7 foreground mode.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -310,6 +310,69 @@ describe('the CLI starts the daemon (real systemctl --user + the built CLI)', { 
     } finally {
       child.kill('SIGKILL');
     }
+  });
+
+  // f1 / f2 (#460 review): the arms above run a node stand-in; this one runs the REAL built Electron under the product's unit text and `hostd run`.
+  describe('the REAL Electron daemon (built bundle)', { skip: skip || (process.env.HOSTD_TEST_NO_ELECTRON === '1' ? 'HOSTD_TEST_NO_ELECTRON=1' : false) }, () => {
+    const ELECTRON = path.join(ROOT, 'node_modules/electron/dist/electron');
+    const lockOf = (home: string): Ident | null => { try { const r = JSON.parse(fs.readFileSync(path.join(home, 'host.lock'), 'utf8')) as { pid: number }; return identOf(r.pid); } catch { return null; } };
+    function realHome(): { unit: string; home: string; env: NodeJS.ProcessEnv; dbg: number; unitEnv: Record<string, string>; args: string[] } {
+      for (const f of [ELECTRON, path.join(ROOT, 'dist-electron/main.js')]) assert.ok(fs.existsSync(f), `${f} missing: the rig needs the built bundle (\`pnpm exec vite build\`) — HOSTD_TEST_NO_ELECTRON=1 skips this arm explicitly`);
+      const u = newUnit();
+      const store = path.join(u.home, 'userData', 'orchestra');
+      fs.mkdirSync(store, { recursive: true });
+      fs.writeFileSync(path.join(store, 'store.json'), JSON.stringify({ repos: [], workspaces: [], accounts: [], fleetHost: 'daemon' }));
+      const dbg = 20000 + Math.floor(Math.random() * 20000);
+      const unitEnv = { ORCHESTRA_HOME: u.home, HOME: u.rigHome, SHELL: '/bin/bash', XDG_CONFIG_HOME: path.join(u.rigHome, '.config'), XDG_CACHE_HOME: path.join(u.rigHome, '.cache'), DBUS_SESSION_BUS_ADDRESS: `unix:path=${u.home}/no-bus` };
+      return { ...u, dbg, unitEnv, args: [ROOT, '--no-sandbox', `--remote-debugging-port=${dbg}`] };
+    }
+    const pages = async (port: number): Promise<number> => JSON.parse(await new Promise<string>((res, rej) => http.get({ host: '127.0.0.1', port, path: '/json/list' }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => res(b)); }).on('error', rej))).filter((t: { type: string }) => t.type === 'page').length;
+
+    it('the unit stays active while the host runs, stop stops it, restart replaces it, no window, no display, headless hint', async () => {
+      const h = realHome();
+      assert.equal(installHostdUnit({ exec: ELECTRON, args: h.args, env: h.unitEnv }, { envRead: h.env, linger: false }).ok, true);
+      const host = await waitFor('the real host to take host.lock', () => lockOf(h.home), 60_000);
+      idents.push(host);
+      await sleep(10_000);
+      assert.equal(unitState(h.unit), 'active', 'f1: the unit\'s main process IS the host (it used to exit after ~340 ms and relaunch out of the unit)');
+      assert.equal(Number(sysctl('show', '--property=MainPID', '--value', h.unit).stdout.trim()), host.pid, 'the unit\'s main pid holds host.lock');
+      assert.equal(lockOf(h.home)?.pid, host.pid);
+      // Chromium overwrites /proc/<pid>/environ, so the env is read from the manager (what it started the host with) + proven by behaviour: the host did not relaunch itself, and it has no window
+      const shown = sysctl('show', '--property=Environment', '--property=UnsetEnvironment', h.unit).stdout;
+      assert.match(shown, /ELECTRON_OZONE_PLATFORM_HINT=headless/);
+      assert.match(shown, /UnsetEnvironment=.*WAYLAND_DISPLAY/);
+      assert.equal(await pages(h.dbg), 0, 'windows = 0 (CDP target list of the real host)');
+      assert.equal(sysctl('restart', h.unit).status, 0);
+      const second = await waitFor('the restarted host', () => { const l = lockOf(h.home); return l && l.pid !== host.pid ? l : null; }, 60_000);
+      idents.push(second);
+      assert.equal(alive(host), false, 'restart replaced the host process');
+      await sleep(5_000);
+      assert.equal(unitState(h.unit), 'active');
+      assert.equal(Number(sysctl('show', '--property=MainPID', '--value', h.unit).stdout.trim()), second.pid);
+      assert.equal(sysctl('stop', h.unit).status, 0);
+      await waitFor('the host to stop with the unit', () => !alive(second), 30_000);
+      assert.equal(unitState(h.unit), 'inactive');
+    });
+
+    it('`orchestra hostd run` blocks for the host\'s life (a container command) and ends with it', async () => {
+      const h = realHome();
+      const env: NodeJS.ProcessEnv = { ...process.env, ...h.unitEnv, ORCHESTRA_HOSTD_UNIT_NAME: h.unit, ORCHESTRA_HOSTD_BIN: ELECTRON, ORCHESTRA_HOSTD_ARGS: JSON.stringify(h.args) };
+      delete env.ORCHESTRA_SESSION_KEY;
+      const logf = path.join(h.home, 'run.log');
+      const child = spawn(process.execPath, [CLI, 'hostd', 'run'], { env, stdio: ['ignore', fs.openSync(logf, 'a'), fs.openSync(logf, 'a')] });
+      let exited: number | null = null;
+      child.on('exit', (c) => { exited = c ?? 1; });
+      try {
+        const host = await waitFor('the foreground real host', () => lockOf(h.home), 60_000);
+        idents.push(host);
+        await sleep(10_000);
+        assert.equal(exited, null, `f1: hostd run blocks; it used to exit 0 at once while the host lived on (log: ${fs.readFileSync(logf, 'utf8').replace(/^.*(ANGLE|gl_|viz_|bus.cc).*$/gm, '').slice(-600)})`);
+        assert.ok(alive(host));
+        assert.equal(await pages(h.dbg), 0);
+        child.kill('SIGTERM');
+        await waitFor('run to end with its host', () => exited !== null && !alive(host), 30_000);
+      } finally { child.kill('SIGKILL'); }
+    });
   });
 
   it('uninstall removes the unit file and leaves nothing behind', () => {

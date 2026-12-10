@@ -12,7 +12,9 @@ export const HOSTD_UNIT_DEFAULT = 'orchestra-hostd.service';
 export const HOSTD_UNIT_TEST_RE = /^orchestra-hostd-test-[0-9a-f]{8}\.service$/;
 export const HOSTD_UNIT_MARKER = '# managed by `orchestra hostd install` — edits are overwritten';
 /** Variables a user manager may import from the compositor: a unit that must have NO display unsets them (a stale WAYLAND_DISPLAY makes Chromium dial a dead socket). */
-export const HOSTD_UNSET_ENV = ['DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'SWAYSOCK', 'ELECTRON_OZONE_PLATFORM_HINT'] as const;
+export const HOSTD_UNSET_ENV = ['DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'SWAYSOCK'] as const;
+/** The daemon's ozone hint: src/main/index.ts relaunches itself when the hint != 'headless', so the unit / foreground env MUST carry it (f1: absent ⇒ the unit's main process exits at once, the host lives untracked). */
+export const HOSTD_OZONE_ENV = { ELECTRON_OZONE_PLATFORM_HINT: 'headless' } as const;
 
 export interface HostdUnitOpts {
   /** The binary that runs the host: the AppImage path, or an electron binary. */
@@ -46,7 +48,7 @@ export function renderHostdUnit(opts: HostdUnitOpts): string {
   if (!opts.exec || !path.isAbsolute(opts.exec)) throw new Error('hostd unit: exec must be an absolute path');
   const start = opts.startLimit ?? { burst: 5, intervalSec: 300 };
   // ORCHESTRA_HOSTD_UNIT = this unit's name: #846's relaunchApp restarts the unit only when INVOCATION_ID AND this are set (INVOCATION_ID alone leaks to a unit's children)
-  const env: Record<string, string> = { ORCHESTRA_ROLE: 'hostd', ORCHESTRA_HOSTD_UNIT: opts.unitName ?? HOSTD_UNIT_DEFAULT, ...(opts.env ?? {}) };
+  const env: Record<string, string> = { ORCHESTRA_ROLE: 'hostd', ...HOSTD_OZONE_ENV, ORCHESTRA_HOSTD_UNIT: opts.unitName ?? HOSTD_UNIT_DEFAULT, ...(opts.env ?? {}) };
   const exec = [opts.exec, ...(opts.args ?? []), '--ozone-platform=headless'].map((a) => q(a, true)).join(' ');
   const lines = [
     HOSTD_UNIT_MARKER,
@@ -222,6 +224,7 @@ export function resolveHostdCommand(env: HostdEnv, o: { execPath?: string; elect
 export function hostdForegroundEnv(base: HostdEnv, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...base, ORCHESTRA_ROLE: 'hostd', ...extra };
   for (const k of HOSTD_UNSET_ENV) delete out[k];
+  Object.assign(out, HOSTD_OZONE_ENV);
   return out;
 }
 

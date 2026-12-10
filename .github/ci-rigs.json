@@ -841,11 +841,15 @@
    "class": "LOCAL_ONLY",
    "reason": "needs a reachable `systemctl --user` manager with linger (the rig installs real transient user units); a hosted runner has no user manager. The verifier runs it by hand.",
    "paths": [
+    "@bundle:app",
     "@bundle:cli",
     "scripts/hostd-unit/host-standin.mjs",
-    "src/main/login-env.ts",
-    "src/main/session-identity.ts",
-    "scripts/hostd-unit/hostd-unit.rig.test.ts"
+    "scripts/hostd-unit/hostd-unit.rig.test.ts",
+    "!src/shared/fanout-*.ts",
+    "!src/shared/verified-fanout-*.ts",
+    "!src/cli/fanout-*.ts",
+    "!src/main/fanout-*.ts",
+    "!src/main/verified-fanout-*.ts"
    ]
   },
   {

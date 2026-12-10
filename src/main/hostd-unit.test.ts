@@ -12,6 +12,8 @@ test('the unit: KillMode=process, headless ozone, no display, restart policy, jo
   assert.match(t, /^Environment="ORCHESTRA_ROLE=hostd"$/m);
   assert.match(t, /^Environment="ORCHESTRA_HOSTD_UNIT=orchestra-hostd\.service"$/m, '#846: relaunchApp needs the unit name beside INVOCATION_ID');
   assert.match(renderHostdUnit({ exec: '/x', unitName: 'orchestra-hostd-test-0a0a0a0a.service' }), /^Environment="ORCHESTRA_HOSTD_UNIT=orchestra-hostd-test-0a0a0a0a\.service"$/m);
+  assert.match(t, /^Environment="ELECTRON_OZONE_PLATFORM_HINT=headless"$/m, 'f1: index.ts relaunches the daemon out of the unit unless the hint is already headless');
+  assert.doesNotMatch(t.match(/^UnsetEnvironment=.*$/m)![0], /OZONE/);
   assert.match(t, new RegExp(`^UnsetEnvironment=${HOSTD_UNSET_ENV.join(' ')}$`, 'm'));
   assert.match(t, /^Restart=on-failure$/m);
   assert.match(t, /^RestartSec=5$/m);
@@ -42,6 +44,8 @@ test('foreground env: role set, display variables dropped', () => {
   assert.equal(e.ORCHESTRA_ROLE, 'hostd');
   assert.equal(e.DISPLAY, undefined);
   assert.equal(e.WAYLAND_DISPLAY, undefined);
+  assert.equal(e.ELECTRON_OZONE_PLATFORM_HINT, 'headless', 'f1: a wayland hint inherited from the user session is replaced, never dropped');
+  assert.equal(hostdForegroundEnv({ ELECTRON_OZONE_PLATFORM_HINT: 'wayland' }).ELECTRON_OZONE_PLATFORM_HINT, 'headless');
   assert.equal(e.PATH, '/p');
 });
 

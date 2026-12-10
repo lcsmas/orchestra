@@ -80,7 +80,7 @@ let ozoneRelaunching = false;
 // launch-time environment, which for GUI launches has no rc additions.
 // #455: the windowless role has no window to place: it wants the `headless` platform (#404 F-B1: without it Chromium exits "Failed to initialize Wayland platform"
 // with no display). `appendSwitch('ozone-platform')` is too late for the browser process (see above — measured: the daemon still tried Wayland), so the daemon takes the
-// SAME early channel as the app: the hint in the launch environment, relaunching itself once when it is missing (a systemd unit, #460, sets it and never relaunches).
+// SAME early channel as the app: the hint in the launch environment, relaunching itself once when it is missing (a systemd unit or the foreground mode, #460, sets it and never relaunches).
 if (!ORCHESTRA_CLI_MODE && process.platform === 'linux') {
   const override = process.env.ORCHESTRA_OZONE;
   const want =
