@@ -9,6 +9,8 @@ Verify `file:line` against live source — anchors drift.
 - `HOSTD_LINE_MAX` = 96 MiB per line (a 32 MB PDF is ~43 MB of base64; the hooks routes cap at 1 MiB — `hook-body-cap.ts`). `createLineReader` never buffers an over-cap line: it is refused BY ID (`reqIdOfPrefix`) and the link stays up.
 - #846 seam: `attachHostdClient({helloLine, checkReply, onDaemonBuild})` and `createAttachServer({answerHello})` let `src/shared/hostd-handshake.ts` own the first line (build + protocol); no host call is forwarded unless the reply is ok; `onDaemonBuild(null)` on disconnect.
 
+- #843 seam: `createAttachServer({onAttach(write), onClientFrame, onDetach})` and `attachHostdClient({onUnknownFrame})` carry the reverse-call frames (`{rq}` daemon → app, `{rp}` app → daemon). The lock: a hello from the SAME pid replaces its own stale socket (a reconnecting app is never refused), another pid is refused.
+
 ## Split (`src/shared/host-api-split.ts`)
 `HOST_API_METHODS` (forwarded) / `FRONTEND_ONLY_API_METHODS` (ptyWrite/ptyResize, 17 `browser*`, voice, bloc guard, dialogs, openExternal, revealLogs, getAppVersion, openSelfTuneReport, terminal starts) + push lists. `HOST_REGISTRAR_CHANNELS` = the 20 members whose channel is owned by a registrar (bus-pane, pause-ui-host, memory-banner, vague-endormie, app-update, claude-code-update, watchers, `bus:setSwitches`, `bus:resolveHumanGate`). Pinned by `host-api-split.test.ts` (a new `OrchestraAPI` member in neither list fails).
 

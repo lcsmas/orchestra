@@ -313,7 +313,7 @@ test('#457 C4 must-FAIL arm — a line over the cap is refused BY ID (the app ge
   assert.equal(c.link().state, 'attached', 'the link survived the refused line');
   assert.ok(await c.call('busCapSummary', []).then(() => true, () => true), 'and still serves requests');
   // the client side refuses locally past ITS cap, before writing
-  const small = await attachHostdClient({ socketPath: d.socketPath, lineMax: 1024 }).catch((e) => e);
+  const small = await attachHostdClient({ socketPath: d.socketPath, lineMax: 1024, pid: process.pid + 1 }).catch((e) => e);
   assert.ok(small instanceof HostdLinkError && small.reason === 'refused', 'a second client is refused while the first is attached (client lock)');
   assert.ok(HOSTD_LINE_MAX > 45 * 1_048_576, 'the real cap holds a 32 MB PDF in base64');
 });
@@ -366,7 +366,7 @@ test('#457 C5 must-FAIL arm — a client that does not reconnect stays dead afte
 // ── criterion 6 ────────────────────────────────────────────────────────────────────────────────────────
 test('#457 C6 — a second app launch is refused (client lock) with a message, and the first keeps working', async () => {
   const first = await attach(live);
-  const second = await attachHostdClient({ socketPath: live.socketPath }).catch((e) => e);
+  const second = await attachHostdClient({ socketPath: live.socketPath, pid: process.pid + 1 }).catch((e) => e);
   assert.ok(second instanceof HostdLinkError, 'the second attach is an error');
   assert.equal((second as HostdLinkError).reason, 'refused');
   assert.match((second as HostdLinkError).message, /already attached/);
@@ -456,4 +456,50 @@ test('#457 (open point #846) — the client sends the injected hello as the FIRS
   const err = await attachHostdClient({ socketPath: bad.socketPath, helloLine: () => '{"hello":true}', checkReply: (l) => ({ ok: false, message: (JSON.parse(l) as { message: string }).message }) }).catch((e) => e);
   assert.ok(err instanceof HostdLinkError && /build skew/.test(err.message), String(err));
   assert.equal(bad.clientCount(), 0);
+});
+
+// ── #843 open point: reverse-call frames + the reconnecting app is not refused ─────────────────────────────────
+test('#457 (open point #843) — unknown client frames reach onClientFrame, unknown daemon frames reach the client\'s onUnknownFrame; a reconnect from the SAME pid replaces the old socket, a different pid is still refused; onDetach fires', async () => {
+  const frames: unknown[] = [];
+  const fromDaemon: unknown[] = [];
+  let writeToClient: ((f: unknown) => void) | null = null;
+  let detached = 0;
+  const server = track(
+    await createAttachServer({
+      socketPath: path.join(tmp, 'rev.sock'),
+      methods: new Map([['listWorkspaces', () => ['row']]]),
+      hostVersion: 'x',
+      subscribe: () => () => {},
+      onAttach: (w) => (writeToClient = w),
+      onClientFrame: (f) => frames.push(f),
+      onDetach: () => void detached++,
+    }),
+  );
+  const c = await attachHostdClient({
+    socketPath: server.socketPath,
+    retryMinMs: 20,
+    onUnknownFrame: (f, write) => {
+      fromDaemon.push(f);
+      write({ rp: 1, ok: true, payload: 'snap' });
+    },
+  });
+  track(c);
+  writeToClient!({ rq: 1, method: 'browser.snapshot', payload: {} });
+  await until(() => frames.length === 1, 3000, 'reply frame');
+  assert.deepEqual(fromDaemon, [{ rq: 1, method: 'browser.snapshot', payload: {} }]);
+  assert.deepEqual(frames, [{ rp: 1, ok: true, payload: 'snap' }], 'the {rp} reply reached the daemon-side link');
+  // same pid, second socket (a reconnect while the old one is half-open): replaces
+  const again = track(await attachHostdClient({ socketPath: server.socketPath }));
+  assert.ok(again.link().state === 'attached', 'the same app is not refused when it reconnects');
+  assert.equal(detached, 1, 'the replaced link was detached');
+  assert.equal(server.clientCount(), 1);
+  // a different pid is still refused (the single-client lock)
+  const raw = net.createConnection(server.socketPath);
+  const got: string[] = [];
+  raw.on('data', (b) => got.push(b.toString()));
+  raw.on('error', () => {});
+  await new Promise((r) => raw.once('connect', r));
+  raw.write(`${JSON.stringify({ t: 'hello', protocol: 1, pid: process.pid + 1, appVersion: '', hostPid: null })}\n`);
+  await until(() => got.join('').includes('client-attached'), 3000, 'refusal of another app');
+  raw.destroy();
 });

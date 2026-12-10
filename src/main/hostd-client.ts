@@ -42,12 +42,16 @@ export interface AttachOpts {
   lineMax?: number;
   /** how long one attach attempt may take before it counts as down. */
   attachTimeoutMs?: number;
+  /** The app's pid as the lock sees it (default process.pid): the same pid reconnecting replaces its stale socket, another pid is refused. Overridable for tests. */
+  pid?: number;
   /** #846 build/protocol handshake seam: the FIRST line of every (re)connect (default: the built-in hello). */
   helloLine?: () => string;
   /** Judge the daemon's reply to the first line. `ok:false` = no host call is ever forwarded; `message` is surfaced to the window. */
   checkReply?: (line: string) => { ok: true; build?: string; hostPid?: number } | { ok: false; message: string };
   /** The daemon's build once a hello passed; null on disconnect (feeds the update strip). */
   onDaemonBuild?: (build: string | null) => void;
+  /** #843 reverse-call seam: a daemon frame this client does not know (`{rq,method,payload}`) goes here with a writer back to the daemon (→ `answerHostRequest`). */
+  onUnknownFrame?: (frame: unknown, write: (frame: unknown) => void) => void;
 }
 
 export function defaultAttachSocketPath(home: string): string {
@@ -129,6 +133,12 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
           } catch {
             return;
           }
+          if (acked && !['res', 'push'].includes((m as { t?: string }).t ?? '')) {
+            opts.onUnknownFrame?.(m, (f) => {
+              if (!s.destroyed) s.write(`${JSON.stringify(f)}\n`);
+            });
+            return;
+          }
           if (!acked) {
             if (m.t === 'helloAck') {
               acked = true;
@@ -160,7 +170,7 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
       });
       s.on('data', (c) => reader.push(c));
       s.once('connect', () => {
-        s.write(opts.helloLine ? `${opts.helloLine()}\n` : encodeLine({ t: 'hello', protocol: HOSTD_PROTOCOL, pid: process.pid, appVersion: opts.appVersion ?? '', hostPid: lastHostPid }));
+        s.write(opts.helloLine ? `${opts.helloLine()}\n` : encodeLine({ t: 'hello', protocol: HOSTD_PROTOCOL, pid: opts.pid ?? process.pid, appVersion: opts.appVersion ?? '', hostPid: lastHostPid }));
       });
       s.on('error', (e) => {
         clearTimeout(timer);

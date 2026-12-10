@@ -29,7 +29,13 @@ export interface AttachServerOpts {
   log?: (m: string) => void;
   lineMax?: number;
   /** #846 handshake seam: answer the FIRST line of a connection (the reply line is written as is; `ok:false` ends the connection). Default: the built-in hello / helloAck. */
-  answerHello?: (line: string) => { ok: boolean; reply: string };
+  answerHello?: (line: string) => { ok: boolean; reply: string; pid?: number };
+  /** #843 reverse-call seam: any client line that is not a `req` (e.g. `{rp}` replies) goes here with a writer to that client. */
+  onClientFrame?: (frame: unknown, write: (frame: unknown) => void) => void;
+  /** The attached client's socket closed (or was replaced): `detach()` of the reverse-call link. */
+  onDetach?: () => void;
+  /** A client attached: the writer the host uses to send it frames of its own (reverse calls `{rq}`). */
+  onAttach?: (write: (frame: unknown) => void) => void;
 }
 
 export interface AttachServer {
@@ -87,6 +93,9 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
     if (sock.writableLength > 4 * lineMax) sock.destroy();
   };
 
+  const rawWrite = (sock: net.Socket) => (frame: unknown): void => {
+    if (!sock.destroyed) sock.write(`${JSON.stringify(frame)}\n`);
+  };
   const untap = opts.subscribe((ch, args) => {
     if (attached) write(attached.sock, { t: 'push', ch, args });
   });
@@ -105,6 +114,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
       clearTimeout(helloTimer);
       if (mine && attached?.sock === sock) {
         attached = null;
+        opts.onDetach?.();
         log(`hostd: client detached`);
       }
     });
@@ -140,12 +150,19 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
             sock.end();
             return;
           }
+          if (attached && !attached.sock.destroyed && r.pid && attached.pid === r.pid) {
+            const old = attached.sock;
+            attached = null;
+            opts.onDetach?.();
+            old.destroy();
+          }
           if (attached && !attached.sock.destroyed) {
             write(sock, { t: 'refused', reason: 'client-attached', holderPid: attached.pid, message: `another Orchestra window (pid ${attached.pid}) is already attached to the daemon — close it first` });
             sock.end();
             return;
           }
-          attached = { sock, pid: 0 };
+          attached = { sock, pid: r.pid ?? 0 };
+          opts.onAttach?.(rawWrite(sock));
           mine = true;
           sock.write(`${r.reply}\n`);
           try {
@@ -174,12 +191,20 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
             sock.end();
             return;
           }
+          if (attached && !attached.sock.destroyed && attached.pid === m.pid) {
+            // the SAME app reconnecting (its old socket is half-open on our side): the newest attach replaces it; another app's pid is still refused
+            const old = attached.sock;
+            attached = null;
+            opts.onDetach?.();
+            old.destroy();
+          }
           if (attached && !attached.sock.destroyed) {
             write(sock, { t: 'refused', reason: 'client-attached', holderPid: attached.pid, message: `another Orchestra window (pid ${attached.pid}) is already attached to the daemon — close it first` });
             sock.end();
             return;
           }
           attached = { sock, pid: m.pid };
+          opts.onAttach?.(rawWrite(sock));
           mine = true;
           write(sock, { t: 'helloAck', protocol: HOSTD_PROTOCOL, hostPid, hostVersion: opts.hostVersion });
           log(`hostd: client attached (pid ${m.pid})`);
@@ -192,6 +217,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
           return;
         }
         if (m.t === 'req') handleReq(m);
+        else if (mine && attached?.sock === sock) opts.onClientFrame?.(m, rawWrite(sock));
       },
     });
     sock.on('data', (chunk) => reader.push(chunk));
