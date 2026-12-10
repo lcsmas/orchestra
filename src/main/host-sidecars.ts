@@ -8,9 +8,13 @@ import type { HostSidecarsView } from '../shared/host-sidecars';
 
 let hostRole: 'app' | 'daemon' = 'app';
 
-/** Needs the store loaded and the hooks socket bound (the phone's routes and Slack's spawn go through the host). Never throws: an OPTIONAL feature never blocks the host's boot. */
-export function startHostSidecars(role: 'app' | 'daemon' = 'app'): void {
+/** The role index.ts captured BEFORE `stripProcessLocalEnv` deleted ORCHESTRA_ROLE (#844 review F1): never re-read from the env. */
+export function setHostSidecarsRole(role: 'app' | 'daemon'): void {
   hostRole = role;
+}
+
+/** Needs the store loaded and the hooks socket bound (the phone's routes and Slack's spawn go through the host). Never throws: an OPTIONAL feature never blocks the host's boot. */
+export function startHostSidecars(): void {
   startAccesMobileHost();
   startSlackBotHost();
   startClaudeCodeUpdate();

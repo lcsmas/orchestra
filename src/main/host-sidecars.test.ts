@@ -118,7 +118,7 @@ test('criterion 5 must-FAIL: a monitor that never ticked (host stopped) reads «
 // ---- the composition: one start + one stop the host role calls; each sidecar gated by its own setting ----
 test('criterion 4: the host starts the three sidecars with ONE call and stops them with ONE call; each is gated by its own setting and a restart rebuilds it', () => {
   const sc = read('src/main/host-sidecars.ts');
-  assert.match(sc, /export function startHostSidecars\(role: 'app' \| 'daemon' = 'app'\): void \{[\s\S]*startAccesMobileHost\(\);[\s\S]*startSlackBotHost\(\);[\s\S]*startClaudeCodeUpdate\(\);/);
+  assert.match(sc, /export function startHostSidecars\(\): void \{[\s\S]*startAccesMobileHost\(\);[\s\S]*startSlackBotHost\(\);[\s\S]*startClaudeCodeUpdate\(\);/);
   assert.match(sc, /export function stopHostSidecars\(\): void \{[\s\S]*stopSlackBotHost\(\);[\s\S]*stopAccesMobileHost\(\);[\s\S]*stopClaudeCodeUpdate\(\);/);
   // off ⇒ no process: Slack's reconcile and the phone's apply both stop the child when the setting is off
   const slack = read('src/main/slack-host.ts');
@@ -135,9 +135,14 @@ test('criterion 4: the host starts the three sidecars with ONE call and stops th
   assert.match(read('src/main/acces-mobile-host.ts'), /export function startAccesMobileHost\(\): void \{\n\s+quitting = false;/);
   assert.match(read('src/main/claude-code-update-host.ts'), /export function stopClaudeCodeUpdate\(\): void \{[\s\S]*monitor = null;/);
   // the app host (fleetHost: app) still starts + stops them from its own boot / shutdown; the daemon calls the same pair
-  const hs = read('src/main/host-services.ts'); // the ONE host start list both roles run (#455): the role is read from ORCHESTRA_ROLE
-  assert.match(hs, /startHostSidecars\(process\.env\.ORCHESTRA_ROLE === 'hostd' \? 'daemon' : 'app'\);/);
+  const hs = read('src/main/host-services.ts'); // the ONE host start list both roles run (#455)
+  assert.match(hs, /startHostSidecars\(\);/);
   assert.match(hs, /stopHostSidecars\(\);/);
+  // review F1: the role is captured by index.ts BEFORE stripProcessLocalEnv deletes ORCHESTRA_ROLE — a re-read in the host list would always say « app »
+  const idx = read('src/main/index.ts');
+  assert.match(idx, /setHostSidecarsRole\(ROLE === 'hostd' \? 'daemon' : 'app'\);/);
+  assert.ok(idx.indexOf('setHostSidecarsRole(ROLE') < idx.indexOf('stripProcessLocalEnv(process.env)'), 'captured before the env is stripped');
+  assert.doesNotMatch(read('src/main/host-sidecars.ts') + hs, /process\.env\.ORCHESTRA_ROLE/, 'no re-read of the stripped variable');
   for (const f of ['src/main/index.ts', 'src/main/host-services.ts', 'src/main/hostd.ts']) {
     assert.doesNotMatch(read(f), /\b(startSlackBotHost|startAccesMobileHost|startClaudeCodeUpdate)\(\)/, `${f}: no second start site`);
   }

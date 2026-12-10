@@ -73,8 +73,8 @@ Three opt-in sidecars used to die with the app window (`shutdownSubsystems`). No
 | Accès mobile (#334, ADR 0006) | `acces-mobile-host.ts` `startAccesMobileHost` / `stopAccesMobileHost` | `accesMobile.enabled` + `allowedLogin` | the phone server process, 0600 socket, fd-3 RPC |
 | « Mise à jour disponible » | `claude-code-update-host.ts` `startClaudeCodeUpdate` / `stopClaudeCodeUpdate` | none (always on) | the monitor: network 6 h, installed version 30 s |
 
-- **ONE start, ONE stop**: `src/main/host-sidecars.ts` `startHostSidecars(role)` / `stopHostSidecars()` — 
-  `startHostServices` / `stopHostServices` (`host-services.ts`) call the pair, the role read from `ORCHESTRA_ROLE` (`'daemon'` under `hostd`, else `'app'`); there is no other start site, pinned by `host-sidecars.test.ts`. A stop → start cycle in
+- **ONE start, ONE stop**: `src/main/host-sidecars.ts` `startHostSidecars()` / `stopHostSidecars()` — 
+  `startHostServices` / `stopHostServices` (`host-services.ts`) call the pair; the role shown in `bus-status` is set once by `index.ts` (`setHostSidecarsRole`, captured from `ROLE` BEFORE `stripProcessLocalEnv` deletes `ORCHESTRA_ROLE` — never re-read from the env, #844 review F1); there is no other start site, pinned by `host-sidecars.test.ts`. A stop → start cycle in
   one process restarts the enabled ones (`quitting` is cleared; the update monitor is rebuilt).
 - **Off ⇒ nothing**: Slack's `reconcile` and the phone's `applyAccesMobile` stop the child when the setting is off; no process, no connection.
 - **Locked keyring (#460)**: Slack's start reads the DECRYPTED tokens (`getSlackTokens`), not « stored » — `slackTokenVerdict` (`shared/host-sidecars.ts`). Stored-but-undecryptable
@@ -83,6 +83,8 @@ Three opt-in sidecars used to die with the app window (`shutdownSubsystems`). No
 - **The update strip with no UI**: the monitor ticks and keeps its state (the push goes nowhere); an attaching client PULLS `claudeCodeUpdateState()`. « Mettre à jour » is the host method
   `runClaudeCodeUpdate()` (the IPC handler and #457's forwarded `claudeCodeUpdate:run` share it). There is deliberately no phone / CLI route for it (`claude-code-update-wiring.test.ts`: updating is the human's gesture).
 - **Settings dialogs** (`slackBot`, `accesMobile`, …) are host methods of #457's forwarded table; Slack and the phone count as attached clients for #458.
+
+**Rig `pnpm run test:sidecars-hostd`** (`scripts/sidecars-hostd-rig/run.mjs`, criterion 6): the PACKAGED app as `ORCHESTRA_ROLE=hostd` + `fleetHost: daemon`, no app, no window, in the contained sway, real slack-bot / acces-mobile processes + `claude` against a fake Slack and a fake API. Arms `slack` (a demande starts a workspace, answered in the thread) · `phone` (`/api/workspaces` + `/api/send` as the human) · `update` (`bus-status` reads « available ») · `off` (settings off ⇒ no process, nothing connects) · `stopstart` (daemon stopped ⇒ the SAME slack + phone steps FAIL, started ⇒ they answer) · `locked` (undecryptable tokens ⇒ « jetons Slack manquants »). Tokens are seeded as plaintext (`enc:false`) or garbage (`enc:true`); no real gnome-keyring lock is simulated. `test:slack-bot` / `test:acces-mobile` stay CDP-driven on the app host.
 
 Tests: `src/main/host-sidecars.test.ts`, `src/slack-bot/host-sidecars-slack.test.ts`, `src/acces-mobile/host-sidecars-phone.test.ts`, `src/cli/bus-status-sidecars.test.ts`
 (each « criterion N » test names the ticket's acceptance line). The `hostd` boot itself is #456's rig.

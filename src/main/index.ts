@@ -8,6 +8,7 @@ import { APPIMAGE_PATH } from './app-image';
 import { stripProcessLocalEnv } from '../shared/child-env';
 import { shouldMuteAudio } from '../shared/audio-mute';
 import { processKindFromEnv, type ProcessKind } from '../shared/host-role';
+import { setHostSidecarsRole } from './host-sidecars';
 
 // ---------------------------------------------------------------- CLI mode ---
 // The same binary doubles as the `orchestra` CLI: `Orchestra.AppImage cli …`
@@ -26,6 +27,7 @@ const ORCHESTRA_CLI_MODE = (() => {
 
 // #455: the role of this process — `hostd` (ORCHESTRA_ROLE=hostd: windowless, runs only the host) or `app` (the window; today also the host).
 const ROLE: ProcessKind = processKindFromEnv(process.env);
+setHostSidecarsRole(ROLE === 'hostd' ? 'daemon' : 'app'); // #844: `bus-status` says which role hosts the sidecars; the env var is stripped below
 
 if (ORCHESTRA_CLI_MODE) {
   const argv = process.argv.slice(1);

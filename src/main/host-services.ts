@@ -165,7 +165,7 @@ export async function startHostServices(): Promise<void> {
   // read from getHookSocketPath() which only returns non-null after listen().
   await startHooksServer();
   // The opt-in sidecars (#844): Accès mobile (#334), Bot slack (#813), the Claude Code update monitor — each gated by its own setting, none blocks boot; the host role (app or `hostd`) owns them, not a window.
-  startHostSidecars(process.env.ORCHESTRA_ROLE === 'hostd' ? 'daemon' : 'app');
+  startHostSidecars(); // the role is index.ts's, captured at module load (the env var is stripped at startup)
   // Memory guard (#285): measures MemAvailable (10 s below the Admission threshold, 60 s above), decides, logs every transition,
   // exposes the state to `bus-status` + Settings. Holds nothing yet. Started with the hooks server (store is loaded above) so the
   // first `bus-status` already has a reading; thresholds are read from the store at every sample, so a Settings change is hot.
