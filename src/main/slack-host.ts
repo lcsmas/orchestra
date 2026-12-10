@@ -272,6 +272,7 @@ async function reconcile(resetBackoff = true): Promise<void> {
     });
     // #844: « stored » is not « usable » — under a locked keyring (a daemon started before any login) the ciphertext exists but does not decrypt.
     const [stored, dec] = await Promise.all([slackTokensSet(), getSlackTokens()]);
+    if (quitting) return; // a stop that landed during the keyring read: never spawn behind it (#844)
     const verdict = slackTokenVerdict({ stored, usable: { bot: !!dec.bot, app: !!dec.app } });
     if (!verdict.ok) {
       stopChild();

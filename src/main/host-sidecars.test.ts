@@ -125,7 +125,11 @@ test('criterion 4: the host starts the three sidecars with ONE call and stops th
   assert.match(slack, /if \(!s\.enabled\) \{\n\s+stopChild\(\);/);
   assert.match(read('src/main/acces-mobile-host.ts'), /if \(!s\.enabled \|\| !s\.allowedLogin\) \{\n\s+stopChild\(\);/);
   // a token that is stored but does not decrypt (locked keyring) never starts the process: the verdict reads the DECRYPTED tokens, not « stored »
-  assert.match(slack, /const \[stored, dec\] = await Promise\.all\(\[slackTokensSet\(\), getSlackTokens\(\)\]\);\n\s+const verdict = slackTokenVerdict\(\{ stored, usable: \{ bot: !!dec\.bot, app: !!dec\.app \} \}\);\n\s+if \(!verdict\.ok\) \{\n\s+stopChild\(\);\n\s+lastReason = verdict\.reason;/);
+  assert.match(slack, /const \[stored, dec\] = await Promise\.all\(\[slackTokensSet\(\), getSlackTokens\(\)\]\);\n\s+if \(quitting\) return;[^\n]*\n\s+const verdict = slackTokenVerdict\(\{ stored, usable: \{ bot: !!dec\.bot, app: !!dec\.app \} \}\);\n\s+if \(!verdict\.ok\) \{\n\s+stopChild\(\);\n\s+lastReason = verdict\.reason;/);
+  // a stop that lands while reconcile awaits the keyring must not leave a process behind (pre-review MAJOR)
+  assert.match(slack, /getSlackTokens\(\)\]\);\n\s+if \(quitting\) return;[^\n]*\n\s+const verdict = /);
+  // the keyring recheck timer dies with the child (stop, disable, token change)
+  assert.match(slack, /function stopChild\(\): void \{[\s\S]*?if \(keyringTimer\) \{\n\s+clearTimeout\(keyringTimer\);\n\s+keyringTimer = null;/);
   // a stop / start cycle in one process starts again: Slack and the phone clear `quitting`, the update monitor is rebuilt
   assert.match(slack, /export function startSlackBotHost\(\): void \{\n\s+registerSlackRead\(\);\n\s+quitting = false;/);
   assert.match(read('src/main/acces-mobile-host.ts'), /export function startAccesMobileHost\(\): void \{\n\s+quitting = false;/);
