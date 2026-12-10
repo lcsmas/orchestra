@@ -52,6 +52,8 @@ const MUTANTS = [
   ['P4 the ledger range is not bounded to the last days', D, 'if (day < from || !isObj(logins)) continue;', 'if (!isObj(logins)) continue;'],
   ['P4 the metered bucket is not counted', D, "for (const bucket of ['covered', 'metered']) {", "for (const bucket of ['covered']) {"],
   ['P4 an empty range reads as « nobody » instead of falling back', D, 'if (byUser.size === 0) return null;', ''],
+  ['P5 the bar is not cut by family (each model alone)', D, 'sums.set(modelFamily(m.model), (sums.get(modelFamily(m.model)) ?? 0) + m.cost);', 'sums.set(modelFamily(m.model), m.cost);'],
+  ['P5 zero-cost families get a segment', D, 'MODEL_FAMILIES.filter((f) => (sums.get(f) ?? 0) > 0)', 'MODEL_FAMILIES.filter((f) => sums.has(f))'],
   ['R3 a direct 429 stops carrying its windows', G, 'return data ? { data, served, gateway: null, refusal: null } : null;', 'return null;'],
 ];
 
