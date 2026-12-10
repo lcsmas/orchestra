@@ -14,7 +14,7 @@ const PS = 'src/shared/password-store.ts';
 const LK = 'src/main/linux-keyring.ts';
 const SE = 'src/main/secrets.ts';
 const SS = 'src/shared/secrets-state.ts';
-const IX = 'src/main/index.ts';
+const IX = 'src/main/index.ts', HX = 'src/main/host-services.ts'; // #455: the host start list moved
 const T_PS = ['src/shared/password-store.test.ts'];
 const T_LK = ['src/main/linux-keyring.test.ts'];
 const T_SE = ['src/main/secrets.test.ts'];
@@ -55,11 +55,11 @@ const MUTANTS = [
   ['U21', SS, "if (!state || state.encrypted) return null;", "if (!state) return null;", T_SS, 'no notice when encryption works'],
   ['U22', SS, "if (state.encryptedEntries > 0) {", "if (state.encryptedEntries >= 0) {", T_SS, 'the unreadable variant only with ciphertext on disk'],
   ['U23', IX, "const keyringDecision = ORCHESTRA_CLI_MODE\n  ? null\n", "const keyringDecision = !ORCHESTRA_CLI_MODE\n  ? null\n", T_WI, 'never select in CLI mode / always in the GUI'],
-  ['U24', IX, "      if (keyringDecision?.store === 'gnome-libsecret') reencryptInBackground('startup');", "      // (mutant) no startup re-encryption", T_WI, 're-encryption runs at startup after our own libsecret selection'],
+  ['U24', HX, "  if (sealSecrets) reencryptInBackground('startup');", "  // (mutant) no startup re-encryption", T_WI, 're-encryption runs at startup after our own libsecret selection'],
   ['U25', SE, "async function clearLinearApiKeyNow(): Promise<void> {\n  const data = { ...(await readFileSafe()) };", "async function clearLinearApiKeyNow(): Promise<void> {\n  const data = await readFileSafe();", T_SE, 'a failed Linear write must not mutate the cached copy'],
   ['U26', SE, "    cached = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as SecretsFile) : {};", "    cached = parsed as SecretsFile;", T_SE, 'a non-object secrets.json reads as empty (no infinite read loop)'],
   ['U27', 'src/main/api-handlers.ts', "    if (state.encrypted && state.plaintextEntries > 0) reencryptInBackground('settings');\n", '', T_WI, 'Settings re-attempts the re-encryption with a working keyring'],
-  ['U28', IX, "      if (keyringDecision?.store === 'gnome-libsecret') reencryptInBackground('startup');", "      reencryptInBackground('startup');", T_WI, 'startup re-encryption only after our own unlocked-probe selection (never touches a locked/recognised keyring)'],
+  ['U28', IX, "hostPostBoot(keyringDecision?.store === 'gnome-libsecret');", "hostPostBoot(true);", T_WI, 'startup re-encryption only after our own unlocked-probe selection (never touches a locked/recognised keyring)'],
   ['U29', 'src/renderer/components/LinearSettings.tsx', "secrets?.encrypted === true && secrets.plaintextEntries === 0 && ", "secrets?.encrypted === true && ", T_WI, 'no "stored encrypted" claim while plaintext is on disk'],
   ['U30', PS, "  if (isIsolatedInstance(input.env)) return { store: 'basic', reason: 'isolated-instance' };\n", '', T_PS, 'a scratch/dev instance (ORCHESTRA_HOME) never binds to the human\'s real keyring (review F1)'],
   ['U31', PS, "env.ORCHESTRA_KEYRING?.trim() !== 'probe'", "true", T_PS, 'ORCHESTRA_KEYRING=probe opts a rig in'],

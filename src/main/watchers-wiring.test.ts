@@ -85,15 +85,15 @@ test('the transient login watch stays non-persistent (it must never keep the pro
 });
 
 test('index.ts: the push is subscribed BEFORE the first watch is armed; the pull is registered ONCE at module scope; shutdown stops every watcher', () => {
-  const s = codeOf('src/main/index.ts');
+  const s = (codeOf('src/main/index.ts') + '\n' + codeOf('src/main/host-services.ts'));
   assert.equal(s.split('registerWatchersIpc();').length - 1, 1, 'registered exactly once');
-  assert.ok(/^registerWatchersIpc\(\);/m.test(fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8')), 'column 0 — module scope');
+  assert.ok(/^ {2}registerWatchersIpc\(\);/m.test(fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8')) && /^if \(ROLE === 'app'\) registerFrontend\(\);$/m.test(fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8')), 'inside registerFrontend(), called once at column 0 — module scope');
   assert.equal(s.split('pushWatchersToRenderer();').length - 1, 1, 'subscribed exactly once');
   const push = at(s, 'pushWatchersToRenderer();');
   for (const start of ['startEventsSpool();', 'startInboxWatcher();', 'startHumanGatesWatcher();', 'startPauseUiWatcher();', 'startBusWake();', 'startPauseTrap(']) {
     assert.ok(push < at(s, start), `subscribed before ${start}`);
   }
-  const shut = s.slice(at(s, 'function shutdownSubsystems(): void {'));
+  const shut = s.slice(at(s, 'export function stopHostServices(): void {'));
   const body = shut.slice(0, shut.indexOf('\n}\n'));
   assert.ok(body.includes('stopAllWatchers();'), 'shutdown cancels every pending retry');
 });
@@ -118,7 +118,7 @@ test('the renderer push is the whole status on `watchers:update`; the pull is `w
 test('the fault-injection env is the ONLY way to force a failed arm in a built app, and it throws EMFILE', () => {
   const w = codeOf('src/main/watchers.ts');
   assert.ok(/ORCHESTRA_WATCH_FAULT_FILE/.test(w) && /code: 'EMFILE'/.test(w));
-  assert.ok(!/ORCHESTRA_WATCH_FAULT_FILE/.test(codeOf('src/main/index.ts')), 'read at each arm inside the primitive, never cached at boot');
+  assert.ok(!/ORCHESTRA_WATCH_FAULT_FILE/.test((codeOf('src/main/index.ts') + '\n' + codeOf('src/main/host-services.ts'))), 'read at each arm inside the primitive, never cached at boot');
 });
 
 test('the production retry timer is unref’d: a pending retry never keeps the process (or a quitting app) alive', () => {

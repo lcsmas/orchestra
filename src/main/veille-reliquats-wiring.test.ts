@@ -18,7 +18,7 @@ const fnBody = (src: string, head: string): string => {
 };
 
 test('the app registers the production Reliquat port BEFORE the first sweep (a sweep without a port is today\'s Veille)', () => {
-  const index = read('index.ts');
+  const index = (read('index.ts') + '\n' + read('host-services.ts'));
   assert.ok(live(index, '  setVeilleReliquatPort(productionVeilleReliquatPort());'));
   assert.ok(index.indexOf('setVeilleReliquatPort(productionVeilleReliquatPort())') < index.indexOf('  startHibernationSweeper();'), 'registered first, then the sweeper starts');
   assert.ok(live(index, "import { productionVeilleReliquatPort } from './veille-reliquats-host.ts';"));

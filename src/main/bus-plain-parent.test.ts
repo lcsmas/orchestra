@@ -281,7 +281,7 @@ test('#434 wiring: a spawn records the parent as an owner BEFORE the child\'s an
   assert.match(ws, /\.\.\.\(ownedByLinkOnly \? \{ ownsRun: undefined \} : \{\}\)/, 'attach clears an ownership that rested on having no parent');
   const sdk = src('src/main/agent-sdk.ts');
   assert.ok(sdk.indexOf('await ensureMemberRun(ws);') > 0 && sdk.indexOf('await ensureMemberRun(ws);') < sdk.indexOf('env.ORCHESTRA_RUN_ID = resolveWaveRunId(ws);'), 'a session start gives its parent a run BEFORE the env names it');
-  const idx = src('src/main/index.ts');
+  const idx = (src('src/main/index.ts') + '\n' + src('src/main/host-services.ts'));
   assert.match(idx, /if \(store\.loadedFromDisk\) await startRunsForParentlessWorkspaces\(\)[^\n]*\n[^\n]*\n\s*if \(store\.loadedFromDisk\) await startRunsForOwnerWorkspaces\(\)/, 'app start: top-level missions, then owners with a parent (parents first), both guarded by a loaded store');
   assert.match(src('src/main/store.ts'), /legacy\.canOrchestrate === true \|\| parentsOfSomeone\.has\(ws\.id\)/, 'store load migrates the retired flag / existing parents into ownsRun');
   assert.match(src('src/main/store.ts'), /\(!!ws\.parentId && !knownIds\.has\(ws\.parentId\)\)/, 'store load records a dangling-parent workspace as an owner (one answer with isTopLevel)');

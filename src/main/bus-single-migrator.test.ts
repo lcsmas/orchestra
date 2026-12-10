@@ -111,7 +111,7 @@ test('2c. the CLI still works against a current-schema bus (the refusal is not b
 test('3. grep gate: the non-test callers of openBus/migrate/initBus are only the lock holder boot', () => {
   const v = verdict(REPO);
   assert.equal(v.clean, true, v.problems.join('; '));
-  assert.deepEqual([...new Set(v.hits.map((h: { file: string }) => h.file))].sort(), ['src/main/bus.ts', 'src/main/index.ts']);
+  assert.deepEqual([...new Set(v.hits.map((h: { file: string }) => h.file))].sort(), ['src/main/bus.ts', 'src/main/host-services.ts']);
   const s = selfTest(REPO);
   assert.equal(s.ok, true, s.why);
 });

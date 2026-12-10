@@ -8,11 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** file → the symbols it may mention in code. bus.ts defines both + `initBus` (the boot) calls openBus; src/main/index.ts is the app's boot calling `initBus`. */
+/** file → the symbols it may mention in code. bus.ts defines both + `initBus` (the boot) calls openBus; host-services.ts is the lock holder's boot calling `initBus`. */
 export const ALLOWED = {
   'src/main/bus.ts': ['openBus', 'migrate', 'initBus'],
-  'src/main/index.ts': ['initBus'],
-  'src/main/host-services.ts': ['initBus'], // #455 — the host-services list the lock holder runs
+  'src/main/host-services.ts': ['initBus'], // #455 — the ONE host-services list, run by the role decideHostRole returns as host
 };
 const PATTERNS = [
   ['openBus', /\bopenBus\b/],
@@ -61,7 +60,7 @@ export function verdict(root) {
   if (outside.length) problems.push(`${outside.length} non-test caller(s) of openBus/migrate/initBus outside the lock holder's boot: ${outside.map((h) => `${h.file}:${h.line}`).join(', ')}`);
   // positive control: the scan must see the boot's own calls, else the patterns are blind
   if (!hits.some((h) => h.file === 'src/main/bus.ts' && h.symbol === 'openBus')) problems.push('positive control: no `openBus` found in src/main/bus.ts');
-  if (!hits.some((h) => h.file === 'src/main/index.ts' && h.symbol === 'initBus')) problems.push('positive control: no `initBus` boot call found in src/main/index.ts');
+  if (!hits.some((h) => h.file === 'src/main/host-services.ts' && h.symbol === 'initBus')) problems.push('positive control: no `initBus` boot call found in src/main/host-services.ts');
   return { hits, outside, problems, clean: problems.length === 0 };
 }
 
