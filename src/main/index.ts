@@ -23,6 +23,9 @@ const ORCHESTRA_CLI_MODE = (() => {
   return argv[start] === 'cli';
 })();
 
+// #456: the same binary started as the windowless fleet host (ADR 0013) — no window, no ozone relaunch, no app single-instance lock (its own host lock decides).
+const ORCHESTRA_HOSTD = !ORCHESTRA_CLI_MODE && process.env.ORCHESTRA_ROLE === 'hostd';
+
 if (ORCHESTRA_CLI_MODE) {
   const argv = process.argv.slice(1);
   const start = argv[0] === '.' ? 1 : 0;
@@ -71,7 +74,7 @@ if (ORCHESTRA_CLI_MODE) {
 // ELECTRON_OZONE_PLATFORM_HINT (making us think the hint was present at
 // launch when Chromium never saw it), and the decision must reflect the real
 // launch-time environment, which for GUI launches has no rc additions.
-if (!ORCHESTRA_CLI_MODE && process.platform === 'linux') {
+if (!ORCHESTRA_CLI_MODE && !ORCHESTRA_HOSTD && process.platform === 'linux') {
   const override = process.env.ORCHESTRA_OZONE;
   const want =
     override === 'x11' || override === 'wayland'
@@ -284,6 +287,10 @@ import { sweepStaleSelfTuneRuns } from './self-tune';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
 import { probeDependencies } from './deps';
 import { initLogger, log, isLevelEnabled } from './logger';
+import { reconcileKeepersAtStartup } from './host-boot';
+import { runHostd } from './hostd';
+import { resolveAppStartRole } from './start-role';
+import { releaseHostLock } from './host-lock-file';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
 
 let mainWindow: BrowserWindow | null = null;
@@ -984,44 +991,6 @@ async function checkDependencies(): Promise<void> {
 // In CLI mode the GUI lifecycle is never wired up — the dynamic import at the
 // top of this module handles the command and exits the process.
 
-/** Startup keeper reconcile. Two jobs, one `listLiveKeepers()` walk:
- *  - Reap keepers whose workspace no longer exists in the store (deleted while
- *    their turn outlived a previous app run) and duplicate keepers of a live
- *    workspace — `reapKeepersNow`, the same pass the 60 s monitor runs (#203).
- *  - For live keepers whose workspace DOES exist, probe (read-only — a probe
- *    frame never claims the client slot or attaches, so lazy reattach stays
- *    lazy) and, when a turn is genuinely in flight, restore the `running` dot
- *    that store.load() unconditionally floored to `idle`. Without this a
- *    working detached agent shows a quiet grey/green row until the user
- *    happens to open it. `turnInFlight` (not mere liveness) is the gate: a
- *    keeper LINGERING after its turn must stay `idle`. Best-effort throughout. */
-async function reconcileKeepersAtStartup(): Promise<void> {
-  try {
-    for (const wsId of listLiveKeepers()) {
-      // Absent-from-store keepers are reaped below by reapKeepersNow (store-loaded guard, identity
-      // re-verified, one log line per kill); non-Linux (no /proc start-time) falls back to killKeeper.
-      if (!store.getWorkspace(wsId)) continue;
-      try {
-        const probe = await probeKeeper(wsId);
-        // `everStarted === false` = CLI wedged in session INIT (see KeeperProbe)
-        // — not a turn the user is waiting on; leave it idle.
-        if (probe?.running && probe.everStarted !== false && probe.turnInFlight) {
-          restoreRunningFromKeeper(wsId);
-        }
-      } catch (e) {
-        log.warn(`keeper status probe failed for ${wsId}`, e);
-      }
-    }
-  } catch (e) {
-    log.warn('startup keeper reconcile failed', e);
-  }
-  await reapKeepersNow().catch((e) => log.warn('startup keeper reap failed', e));
-  const liveIds = new Set(store.workspaces.map((w) => w.id));
-  for (const wsId of bootFallbackKills(process.platform, listLiveKeepers(), liveIds, store.loadedFromDisk)) {
-    void killKeeper(wsId, 'boot-orphan (no /proc identity)');
-  }
-}
-
 function shutdownSubsystems(): void {
   flushBrowserTabs(); // #393: the debounced tab snapshot must reach disk before the process goes
   flushProfileStorage(); // #400: a profile's cookies are flushed with it, or a sign-in made seconds ago is lost
@@ -1067,10 +1036,11 @@ function shutdownSubsystems(): void {
   // crash). Committed rows survive either way — WAL recovery reads them on the
   // next open — so this is hygiene, not durability.
   closeBus();
+  releaseHostLock(); // #456: the app's host record goes with it (only a record that is still ours)
 }
 
 if (!ORCHESTRA_CLI_MODE) {
-  // Single-instance guard. Two GUI instances would share the same global event
+  // Single-instance guard (the APP role; the daemon is fenced by the host lock instead — #456). Two GUI instances would share the same global event
   // spool dir (~/.orchestra/events) and the same store.json (both keyed off a
   // fixed userData), and each one wipes the events dir on startup and tails
   // every spool. A second launch landing on a live agent's spool resets its
@@ -1087,7 +1057,7 @@ if (!ORCHESTRA_CLI_MODE) {
   //
   // This is the only backend fence: Orchestra's backend runs exclusively inside
   // the Electron main process, so app-vs-app is the whole hazard space.
-  if (!app.requestSingleInstanceLock()) {
+  if (!ORCHESTRA_HOSTD && !app.requestSingleInstanceLock()) {
     // We lost the race: a primary instance already holds the lock and will get
     // our launch via its `second-instance` handler (focusing its window). Exit
     // immediately — `app.exit(0)`, not `app.quit()` — so the lifecycle wiring
@@ -1126,6 +1096,18 @@ if (!ORCHESTRA_CLI_MODE) {
           (keyringDecision.probeMs != null ? ` (probe ${keyringDecision.probeMs} ms)` : '') +
           ` [${keyringDecision.facts}]`,
       );
+    }
+    if (ORCHESTRA_HOSTD) {
+      // The windowless host: no dependency dialog, no window. runHostd exits the process itself when it is not the host.
+      await runHostd().catch((e) => { log.error('hostd failed to start', e); app.exit(1); });
+      return;
+    }
+    // The app role: the Settings value fleetHost + the host lock decide (a live daemon keeps the fleet; the attach client is a later ticket).
+    const startRole = await resolveAppStartRole();
+    if (startRole.role !== 'host') {
+      log.info(`start-role: not hosting (${startRole.role}) — ${startRole.reason}; exiting`);
+      app.exit(0);
+      return;
     }
     try {
       // Dependency probing spawns subshells; don't make the user wait at a

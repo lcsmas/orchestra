@@ -11,6 +11,7 @@ test('stripProcessLocalEnv removes the AppImage/ozone bootstrap vars', () => {
     ARGV0: 'orchestra',
     OWD: '/home/u',
     ORCHESTRA_OZONE_RELAUNCHED: '1',
+    ORCHESTRA_ROLE: 'hostd', // #456: a child must never inherit the daemon role
   };
   const removed = stripProcessLocalEnv(env);
   assert.deepEqual(removed.sort(), [...PROCESS_LOCAL_ENV_VARS].sort());

@@ -15603,6 +15603,13 @@
    ],
    "parallel": true,
    "group": 14
+  },
+  {
+   "id": "test:hostd",
+   "command": "pnpm run test:hostd",
+   "class": "LOCAL_ONLY",
+   "reason": "PLACEHOLDER — class set once the rig's wall time is measured",
+   "paths": []
   }
  ],
  "lateGroups": 0,
