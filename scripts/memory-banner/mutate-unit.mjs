@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const ONLY_SET = ONLY ? new Set(ONLY.split(',')) : null;
-const POL = 'src/shared/memory-banner.ts', CORE = 'src/main/memory-banner.ts', HOST = 'src/main/memory-banner-host.ts', IDX = 'src/main/index.ts', STORE = 'src/renderer/store.ts', COMP = 'src/renderer/components/MemoryBanner.tsx', APP = 'src/renderer/App.tsx', PRE = 'src/preload/index.ts', CSS = 'src/renderer/styles.css';
+const POL = 'src/shared/memory-banner.ts', CORE = 'src/main/memory-banner.ts', HOST = 'src/main/memory-banner-host.ts', IDX = 'src/main/index.ts', HSV = 'src/main/host-services.ts', STORE = 'src/renderer/store.ts', COMP = 'src/renderer/components/MemoryBanner.tsx', APP = 'src/renderer/App.tsx', PRE = 'src/preload/index.ts', CSS = 'src/renderer/styles.css';
 const T = { pure: 'src/shared/memory-banner.test.ts', unit: 'src/main/memory-banner.test.ts', wiring: 'src/main/memory-banner-wiring.test.ts', guard: 'src/main/memory-guard-wiring.test.ts' };
 
 const M = [
@@ -68,8 +68,8 @@ const M = [
   { id: 'preload-pull-renamed', file: PRE, find: "memoryBanner: () => ipcRenderer.invoke('memoryGuard:banner'),", rep: "memoryBanner: () => ipcRenderer.invoke('memoryGuard:bannerX'),", tests: [T.wiring], expect: /WIRING channels/ },
   { id: 'preload-push-renamed', file: PRE, find: "ipcRenderer.on('memoryGuard:bannerUpdate', listener);", rep: "ipcRenderer.on('memoryGuard:bannerUpdateX', listener);", tests: [T.wiring], expect: /WIRING channels/ },
   { id: 'index-register-removed', file: IDX, find: "registerMemoryBannerIpc(); // #289 — the memory banner's pull channel (ONCE, module scope)\n", rep: "", tests: [T.wiring], expect: /WIRING index\.ts/ },
-  { id: 'index-start-removed', file: IDX, find: "  startMemoryBanner();\n", rep: "", tests: [T.wiring], expect: /WIRING index\.ts/ },
-  { id: 'index-stop-removed', file: IDX, find: "  stopMemoryBanner();\n", rep: "", tests: [T.wiring], expect: /WIRING index\.ts/ },
+  { id: 'index-start-removed', file: HSV, find: "  startMemoryBanner();\n", rep: "", tests: [T.wiring], expect: /WIRING index\.ts/ },
+  { id: 'index-stop-removed', file: HSV, find: "  stopMemoryBanner();\n", rep: "", tests: [T.wiring], expect: /WIRING index\.ts/ },
   { id: 'store-push-not-subscribed', file: STORE, find: "window.orchestra.onMemoryBanner((banner) => {", rep: "window.orchestra.onMemoryBannerX?.((banner) => {", tests: [T.wiring], expect: /WIRING renderer store/ },
   { id: 'store-dismissal-kept-when-gone', file: STORE, find: ", ...(banner.kind === 'none' ? { memoryBannerDismissed: [] } : {}) }));", rep: " }));", tests: [T.wiring], expect: /WIRING renderer store/ },
   { id: 'store-stale-pull-wins', file: STORE, find: "memoryBanner: memoryBanner ? newerBanner(get().memoryBanner, memoryBanner) : get().memoryBanner,", rep: "memoryBanner: memoryBanner ?? get().memoryBanner,", tests: [T.wiring], expect: /WIRING renderer store/ },

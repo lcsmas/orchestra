@@ -15,7 +15,7 @@ const keeperClient = src('keeper-client.ts');
 const keeper = src('../keeper/index.ts');
 const hooks = src('hooks-server.ts');
 const cli = src('../cli/index.ts');
-const mainIndex = src('index.ts');
+const mainIndex = (src('index.ts') + '\n' + src('host-services.ts'));
 const memNotice = src('memory-notice.ts');
 const live = (s: string, needle: string): boolean => s.split('\n').some((l) => l.includes(needle) && !l.trimStart().startsWith('//') && !l.trimStart().startsWith('*'));
 

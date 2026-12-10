@@ -92,5 +92,5 @@ test('#789 wiring: the result branch settles the dot + feeds the host, sdkSend t
   assert.match(src('bus-liveness.ts'), /erroredSince: m\.erroredSince,/, 'the sweep hands the roster field to the policy');
   assert.match(src('workspaces.ts'), /\.\.\.\(erroredInfoOf\(w\.id\) \? \{ errored: erroredInfoOf\(w\.id\) as/, '`orchestra peers` carries the errored state');
   assert.match(fs.readFileSync(path.join(here, '..', 'cli', 'index.ts'), 'utf8'), /status: p\.errored \? `errored since /, 'and prints it instead of idle');
-  assert.match(src('index.ts'), /startTurnErrorRetry\(\);/, 'the 30-min re-escalation sweep runs');
+  assert.match((src('index.ts') + '\n' + src('host-services.ts')), /startTurnErrorRetry\(\);/, 'the 30-min re-escalation sweep runs');
 });
