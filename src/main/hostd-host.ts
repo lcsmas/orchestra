@@ -15,6 +15,7 @@ import { buildHostMethods, missingHostMethods } from './hostd-methods';
 import { serverHandshake } from './hostd-handshake-wiring';
 import { reverseServerSeams } from './hostd-reverse-wiring';
 import { bindDaemonLink } from './host-clients';
+import { focusHostMethods, withFocusSeams } from './hostd-focus';
 
 const hlog = scoped('hostd');
 let server: AttachServer | null = null;
@@ -39,17 +40,17 @@ export async function startHostdAttachServer(captured: ReadonlyMap<string, (even
   fs.writeFileSync(tokenFile, token, { mode: 0o600 });
   fs.chmodSync(tokenFile, 0o600);
   // #458: the attached app IS the desktop client — `desktopAttached` reads the link, its attach / detach edge re-raises what was parked across a restart
-  const reverse = reverseServerSeams();
+  const focusSeams = withFocusSeams({ ...reverseServerSeams() }); // #843 reverse calls + #842 focus
   const link = bindDaemonLink(() => server?.clientCount() ?? 0);
   server = await createAttachServer({
     token,
     socketPath: defaultAttachSocketPath(orchestraHome()),
-    methods: buildHostMethods(captured, METHOD_IPC_CHANNELS),
+    methods: new Map([...buildHostMethods(captured, METHOD_IPC_CHANNELS), ...focusHostMethods()]), // #842: setFocus / notificationClick are daemon-only calls (no OrchestraAPI member)
     hostVersion: platform.getAppVersion(),
     answerHello: serverHandshake(platform.getAppVersion()), // #846: build + protocol judged on the first line
-    ...reverse, // #843: host → app requests (the browser panel) ride the attach socket
-    onAttach: (write) => { reverse.onAttach(write); link.onAttach(); },
-    onDetach: () => { reverse.onDetach(); link.onDetach(); },
+    ...focusSeams, // #843: host → app requests ride the attach socket; #842: the client's focus + the notification replay; #458: the attach edge feeds noteClientsChanged
+    onAttach: (write) => { focusSeams.onAttach(write); link.onAttach(); },
+    onDetach: () => { focusSeams.onDetach(); link.onDetach(); },
     parked: parkedPushes,
     subscribe: onBroadcast,
     log: (m) => hlog.info(m),

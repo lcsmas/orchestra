@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu, Notification } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -222,6 +222,7 @@ import { PARKED_METHOD } from '../shared/hostd-protocol';
 import { attachHostdClient, HostdLinkError, type HostdClient } from './hostd-client';
 import { captureIpcHandle, installForwarders, runHostOpen, DAEMON_PUSH_DROPPED, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
 import { startHostdAttachServer, stopHostdAttachServer } from './hostd-host';
+import { bindHostdFocusClient, hostdFocusPlatform } from './hostd-focus';
 import { initLogger, log, isLevelEnabled } from './logger';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
 
@@ -231,8 +232,8 @@ let mainWindow: BrowserWindow | null = null;
 // URLs, reads app paths, etc. through it instead of touching Electron. The
 // Electron implementation targets the main window via this live accessor —
 // installed at module scope so it is in place before the first store access.
-// #456/#458: the windowless host has no window (`mainWindow` stays null) and its events spool drains anyway — no UI gate.
-initPlatform(createElectronPlatform(() => mainWindow));
+// #456/#458: the windowless host has no window to attach to — its events spool drains anyway (no UI gate); #842: the daemon's « seen » + notifications are its attached client's
+initPlatform(ROLE === 'hostd' ? { ...createElectronPlatform(() => null), ...hostdFocusPlatform } : createElectronPlatform(() => mainWindow));
 
 
 // Wrap ipcMain.handle so any error thrown by a handler is logged with its
@@ -545,6 +546,25 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   watchInstalledApp();
   const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, { ...terminals, ...appLocal });
   log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${local.length} terminal channel(s) run in the app`);
+  // #842: the window's focus + open workspace go to the daemon (its « seen »); the daemon's notifications are shown here and a click goes back through it
+  const focusBinding = bindHostdFocusClient(
+    link,
+    { isFocused: () => !win.isDestroyed() && win.isFocused(), on: (ev, h) => void (ev === 'focus' ? win.on('focus', h) : win.on('blur', h)), reveal: () => { if (!win.isDestroyed()) { win.show(); win.focus(); } } },
+    (n, onClick) => {
+      try {
+        const toast = new Notification({ title: n.title, body: n.body, silent: true });
+        toast.on('click', onClick);
+        toast.show();
+      } catch {
+        /* notifications unsupported on this platform */
+      }
+    },
+  );
+  ipcMain.removeHandler(METHOD_IPC_CHANNELS.setActiveWorkspace);
+  ipcMain.handle(METHOD_IPC_CHANNELS.setActiveWorkspace, (_e, id: string | null) => {
+    focusBinding.noteActive(id);
+    return link.call('setActiveWorkspace', [id]);
+  });
   link.onPush((channel, args) => {
     // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
     if (channel === HOST_OPEN_CHANNEL) {

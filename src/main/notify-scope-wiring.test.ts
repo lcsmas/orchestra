@@ -39,7 +39,7 @@ test('fireFinished: a child gets no unseen-done bell and returns before the OS t
   const f = fnBody(activity, 'fireFinished');
   assert.match(f, /const child = hasLiveParent\(ws,/);
   assert.match(f, /markAutoUnread\(id, !seen && !child\)/);
-  const ret = f.indexOf('if (focused || ws.loopingSince || child) return;');
+  const ret = f.indexOf('if (seen || ws.loopingSince || child) return;');
   assert.ok(ret !== -1 && ret < f.indexOf('platform.notify('), 'the child early-return must precede platform.notify');
 });
 

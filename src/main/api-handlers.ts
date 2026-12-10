@@ -68,6 +68,7 @@ import {
   isRunning,
 } from './pty';
 import { setActiveWorkspace } from './hibernation.ts';
+import { configureHostdFocus, setActiveWorkspace as setHostdActiveWorkspace } from './hostd-focus.ts';
 import { sampleResources } from './resources';
 import { getHookSocketPath } from './hooks-server';
 import { dispatchNoAgentStart, noAgentRunner } from './noagent.ts';
@@ -100,7 +101,7 @@ import {
   detectAndUpdateBranchName,
   detectAndUpdateMergeState,
 } from './activity';
-import { snapshotSyncStates, syncOneRepo } from './repo-sync';
+import { snapshotSyncStates, syncAllRepos, syncOneRepo } from './repo-sync';
 import { addQueuedPrompt, removeQueuedPrompt, flushQueuedPrompts } from './prompt-queue';
 import {
   getSelfTuneOutput,
@@ -492,6 +493,13 @@ function requireWorkspace(id: string): Workspace {
   return ws;
 }
 
+// #842: the daemon's focus state pushes through the platform seam; a focus GAIN runs the repo sync (index.ts' window `focus` handler, from the client's focus); the open workspace mirrors to hibernation.
+configureHostdFocus({
+  push: (channel, ...args) => platform.broadcast(channel, ...args),
+  onFocusGained: () => void syncAllRepos().catch((e) => log.warn('syncAllRepos (focus) failed', e)),
+  onActiveWorkspace: (id) => setActiveWorkspace(id),
+});
+
 export const apiHandlers: ApiHandlerTable = {
   // ---------- Repos ----------
 
@@ -802,7 +810,7 @@ export const apiHandlers: ApiHandlerTable = {
   markSeen: async (id) => markWorkspaceSeen(id), // shared with the Accès mobile (#337) — mark-seen.ts
 
   setActiveWorkspace: async (id) => {
-    setActiveWorkspace(id);
+    setHostdActiveWorkspace(id); // #842: the daemon's « seen » reads it; mirrors to hibernation's setActiveWorkspace (configureHostdFocus above)
   },
 
   setUnread: async (id, unread) => {

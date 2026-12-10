@@ -227,7 +227,7 @@ test('criterion 5: hasAttachedUi is gone from the source and a member\'s events 
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (/\.tsx?$/.test(e.name) && e.name !== 'host-clients.test.ts' && /hasAttachedUi/.test(fs.readFileSync(p, 'utf8'))) offenders.push(path.relative(ROOT, p));
+      else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) && /hasAttachedUi/.test(fs.readFileSync(p, 'utf8'))) offenders.push(path.relative(ROOT, p));
     }
   };
   walk(path.join(ROOT, 'src'));

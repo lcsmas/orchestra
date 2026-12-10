@@ -74,7 +74,6 @@ initPlatform({
   broadcastPtyData: () => {},
   canBroadcast: () => true,
   isFocused: () => false,
-  hasAttachedUi: () => false,
   notify: () => {},
   openExternal: () => {},
   showItemInFolder: () => {},

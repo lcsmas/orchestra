@@ -92,6 +92,52 @@ Gate: `scripts/check-host-ui-calls.mjs` classifies every `platform.*` UI member 
 - `pnpm run test:no-client` (`scripts/session-budget/no-client.mjs`): real keeper + real `claude` against the fake API; arms `no-client` (phone / Slack / late desktop answer, « parked » only with none) and `restart` (host SIGKILLed with a request parked, a client attaches, the answer reaches the turn). `test:no-client-mutants` = `--proof` (mutants `nc-*` in `session-budget/mutants.mjs`, each reds exactly its clause).
 - `src/main/host-clients.test.ts`: the criteria tests of the suite (one per criterion).
 - The attached app executes a pushed `host:open` in `index.ts` (`runHostOpen`, deps bound to `openLocal` of `host-clients.ts`; `reveal` added to `HostOpenDeps`). Criteria test `criterion 3 (daemon link)` drives a real attach server + client.
+---
+
+## The fanout loop under the daemon (#845, spec #448, ADR 0013)
+
+One host runs at a time: the app, or the windowless daemon (`fleetHost`, #456). This doc is the map of what the daemon serves; each B ticket adds its section. Verify every `file:line` against live source.
+
+`orchestra fanout run` is a detached command owned by a no-agent workspace (#612, `src/main/noagent-runner.ts`, `detached: true`): it outlives any host, but every decision it takes is a host op on the hooks socket (`/fanoutAcceptance` ops `live` / `order` / `end` / `review` / `start` / `release`, the vouched verbs `fanout record|choice|open-point|nominate|status`, `/identity`). With NO host those calls fail closed (`unreachable`, `[…-caller] the host could not vouch…`). With the daemon as host they are served the same as by the app, because **none of the host pieces below needs a window** (pinned by `src/main/fanout-hostd-wiring.test.ts` W1–W4: no `electron` import, no `mainWindow` / `BrowserWindow`, no `platform.hasAttachedUi|canBroadcast|isFocused` in them):
+
+| Host piece | Where | Daemon note |
+|---|---|---|
+| `/noagent/start { id }` (start or confirm the command; mints + registers its session key BEFORE the process exists) | `hooks-server.ts` route → `noagent.ts` `dispatchNoAgentStart` → `noagent-runner.ts` `start` | idempotent: a live command (pid + `/proc` start ticks) is `reused`, never re-keyed |
+| the no-agent restart (#640): `orchestra restart <id>` / toolbar / row | `restart-workspace.ts` → `restartNoAgent` (`shared/noagent.ts`) → the same route | a command that died is started again (new pid) |
+| the vouch: `/identity` | `session-identity-host.ts` + `<ORCHESTRA_HOME>/session-keys.json` (hashes, 0600) | **the keys persist**: a cold daemon vouches the command it did not start |
+| the loop's host ops (`live`, `order`, `end`, `release`, `review`, `start`, `last-answer`, `transcripts`) | `fanout-acceptance-wiring.ts` `productionDeps` → `shared/fanout-acceptance-host.ts` | `order` = the member's PROMPT through the Réveil's delivery + the Admission gate (`deliverOrderNow`, #747) |
+| the Reprise's host release of a no-agent coordinator's members (#710) + the resume turn (#756) | `pause-reprise.ts` `sweepReprise` ← `pause-trap.ts` sweep; `pause-trap-host.ts` `resumeTurn` | one turn per member whose turn the Pause interrupted, never twice; recorded in the loop's journal (`pause-record`, `resume-turn`) |
+| **the dead-loop reaper** (#788) | `fanout-acceptance-wiring.ts` `startFanoutLoopReaper()` (idempotent), started in the host's bus boot block (`index.ts`, after the bus opens) | a loop whose beat is older than 10 min, not paused / ended, is ended at host start then every 10 min: members archived, run closed, journal `end` (`loop-dead`, step `reaper`) |
+
+**Not in this path, owned elsewhere:** `events-spool.ts` `drain()` returns early when `platform.hasAttachedUi()` is false — with no window the hook events (status dot, `idleMs` readings) are not applied; the loop's idle readings lean on them (`fanout-acceptance-wiring.ts` `idleMs`). That gate is #458 (B3, « the `hasAttachedUi()` spool gate is removed »). The CLI's « is Orchestra running » refusals (`src/cli/index.ts`) and « the CLI starts the daemon when none answers » are #460 / #461.
+
+### The rig `pnpm run test:fanout-hostd` (`scripts/e2e-fanout-hostd.mjs`)
+
+Node-hosted WINDOWLESS host (`scripts/fanout-hostd-host.mjs`: real hooks-server + store + bus + reaper + Pause trap, `hasAttachedUi` false, its own process the rig SIGKILLs and starts COLD) — the same host services the packaged binary runs under `ORCHESTRA_ROLE=hostd`, minus Electron. Real: the built CLI, git worktrees, the detached command (`scripts/fanout-hostd-loop.mjs` runs the loop's host calls with the identity the host gave it), the Pause trap + Reprise. Fake: the agents (the SDK delivery seam records each turn; HOSTD_FORGE_MIDTURN makes the Pause find members mid-turn). One arm per acceptance criterion, each with its must-FAIL (same step, no host):
+
+| Arm | Criterion | must-FAIL |
+|---|---|---|
+| `c1_pass_with_host` | the REAL `orchestra fanout run` (live ports, `gh` stubbed) is vouched and takes pass 1; order → member's prompt; vouched `fanout choice` accepted; journal advances | host killed: real loop `refusing to run`, op `unreachable`, nothing delivered, record refused, journal still |
+| `c2_start_restart` | `/noagent/start`, `orchestra restart`, idempotent, vouched | no host: restart fails, nothing started |
+| `c3_pause_reprise` | Pause → Bilan per member → Reprise → ONE resume turn each, once | host down at the resume: 0 turns until a (cold) host runs |
+| `c4_reaper` | killed loop (beat 11 min) ended at host start; a beating loop is not | no host: stays unended |
+| `c5_cold_restart` | SIGKILL + cold start: same command reused + vouched, loop op + member verb succeed | `session-keys.json` lost: both refused |
+| `c6_existing_rigs` | PARTIAL: `test:fanout-run` (in-memory dummy: never opens the host socket) + the no-agent / resume-turn node suites stay green — a regression guard, not host-dependent | — |
+
+**NOT covered (needs #456's binary + #847's harness):** the same arms against the packaged app with `ORCHESTRA_ROLE=hostd`, and the packaged no-agent rig (`scripts/e2e-no-agent-workspace.sh`, drives a window by CDP) with the daemon as host.
+
+### Criteria tests (#845) — one executable test per acceptance criterion
+
+All in `scripts/e2e-fanout-hostd.mjs` (`pnpm run test:fanout-hostd`, 56 checks, green) unless noted:
+
+1. `scripts/e2e-fanout-hostd.mjs::c1_pass_with_host` — an order reaches the member as its prompt, its vouched record is accepted, the journal advances; the same pass with no host fails.
+2. `scripts/e2e-fanout-hostd.mjs::c2_start_restart` — `/noagent/start` and `orchestra restart` start the loop's command with no app; no host ⇒ nothing starts.
+3. `scripts/e2e-fanout-hostd.mjs::c3_pause_reprise` — a host Pause + its Reprise: each interrupted member gets ONE resume turn; no host ⇒ none until a host runs.
+4. `scripts/e2e-fanout-hostd.mjs::c4_reaper` — a killed loop is ended by the host's reaper; a beating loop is not; with no host it stays unended.
+5. `scripts/e2e-fanout-hostd.mjs::c5_cold_restart` — SIGKILL + cold start: the same command is reused and vouched, the loop's next call and a member's vouched verb succeed; session keys lost ⇒ refused.
+6. `scripts/e2e-fanout-hostd.mjs::c6_existing_rigs` — PARTIAL: `test:fanout-run` (in-memory dummy fleet, host-independent) and the no-agent / resume-turn suites stay green; the real loop on a host is c1. NOT covered: the packaged-app no-agent rig with the daemon binary (needs #456 + #847).
+Plus `src/main/fanout-hostd-wiring.test.ts` W1–W4 (no window in the loop's host side; reaper idempotent).
+
 ## The app attached to the daemon (#457, B2a)
 
 An app started while the daemon (`ORCHESTRA_ROLE=hostd`, #456) runs is its **only client** on one NDJSON Unix socket `<ORCHESTRA_HOME>/hostd-attach.sock` (0600).
@@ -220,3 +266,20 @@ Only the version-skew slice is here; the daemon itself (#456), the attach client
 
 ### Attached app (#846 corrections)
 `appUpdateState` + `relaunchInstalled` are HOST members but an attached app answers them ITSELF: `index.ts createClientWindow` passes `{...terminals, ...appLocal}` to `installForwarders` (else « Relancer » would run in the daemon = a unit restart, the app untouched) and starts its own monitor (`startAppUpdate`); the daemon's `appUpdate:update` push is dropped (`DAEMON_PUSH_DROPPED`, `hostd-methods.ts`). The strip state lives in `src/main/app-strip.ts` (`createAppStrip`, Electron-free), fed by `bindDaemonBuild(setDaemonBuild)`. Test: `hostd-app-update-attached.test.ts` (forwarded channel + daemon-role relauncher, hello → strip chain, must-FAIL arms).
+
+# Focus + notifications of the attached client (#842, B2b of #448)
+
+The windowless daemon has no window: « seen » is what its ATTACHED CLIENT (the app) last said.
+
+`src/main/hostd-focus.ts` (Electron-free):
+- **State** (`createHostdFocus`, one singleton behind module functions): `attached`, `focused`, `active` workspace, a notification queue. `isFocused()` = `attached && focused`; `isSeen(ws)` adds `active === ws`. **No client ⇒ never seen.**
+- **Client → host calls**: `setFocus(bool)` (ignored while no client; a focus GAIN — false→true — runs `onFocusGained` once = the repo sync of the old `mainWindow.on('focus')`, `index.ts` ~872, still used in-app), `setActiveWorkspace(id|null)` (records + mirrors to hibernation's `setActiveWorkspace` — the reader of `activity.ts`' `getActiveWorkspaceId()`), `notificationClick(wsId)` (pushes `workspace:focus` — the channel the renderer already selects a workspace on). `HOSTD_FOCUS_METHODS` = the three, to merge into the daemon's handler table.
+- **Host → client**: `hostd:notify` push `{epoch,id,n}` (one `UiNotification`), `hostd:focus-sync` push (right after an attach: « say your focus + that you listen »). `notificationsReady` (client → host) = « my push listeners are bound »: until it, an attached client's notifications are QUEUED (the first attach binds its listeners after the ack, a push before is lost); it drains the queue once.
+- **Queue**: `enqueueNotification(n)` (producers reach it through the daemon platform's `notify` = `hostdFocusPlatform.notify`; producers: `activity.ts` fireFinished/fireNeedsInput, `vague-endormie-host.ts`, `index.ts` turn-error retry, `session-watchdog.ts` flap-limit). Client attached ⇒ pushed live. None ⇒ queued, **bound `NOTIFY_QUEUE_BOUND` = 50, oldest dropped** (`droppedNotifications()`), FIFO. `clientReady()` (the `notificationsReady` call) empties the queue BEFORE sending it (replayed once, oldest first); `attachFocusClient()` only opens the focus state and pushes `hostd:focus-sync`.
+- **Client side** (`bindHostdFocusClient(client, win, showToast)`; `client` = #457's `HostdClient` slice `call`/`onPush`): reports `win.isFocused()` on focus/blur + on `hostd:focus-sync`; `createNotifyReceiver` dedupes by `epoch:id` (a duplicated delivery shows once); a toast click reveals the window and calls `notificationClick` on the daemon.
+- **The gate change** (`activity.ts`): the OS toast of `fireFinished` / `fireNeedsInput` gates on `seen` (focused AND that workspace open), no longer on window focus alone — focused on A, a finish/question of B toasts. Applies in-app too.
+- **Wiring**: `api-handlers.ts` calls `configureHostdFocus({push: platform.broadcast, onFocusGained: syncAllRepos, onActiveWorkspace: hibernation})` and its `setActiveWorkspace` handler goes through the singleton. Daemon: `index.ts` spreads `hostdFocusPlatform` (`isFocused`, `notify`) into the `ORCHESTRA_ROLE=hostd` platform; `hostd-host.ts` serves `focusHostMethods()` (`setFocus`, `notificationClick`, `notificationsReady` — no OrchestraAPI member) and wraps the attach seams with `withFocusSeams` (attach/detach of the single client). App: `createClientWindow` (`index.ts`) calls `bindHostdFocusClient(link, window, showToast)` (Electron `Notification`; click → `notificationClick` → daemon pushes `workspace:focus`) and its `workspaces:setActive` handler calls `noteActive(id)` then forwards. The daemon's focus-driven repo sync is `syncAllRepos` on a focus GAIN.
+- **Open workspace across attach**: the daemon forgets `active` (and hibernation's mirror) on attach/detach; the client re-sends it with every focus report (`noteActive(id)` — the app's forwarder of the renderer's `setActiveWorkspace` must call it), so a reconnect restores it with the `hostd:focus-sync`.
+
+## Tests
+`src/main/hostd-focus.test.ts` — one test per acceptance criterion through the real `activity.ts` + `api-handlers.ts` (esbuild bundle, electron stubbed, `repo-sync` counted). `pnpm run test:hostd-focus-mutants` (`scripts/hostd-focus-mutants.mjs`): 27 mutants, each must turn that file red.
