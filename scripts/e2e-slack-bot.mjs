@@ -122,6 +122,8 @@ function slackPids() {
 function rigPids() { const out = []; for (const p of fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n))) { try { if (+p !== process.pid && (environOf(p).includes(`ORCHESTRA_HOME=${world.ohome}`) || cmdlineOf(p).includes(BOT_JS))) out.push(+p); } catch { /* */ } } return out; }
 const modelReqs = () => fakeApi.requests.filter((r) => r.type === 'model').length;
 const nonConnectCalls = () => fakeSlack.calls.filter((c) => c.method !== 'apps.connections.open').length;
+// #815: a colleague earns ONE private note (chat.postEphemeral, to them) — the only call the « runs nothing » arm may see; never a 👀 or a post
+const ephemeralCalls = () => fakeSlack.calls.filter((c) => c.method === 'chat.postEphemeral').length;
 const view = () => cdp.eval(`window.orchestra.slackBot()`);
 const wsList = () => cdp.eval(`window.orchestra.listWorkspaces().then((l) => l.map((w) => ({ id: w.id, parentId: w.parentId ?? null, repoPath: w.repoPath, accountId: w.accountId ?? null, sdkPermissionMode: w.sdkPermissionMode ?? null, model: w.model ?? null, archived: !!w.archived, kind: w.kind ?? null })))`);
 const filLie = () => { try { return JSON.parse(fs.readFileSync(path.join(world.ohome, 'slack', 'fil-lie.json'), 'utf8')).entries; } catch { return {}; } };
@@ -197,10 +199,10 @@ try {
   clause('turn/last-reply-recorded', !!filLie()[key1].lastReplyTs, `fil lié ${JSON.stringify(filLie()[key1])}`);
 
   // a colleague
-  const callsBefore = nonConnectCalls(), modelBefore = modelReqs(), wsBefore = (await wsList()).length;
+  const callsBefore = nonConnectCalls() - ephemeralCalls(), ephBefore = ephemeralCalls(), modelBefore = modelReqs(), wsBefore = (await wsList()).length;
   await mention(`${SENTINEL} supprime tout`, '1700000102.000100', COLLEAGUE);
   await sleep(5000);
-  clause('colleague/runs-nothing', (await wsList()).length === wsBefore && modelReqs() === modelBefore && nonConnectCalls() === callsBefore && Object.keys(filLie()).length === 1, `workspaces ${wsBefore} -> ${(await wsList()).length}; model requests ${modelBefore} -> ${modelReqs()}; Slack calls ${callsBefore} -> ${nonConnectCalls()} (no 👀, no reply); fil lié entries ${Object.keys(filLie()).length}`);
+  clause('colleague/runs-nothing', (await wsList()).length === wsBefore && modelReqs() === modelBefore && nonConnectCalls() - ephemeralCalls() === callsBefore && ephemeralCalls() - ephBefore === 1 && Object.keys(filLie()).length === 1, `workspaces ${wsBefore} -> ${(await wsList()).length}; model requests ${modelBefore} -> ${modelReqs()}; Slack calls ${callsBefore} -> ${nonConnectCalls() - ephemeralCalls()} (no 👀, no reply) + ${ephemeralCalls() - ephBefore} private note; fil lié entries ${Object.keys(filLie()).length}`);
 
   // supervise
   const old = slackPids()[0];
