@@ -22,12 +22,16 @@ import { startVagueEndormieHost, stopVagueEndormie } from './vague-endormie-host
 import { pauseRefusal } from './pause-gate';
 import { ensureRoot, pruneOrphanedWorkspaces, resolveWaveRunId, startRunsForParentlessWorkspaces, startRunsForOwnerWorkspaces, reconcileRunClosureAtStart } from './workspaces';
 import { startHooksServer, stopHooksServer } from './hooks-server';
+import { slackBotView } from './slack-host';
+import { configureHostClients } from './host-clients';
+import { filLieKeyOfWorkspace } from './slack-fil-lie';
+import { mobileFeedState } from './acces-mobile-feed';
 import { startHostSidecars, stopHostSidecars } from './host-sidecars';
 import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from './cli-shim';
 import { installKeeper, listLiveKeepers, killKeeper, probeKeeper, onMemoryKill, onMemorySoft, drainAllMemNotices, sweepScopeNet, primeCapStates } from './keeper-client';
 import { startMemoryNotices } from './memory-notice';
 import { sendGated } from './memory-notice-bus';
-import { sdkEmitMemNotice, sdkPatchWorkspace } from './agent-sdk';
+import { sdkAttachIfDetached, sdkEmitMemNotice, sdkHasSession, sdkParkedByWorkspace, sdkPatchWorkspace } from './agent-sdk';
 import { restoreRunningFromKeeper, setTurnStartObserver } from './activity';
 import { startPauseTrap, stopPauseTrap } from './pause-trap';
 import { buildPauseTrapDeps, makeTurnStartObserver } from './pause-trap-host';
@@ -163,6 +167,20 @@ export async function startHostServices(): Promise<void> {
   // Hook server must be ready before any agent session starts: its claude inherits
   // ORCHESTRA_SOCK from buildSdkEnv (and the Run/nvim PTYs from their spawn env), and that value is
   // read from getHookSocketPath() which only returns non-null after listen().
+  // #458: who counts as an attached client (desktop window, phone stream, paired Slack), and what is parked with none of them.
+  configureHostClients({
+    phoneConnected: () => mobileFeedState().listeners > 0,
+    slackConnected: () => {
+      const v = slackBotView();
+      return v.health.state === 'connected' && !!v.settings.slackUserId;
+    },
+    liveParked: sdkParkedByWorkspace,
+    reattachSession: sdkAttachIfDetached,
+    hasSession: sdkHasSession,
+    keeperAlive: async (ws) => !!(await probeKeeper(ws))?.running,
+    slackReaches: (ws) => !!filLieKeyOfWorkspace(ws),
+    log: (l) => log.info(l),
+  });
   await startHooksServer();
   // The opt-in sidecars (#844): Accès mobile (#334), Bot slack (#813), the Claude Code update monitor — each gated by its own setting, none blocks boot; the host role (app or `hostd`) owns them, not a window.
   startHostSidecars(); // the role is index.ts's, captured at module load (the env var is stripped at startup)

@@ -84,7 +84,7 @@ initPlatform({
     }
   },
   broadcastPtyData: () => {}, canBroadcast: () => true,
-  isFocused: () => false, hasAttachedUi: () => false, notify: () => {},
+  isFocused: () => false, notify: () => {},
   openExternal: () => {}, showItemInFolder: () => {}, openPath: () => {},
   openAccountLoginUrl: () => {}, closeAccountLogin: () => {},
   getUserDataDir: () => tmpHome, getLogsDir: () => `${tmpHome}/logs`,

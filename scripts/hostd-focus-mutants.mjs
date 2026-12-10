@@ -28,7 +28,7 @@ const MUTANTS = [
   ['[c2] the app never says its listeners are bound (nothing is ever replayed)', [[HF, "    void client.call('notificationsReady', []).catch(() => {});", '    void 0;']]],
   ['[c1] the daemon does not serve the focus methods', [[HOST, '...focusHostMethods()', '']]],
   ['[c1] the attach does not open the focus state', [[HF, '      queueMicrotask(() => attachFocusClient());', '      void 0;']]],
-  ['[c1] the daemon platform keeps a constant isFocused / its own notify', [[IDX, 'hasAttachedUi: () => true, ...hostdFocusPlatform }', 'hasAttachedUi: () => true }']]],
+  ['[c1] the daemon platform keeps a constant isFocused / its own notify', [[IDX, 'createElectronPlatform(() => null), ...hostdFocusPlatform }', 'createElectronPlatform(() => null) }']]],
   ['[c1] a re-attach is not answered (the focus-sync / link state is ignored)', [[HF, "    if (s.state === 'attached') report();", '    void s;'], [HF, 'setTimeout(report, 0);', 'void 0;']]],
   ['[c4] the window never reports its focus to the daemon', [[IDX, '    link,\n    { isFocused: () => !win.isDestroyed()', '    { call: async () => undefined, onPush: () => () => {} },\n    { isFocused: () => !win.isDestroyed()']]],
   ['[c2] the client shows a duplicated delivery twice', [[HF, '    if (shown.has(key)) return false;\n', '']]],

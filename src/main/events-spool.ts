@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { platform } from './platform';
 import { applyAgentEvent } from './activity';
 import { listLiveKeepers } from './keeper-client';
 import { log, scoped } from './logger';
@@ -166,10 +165,9 @@ function idFromFilename(name: string): string | null {
  *  the file under a writer; growth is bounded by `maybeRotate` at a quiescent
  *  moment instead. */
 function drain(id: string): void {
-  // No attached UI yet (or torn down): don't consume events we can't apply.
-  // Advancing the cursor here would strand whatever we read until the next
-  // append, since a re-drain would early-return on `size === offset`.
-  if (!started || !platform.hasAttachedUi()) return;
+  // #458: no UI gate — the host applies an event whether or not a client is attached (status lives in the store, the push is a no-op
+  // with nobody listening), so a daemon with no app drains its members' spools. Only a stopped tailer does not read.
+  if (!started) return;
   const p = spoolPathFor(id);
   let size: number;
   try {

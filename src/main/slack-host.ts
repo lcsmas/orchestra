@@ -25,7 +25,8 @@ import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } fr
 import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
-import { sdkAnswerAskUserQuestion, sdkSend } from './agent-sdk';
+import { noteClientsChanged } from './host-clients';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -112,6 +113,7 @@ function getQuestions(): SlackQuestionBridge {
       return s.enabled && !!s.slackUserId && op.user === s.slackUserId;
     },
     answer: sdkAnswerAskUserQuestion,
+    answerPermission: sdkAnswerPermission,
     now: Date.now,
     log: (l) => log.info(l),
   });
@@ -145,6 +147,11 @@ function registerSlackRead(): void {
     readThread: contextDeps.readThread,
     ownerId: () => (settings().enabled ? settings().slackUserId || undefined : undefined),
   });
+}
+
+/** #458: offer the answerables already parked to the bridge (it posts each once: `seen`), so a request raised while Slack was down is answerable from the thread. */
+function replayLiveToSlack(): void {
+  for (const { wsId } of sdkParkedByWorkspace()) for (const ev of sdkLiveAnswerables(wsId) ?? []) getQuestions().onAgentEvent(wsId, ev as AgentEvent);
 }
 
 /** #850: `orchestra slack reply` (hooks socket) → main's outbox → the Slack process. Off / not running ⇒ the command says so. */
@@ -182,6 +189,8 @@ function getRoutes(): SlackRoutes {
     setHealth: (h) => {
       reported = h;
       if (h.state === 'disconnected' && h.reason) lastReason = h.reason;
+      if (h.state === 'connected') replayLiveToSlack(); // #458: a request raised before Slack was up is posted now
+      noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request
     },
     onDemande: (at) => demandeListener?.(at),
     answerFromSlack: (i) => (answerPort ? answerPort(i) : { handled: getQuestions().answerFromSlack(i).handled }),

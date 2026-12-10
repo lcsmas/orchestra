@@ -5,7 +5,7 @@
 // `filLieKeyOf`. Electron-free: every effect is a port, so the fake-Slack tests drive the real bridge.
 import { ASK_USER_QUESTION } from '../shared/ask-user-question.ts';
 import { parseAskUserQuestion, type AskQuestion } from '../shared/ask-user-question.ts';
-import { formatSlackAnswerHint, formatSlackQuestion, parseSlackAnswer, SLACK_ALREADY_ANSWERED_NOTE } from '../shared/slack-question.ts';
+import { formatSlackAnswerHint, formatSlackPermission, formatSlackQuestion, parseSlackAnswer, parseSlackPermission, SLACK_ALREADY_ANSWERED_NOTE } from '../shared/slack-question.ts';
 import type { AgentEvent } from '../shared/types.ts';
 
 /** An owner's thread message offered to a pending question (`/slack/answer`, after the route's owner gate; main re-checks `user` in `ownerAllows`). */
@@ -46,6 +46,8 @@ export interface SlackQuestionPorts {
   ownerAllows(op: SlackAnswerOp): boolean;
   /** `sdkAnswerAskUserQuestion`: refuses an answer applied twice or to a question that died with its turn. */
   answer(wsId: string, requestId: string, answers: Record<string, string[]>): { ok: true } | { ok: false; error: string };
+  /** #458: `sdkAnswerPermission` — allow / deny a parked permission request; same first-answer-wins refusal. */
+  answerPermission?(wsId: string, requestId: string, behavior: 'allow' | 'deny'): { ok: true } | { ok: false; error: string };
   now(): number;
   log?(line: string): void;
 }
@@ -57,6 +59,8 @@ interface PendingQuestion {
   requestId: string;
   wsId: string;
   questions: AskQuestion[];
+  /** #458: a tool permission (no questions): answered `oui` / `non`. */
+  permission?: boolean;
 }
 interface SettledQuestion {
   questions: AskQuestion[];
@@ -85,6 +89,16 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
 
   /** Feed every agent event of every workspace (`tapAnswerableEvents`): posts a fil lié's new question once, forgets a settled one. */
   function onAgentEvent(wsId: string, event: AgentEvent): void {
+    if (event.type === 'permission-request' && event.name !== ASK_USER_QUESTION && ports.answerPermission) {
+      const key = ports.filLieKeyOf(wsId);
+      if (!key || seen.has(event.requestId)) return;
+      seen.add(event.requestId);
+      if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value as string);
+      keyOfRequest.set(event.requestId, key);
+      pending.set(key, [...(pending.get(key) ?? []), { requestId: event.requestId, wsId, questions: [], permission: true }]);
+      ports.postInThread(key, formatSlackPermission(event.title ?? event.name)).catch((e) => ports.log?.(`slack permission post failed: ${e instanceof Error ? e.message : String(e)}`));
+      return;
+    }
     if (event.type === 'permission-request' && event.name === ASK_USER_QUESTION) {
       const key = ports.filLieKeyOf(wsId);
       if (!key || seen.has(event.requestId)) return;
@@ -114,6 +128,20 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
     // try the next, so it never hides a live question parked after it.
     while (pending.get(op.key)?.length) {
       const head = pending.get(op.key)![0];
+      if (head.permission) {
+        const verdict = parseSlackPermission(op.text);
+        if (verdict === 'empty') return { ok: true, handled: false, outcome: 'no-pending' };
+        if (verdict === 'unclear') {
+          ports.postInThread(op.key, formatSlackAnswerHint('réponds `oui` ou `non`')).catch(() => {});
+          return { ok: true, handled: true, outcome: 'unclear' };
+        }
+        const done = ports.answerPermission!(head.wsId, head.requestId, verdict);
+        if (done.ok) return { ok: true, handled: true, outcome: 'answered' };
+        drop(op.key, head.requestId);
+        ports.log?.(`slack permission answer refused: ${done.error}`);
+        sawStale = true;
+        continue;
+      }
       const parsed = parseSlackAnswer(head.questions, op.text);
       if (parsed.kind === 'empty') return { ok: true, handled: false, outcome: 'no-pending' };
       if (parsed.kind === 'unclear') {

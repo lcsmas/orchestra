@@ -88,7 +88,6 @@ async function startDaemon(opts: { openBus: boolean; parked?: () => Array<{ ch: 
     broadcastPtyData: () => true,
     canBroadcast: () => true,
     isFocused: () => false,
-    hasAttachedUi: () => true,
     notify() {},
     getUserDataDir: () => path.join(home, 'userData'),
     getLogsDir: () => path.join(home, 'logs'),
