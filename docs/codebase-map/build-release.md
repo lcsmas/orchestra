@@ -403,9 +403,9 @@ reads as neutral; the pinned `suite` check is that job — one check, however ma
 ## Bundled skills (.claude/skills/, version-controlled)
 `.gitignore` ignores `.claude/*` but **un-ignores** `.claude/skills/` so these
 ship with the repo:
-- **ship** — drives `release.sh` (rebase → evidence check → notes → `release
-  patch --to-master --install`). It checks that `verify` evidence (UI drive,
-  idle CPU) exists for the diff rather than producing it.
+- **ship** — drives `release.sh` (rebase → notes → `release patch --to-master
+  --install`). No `verify` evidence step since #854: `verify` runs only for a
+  change to what the window displays.
 - **orchestra-spawn / -comms / -rename / -status / -workspace-admin / -browser** — the
   agent capability skills (`orchestra-promote` and the other split-era skills are in `RETIRED_SKILLS`, evicted at install; no promote since #440) also installed per-worktree (see
   [hooks-cli-socket.md](hooks-cli-socket.md)).
