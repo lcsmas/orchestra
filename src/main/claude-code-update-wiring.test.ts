@@ -16,8 +16,9 @@ test('« Mise à jour disponible » wiring: channels in lockstep, started + stop
   assert.match(preload, /ackClaudeCodeUpdate: \(\) => ipcRenderer\.invoke\('claudeCodeUpdate:ack'\)/);
   assert.match(read('src/main/api-handlers.ts'), /\| 'claudeCodeUpdateState'\s*\| 'runClaudeCodeUpdate'\s*\| 'ackClaudeCodeUpdate'/, 'not in the generic served table');
   assert.match(index, /^registerClaudeCodeUpdateIpc\(\);/m);
-  assert.match(index, /^\s+startClaudeCodeUpdate\(\);/m);
-  assert.match(index, /^\s+stopClaudeCodeUpdate\(\);/m);
+  assert.match(index, /^\s+startHostSidecars\('app'\);/m); // #844: started + stopped by the host's composer, not by a window
+  assert.match(index, /^\s+stopHostSidecars\(\);/m);
+  assert.match(read('src/main/host-sidecars.ts'), /startClaudeCodeUpdate\(\);[\s\S]*stopClaudeCodeUpdate\(\);/);
   // above the footer and above the two warning strips (their own harnesses anchor on « strip, then footer »)
   const sb = read('src/renderer/components/Sidebar.tsx');
   const at = (needle: string) => { const i = sb.indexOf(needle); assert.ok(i >= 0 && sb.indexOf(needle, i + 1) < 0, `${needle} appears exactly once`); return i; };

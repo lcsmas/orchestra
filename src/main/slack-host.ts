@@ -21,6 +21,7 @@ import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
+import { slackTokenVerdict } from '../shared/host-sidecars';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
 import { sdkAnswerAskUserQuestion, sdkSend } from './agent-sdk';
@@ -38,6 +39,8 @@ const log = scoped('slack-bot');
 
 const MAX_BACKOFF_MS = 30_000;
 const STABLE_UPTIME_MS = 60_000;
+/** A daemon started before any login finds the keyring locked (#844): tokens stored but unreadable — look again until the first login unlocks it. */
+const KEYRING_RECHECK_MS = 60_000;
 
 export function slackDir(): string {
   return path.join(orchestraHome(), 'slack');
@@ -75,6 +78,7 @@ let reported: SlackBotHealth = { state: 'disconnected', reason: 'connexion en co
 let lastReason = '';
 let backoffMs = 1000;
 let retryTimer: NodeJS.Timeout | null = null;
+let keyringTimer: NodeJS.Timeout | null = null;
 let quitting = false;
 let untap: (() => void) | null = null;
 let routes: SlackRoutes | null = null;
@@ -188,6 +192,10 @@ function stopChild(): void {
     clearTimeout(retryTimer);
     retryTimer = null;
   }
+  if (keyringTimer) {
+    clearTimeout(keyringTimer);
+    keyringTimer = null;
+  }
   const c = child;
   child = null;
   if (c && c.exitCode === null && c.signalCode === null) {
@@ -262,10 +270,19 @@ async function reconcile(resetBackoff = true): Promise<void> {
       getRoutes().onAgentEvent(String(args[0]), args[1] as { type: string });
       getQuestions().onAgentEvent(String(args[0]), args[1] as AgentEvent);
     });
-    const t = await slackTokensSet();
-    if (!t.bot || !t.app) {
+    // #844: « stored » is not « usable » — under a locked keyring (a daemon started before any login) the ciphertext exists but does not decrypt.
+    const [stored, dec] = await Promise.all([slackTokensSet(), getSlackTokens()]);
+    const verdict = slackTokenVerdict({ stored, usable: { bot: !!dec.bot, app: !!dec.app } });
+    if (!verdict.ok) {
       stopChild();
-      lastReason = 'jetons Slack manquants';
+      lastReason = verdict.reason;
+      if (verdict.locked && !quitting) {
+        keyringTimer = setTimeout(() => {
+          keyringTimer = null;
+          if (!child && !quitting) void reconcile(false);
+        }, KEYRING_RECHECK_MS);
+        keyringTimer.unref?.();
+      }
       return;
     }
     if (child) return;

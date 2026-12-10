@@ -21,8 +21,11 @@ test('CONTROL: sources are the real files', () => {
 });
 
 test('boot starts the host right after the hooks socket is bound; shutdown stops it before the socket', () => {
-  assert.match(index, /await startHooksServer\(\);\n(?:\s*\/\/.*\n)*\s*startAccesMobileHost\(\);/);
-  assert.match(index, /stopAccesMobileHost\(\);[^\n]*\n\s*stopHooksServer\(\);/);
+  assert.match(index, /await startHooksServer\(\);\n(?:\s*\/\/.*\n)*\s*startHostSidecars\('app'\);/); // #844: the composer starts Accès mobile (src/main/host-sidecars.ts)
+  assert.match(index, /stopHostSidecars\(\);[^\n]*\n\s*stopHooksServer\(\);/);
+  const sidecars = read('src/main/host-sidecars.ts');
+  assert.match(sidecars, /startAccesMobileHost\(\);/);
+  assert.match(sidecars, /stopAccesMobileHost\(\);/);
 });
 
 
@@ -51,7 +54,7 @@ test('the server listens on its Unix socket only, created 0600 (umask before bin
 });
 
 test('a failure of the optional feature never stops main\'s boot', () => {
-  assert.match(host, /export function startAccesMobileHost\(\): void \{\n  try \{\n    applyAccesMobile/);
+  assert.match(host, /export function startAccesMobileHost\(\): void \{\n  quitting = false;[^\n]*\n  try \{\n    applyAccesMobile/);
   assert.match(host, /function startChildSafe\(s: AccesMobileSettings\): void \{\n  try \{\n    startChild\(s\);/);
   assert.match(host, /function startChildSafe[\s\S]*?\} catch \(e\) \{[\s\S]*?scheduleRetry\(msg\);/, 'a thrown start becomes a retry');
   assert.doesNotMatch(host.replace(/function startChildSafe[\s\S]*?\n\}\n/, ''), /[^e]startChild\(desired\)|  startChild\(s\);/, 'every other start goes through startChildSafe');

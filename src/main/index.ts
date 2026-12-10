@@ -224,8 +224,7 @@ import {
 } from './workspaces';
 import { stopAll } from './pty';
 import { startHooksServer, stopHooksServer } from './hooks-server';
-import { startAccesMobileHost, stopAccesMobileHost } from './acces-mobile-host';
-import { startSlackBotHost, stopSlackBotHost } from './slack-host';
+import { startHostSidecars, stopHostSidecars } from './host-sidecars';
 import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from './cli-shim';
 import {
   installKeeper,
@@ -278,7 +277,7 @@ import { keeperResident } from './admission-wake';
 import { startMemoryAlert, stopMemoryAlert } from './memory-alert-host';
 import { registerMemoryBannerIpc, startMemoryBanner, stopMemoryBanner } from './memory-banner-host';
 import { registerAppUpdateIpc, startAppUpdate, stopAppUpdate } from './app-update-host';
-import { registerClaudeCodeUpdateIpc, startClaudeCodeUpdate, stopClaudeCodeUpdate } from './claude-code-update-host';
+import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
 import { bootFallbackKills } from '../shared/resource-monitor';
 import { sweepStaleSelfTuneRuns } from './self-tune';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
@@ -513,10 +512,9 @@ async function createMainWindow() {
   // ORCHESTRA_SOCK from buildSdkEnv (and the Run/nvim PTYs from their spawn env), and that value is
   // read from getHookSocketPath() which only returns non-null after listen().
   await startHooksServer();
-  // Accès mobile (#334, ADR 0006): starts the phone server process only if the human turned it on — needs the socket (just bound) + the store.
-  startAccesMobileHost();
-  // Bot slack (#813, ADR 0015): the Slack process only if the human turned it on AND stored both tokens — never blocks boot.
-  startSlackBotHost();
+  // The opt-in sidecars (#844): Accès mobile (#334, needs the socket just bound + the store), Bot slack (#813, only if turned on AND both tokens usable), the Claude Code update monitor —
+  // one start for the HOST role (this file's while `fleetHost` is `app`, the daemon's under `hostd`); none blocks boot.
+  startHostSidecars('app');
   initBrowserCliHost(); // #395: sweeps daemons of an earlier run, follows panel teardown
   // Memory guard (#285): measures MemAvailable (10 s below the Admission threshold, 60 s above), decides, logs every transition,
   // exposes the state to `bus-status` + Settings. Holds nothing yet. Started with the hooks server (store is loaded above) so the
@@ -718,8 +716,6 @@ async function createMainWindow() {
   startMemoryBanner();
   // « Nouvelle version installée »: the installed AppImage replaced on disk ⇒ the app (and the phone) say a relaunch picks it up.
   startAppUpdate();
-  // « Mise à jour disponible »: a newer Claude Code is published than the one installed ⇒ the sidebar strip says so and can run `claude update`.
-  startClaudeCodeUpdate();
   // Stop the agent processes of long-idle workspaces to reclaim their memory;
   // the conversation survives (SDK sdkSessionId) so a
   // hibernated agent restores on the next send/activation.
@@ -1029,8 +1025,7 @@ function shutdownSubsystems(): void {
   stopAllWatchers(); // #330: cancels every pending watcher retry (each subsystem's own stop below is then a no-op for its watch)
   stopLoopScan();
   stopEventsSpool();
-  stopSlackBotHost();
-  stopAccesMobileHost(); // before the socket it relays to goes away
+  stopHostSidecars(); // Slack, the phone (before the socket it relays to goes away), the update monitor
   stopHooksServer();
   void disposeAllEndpoints(); // #395: close each workspace's CDP proxy + its agent-browser daemon
   stopUsagePolling();
@@ -1046,7 +1041,6 @@ function shutdownSubsystems(): void {
   stopDockerHold();
   stopMemoryBanner();
   stopAppUpdate();
-  stopClaudeCodeUpdate();
   stopMemoryAlert();
   stopMemoryPause();
   stopMemoryGuard();
