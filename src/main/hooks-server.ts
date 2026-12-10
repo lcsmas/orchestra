@@ -65,6 +65,7 @@ import { dispatchHandoffRequest } from './handoff-host.ts';
 import { dispatchBrowserRequest } from './browser-cdp-host.ts';
 import { log } from './logger';
 import { orchestraHome } from './platform';
+import { prepareSocketForBind } from '../shared/socket-probe.ts';
 
 // Tiny HTTP server bound to a Unix socket. Each workspace's
 // .claude/settings.local.json registers Claude Code lifecycle hooks
@@ -136,6 +137,11 @@ function removePointerFile(): void {
   }
 }
 
+/** The fixed socket path of this home — the same across restarts, daemon handovers and app/daemon alternation (a keeper's frozen ORCHESTRA_SOCK stays valid). */
+export function hostSocketPath(): string {
+  return defaultSocketPath();
+}
+
 export function getHookSocketPath(): string | null {
   return socketPath;
 }
@@ -143,17 +149,10 @@ export function getHookSocketPath(): string | null {
 export async function startHooksServer(): Promise<void> {
   if (server) return;
   const target = defaultSocketPath();
-  // Stale socket left over by a prior crashed run of this home — drop it
-  // before bind so listen() doesn't fail with EADDRINUSE. Filesystem-socket
-  // only: Windows named pipes are not files (and auto-release when the owner
-  // dies), so there's nothing to unlink there.
-  if (process.platform !== 'win32') {
-    try {
-      fs.unlinkSync(target);
-    } catch {
-      /* missing is fine */
-    }
-  }
+  // A stale socket left by a crashed run is dropped before bind — but ONLY after a connect probe proves nobody listens (#456): the old
+  // unconditional unlink let a second host delete the LIVE host's socket. A live listener throws (the caller exits) and the file stays.
+  // Filesystem-socket only: Windows named pipes are not files (and auto-release when the owner dies).
+  if (process.platform !== 'win32') await prepareSocketForBind(target);
 
   server = http.createServer((req, res) => {
     // A CLI client can vanish mid-response — `orchestra verify-landed | head -1`
@@ -651,9 +650,13 @@ export async function startHooksServer(): Promise<void> {
   });
 
   await new Promise<void>((resolve, reject) => {
-    server!.once('error', reject);
+    const onBindError = (err: Error): void => {
+      server = null; // a bind that failed owns nothing: stopHooksServer must not touch the socket or pointer file of whoever holds them
+      reject(err);
+    };
+    server!.once('error', onBindError);
     server!.listen(target, () => {
-      server!.removeListener('error', reject);
+      server!.removeListener('error', onBindError);
       socketPath = target;
       log.info(`hooks server listening on ${target}`);
       // Tighten the socket file's mode (owner-only) on POSIX. Named pipes on
@@ -691,6 +694,6 @@ export function stopHooksServer(): void {
       }
     }
     socketPath = null;
+    removePointerFile(); // only the owner of the socket removes the pointer to it (#456: a refused second host leaves the live one's pointer)
   }
-  removePointerFile();
 }

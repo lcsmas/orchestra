@@ -209,6 +209,7 @@ import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handl
 import { probeDependencies } from './deps';
 import { hostBootSweeps, hostPostBoot, hostPreBoot, loadHostState, startHostServices, startRepoSync, stopHostServices } from './host-services';
 import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock, setClientFocusHandler, setHostLockHome } from './host-lock';
+import { decideRoleAtStart, hostdGate, runHostd } from './hostd';
 import { initLogger, log, isLevelEnabled } from './logger';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
 
@@ -218,7 +219,8 @@ let mainWindow: BrowserWindow | null = null;
 // URLs, reads app paths, etc. through it instead of touching Electron. The
 // Electron implementation targets the main window via this live accessor —
 // installed at module scope so it is in place before the first store access.
-initPlatform(createElectronPlatform(() => mainWindow));
+// #456: the windowless host has no window to attach to — its events spool must still drain (#139 claim 6), so the daemon reports an attached UI.
+initPlatform(ROLE === 'hostd' ? { ...createElectronPlatform(() => null), hasAttachedUi: () => true } : createElectronPlatform(() => mainWindow));
 
 
 // Wrap ipcMain.handle so any error thrown by a handler is logged with its
@@ -475,10 +477,7 @@ async function createMainWindow() {
 
 /** The windowless role's boot (`ORCHESTRA_ROLE=hostd`, #455): the host and nothing else — the same list the app role runs around its window. */
 async function bootWindowless(): Promise<void> {
-  await loadHostState();
-  await startHostServices();
-  await hostBootSweeps();
-  startRepoSync();
+  await runHostd(); // #456: preflight + the same host list + socket-bound wait (src/main/hostd.ts)
 }
 
 function getMainWindow(): BrowserWindow {
@@ -683,6 +682,7 @@ if (!ORCHESTRA_CLI_MODE) {
     } else {
       try {
         const r = acquireHostRole('app', lockDeps);
+        decideRoleAtStart(undefined, r.role); // #456: fleetHost + the lock verdict, logged (the app steps aside for a live daemon, hosts itself otherwise)
         if (r.role === 'client') {
           // A live host that is not this window (a daemon) — the attach transport is #457; until then an app cannot be its client.
           exitBeforeReady(`a host is already running (pid ${r.holder?.pid ?? '?'}) — this app cannot attach to it yet (#457); exiting`);
@@ -697,6 +697,8 @@ if (!ORCHESTRA_CLI_MODE) {
     // The windowless host without its lock could run beside another host (two hosts steal each other's keepers): it exits instead.
     let r: ReturnType<typeof acquireHostRole> | null = null;
     try {
+      const refused = hostdGate(); // #456: fleetHost='app' ⇒ this daemon never runs (exit 78), before it touches the lock
+      if (refused !== null) { releaseClientLock(lockDeps); app.exit(refused); }
       r = acquireHostRole('hostd', lockDeps);
     } catch (e) {
       log.error('host lock failed — the windowless host will not run without it', e);
