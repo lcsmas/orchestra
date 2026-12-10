@@ -1,6 +1,6 @@
 {
   "name": "orchestra",
-  "version": "0.5.426",
+  "version": "0.5.427",
   "description": "Run parallel Claude Code agents in isolated git worktrees",
   "license": "Apache-2.0",
   "author": "Lucas Mas",
@@ -33,6 +33,7 @@
     "disk-guard": "node scripts/disk-guard.cjs",
     "hooks:install": "sh scripts/install-git-hooks.sh",
     "prepare": "sh scripts/install-git-hooks.sh",
+    "test:hostd-unit": "pnpm run build:cli && vite build && node --test --experimental-strip-types --no-warnings scripts/hostd-unit/hostd-unit.rig.test.ts",
     "test:resource-service": "pnpm --dir packages/resource-service run test",
     "test:resource-service-mutants": "pnpm --dir packages/resource-service run test:mutants",
     "test:disk-guard": "node scripts/verify-disk-guard.mjs",

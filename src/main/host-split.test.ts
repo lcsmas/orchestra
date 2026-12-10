@@ -64,7 +64,7 @@ test('1. each call lives where its class says: host → host-services.ts only, f
 });
 
 test('1. a start*/init*/register*/install* call added later, in neither file\'s table, fails (no silent window-path start)', () => {
-  const known = new Set([...Object.keys(PRE_SPLIT), 'startHostServices', 'startRepoSync', 'acquireClientLock']);
+  const known = new Set([...Object.keys(PRE_SPLIT), 'startHostServices', 'startRepoSync', 'acquireClientLock', 'startHostdAttachServer', 'installForwarders']); // #457: the daemon's attach server + the client's forwarders
   const own = new Set([...declared(INDEX), ...declared(HOST)]);
   for (const [file, src] of [['index.ts', INDEX], ['host-services.ts', HOST]] as const) {
     for (const n of new Set(callsOf(src))) {
@@ -77,8 +77,8 @@ test('1. a start*/init*/register*/install* call added later, in neither file\'s 
 test('1. ONE startHostServices() is called by the app role (after its window) and by the windowless role; nothing else calls a host start', () => {
   assert.match(HOST, /export async function startHostServices\(\)/);
   const appRole = INDEX.slice(INDEX.indexOf('async function createMainWindow()'), INDEX.indexOf('async function bootWindowless()'));
-  const windowless = code('src/main/hostd.ts').slice(code('src/main/hostd.ts').indexOf('export async function runHostd()'));
-  assert.match(INDEX.slice(INDEX.indexOf('async function bootWindowless()'), INDEX.indexOf('function getMainWindow()')), /await runHostd\(\)/, 'the windowless role is runHostd (#456)');
+  const windowless = code('src/main/hostd.ts').slice(code('src/main/hostd.ts').indexOf('export async function runHostd('));
+  assert.match(INDEX.slice(INDEX.indexOf('async function bootWindowless()'), INDEX.indexOf('function getMainWindow()')), /await runHostd\(/, 'the windowless role is runHostd (#456)');
   assert.equal([...INDEX.matchAll(/\bstartHostServices\(\)/g)].length, 1, 'one call site in index.ts (the app role); the windowless role calls it from hostd.ts');
   assert.ok(appRole.includes('new BrowserWindow(') && appRole.indexOf('new BrowserWindow(') < appRole.indexOf('await startHostServices()'), 'the app role starts the host once its window exists');
   assert.ok(windowless.includes('await startHostServices()') && !/BrowserWindow|loadFile|loadURL/.test(windowless), 'the windowless role starts the host and touches no window');

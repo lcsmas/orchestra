@@ -7,6 +7,7 @@ import type { AppUpdateState } from '../shared/app-update';
 import type { ClaudeCodeUpdateState } from '../shared/claude-code-update';
 import type { WatchersStatus } from '../shared/watcher-status';
 import type { VagueMarks } from '../shared/vague-human';
+import type { HostLinkState } from '../shared/hostd-protocol';
 import type { BlocNavigationRequest } from '../shared/bloc-html-navigation';
 
 const api: OrchestraAPI = {
@@ -87,6 +88,11 @@ const api: OrchestraAPI = {
     const listener = (_e: unknown, payload: unknown) => cb(payload as WatchersStatus);
     ipcRenderer.on('watchers:update', listener);
     return () => ipcRenderer.off('watchers:update', listener);
+  },
+  onHostLink: (cb) => {
+    const listener = (_e: unknown, payload: unknown) => cb(payload as HostLinkState);
+    ipcRenderer.on('hostd:link', listener);
+    return () => ipcRenderer.off('hostd:link', listener);
   },
   onPauseOverviewUpdate: (cb) => {
     const listener = (_e: unknown, payload: unknown) => cb(payload as PauseUiOverview);

@@ -56,6 +56,7 @@ import { classifyMessageRoute } from '../shared/broadcast-targets.ts';
 import { dispatchLoginUrlRequest } from './login-url';
 import { connectedClientKinds, parkedRequests } from './host-clients';
 import { dispatchAccountsAdmin } from './accounts-admin';
+import { collectHostDown } from './host-down';
 import { dispatchReloadSkillsRequest } from './agent-sdk';
 import { dispatchRestartRequest } from './restart-workspace.ts';
 import { dispatchIdentityRequest } from './session-identity-host.ts';
@@ -463,6 +464,7 @@ export async function startHooksServer(): Promise<void> {
             const containersView = accountingView(getContainerAccounting()); // ONE read: the view and its labels must come from the same snapshot (a read across the stale limit would pair 'ok' with no labels)
             const membersView = currentMemberMemory();
             const browserTabsView = currentBrowserTabMemory(); // #394: a read of the tabs' own pids, not the table; undefined (no panel module) → the CLI prints no line
+            const down = await collectHostDown().catch(() => null); // #460: what a boot with nobody logged in left down (Slack, accounts) and why; a failed read is OMITTED, never « nothing »
             const badDb = getBus();
             const allBad = badDb ? busBadRecipientRows(badDb) : [];
             const badRecipientCount = allBad.length;
@@ -502,6 +504,7 @@ export async function startHooksServer(): Promise<void> {
               // #458: which clients are attached (desktop / phone / slack) and the requests parked with NONE of them — the CLI prints the `clients:` line.
               clients: connectedClientKinds(),
               parked: parkedRequests().map((r) => ({ ...r, label: heldStartLabel(store.getWorkspace(r.wsId), r.wsId) })),
+              ...(down ? { down } : {}),
               // #428: the vagues asleep right now (an open episode: since when, what remains, was the coordinator told); empty = none — the CLI prints no line.
               asleepVagues: asleepVagues(),
               // #321: container create/start HELD at a member's Docker relay for low memory; the CLI prints the `docker holds:` line (absent when none).

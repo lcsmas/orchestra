@@ -10,6 +10,8 @@ import { log } from './logger';
 import { getHookSocketPath, hostSocketPath } from './hooks-server';
 import { currentHostLockDeps, releaseHostLock } from './host-lock';
 import { setAppQuitting } from './keeper-client';
+import * as appUpdateHost from './app-update-host';
+import { wireHostdUnitRestartFrom } from './hostd-unit';
 import { hostBootSweeps, loadHostState, startHostServices, startRepoSync } from './host-services';
 
 /** Exit codes of a daemon that did not become the host: 0 = another host holds the lock (benign, a unit must not restart-loop on it); 78 = fleetHost is 'app'; 3 = the socket bind was refused. */
@@ -71,11 +73,13 @@ export async function hostdSocketBound(): Promise<boolean> {
 }
 
 /** The frozen entry (#456): the windowless role's whole boot after the lock is ours — the host list and nothing else. Needs the Electron main (host-services imports it). */
-export async function runHostd(): Promise<void> {
+export async function runHostd(opts: { afterSocketBound?: () => Promise<void> } = {}): Promise<void> {
   if (!(await hostdPreflight())) return;
   await loadHostState();
   await startHostServices();
   if (!(await hostdSocketBound())) return;
+  await opts.afterSocketBound?.(); // #457: the attach server of the app client
+  wireHostdUnitRestartFrom(appUpdateHost); // #846 point: a relaunch under systemd = `systemctl --user restart` (KillMode=process keeps the keepers)
   await hostBootSweeps();
   startRepoSync();
 }

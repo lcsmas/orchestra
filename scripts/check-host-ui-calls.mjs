@@ -18,8 +18,8 @@ const NOTIFY = /\bplatform\.notify\b/;
 const OPEN = /\bplatform\.(openExternal|openPath|showItemInFolder|openAccountLoginUrl|closeAccountLogin)\b/;
 const FRONTEND_UI = /(^|[^\w.])(dialog|shell|clipboard)\.(showOpenDialog|showSaveDialog|showMessageBox|showErrorBox|openExternal|openPath|showItemInFolder|writeText|readText)\b/;
 
-/** open-class calls may appear ONLY here: the one funnel + the platform seam itself. */
-export const OPEN_ALLOWED = ['src/main/host-clients.ts', 'src/main/platform/index.ts', 'src/main/platform/electron.ts', 'src/main/api-handlers.ts'];
+/** open-class calls may appear ONLY here: the one funnel + the platform seam itself + index.ts (#457's attached-app role: the `host:open` consumer and the client terminals run on the CLIENT's own display). */
+export const OPEN_ALLOWED = ['src/main/index.ts', 'src/main/host-clients.ts', 'src/main/platform/index.ts', 'src/main/platform/electron.ts', 'src/main/api-handlers.ts'];
 /** closeAccountLogin is a client-window close (no-op on the daemon): api-handlers is its only host caller. */
 /** dialog.* / shell.* / clipboard.*: window-owned surfaces of the desktop frontend. */
 export const FRONTEND_ALLOWED = ['src/main/index.ts', 'src/main/browser-panel.ts', 'src/main/login-browser.ts', 'src/main/platform/electron.ts'];
