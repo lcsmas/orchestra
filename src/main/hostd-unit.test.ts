@@ -10,6 +10,8 @@ test('the unit: KillMode=process, headless ozone, no display, restart policy, jo
   assert.match(t, /^SendSIGKILL=no$/m);
   assert.match(t, /^ExecStart="\/opt\/Orchestra\.AppImage" "--ozone-platform=headless"$/m);
   assert.match(t, /^Environment="ORCHESTRA_ROLE=hostd"$/m);
+  assert.match(t, /^Environment="ORCHESTRA_HOSTD_UNIT=orchestra-hostd\.service"$/m, '#846: relaunchApp needs the unit name beside INVOCATION_ID');
+  assert.match(renderHostdUnit({ exec: '/x', unitName: 'orchestra-hostd-test-0a0a0a0a.service' }), /^Environment="ORCHESTRA_HOSTD_UNIT=orchestra-hostd-test-0a0a0a0a\.service"$/m);
   assert.match(t, new RegExp(`^UnsetEnvironment=${HOSTD_UNSET_ENV.join(' ')}$`, 'm'));
   assert.match(t, /^Restart=on-failure$/m);
   assert.match(t, /^RestartSec=5$/m);

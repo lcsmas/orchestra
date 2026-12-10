@@ -17,7 +17,7 @@ const home = process.env.ORCHESTRA_HOME;
 if (!home) throw new Error('ORCHESTRA_HOME is required');
 const factsFile = path.join(home, 'standin-facts.json');
 const argvFacts = process.argv.slice(2);
-const before = { DISPLAY: process.env.DISPLAY ?? null, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY ?? null, ORCHESTRA_ROLE: process.env.ORCHESTRA_ROLE ?? null, PATH: process.env.PATH ?? null };
+const before = { DISPLAY: process.env.DISPLAY ?? null, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY ?? null, ORCHESTRA_ROLE: process.env.ORCHESTRA_ROLE ?? null, ORCHESTRA_HOSTD_UNIT: process.env.ORCHESTRA_HOSTD_UNIT ?? null, PATH: process.env.PATH ?? null };
 
 // the app's own env bootstrap, before anything spawns
 applyLoginEnv(process.env);

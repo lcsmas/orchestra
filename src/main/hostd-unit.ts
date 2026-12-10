@@ -28,6 +28,8 @@ export interface HostdUnitOpts {
   timeoutStopSec?: number;
   startLimit?: { burst: number; intervalSec: number };
   description?: string;
+  /** The unit's own name, exported as ORCHESTRA_HOSTD_UNIT (default `orchestra-hostd.service`; installHostdUnit passes the resolved one). */
+  unitName?: string;
 }
 
 const NO_NEWLINE = /[\r\n\0]/;
@@ -43,7 +45,8 @@ function q(s: string, forExec = false): string {
 export function renderHostdUnit(opts: HostdUnitOpts): string {
   if (!opts.exec || !path.isAbsolute(opts.exec)) throw new Error('hostd unit: exec must be an absolute path');
   const start = opts.startLimit ?? { burst: 5, intervalSec: 300 };
-  const env: Record<string, string> = { ORCHESTRA_ROLE: 'hostd', ...(opts.env ?? {}) };
+  // ORCHESTRA_HOSTD_UNIT = this unit's name: #846's relaunchApp restarts the unit only when INVOCATION_ID AND this are set (INVOCATION_ID alone leaks to a unit's children)
+  const env: Record<string, string> = { ORCHESTRA_ROLE: 'hostd', ORCHESTRA_HOSTD_UNIT: opts.unitName ?? HOSTD_UNIT_DEFAULT, ...(opts.env ?? {}) };
   const exec = [opts.exec, ...(opts.args ?? []), '--ozone-platform=headless'].map((a) => q(a, true)).join(' ');
   const lines = [
     HOSTD_UNIT_MARKER,
@@ -139,7 +142,7 @@ export function installHostdUnit(opts: HostdUnitOpts & { env?: Record<string, st
   const file = hostdUnitPath(e);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, renderHostdUnit(opts), { mode: 0o644 });
+  fs.writeFileSync(tmp, renderHostdUnit({ unitName: hostdUnitName(e), ...opts }), { mode: 0o644 });
   fs.renameSync(tmp, file);
   const name = hostdUnitName(e);
   const steps: Array<[string, string[]]> = [['daemon-reload', ['daemon-reload']], ['enable', ['enable', name]]];

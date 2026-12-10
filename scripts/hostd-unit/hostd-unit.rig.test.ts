@@ -160,6 +160,7 @@ describe('hostd unit (real systemctl --user)', { skip }, () => {
       assert.equal(f.before.WAYLAND_DISPLAY, null, 'WAYLAND_DISPLAY unset for the daemon');
       assert.ok(f.argv.includes('--ozone-platform=headless'), `headless ozone on the command line: ${JSON.stringify(f.argv)}`);
       assert.equal(f.before.ORCHESTRA_ROLE, 'hostd');
+      assert.equal(f.before.ORCHESTRA_HOSTD_UNIT, u.unit, 'the daemon knows its unit (#846 relaunch)');
       if (process.env.ORCHESTRA_HOSTD_BIN) assert.equal(f.windows, 0, 'windows = 0'); // only a real Electron host can answer this; the stand-in has no windows to count
     } finally {
       if (!had.d) sysctl('unset-environment', 'DISPLAY');
