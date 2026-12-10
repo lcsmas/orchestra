@@ -1,11 +1,11 @@
 // #595 — the ONE place the PR CI computes its rig selection from its environment (run-group.mjs `--plan` and rigs.mjs `summary`/`select` all call it, so every job of a run derives the same answer).
 // Inputs (all from the run itself, none read live): the merge commit's diff against its first parent (`$CI_BASE`, default HEAD^1), `$CI_FULL_REASON` (set by the workflow for the `ci-full`
-// label), and `$CI_PATH_SELECTION=1` (set by the workflow for pull_request events only). Anything else — a dispatch, a local run — selects every rig.
+// label), and `$CI_PATH_SELECTION=1` (set by the workflow for pull_request events only). Anything else — a dispatch, a local run — selects every rig; #820: `$CI_SKIP_MUTANTS=1` (a dispatch without its `mutants` input) leaves the mutant rigs out.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { selectRigs } from '../../src/shared/ci-paths.ts';
-import { isOffPrRig } from '../../src/shared/ci-rigs.ts';
+import { isMutantRig, isOffPrRig } from '../../src/shared/ci-rigs.ts';
 import { createWalker, repoTree } from '../../src/shared/ci-closure.ts';
 
 export const pathSelectionOn = () => process.env.CI_PATH_SELECTION === '1';
@@ -34,6 +34,12 @@ export function currentSelection(root, file, o = {}) {
     const off = new Set(file.rigs.filter(isOffPrRig).map((r) => r.id)); // #265: mutant rigs AND the `nightly` ones
     const moved = sel.ran.filter((r) => off.has(r.id));
     if (moved.length) return { ...sel, mode: 'paths', ran: sel.ran.filter((r) => !off.has(r.id)), skipped: [...sel.skipped.filter((r) => !off.has(r.id)), ...moved.map((r) => ({ id: r.id, why }))] };
+  }
+  // #820: a dispatch without `mutants` runs every NON-mutant rig (nightly e2e rigs included); the mutant rigs run after the release (mutants.yml, release_tag) and nightly.
+  if (process.env.CI_SKIP_MUTANTS === '1' && !o.full && !o.keepMutants) {
+    const why = 'mutant rig: runs after the release (mutants.yml, release_tag) and nightly; re-dispatch with mutants=true (or ci-full on a PR) to run it here (#820)';
+    const moved = sel.ran.filter((r) => isMutantRig(r.id));
+    if (moved.length) return { ...sel, fullReason: `${sel.fullReason ?? 'every rig'}; #820: the mutant rigs are left out`, ran: sel.ran.filter((r) => !isMutantRig(r.id)), skipped: [...sel.skipped, ...moved.map((r) => ({ id: r.id, why }))] };
   }
   return sel;
 }

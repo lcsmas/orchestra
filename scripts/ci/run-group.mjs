@@ -24,7 +24,7 @@ const inGroup = MUT ? mutantParts(file, partN)[partI - 1] : assignGroups(file)[n
 const idsArg = process.argv.find((a) => a.startsWith('--ids='));
 const wanted = idsArg ? idsArg.slice(6).split(',').filter(Boolean) : null;
 if (wanted && inGroup) { const stray = wanted.filter((id) => !inGroup.includes(id)); if (stray.length) { console.error(`::error::--ids names ${stray.join(', ')}, which is not in group ${n}`); process.exit(2); } }
-const sel = !MUT && (pathSelectionOn() || process.env.CI_FULL_REASON) ? currentSelection(root, file) : null;
+const sel = !MUT && (pathSelectionOn() || process.env.CI_FULL_REASON || process.env.CI_SKIP_MUTANTS === '1') ? currentSelection(root, file) : null;
 const chosen = sel ? new Set(sel.ran.map((r) => r.id)) : null;
 const ids = inGroup && (wanted || chosen) ? inGroup.filter((id) => (!wanted || wanted.includes(id)) && (!chosen || chosen.has(id))) : inGroup;
 const out = (k, v) => { if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${v}\n`); };

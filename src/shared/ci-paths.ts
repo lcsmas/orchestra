@@ -172,9 +172,10 @@ export function toWire(s: Selection): SelectionWire {
 
 /** Markdown for the job summary / the PR: which rigs ran, which did not and why. */
 export function renderSelection(w: SelectionWire, totalCi: number): string {
-  const lines = [`## Rig selection — ${w.mode === 'all' ? `**all ${totalCi} rigs** (${w.reason})` : `**${w.ran.length} of ${totalCi} rigs** linked to ${w.changed} changed file(s); ${w.skipped.length} skipped by path`}`, ''];
+  const lines = [`## Rig selection — ${w.mode === 'all' ? (w.skipped.length ? `**${w.ran.length} of ${totalCi} rigs** (${w.reason}) — ${w.skipped.length} mutant rigs left out` : `**all ${totalCi} rigs** (${w.reason})`) : `**${w.ran.length} of ${totalCi} rigs** linked to ${w.changed} changed file(s); ${w.skipped.length} skipped by path`}`, ''];
+  if (w.mode === 'all' && w.skipped.length) lines.push('Rigs **left out of this run** (#820: they run after the release, mutants.yml; dispatch with `mutants: true` to run them here):', '', `<details><summary>${w.skipped.length} left out</summary>`, '', ...w.skipped.map((r) => `- \`${r.id}\``), '', '</details>', '');
   if (w.mode === 'paths') {
-    lines.push('Rigs **skipped by path** (the release gate runs every one of them before the tag; the label `ci-full` forces them on this PR):', '', `<details><summary>${w.skipped.length} skipped</summary>`, '', ...w.skipped.map((r) => `- \`${r.id}\` — ${r.why}`), '', '</details>', '');
+    lines.push('Rigs **skipped by path** (the release gate runs every non-mutant one of them before the tag; the label `ci-full` forces them on this PR):', '', `<details><summary>${w.skipped.length} skipped</summary>`, '', ...w.skipped.map((r) => `- \`${r.id}\` — ${r.why}`), '', '</details>', '');
     lines.push(`<details><summary>${w.ran.length} ran</summary>`, '', ...w.ran.map((r) => `- \`${r.id}\` — ${r.why}`), '', '</details>', '');
   }
   if (w.localOnly.length) lines.push(`LOCAL_ONLY rigs linked to this change (CI does NOT run them — run them locally): ${w.localOnly.map((r) => `\`${r.id}\``).join(', ')}`, '');

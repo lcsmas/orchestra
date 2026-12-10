@@ -408,7 +408,8 @@ else fail "ci_dispatch" "rc=$RC run=[$(cat "$LOG.disp.run" 2>/dev/null)] tail=[$
 # a dispatch run already in flight on this tree is joined, not duplicated
 mk_fixture ci_join ok pass; push_head
 RG_FX_CI=empty RG_FULL_CI_DISPATCH=1 RG_FX_INFLIGHT=1 run_release 0.5.271
-if [ "$RC" = 0 ] && [ ! -e "$LOG.disp.run" ] && [[ "$OUT" == *"dispatched by the release"* ]]; then pass "ci_join: in-flight dispatch joined, none started" "rc=0"; else fail "ci_join" "rc=$RC run=[$(cat "$LOG.disp.run" 2>/dev/null)] tail=[$(printf '%s' "$OUT" | grep -i 'full\|REFUSED' | tail -3 | cut -c1-300 | tr '\n' '|')]"; fi
+# #820: the dispatch run has no mutant rigs, so the release dispatches mutants.yml on the tag afterwards (and still starts no ci.yml run)
+if [ "$RC" = 0 ] && ! grep -q 'workflow run ci.yml' "$LOG.disp.run" 2>/dev/null && grep -q 'workflow run mutants.yml --ref v0.5.271 -f release_tag=v0.5.271' "$LOG.disp.run" 2>/dev/null && [[ "$OUT" == *"dispatched by the release"* ]]; then pass "ci_join: in-flight dispatch joined, none started; mutants.yml dispatched on the tag after" "rc=0"; else fail "ci_join" "rc=$RC run=[$(cat "$LOG.disp.run" 2>/dev/null)] tail=[$(printf '%s' "$OUT" | grep -i 'full\|REFUSED' | tail -3 | cut -c1-300 | tr '\n' '|')]"; fi
 mk_fixture ci_dispatch_red ok pass; push_head
 RG_FX_CI=empty RG_FULL_CI_DISPATCH=1 RG_FX_DISP=failure run_release 0.5.271
 if [ "$RC" != 0 ] && [[ "$OUT" == *"ended 'failure'"* ]]; then pass "ci_dispatch_red refused" "the dispatched run failed"; else fail "ci_dispatch_red refused" "rc=$RC"; fi

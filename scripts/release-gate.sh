@@ -253,7 +253,10 @@ rg_run_gate() {
   echo "release-gate: PASS — tsc clean; $detail; tree $(git rev-parse --short=12 "$head0^{tree}")"
 }
 
-# #595 FULL RIG RUN: a pull request runs only the rigs its files select, so the tag's tree needs one green run of EVERY rig. The tree (package.json's version line masked, as the #484 receipt) is accepted when
+# #820 (Lucas, 2026-12-10): a ci.yml dispatch runs every NON-mutant rig; the mutant rigs are NOT in it (unless dispatched with `mutants=true`, which the release cannot tell) — release.sh dispatches mutants.yml on the
+# released tag (release_tag) and a red one marks that release a pre-release + opens a `ci-mutants` issue. The proof line of a dispatch run says so (release.sh keys MUTANTS_AFTER on "mutant rigs NOT in this run").
+_RG_NO_MUTANTS="mutant rigs NOT in this run unless dispatched with mutants=true — mutants.yml re-checks the release"
+# #595 FULL RIG RUN: a pull request runs only the rigs its files select, so the tag's tree needs one green run of EVERY NON-MUTANT rig (#820). The tree (package.json's version line masked, as the #484 receipt) is accepted when
 # a commit with the same tree has (A) a green `workflow_dispatch` run of ci.yml (the full run), OR (B) a green push-to-master run of ci.yml AND — when the tree carries .github/workflows/mutants.yml (#635, the
 # mutant rigs leave the PR runs) — a green mutants.yml run on a commit with that tree. A pull_request run never counts (path-selected). Only when neither exists does it dispatch one (see rg_full_ci_dispatch).
 # Prints the proof on stdout and returns 0, or the REFUSED line on stderr and 1 (fails closed: an unreadable list is a refusal). RG_GH overrides `gh` (rig); RG_FULL_CI_DISPATCH=0 never dispatches.
@@ -302,7 +305,7 @@ rg_full_ci_check() {
   if [ "$rc" = 0 ]; then
     IFS=$'\t' read -r sha url ev <<<"$hit"
     if [ "$ev" = workflow_dispatch ]; then
-      echo "full rig run PASS: $url (ci.yml workflow_dispatch on ${sha:0:8}, tree ${want:0:12}, package.json version line masked)"; return 0
+      echo "full rig run PASS: $url (ci.yml workflow_dispatch on ${sha:0:8}, tree ${want:0:12}, package.json version line masked; $_RG_NO_MUTANTS)"; return 0
     fi
     # a push-to-master ci.yml run: complete only with the mutants workflow green on the same tree (when this tree has one)
     if ! git cat-file -e "HEAD:.github/workflows/mutants.yml" 2>/dev/null; then
@@ -352,7 +355,7 @@ rg_full_ci_dispatch() {
     rows="$("$gh" run view "$id" --json status,conclusion 2>/dev/null | tr -d '\n')"
     st="$(printf '%s' "$rows" | sed -n 's/.*"status":"\([^"]*\)".*/\1/p')"; cc="$(printf '%s' "$rows" | sed -n 's/.*"conclusion":"\([^"]*\)".*/\1/p')"
     if [ "$st" = completed ]; then
-      if [ "$cc" = success ]; then echo "full rig run PASS: $url (ci.yml workflow_dispatch on ${head:0:8}, dispatched by the release, tree ${1:0:12}, package.json version line masked)"; return 0; fi
+      if [ "$cc" = success ]; then echo "full rig run PASS: $url (ci.yml workflow_dispatch on ${head:0:8}, dispatched by the release, tree ${1:0:12}, package.json version line masked; $_RG_NO_MUTANTS)"; return 0; fi
       _RG_DISPATCH_WHY="The dispatched run $url ended '$cc'."; return 1
     fi
     sleep "${RG_FULL_CI_POLL:-30}"

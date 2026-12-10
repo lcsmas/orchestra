@@ -9,7 +9,9 @@ name: CI
 # without editing a job. A pull_request from a FORK always gets ubuntu-latest — an untrusted head never reaches a self-hosted label. (src/shared/ci-rigs.test.ts pins the expression.)
 
 # pull_request ONLY (#586): a `push` trigger ran a second copy per head on every PR branch and the two shared the concurrent-job limit; a push with no PR starts none.
-# workflow_dispatch (#595) = the FULL run: every rig, no path selection. scripts/release.sh refuses a tag whose tree has no green dispatch run (the release gate runs every rig once).
+# workflow_dispatch (#595) = the FULL run: every rig, no path selection. scripts/release.sh refuses a tag whose tree has no green dispatch run.
+# #820 (Lucas, 2026-12-10): a dispatch runs every NON-mutant rig and NOT the mutant rigs (444 of 576 runner-min) — they run after the release (mutants.yml release_tag: red => pre-release + `ci-mutants` issue) and nightly.
+# `mutants: true` (or the `ci-full` label on a PR) still runs everything.
 on:
   pull_request:
     branches: [master]
@@ -17,6 +19,12 @@ on:
     # `closed` (release-gate-rapide): a closed/merged PR's run is CANCELLED (same concurrency group) and the closing event itself runs no job — a stale run no longer holds the 20-job limit.
     types: [opened, synchronize, reopened, labeled, closed]
   workflow_dispatch:
+    inputs:
+      mutants:
+        description: 'also run the mutant rigs (default: every non-mutant rig only — the mutant rigs run after the release, mutants.yml)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -30,6 +38,8 @@ env:
   # #595 path selection: a pull_request runs the rigs its changed files select (src/shared/ci-paths.ts); the label `ci-full` (read from the run's event payload — add it BEFORE the push, or
   # close + reopen the PR) and every non-PR event run every rig. All jobs of a run derive the selection from the same inputs (scripts/ci/selection.mjs).
   CI_PATH_SELECTION: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+  # #820: a dispatch WITHOUT `mutants` leaves the mutant rigs out (scripts/ci/selection.mjs); every job of the run reads the same value
+  CI_SKIP_MUTANTS: ${{ github.event_name == 'workflow_dispatch' && !inputs.mutants && '1' || '' }}
   CI_FULL_REASON: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci-full') && 'the ci-full label forces every rig' || '' }}
 
 jobs:

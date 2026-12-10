@@ -56,7 +56,8 @@
 # RELEASE GATE (#207/#208): before any tag/push the tree must pass `npx tsc --noEmit`, the full
 # suite, the session-budget suite and the Admission rigs (scripts/release-gate.sh), then `pnpm run build:bus-abi` for a local build. Escape hatch:
 # --skip-release-gate "<reason>" (mandatory, appended to the release notes; not with --ci-only).
-# #595 full rig run: the tag's tree needs a green ci.yml dispatch (or push + mutants.yml) run; none -> it dispatches one. REUSE (reuse-pr-ci): a green pull_request run whose MERGE-REF tree is byte-identical to the
+# #595 full rig run: the tag's tree needs a green ci.yml dispatch (or push + mutants.yml) run; none -> it dispatches one. #820: that dispatch runs every NON-mutant rig, NOT the mutant rigs (they gate the release's
+# status AFTER it: red => pre-release + `ci-mutants` issue); a red non-mutant rig still refuses the release. REUSE (reuse-pr-ci): a green pull_request run whose MERGE-REF tree is byte-identical to the
 # tag's tree (version line masked) also counts, with the mutant rigs absent from it: AFTER the release, mutants.yml is dispatched on the tag (release_tag input); if it ends red the GitHub release is marked
 # pre-release (not Latest, no install picks it) and a `ci-mutants` issue names the release. Different tree or red PR run -> dispatch as before.
 # #484: the gate is SKIPPED when scripts/release-gate.sh already PASSED on this exact tree (a receipt keyed by the git tree id, package.json's
@@ -415,7 +416,7 @@ else
   fi
 fi
 # #595: a pull request runs only the rigs its files select; the TAG's tree needs one green run of every rig (a ci.yml dispatch, or push + mutants.yml, on a commit with the same tree; none -> it dispatches one).
-say "Full rig run (#595): a green workflow_dispatch run of ci.yml on this tree"
+say "Full rig run (#595/#820): a green workflow_dispatch run of ci.yml (every non-mutant rig; the mutant rigs run after the release) on this tree"
 if [ "$DRY_RUN" = 1 ]; then
   printf '  [dry-run] full rig run: gh run list --workflow ci.yml --status success -> a dispatch (or push + mutants.yml) run on a commit with this tree (package.json version line masked); none -> dispatch one%s\n' \
     "$([ "$SKIP_GATE" = 1 ] && printf ' — BYPASSED (--skip-release-gate: %s)' "$SKIP_GATE_REASON")"
@@ -540,7 +541,7 @@ else
   echo "  Monitor: https://github.com/lcsmas/orchestra/actions"
 fi
 
-# A gate that reused a pull_request run (mutant rigs absent): run them on the released tag; red => pre-release + ci-mutants issue (mutants.yml, release_tag).
+# A gate whose run had no mutant rigs (a ci.yml dispatch since #820, or a reused pull_request run): run them on the released tag; red => pre-release + ci-mutants issue (mutants.yml, release_tag).
 if [ "${MUTANTS_AFTER:-0}" = 1 ]; then
   say "Mutant rigs on $TAG (mutants.yml release_tag)"
   run "gh workflow run mutants.yml --ref '$TAG' -f release_tag='$TAG'"
