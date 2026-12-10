@@ -128,6 +128,8 @@ export const HOST_API_METHODS: readonly string[] = [
   'setEffortDefaults',
   'blocHtmlEnabled',
   'setBlocHtmlEnabled',
+  'fleetHost',
+  'setFleetHost',
   'vagueDelays',
   'setVagueDelays',
   'vagueMarks',

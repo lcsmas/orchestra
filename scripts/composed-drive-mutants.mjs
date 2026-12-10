@@ -26,7 +26,7 @@ const MUTANTS = [
   { id: '291-K7', from: 'docker-relay-mutants.mjs:K7', ticket: '#291', clause: "the member's DOCKER_HOST points at the keeper's relay", phases: 'main', containers: 4, check: 'A1_the_relay_stamped_orchestra_ws_and_orchestra_run',
     file: 'src/keeper/index.ts', find: '    return { ...env, DOCKER_HOST: `unix://${relaySock}` };', to: '    return env;' },
   { id: '287-W59', from: 'admission-mutants.mjs:W59', ticket: '#287', clause: "setWakeKeeperResident is wired in the app: a keeper-resident member's wake only REATTACHES (seat-2 F1)", phases: 'resident', containers: 3, check: 'B3_the_resident_members_wake_was_a_reattach_not_held',
-    file: 'src/main/index.ts', find: '  setWakeKeeperResident(keeperResident);', to: '  void setWakeKeeperResident;' },
+    file: 'src/main/host-services.ts', find: '  setWakeKeeperResident(keeperResident);', to: '  void setWakeKeeperResident;' },
   { id: '289-banner-never-renders', from: 'memory-banner/mutate-unit.mjs (component clause, build level)', ticket: '#289', clause: 'the banner renders while Admission is held (the packaged app shows it)', phases: 'main', containers: 4, check: 'A2_the_amber_banner_shows_while_admission_is_held',
     file: 'src/renderer/components/MemoryBanner.tsx', find: '  if (!banner || !bannerVisible(banner, dismissed)) return null;', to: '  return null;' },
 ];

@@ -22,6 +22,7 @@ import type { WorktreeSizes } from './worktree-sizes';
 import type { InboxActionOutcome, InboxBlock } from './inbox-blocks';
 import type { BusDivergenceReport } from './bus-mirror';
 import type { SecretsState } from './secrets-state';
+import type { FleetHost } from './fleet-host.ts';
 import type {
   Account,
   AccountUsageStatus,
@@ -696,6 +697,10 @@ export interface OrchestraAPI {
   effortDefaults: () => Promise<EffortDefaults>;
   /** Patch the effort defaults; resolves with the normalized, persisted value. */
   setEffortDefaults: (next: Partial<EffortDefaults>) => Promise<EffortDefaults>;
+  /** #456: which host runs the fleet — 'app' (default) or 'daemon'. Read at the NEXT start by both roles. */
+  fleetHost: () => Promise<FleetHost>;
+  /** Persist the host choice; resolves with the stored (normalized) value. */
+  setFleetHost: (next: FleetHost) => Promise<FleetHost>;
   /** The Bloc HTML switch (#418, ADR 0011): ON unless the human turned it off. */
   blocHtmlEnabled: () => Promise<boolean>;
   /** Persist the switch; resolves with the stored value. Sessions started afterwards follow it; a running turn is untouched. */

@@ -13,7 +13,8 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const ONLY_SET = ONLY ? new Set(ONLY.split(',')) : null;
 const POL = 'src/shared/pause-memory.ts', CORE = 'src/main/pause-memory.ts', HOST = 'src/main/pause-memory-host.ts', SHAUTO = 'src/shared/pause-auto.ts', AUTO = 'src/main/pause-auto.ts';
-const IDX = 'src/main/index.ts', RST = 'src/cli/run-status.ts', UI = 'src/main/pause-ui.ts';
+const IDX = 'src/main/host-services.ts', // #455: the host start list
+  RST = 'src/cli/run-status.ts', UI = 'src/main/pause-ui.ts';
 const T = {
   pure: 'src/shared/pause-memory.test.ts',
   unit: 'src/main/pause-memory.test.ts',
