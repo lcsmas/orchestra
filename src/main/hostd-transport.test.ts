@@ -10,7 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createAttachServer, type AttachServer } from './hostd-server.ts';
 import { attachHostdClient, HostdLinkError, type HostdClient, type HostLinkState } from './hostd-client.ts';
-import { buildHostMethods, captureIpcHandle, installForwarders, missingHostMethods, runHostOpen, TERMINAL_STUBS } from './hostd-methods.ts';
+import { buildHostMethods, captureIpcHandle, installForwarders, missingHostMethods, runHostOpen } from './hostd-methods.ts';
 import { HOST_API_METHODS, HOST_REGISTRAR_CHANNELS } from '../shared/host-api-split.ts';
 import { HOSTD_LINE_MAX, PARKED_METHOD } from '../shared/hostd-protocol.ts';
 
@@ -398,23 +398,26 @@ test('#457 C6 must-FAIL arm — the refusal is the LOCK\'s: a raw second connect
 });
 
 // ── the forwarders the app installs (frontend-only stays local) ─────────────────────────────────────────────────
-test('#457 — installForwarders: host channels forward by member name, terminals are stubbed, frontend-only channels are untouched', async () => {
+test('#457 — installForwarders: host channels forward by member name, terminals run in the app, frontend-only channels are untouched', async () => {
   const registered = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
   const removed: string[] = [];
   const calls: Array<[string, unknown[]]> = [];
-  const { forwarded, stubbed } = installForwarders(
+  const terminals = { runScriptStart: async (id: string) => `ran ${id}`, nvimStart: async () => 'nvim', accountLoginStart: async () => 'login' };
+  const { forwarded, local } = installForwarders(
     { removeHandler: (c) => void removed.push(c), handle: (c, f) => void registered.set(c, f) },
     { call: async (m, a) => (calls.push([m, a]), 'ok') },
     live.tableChannels,
+    terminals,
   );
   assert.equal(forwarded.length, HOST_API_METHODS.length, 'every host member has its channel forwarded');
-  assert.equal(stubbed.length, Object.keys(TERMINAL_STUBS).length);
+  assert.equal(local.length, Object.keys(terminals).length);
   await registered.get('workspaces:list')!({}, 'x');
   assert.deepEqual(calls, [['listWorkspaces', ['x']]]);
   for (const fe of ['pty:write', 'pty:resize', 'browser:navigate', 'app:version', 'app:openExternal', 'logs:reveal']) {
     assert.ok(!registered.has(fe) && !removed.includes(fe), `${fe} is not forwarded`);
   }
-  await assert.rejects(Promise.resolve(registered.get('scripts:runStart')!({}, 'w', 80, 24)), /not available while it is attached/);
+  assert.equal(await registered.get('scripts:runStart')!({}, 'w', 80, 24), 'ran w', 'the terminal runs in the app, it is not forwarded');
+  assert.ok(!calls.some((c) => c[0] === 'runScriptStart'));
 });
 
 // ── #846 open point: the handshake hooks ─────────────────────────────────────────────────────────────────

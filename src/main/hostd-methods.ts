@@ -46,25 +46,11 @@ export function buildHostMethods(captured: ReadonlyMap<string, (event: any, ...a
 /** The ipcMain channel the app pushes its link state on (OrchestraAPI.onHostLink). */
 export const HOST_LINK_CHANNEL = 'hostd:link';
 
-const TERMINALS_NOT_ATTACHED = 'Terminals (Run script, nvim, account login) run in the app, and are not available while it is attached to the daemon yet.';
-
-/** Members that start an interactive PTY: the PTY would live in the app but its worktree / account state is the daemon's, so while attached they answer a clear message (a later ticket moves the PTY stream). */
-export const TERMINAL_STUBS: Readonly<Record<string, (...args: any[]) => unknown>> = {
-  runScriptStart: () => Promise.reject(new Error(TERMINALS_NOT_ATTACHED)),
-  runScriptStop: () => Promise.resolve(),
-  runScriptScrollback: () => Promise.resolve(''),
-  runScriptStatus: () => Promise.resolve(false),
-  nvimStart: () => Promise.reject(new Error(TERMINALS_NOT_ATTACHED)),
-  accountLoginStart: () => Promise.reject(new Error(TERMINALS_NOT_ATTACHED)),
-  accountLoginStop: () => Promise.resolve(),
-  accountLoginOpenUrl: () => Promise.reject(new Error(TERMINALS_NOT_ATTACHED)),
-};
-
 type ClientLike = { call: (method: string, args: unknown[]) => Promise<unknown> };
 type IpcRegister = { removeHandler: (channel: string) => void; handle: (channel: string, fn: (event: any, ...args: any[]) => unknown) => void };
 
-/** Make every host channel of THIS app forward to the daemon: the handlers index.ts registered for the in-app host are replaced; terminals get their stub. Returns the channels now forwarded. */
-export function installForwarders(ipc: IpcRegister, client: ClientLike, tableChannels: Readonly<Record<string, string>>): { forwarded: string[]; stubbed: string[] } {
+/** Make every host channel of THIS app forward to the daemon: the handlers index.ts registered for the in-app host are replaced; the interactive terminals (`terminals`, hostd-terminals.ts) run in the app and replace the table's handlers. Returns the channels now forwarded / bound to the app's terminals. */
+export function installForwarders(ipc: IpcRegister, client: ClientLike, tableChannels: Readonly<Record<string, string>>, terminals: Readonly<Record<string, (...args: any[]) => unknown>>): { forwarded: string[]; local: string[] } {
   const ch = hostChannelOf(tableChannels);
   const forwarded: string[] = [];
   for (const [member, channel] of Object.entries(ch)) {
@@ -72,15 +58,15 @@ export function installForwarders(ipc: IpcRegister, client: ClientLike, tableCha
     ipc.handle(channel, (_e, ...args) => client.call(member, args));
     forwarded.push(channel);
   }
-  const stubbed: string[] = [];
-  for (const [member, stub] of Object.entries(TERMINAL_STUBS)) {
+  const local: string[] = [];
+  for (const [member, run] of Object.entries(terminals)) {
     const channel = tableChannels[member];
     if (!channel) continue;
     ipc.removeHandler(channel);
-    ipc.handle(channel, (_e, ...args) => stub(...args));
-    stubbed.push(channel);
+    ipc.handle(channel, (_e, ...args) => run(...args));
+    local.push(channel);
   }
-  return { forwarded, stubbed };
+  return { forwarded, local };
 }
 
 // ── #458 open point: `host:open` — the daemon asks the attached desktop to open something on ITS display ────────────

@@ -202,7 +202,13 @@ import { registerPauseUiIpc } from './pause-ui-host';
 import { setLiveSwitches, getLiveSwitches } from './bus-settings';
 import { registerVagueMarksIpc } from './vague-endormie-host';
 import { listStaleRunWorkspaces } from './workspaces';
-import { stopAll } from './pty';
+import { stopAll, startPty, isRunning as ptyIsRunning, stopPty, repaintPty, resizePty, readScrollback } from './pty';
+import { createClientTerminals } from './hostd-terminals';
+import { buildScriptEnv, loginShellArgv } from './scripts';
+import { accountConfigDir, armLoginWatch, cancelLoginWatch } from './account-usage';
+import { installLoginBrowserShim } from './cli-shim';
+import { hostSocketPath } from './hooks-server';
+import { isClaudeAuthUrl } from '../shared/accounts';
 import { setAppQuitting } from './keeper-client';
 import { syncAllRepos } from './repo-sync';
 import { resolveHumanGate } from './human-gates';
@@ -515,11 +521,27 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   });
   mainWindow.setMenuBarVisibility(false);
   const win = mainWindow;
-  const { forwarded, stubbed } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS);
-  log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${stubbed.length} terminal channel(s) stubbed`);
   const send = (channel: string, ...args: unknown[]) => {
     if (!win.isDestroyed()) win.webContents.send(channel, ...args);
   };
+  // Run script / nvim / account login stay in the app: the PTY runs here against the records the daemon owns (read through the forwarded methods).
+  const terminals = createClientTerminals({
+    call: (m, a) => link.call(m, a),
+    startPty, isRunning: ptyIsRunning, stopPty, repaintPty, resizePty, readScrollback,
+    buildScriptEnv, loginShellArgv, accountConfigDir, armLoginWatch, cancelLoginWatch, installLoginBrowserShim,
+    hookSocketPath: () => hostSocketPath(),
+    closeAccountLogin: (id) => platform.closeAccountLogin(id),
+    loginDone: (id) => send('accounts:loginDone', id),
+    mkdir: (dir) => fs.promises.mkdir(dir, { recursive: true }),
+    openLoginUrl: (id, url, label) => platform.openAccountLoginUrl(id, url, label),
+    isClaudeAuthUrl,
+    openExternal: (url) => platform.openExternal(url),
+    shellName: path.basename(process.env.SHELL || 'bash'),
+    pathDelimiter: path.delimiter,
+    envPath: process.env.PATH ?? '',
+  });
+  const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, terminals);
+  log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${local.length} terminal channel(s) run in the app`);
   link.onPush((channel, args) => {
     // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
     if (channel === HOST_OPEN_CHANNEL) {
@@ -784,6 +806,7 @@ if (!ORCHESTRA_CLI_MODE) {
         if (r.role === 'client') {
           // A live host that is not this window (a daemon): this app is its CLIENT (#457) — it attaches in whenReady and hosts nothing.
           attachAsClient = true;
+          store.setReadOnly('this app is attached to the daemon, which owns store.json'); // #457: before anything can save the never-loaded DEFAULT over the fleet
           log.info(`a host is already running (pid ${r.holder?.pid ?? '?'}) — this app attaches to it as a client`);
         } else if (r.role === 'exit') {
           exitBeforeReady('the host lock refused this app — exiting');

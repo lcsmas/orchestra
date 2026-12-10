@@ -35,7 +35,7 @@ test('#457 — an app whose lock decision is `client` ATTACHES (never exits, nev
   assert.match(index, /if \(hostdLink\) \{\n\s*hostdLink\.close\(\);\n\s*shutdownFrontend\(\);\n\s*\} else shutdownSubsystems\(\)/);
   const at = index.indexOf('async function createClientWindow');
   const fn = index.slice(at, index.indexOf('\n}\n', at));
-  assert.match(fn, /installForwarders\(ipcMain, link, METHOD_IPC_CHANNELS\)/);
+  assert.match(fn, /installForwarders\(ipcMain, link, METHOD_IPC_CHANNELS, terminals\)/);
   assert.match(fn, /link\.onPush\(\(channel, args\) => \{[\s\S]{0,500}runHostOpen\([\s\S]{0,400}send\(channel, \.\.\.args\);/);
   assert.match(fn, /link\.call\(PARKED_METHOD, \[\]\)/, 'parked requests are pulled once the window has loaded');
   assert.match(fn, /webContents\.reload\(\)/, 'a reattach reloads the window so every slice is re-pulled');
