@@ -29,6 +29,7 @@ import { sessionKeys } from './session-identity-host.ts';
 import { store } from './store.ts';
 import { BROWSER_CALL_METHOD, routeBrowserRequest, serveForwardedBrowserCall, type BrowserPanelCall, type BrowserReply } from './browser-request-route.ts';
 import type { HostRequestHandlers } from './hostd-reverse-call.ts';
+import { bindHostRequestHandlers } from './hostd-reverse-wiring.ts';
 import { getBrowserTabSource } from './browser-tab-memory.ts';
 import { BROWSER_TAB_SOURCE_METHOD, snapshotBrowserTabSource } from './browser-tab-source-remote.ts';
 import { scoped } from './logger.ts';
@@ -271,6 +272,7 @@ let started = false;
 export function initBrowserCliHost(): void {
   if (started) return;
   started = true;
+  bindHostRequestHandlers(browserHostRequestHandlers); // #843: the daemon's browser calls reach this app's panels (hostd-reverse-wiring.ts)
   bp.setCdpSeat(panelCdpSeat);
   bp.setTabTeardownHook((wc) => seatForceDetach(wc));
   if (process.env.ORCHESTRA_CDP_TRACE) setSeatTrace((line) => blog.info(line));

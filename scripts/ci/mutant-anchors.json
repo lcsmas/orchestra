@@ -83,6 +83,9 @@
   "scripts/fanout-ci-missing-mutants.mjs": {
    "check": "own"
   },
+  "scripts/fanout-conflicting-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/fanout-run-end-mutants.mjs": {
    "check": "own"
   },

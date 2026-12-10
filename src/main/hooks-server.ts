@@ -55,16 +55,19 @@ import {
 import { classifyMessageRoute } from '../shared/broadcast-targets.ts';
 import { dispatchLoginUrlRequest } from './login-url';
 import { dispatchAccountsAdmin } from './accounts-admin';
+import { collectHostDown } from './host-down';
 import { dispatchReloadSkillsRequest } from './agent-sdk';
 import { dispatchRestartRequest } from './restart-workspace.ts';
 import { dispatchIdentityRequest } from './session-identity-host.ts';
 import { dispatchSlackReadRequest } from './slack-read-host.ts';
+import { dispatchSlackReplyRequest } from './slack-reply-host.ts';
 import { dispatchNoAgentStart } from './noagent.ts';
 import { dispatchHandoffRequest } from './handoff-host.ts';
 import { dispatchBrowserRequest, panelsAreLocal } from './browser-cdp-host.ts';
 import { followBrowserTabSource } from './browser-tab-source-remote.ts';
 import { log } from './logger';
 import { orchestraHome } from './platform';
+import { prepareSocketForBind } from '../shared/socket-probe.ts';
 
 // Tiny HTTP server bound to a Unix socket. Each workspace's
 // .claude/settings.local.json registers Claude Code lifecycle hooks
@@ -138,6 +141,11 @@ function removePointerFile(): void {
   }
 }
 
+/** The fixed socket path of this home — the same across restarts, daemon handovers and app/daemon alternation (a keeper's frozen ORCHESTRA_SOCK stays valid). */
+export function hostSocketPath(): string {
+  return defaultSocketPath();
+}
+
 export function getHookSocketPath(): string | null {
   return socketPath;
 }
@@ -145,17 +153,10 @@ export function getHookSocketPath(): string | null {
 export async function startHooksServer(): Promise<void> {
   if (server) return;
   const target = defaultSocketPath();
-  // Stale socket left over by a prior crashed run of this home — drop it
-  // before bind so listen() doesn't fail with EADDRINUSE. Filesystem-socket
-  // only: Windows named pipes are not files (and auto-release when the owner
-  // dies), so there's nothing to unlink there.
-  if (process.platform !== 'win32') {
-    try {
-      fs.unlinkSync(target);
-    } catch {
-      /* missing is fine */
-    }
-  }
+  // A stale socket left by a crashed run is dropped before bind — but ONLY after a connect probe proves nobody listens (#456): the old
+  // unconditional unlink let a second host delete the LIVE host's socket. A live listener throws (the caller exits) and the file stays.
+  // Filesystem-socket only: Windows named pipes are not files (and auto-release when the owner dies).
+  if (process.platform !== 'win32') await prepareSocketForBind(target);
 
   server = http.createServer((req, res) => {
     // A CLI client can vanish mid-response — `orchestra verify-landed | head -1`
@@ -465,6 +466,7 @@ export async function startHooksServer(): Promise<void> {
             const containersView = accountingView(getContainerAccounting()); // ONE read: the view and its labels must come from the same snapshot (a read across the stale limit would pair 'ok' with no labels)
             const membersView = currentMemberMemory();
             const browserTabsView = currentBrowserTabMemory(); // #394: a read of the tabs' own pids, not the table; undefined (no panel module) → the CLI prints no line
+            const down = await collectHostDown().catch(() => null); // #460: what a boot with nobody logged in left down (Slack, accounts) and why; a failed read is OMITTED, never « nothing »
             const badDb = getBus();
             const allBad = badDb ? busBadRecipientRows(badDb) : [];
             const badRecipientCount = allBad.length;
@@ -501,6 +503,7 @@ export async function startHooksServer(): Promise<void> {
               ...(browserTabsView ? { browserTabs: browserTabsView, browserTabLabels: Object.fromEntries(browserTabsView.byWorkspace.map((w) => [w.wsId, heldStartLabel(store.getWorkspace(w.wsId), w.wsId)])) } : {}),
               // #330: the directory watchers' health (every armed watcher; a degraded one has its since / last error / fallback) — the CLI prints the `watchers:` block.
               watchers: watchersStatus(),
+              ...(down ? { down } : {}),
               // #428: the vagues asleep right now (an open episode: since when, what remains, was the coordinator told); empty = none — the CLI prints no line.
               asleepVagues: asleepVagues(),
               // #321: container create/start HELD at a member's Docker relay for low memory; the CLI prints the `docker holds:` line (absent when none).
@@ -629,6 +632,9 @@ export async function startHooksServer(): Promise<void> {
           } else if (route === '/slackRead') {
             // #815: `orchestra slack read` — more of THIS workspace's fil lié thread; `{id, key}` verified, the thread never an argument (slack-read-host.ts).
             send(200, await dispatchSlackReadRequest(msg));
+          } else if (route === '/slackReply') {
+            // #850: `orchestra slack reply` — the fil lié agent posts ONE message in ITS thread; `{id, key}` verified, only the fil lié workspace allowed (slack-reply-host.ts).
+            send(200, await dispatchSlackReplyRequest(msg));
           } else {
             // Unknown route (incl. the retired `/event` activity POST — activity rides the spool, #378): answered empty, as ever.
             send(200, {});
@@ -650,9 +656,13 @@ export async function startHooksServer(): Promise<void> {
   });
 
   await new Promise<void>((resolve, reject) => {
-    server!.once('error', reject);
+    const onBindError = (err: Error): void => {
+      server = null; // a bind that failed owns nothing: stopHooksServer must not touch the socket or pointer file of whoever holds them
+      reject(err);
+    };
+    server!.once('error', onBindError);
     server!.listen(target, () => {
-      server!.removeListener('error', reject);
+      server!.removeListener('error', onBindError);
       socketPath = target;
       log.info(`hooks server listening on ${target}`);
       // Tighten the socket file's mode (owner-only) on POSIX. Named pipes on
@@ -693,6 +703,6 @@ export function stopHooksServer(): void {
       }
     }
     socketPath = null;
+    removePointerFile(); // only the owner of the socket removes the pointer to it (#456: a refused second host leaves the live one's pointer)
   }
-  removePointerFile();
 }

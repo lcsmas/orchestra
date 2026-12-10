@@ -1,3 +1,4 @@
+// gate: asserts-absence (scripts/check-no-bus-run-stale.mjs skips test files that name the removed fallback only to assert it is gone)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -58,6 +59,8 @@ function send(home: string, runId: string | null, extraArgs: string[] = []): Cli
     ...process.env,
     ORCHESTRA_HOME: home,
     HOME: home,
+    ORCHESTRA_NO_AUTOSTART: '1',
+    ORCHESTRA_SESSION_KEY: '', // a keyless shell reads its env (#460: a keyed session is answered by the host only; this test has none)
     // ORCHESTRA_WS_ID identifies the sender on the bus (--as would too).
     ORCHESTRA_WS_ID: 'tester-155',
   };
@@ -121,6 +124,9 @@ function seedRun(home: string, runId: string): void {
 function freshHome(t: { after: (fn: () => void) => void }): string {
   const home = mkdtempSync(path.join(os.tmpdir(), 'orch-155-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
+  // #459: the CLI never creates/migrates the bus — the app (lock holder) already booted it.
+  const db = bus.openBus(path.join(home, 'bus.sqlite'), {});
+  db.close();
   return home;
 }
 
@@ -178,57 +184,27 @@ test("#433 an explicit --run default is refused as a run with no row, nothing wr
   assert.equal(messageCount(home), 0);
 });
 
-// ── ARM 3: the #142 stale-marker refusal STILL fires on its own arm ───────────
-// No double-guard clobber. The stale marker is a FILE the admin path writes on a
-// `--no-restart` re-parent; the CLI reads it (store-less) and refuses BEFORE
-// opening any bus. Even when the run IS anchored (arm-2 shape), the marker wins
-// first and prints ITS message (#142), never the #155 one.
-test('#142 stale-marker refusal still fires (no #155 clobber), even with a valid run', needsBuild, (t) => {
+// ── ARM 3 (#460): the #142 stale-marker guard is GONE — a marker file left by an older build blocks nothing ───────
+test('#460 a leftover .orchestra/bus-run-stale file is ignored: the send is judged by the run alone', needsBuild, (t) => {
   const home = freshHome(t);
   const ANCHOR = 'anchor-run-155';
   seedRun(home, ANCHOR);
-  // The CLI reads the marker at `<cwd>/.orchestra/bus-run-stale` unless
-  // $ORCHESTRA_WORKSPACE_PATH overrides cwd — set that to a temp worktree so this
-  // test's own cwd is untouched.
   const wt = mkdtempSync(path.join(os.tmpdir(), 'orch-155-wt-'));
   t.after(() => rmSync(wt, { recursive: true, force: true }));
   const dotDir = path.join(wt, '.orchestra');
-  const marker = path.join(dotDir, 'bus-run-stale');
   mkdirSync(dotDir, { recursive: true });
-  writeFileSync(
-    marker,
-    'stale run: re-parented, sends refused until restart\nnew run: anchor-run-155\n',
-    'utf8',
-  );
+  writeFileSync(path.join(dotDir, 'bus-run-stale'), 'stale run: re-parented, sends refused until restart\nnew run: anchor-run-155\n', 'utf8');
   const env: Record<string, string> = {
-    ...process.env,
+    ...(process.env as Record<string, string>),
     ORCHESTRA_HOME: home,
     HOME: home,
     ORCHESTRA_WS_ID: 'tester-155',
-    // #379: a STALE session's env names the OLD run; a marker naming the run the env already carries does not block (src/shared/session-identity.ts).
-    ORCHESTRA_RUN_ID: 'stale-old-run-155',
+    ORCHESTRA_RUN_ID: ANCHOR,
     ORCHESTRA_WORKSPACE_PATH: wt,
+    ORCHESTRA_NO_AUTOSTART: '1',
   };
-  let out: CliOutcome;
-  try {
-    const stdout = execFileSync(
-      process.execPath,
-      [CLI, 'send', '--type', 'status', 'body-155'],
-      { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 },
-    );
-    out = { code: 0, stdout, stderr: '' };
-  } catch (e) {
-    const err = e as { status?: number; stdout?: string; stderr?: string };
-    out = { code: err.status ?? -1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
-  }
-  assert.equal(out.code, 1, `stale marker must refuse, got ${out.code}: ${out.stderr}`);
-  // #142's message, NOT #155's — the marker gate runs first and short-circuits.
-  assert.match(out.stderr, /stale run/, out.stderr);
-  assert.doesNotMatch(
-    out.stderr,
-    /has no row in the bus 'runs' table/,
-    'the #142 marker gate must win first — no #155 double-refusal',
-  );
-  // And nothing landed despite the run being valid.
-  assert.equal(messageCount(home), 0, 'a stale-marker refusal writes no row');
+  delete env.ORCHESTRA_SESSION_KEY; // a keyless shell: the env is its identity
+  const stdout = execFileSync(process.execPath, [CLI, 'send', '--type', 'status', 'body-155'], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
+  assert.doesNotMatch(stdout, /stale run/);
+  assert.equal(messageCount(home), 1, 'the marker no longer refuses: the row landed');
 });

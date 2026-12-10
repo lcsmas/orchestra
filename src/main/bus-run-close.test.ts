@@ -404,7 +404,7 @@ test('#437 wiring: every archive / delete path closes, unarchive and a session s
   assert.match(fnBody(WS, 'function reopenRunsOf('), /reopenRunsCoordinatedBy\(db, ids\)/);
   assert.match(fnBody(WS, 'export function reconcileRunClosureAtStart('), /reconcileRunClosureFromStore\(db, \(id\) => store\.getWorkspace\(id\), store\.workspaces\.length, \(run\) =>/, 'app start feeds the pure reconcile the store + its workspace count');
   assert.match(read('src/main/agent-sdk.ts'), /ensureRunOpen\(ws\);/, 'every session start repairs a dropped reopen');
-  assert.match(read('src/main/index.ts'), /if \(store\.loadedFromDisk\) try \{ reconcileRunClosureAtStart\(\);/, 'app start reconciles, gated on a store that loaded');
+  assert.match((read('src/main/index.ts') + '\n' + read('src/main/host-services.ts')), /if \(store\.loadedFromDisk\) try \{ reconcileRunClosureAtStart\(\);/, 'app start reconciles, gated on a store that loaded');
   // negative controls: the instrument can say NO
   assert.doesNotMatch(fnBody(WS, 'export async function createWorkspace('), /closeRunsOf\(/);
   assert.doesNotMatch(fnBody(WS, 'export async function archiveWorkspace('), /reopenRunsOf\(/);

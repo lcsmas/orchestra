@@ -1,8 +1,7 @@
 // #379 / ADR 0008 — pure half of "the host resolves a session's bus identity per CLI call": the CLI sends `{id, key}` (ORCHESTRA_SESSION_KEY) to `/identity`
-// and uses the host's run + generation. Fallback (transitional, goes with #136): no key / host unreachable / unvouched → baked env + the `bus-run-stale` marker guard.
+// and uses the host's run + generation. #460: the transitional fallback is GONE — a keyed session whose host does not answer (after the CLI started the daemon) or cannot vouch is REFUSED,
+// never read from its baked env. Only a caller with no key / no workspace (a human's shell) reads its own env.
 // Host half: src/main/session-identity.ts. Map: docs/codebase-map/bus.md → Session identity.
-
-import path from 'node:path';
 
 export const SESSION_KEY_ENV = 'ORCHESTRA_SESSION_KEY';
 export const IDENTITY_ROUTE = '/identity';
@@ -21,9 +20,8 @@ export type IdentityResolution =
   | { source: 'host'; runId: string; generation: number | null }
   | {
       source: 'env';
-      /** no-key: a keyless session (pre-#379 keeper, plain shell) · no-workspace: no ws id in the env ·
-       *  unreachable: the host did not answer · unvouched: it answered but cannot vouch for this ws. */
-      why: 'no-key' | 'no-workspace' | 'unreachable' | 'unvouched';
+      /** no-key: a plain shell with no session key · no-workspace: no ws id in the env. */
+      why: 'no-key' | 'no-workspace';
     };
 
 /** A replaced session asked the host who it is — the caller must stop (never fall back to its env). */
@@ -31,6 +29,16 @@ export class SessionSupersededError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'SessionSupersededError';
+  }
+}
+
+/** A keyed session asked the host and got no answer (transport failure) or an answer that does not vouch for it: it must NOT fall back to its env (ADR 0008 fallback removed, #460). */
+export class HostCannotVouchError extends Error {
+  readonly why: 'unreachable' | 'unvouched';
+  constructor(message: string, why: 'unreachable' | 'unvouched') {
+    super(message);
+    this.name = 'HostCannotVouchError';
+    this.why = why;
   }
 }
 
@@ -61,8 +69,8 @@ export async function resolveHostIdentity(
   let reply: Record<string, unknown>;
   try {
     reply = await call(IDENTITY_ROUTE, { id, key });
-  } catch {
-    return { source: 'env', why: 'unreachable' };
+  } catch (e) {
+    throw new HostCannotVouchError(`the Orchestra host does not answer (${e instanceof Error ? e.message : String(e)}) — nothing was sent`, 'unreachable');
   }
   if (reply.ok === true && typeof reply.runId === 'string' && reply.runId.trim()) {
     const gen = reply.generation;
@@ -77,8 +85,8 @@ export async function resolveHostIdentity(
       typeof reply.error === 'string' && reply.error ? reply.error : 'this session was superseded',
     );
   }
-  // `{}` from an app older than #379 (unknown route), `unregistered`, an internal error: the host cannot vouch.
-  return { source: 'env', why: 'unvouched' };
+  // `{}` from an app older than #379 (unknown route), `unregistered`, an internal error: the host cannot vouch — refused, never the baked env.
+  throw new HostCannotVouchError('the host could not vouch this session (is this the live session of the workspace?) — nothing was sent', 'unvouched');
 }
 
 /** The env bag the CLI's bus verbs read: the host's answer OVERRIDES the baked run + generation (a host
@@ -102,41 +110,4 @@ export function supersededRefusalMessage(hostMessage: string): string {
     `  a superseded session may not use the bus (#128) — its workspace was restarted or re-spawned; ` +
     `the live session carries the current identity.`
   );
-}
-
-/** The run a stale marker names as the one the session adopts (`new run: <id>` line, see staleRunMarkerBody). */
-export function staleRunMarkerNewRun(markerBody: string): string | null {
-  const m = /^new run:[ \t]*(\S+)[ \t]*$/m.exec(markerBody);
-  return m ? m[1] : null;
-}
-
-/**
- * The FALLBACK's send guard: does the stale marker forbid a send from a session whose env run is `envRunId`?
- * Returns the marker's first line (the refusal reason) or null. A marker whose `new run` equals the env run
- * does not block: that env is ALREADY the new run (a bash-mode `!orchestra send` carries a freshly built env),
- * so the send cannot land in the old one. An unreadable `new run` line blocks (fail closed).
- */
-export function staleMarkerBlocksSend(markerBody: string, envRunId: string | undefined): string | null {
-  const firstLine = markerBody.split('\n', 1)[0];
-  if (!firstLine) return null;
-  const newRun = staleRunMarkerNewRun(markerBody);
-  if (newRun !== null && envRunId && envRunId.trim() === newRun) return null;
-  return firstLine;
-}
-
-/** Where the fallback looks for the stale marker: the env roots (`$ORCHESTRA_WORKSPACE_PATH` for setup/run scripts, `$ORCHESTRA_WORKTREE` for every agent session) when set —
- *  never the cwd then (a session sitting in a SIBLING worktree must not read that worktree's marker); only without any env root (an old keeper) the cwd and each ancestor. */
-export function staleMarkerPaths(
-  env: { ORCHESTRA_WORKSPACE_PATH?: string; ORCHESTRA_WORKTREE?: string },
-  cwd: string,
-): string[] {
-  const roots: string[] = [];
-  for (const r of [env.ORCHESTRA_WORKSPACE_PATH, env.ORCHESTRA_WORKTREE]) if (r && r.trim()) roots.push(r.trim());
-  if (roots.length === 0) {
-    for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
-      roots.push(d);
-      if (path.dirname(d) === d) break;
-    }
-  }
-  return [...new Set(roots)].map((r) => path.join(r, '.orchestra', 'bus-run-stale'));
 }

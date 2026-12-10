@@ -20,6 +20,7 @@ const MUTANTS = [
   ['the tabs op is dropped on its way to the app', R, "...(msg.op === 'tabs' ? { op: 'tabs' as const } : {}),", ''],
   ['the daemon serves a panel itself instead of forwarding', H, 'panelsHere: panelsAreLocal,', 'panelsHere: () => true,'],
   ['the panel host test is always true (the daemon believes it has panels)', P, 'return getWindow !== null;', 'return true;'],
+  ['the app never binds its browser handlers (the daemon\'s calls are answered « no handler »)', H, 'bindHostRequestHandlers(browserHostRequestHandlers); //', 'void 0; //'],
   // --- claim 2: no app attached
   ['the no-app message no longer names « open Orchestra »', C, 'export const OPEN_ORCHESTRA_MESSAGE = \'no Orchestra app is attached to the host — open Orchestra (the app window), then retry\';', 'export const OPEN_ORCHESTRA_MESSAGE = \'no Orchestra app is attached to the host\';'],
   ['no app attached: the call waits forever', C, "if (!link) return Promise.reject(new ClientCallError('no-client', OPEN_ORCHESTRA_MESSAGE));", 'if (!link) return new Promise(() => {});'],

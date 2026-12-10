@@ -1,3 +1,4 @@
+// gate: asserts-absence (scripts/check-no-bus-run-stale.mjs skips test files that name the removed fallback only to assert it is gone)
 // #379 / ADR 0008 — source-binding gate (the reparent-run-binding.test.ts pattern). The pure decisions are proven in
 // session-identity.test.ts / shared/session-identity.test.ts / bus-identity.test.ts (the BUILT CLI); a green suite there says
 // nothing if the session start never mints/registers a key, the facade registers it on an ATTACH, a CLI verb still reads the
@@ -119,29 +120,24 @@ test('CLI: every verb whose case reads the run identity settles the host identit
   assert.ok(cli.indexOf('await settleHostIdentity();') < cli.indexOf('switch (command) {'));
 });
 
-test('CLI send: the marker guard is the FALLBACK\'s — it runs before any bus is opened, and only without a host answer', () => {
-  const sendCase = bodyBetween(cli, "case 'send': {", "case 'check': {");
-  const guard = "if (hostIdentity?.source !== 'host') refuseIfStaleRun(liveEnv().ORCHESTRA_RUN_ID);";
-  assert.ok(live(sendCase, guard));
-  assert.ok(sendCase.indexOf(guard) < sendCase.indexOf('openBusForVerb()'));
-  const checkAck = bodyBetween(cli, "case 'check': {", "case 'ask': {");
-  assert.ok(!checkAck.includes('refuseIfStaleRun'), 'check/ack are always allowed in the fallback (reading old mail is never blocked)');
+test('#460 CLI: the ADR 0008 fallback is gone — no marker guard on send, an unvouched / unreachable keyed session is refused at settle', () => {
+  assert.ok(!cli.includes('refuseIfStaleRun') && !cli.includes('readStaleMarker'), 'the stale-marker guard is removed');
+  const settle = bodyBetween(cli, 'async function settleHostIdentity(): Promise<void> {', '\n}\n');
+  assert.ok(live(settle, 'if (e instanceof HostCannotVouchError) fail(`refused: ${e.message}`);'), 'a host that cannot vouch refuses the verb');
 });
 
 // ── the host side of promote ─────────────────────────────────────────────────────────────────────────
 
-test('reconcile: a keyed live session is host-resolved — marker FILE only, no restart attempt, no stale flag', () => {
+test('reconcile: a keyed live session is host-resolved — no marker file (#460), no restart attempt, no stale flag', () => {
   const rec = bodyBetween(workspaces, 'async function reconcileRunAfterReparent(', '\n}\n');
   assert.ok(live(rec, 'const hostKey = hasSessionKey(ws.id);') && live(rec, 'hostAnswers: hostKey,'), 'the candidate carries whether the host holds a key for the workspace');
   assert.ok(live(rec, 'const detachedKeyed = !sdkLive && hostKey && readTrackedKeeperPid(ws.id) !== null;') && live(rec, 'live: sdkLive || detachedKeyed,'), 'a keeper-detached keyed CLI is as live as a session for the host');
   const branch = bodyBetween(rec, "if (action.kind === 'host-resolved') {", "if (action.kind === 'mark-stale') {");
-  assert.ok(live(branch, 'await writeStaleRunMarkerFile(ws, newAnchorId);'), 'the fallback guard is armed (the app may go away)');
+  assert.ok(!/writeStaleRunMarkerFile/.test(branch), 'no fallback marker is written any more');
   assert.ok(live(branch, 'hostResolved.push(ws.id);'));
   assert.ok(!/markWorkspaceStaleRun|dispatchRestartRequest|busRunStale/.test(branch), 'no stale pane state, no restart');
   assert.ok(live(rec, 'return { restarted, markedStale, hostResolved };'));
-  // the marker file helper does NOT touch the store flag
-  const fileHelper = bodyBetween(workspaces, 'async function writeStaleRunMarkerFile(', '\n}\n');
-  assert.ok(!/busRunStale|store\./.test(fileHelper));
+  assert.ok(!workspaces.includes('writeStaleRunMarkerFile'), 'the marker file helper is gone');
 });
 
 test('a deleted workspace forgets its session key at every removal path (delete, bulk delete, prune)', () => {

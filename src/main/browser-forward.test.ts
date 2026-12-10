@@ -375,3 +375,41 @@ test('W1 the real dispatchBrowserRequest verifies on the host, serves locally on
   const panel = fs.readFileSync(new URL('./browser-panel.ts', import.meta.url), 'utf8');
   assert.match(panel, /export function hasPanelHost\(\): boolean \{\s*return getWindow !== null;/);
 });
+
+// ── the real transport of #457 (attach server + client), the app's handler bound as `initBrowserCliHost` binds it ──
+
+test('T1 over #457\'s real attach socket: the agent\'s /browser call reaches the attached app\'s handler for ITS workspace; after the app closes it reads « open Orchestra »', { timeout: 10_000 }, async () => {
+  const { createAttachServer } = await import('./hostd-server.ts');
+  const { attachHostdClient } = await import('./hostd-client.ts');
+  const { bindHostRequestHandlers, reverseClientSeam, reverseServerSeams } = await import('./hostd-reverse-wiring.ts');
+  const { clientHandshake, serverHandshake } = await import('./hostd-handshake-wiring.ts');
+  const dir = fs.mkdtempSync(path.join(os.homedir(), '.cache', 'bf843-t1-'));
+  const asked: string[] = [];
+  bindHostRequestHandlers(appHandlers(asked));
+  const server = await createAttachServer({ socketPath: path.join(dir, 'h.sock'), methods: new Map(), hostVersion: 'd', subscribe: () => () => {}, answerHello: serverHandshake('d', 1), ...reverseServerSeams() });
+  const client = await attachHostdClient({ socketPath: server.socketPath, retryMinMs: 20, ...clientHandshake('a'), onUnknownFrame: reverseClientSeam() });
+  try {
+    for (let n = 0; !clientAttached() && n < 200; n++) await new Promise((r) => setTimeout(r, 10));
+    const reg = registryWith({ wsA: 'key-a', wsB: 'key-b' });
+    const deps = hostDeps(reg, { wsA: 'live', wsB: 'live' });
+    const a = await routeBrowserRequest({ id: 'wsA', key: 'key-a', shotDir: path.join(dir, 'shots') }, deps);
+    assert.equal((a as { env: Record<string, string> }).env.PANEL_OF, 'wsA');
+    const bad = await routeBrowserRequest({ id: 'wsB', key: 'key-a' }, deps);
+    assert.equal(bad.ok, false);
+    assert.deepEqual(asked, ['wsA']);
+    client.close();
+    for (let n = 0; clientAttached() && n < 200; n++) await new Promise((r) => setTimeout(r, 10));
+    const gone = await routeBrowserRequest({ id: 'wsA', key: 'key-a' }, deps);
+    assert.match((gone as { error: string }).error, /open Orchestra/);
+  } finally {
+    client.close();
+    await server.close();
+    bindHostRequestHandlers({});
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('W2 the app binds the browser handlers at boot (initBrowserCliHost → bindHostRequestHandlers)', () => {
+  const host = fs.readFileSync(new URL('./browser-cdp-host.ts', import.meta.url), 'utf8');
+  assert.match(host, /export function initBrowserCliHost\(\): void \{[\s\S]{0,300}bindHostRequestHandlers\(browserHostRequestHandlers\)/);
+});
