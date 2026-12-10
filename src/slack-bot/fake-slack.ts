@@ -5,6 +5,9 @@
 import http from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 
+/** Web API methods whose docs list only `application/x-www-form-urlencoded` (a JSON body's arguments are ignored). */
+const FORM_ONLY = new Set(['conversations.replies', 'conversations.history']);
+
 export interface FakeSlackCall {
   method: string;
   body: Record<string, unknown>;
@@ -50,8 +53,12 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
     req.on('end', () => {
       const method = (req.url ?? '').replace(/^\/api\//, '').split('?')[0];
       let body: Record<string, unknown> = {};
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const isForm = String(req.headers['content-type'] ?? '').startsWith('application/x-www-form-urlencoded');
       try {
-        body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        // Like Slack: a method that lists only form bodies (the reads) ignores the arguments of a JSON body (#819-fu `slack read`).
+        if (isForm) body = Object.fromEntries(new URLSearchParams(raw));
+        else if (!FORM_ONLY.has(method)) body = JSON.parse(raw || '{}');
       } catch {
         /* a malformed body is recorded as empty */
       }
@@ -69,7 +76,11 @@ export async function startFakeSlack(tokens: { bot: string; app: string }): Prom
       }
       if (as !== 'bot') return reply({ ok: false, error: 'invalid_auth' });
       if (method === 'chat.postMessage') return reply({ ok: true, channel: body.channel, ts: `${nextTs++}.000100` });
-      if (method === 'conversations.replies' || method === 'conversations.history') return reply({ ok: true, messages: threads.get(String(body.channel)) ?? [] });
+      if (method === 'conversations.replies' || method === 'conversations.history') {
+        if (!body.channel) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: channel'] } });
+        if (method === 'conversations.replies' && !body.ts) return reply({ ok: false, error: 'invalid_arguments', response_metadata: { messages: ['[ERROR] missing required field: ts'] } });
+        return reply({ ok: true, messages: threads.get(String(body.channel)) ?? [] });
+      }
       return reply({ ok: true });
     });
   });

@@ -1,10 +1,40 @@
 // Slack Web API — the ONLY place the bot's token is used to talk to Slack (#813). Nothing here logs a header, a URL with a
-// credential or a response body: an error is reduced to Slack's own error code (`channel_not_found`, `ratelimited` …).
+// credential or a response body: an error is reduced to Slack's own error code (`channel_not_found`, `ratelimited` …) plus the
+// validation words of `response_metadata.messages` (`missing required field: ts`), which name an argument and never a credential.
+//
+// Every call is a FORM body: `conversations.replies` / `.history` list only `application/x-www-form-urlencoded` and Slack drops the
+// arguments of a JSON body there (`invalid_arguments`, `slack read` before this fix); every method accepts a form.
 
 export interface SlackApiResult {
   ok: boolean;
   error?: string;
+  /** Slack's validation words for a failed call, e.g. `missing required field: ts` — absent when Slack gave none. */
+  detail?: string;
   [k: string]: unknown;
+}
+
+/** A form body as Slack reads it: strings as they are, numbers / booleans as text, objects as JSON, absent values left out. */
+export function encodeSlackForm(body: Record<string, unknown>): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(body)) {
+    if (v === undefined || v === null) continue;
+    p.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+  }
+  return p.toString();
+}
+
+/** `invalid_arguments` is useless alone: name the method, Slack's words and — without them — the argument NAMES that were sent (never values). */
+export function slackErrorText(method: string, r: SlackApiResult, sent: Record<string, unknown>): string {
+  const code = String(r.error ?? 'no messages');
+  const args = Object.keys(sent).filter((k) => sent[k] !== undefined && sent[k] !== null).join(', ');
+  return r.detail ? `${code} — ${method}: ${r.detail}` : `${code} — ${method}(${args})`;
+}
+
+function detailOf(json: SlackApiResult): string | undefined {
+  const meta = json.response_metadata as { messages?: unknown } | undefined;
+  if (!meta || !Array.isArray(meta.messages)) return undefined;
+  const text = meta.messages.filter((m): m is string => typeof m === 'string').map((m) => m.replace(/^\[(?:ERROR|WARN)\]\s*/, '')).join('; ');
+  return text ? text.slice(0, 200) : undefined;
 }
 
 export interface SlackApi {
@@ -34,8 +64,8 @@ export function createSlackApi(d: SlackApiDeps): SlackApi {
         try {
           res = await doFetch(`${base}/${method}`, {
             method: 'POST',
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json; charset=utf-8' },
-            body: JSON.stringify(body),
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
+            body: encodeSlackForm(body),
             signal: AbortSignal.timeout(20_000),
           });
         } catch (e) {
@@ -49,7 +79,9 @@ export function createSlackApi(d: SlackApiDeps): SlackApi {
         if (res.status === 429) return { ok: false, error: 'ratelimited' };
         try {
           const json = (await res.json()) as SlackApiResult;
-          return json && typeof json === 'object' ? json : { ok: false, error: 'bad-response' };
+          if (!json || typeof json !== 'object') return { ok: false, error: 'bad-response' };
+          const detail = json.ok ? undefined : detailOf(json);
+          return detail ? { ...json, detail } : json;
         } catch {
           return { ok: false, error: `http-${res.status}` };
         }
