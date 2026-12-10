@@ -65,19 +65,20 @@ test('criterion 2 — the 4 rigs run with HOST_ROLE=hostd (PASS with the daemon 
     assert.equal(s.code, 0, `${rig} hostd (stand-in): ${s.out.slice(-1200)}`);
     assert.ok(s.lines.some((x) => x.rig === `${rig}+standin` && x.role === 'hostd' && x.verdict === 'PASS'), `${rig}: no +standin PASS line`);
   }
-  // canary:pause: asked for the daemon with no window it says VOID at once (no window-less prompt channel); with a window and no daemon on the tree, VOID too
-  const none = await run('canary:pause', [], { HOST_ROLE: 'hostd', HOST_CLIENT: 'none' });
-  assert.equal(none.code, 3, none.out.slice(-600));
-  assert.match(none.lines[0]?.why ?? '', /window/);
+  // canary:pause: no daemon role on the tree ⇒ VOID before anything is built
   if (!HOSTD_FILE_EXISTS) {
-    const att = await run('canary:pause', [], { HOST_ROLE: 'hostd', HOST_CLIENT: 'attached' });
-    assert.equal(att.code, 3, att.out.slice(-600));
-    assert.match(att.lines[0]?.why ?? '', /no daemon role/);
+    for (const client of ['attached', 'none']) {
+      const v = await run('canary:pause', [], { HOST_ROLE: 'hostd', HOST_CLIENT: client });
+      assert.equal(v.code, 3, v.out.slice(-600));
+      assert.match(v.lines[0]?.why ?? '', /no daemon role/);
+    }
   } else if (process.env.HOST_ROLE_FULL_CANARY === '1') {
-    // the daemon is on the tree: the packaged canary runs; with no client attach (#457) the window exits ⇒ VOID, never a PASS
-    const att = await run('canary:pause', ['--exercise', 'dure', '--cycles', '1', '--members', '2'], { HOST_ROLE: 'hostd', HOST_CLIENT: 'attached' });
-    assert.ok(att.code === 0 || att.code === 3 || att.code === 4, att.out.slice(-1500));
-    if (att.code === 3) assert.match(att.lines[0]?.why ?? '', /client attach|no daemon/);
+    // the daemon is on the tree: the packaged canary RUNS under it — the window an attached client (#457), or no window (prompts through Accès mobile) — and reads PASS
+    for (const client of ['attached', 'none']) {
+      const c = await run('canary:pause', ['--exercise', 'dure', '--cycles', '1', '--members', '2'], { HOST_ROLE: 'hostd', HOST_CLIENT: client });
+      assert.equal(c.code, 4, `${client}: ${c.out.slice(-1500)}`);   // 4 = green but PARTIAL (1 cycle, not the full shape)
+      assert.ok(c.lines.some((l) => l.rig === 'canary:pause' && l.role === 'hostd' && l.client === client && l.verdict !== 'VOID'), `${client}: no non-VOID hostd line`);
+    }
   }
   // both roles of the cheap rigs are in the record
   const lines = recorded();
@@ -108,9 +109,11 @@ test('criterion 4 — the daemon stopped mid-rig reddens each rig (the must-FAIL
   if (!HOSTD_FILE_EXISTS) {
     const c = await run('canary:pause', ['--inject', 'daemon-stop'], { HOST_ROLE: 'hostd', HOST_CLIENT: 'attached' });
     assert.equal(c.code, 3);
-  } else if (process.env.HOST_ROLE_FULL_CANARY === '1' && HOSTD) {
-    const c = await run('canary:pause', ['--inject', 'daemon-stop', '--exercise', 'dure', '--cycles', '1'], { HOST_ROLE: 'hostd', HOST_CLIENT: 'attached' });
-    assert.notEqual(c.code, 0, c.out.slice(-1500));
-    assert.match(c.out, /RED \[dure c1\] daemon_still_the_host/);
+  } else if (process.env.HOST_ROLE_FULL_CANARY === '1') {
+    for (const client of ['attached', 'none']) {
+      const c = await run('canary:pause', ['--inject', 'daemon-stop', '--exercise', 'dure', '--cycles', '1', '--members', '2'], { HOST_ROLE: 'hostd', HOST_CLIENT: client });
+      assert.notEqual(c.code, 0, `${client}: ${c.out.slice(-1500)}`);
+      assert.match(c.out, /RED \[dure c1\] daemon_still_the_host_after_inject/, `${client}: ${c.out.slice(-1500)}`);
+    }
   }
 });

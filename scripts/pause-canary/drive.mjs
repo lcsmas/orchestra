@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { witness } from '../lib/host-role.mjs';
-import { initBase, preflight, liveSnapshot, hostNow, startApi, makeRig, seedRuns, startBusReader, launchApp, census, kindOf, memberOfCwd, rigMemory, teardown, git, gitSafe, gitShow, say, sleep, B_KEY, ACCT_B } from './lib.mjs';
+import { initBase, preflight, liveSnapshot, hostNow, startApi, makeRig, seedRuns, startBusReader, launchApp, census, kindOf, memberOfCwd, rigMemory, teardown, git, gitSafe, gitShow, say, sleep, B_KEY, ACCT_B, MOBILE_LOGIN } from './lib.mjs';
 import { fleetSpec } from './ids.mjs';
 import { makeModel, markersOf } from './fleet.mjs';
 import { BARS, evaluateCycle, lostWorkOf, forbiddenRequests, holdWindows, holdWindowGaps, isMemberTool, renderTable } from './bars.mjs';
@@ -105,7 +105,7 @@ async function runExercise(name) {
   const usageHeaders = (cred) => { usageProbeHits.push({ t: Date.now(), cred }); const rs = Math.floor(Date.now() / 1000); return { 'anthropic-ratelimit-unified-5h-utilization': '0.10', 'anthropic-ratelimit-unified-5h-reset': String(rs + 3 * 3600), 'anthropic-ratelimit-unified-7d-utilization': '0.20', 'anthropic-ratelimit-unified-7d-reset': String(rs + 5 * 86400) }; };
   const resetS = Math.floor(Date.now() / 1000) + 3600;
   const api = await startApi({ decide: makeModel({ kindOfRole, plan, limited, resetS }), usageHeaders });
-  const rig = await makeRig({ label: `${LABEL}-${name}`, spec, apiUrl: api.url, appBin: APP, claudeBin: CLAUDE, storeExtra: name === 'memhog-app' ? { memoryGuard: appMemoryGuardSeed(SOFT_GB, CAP_GB) } : {} });
+  const rig = await makeRig({ label: `${LABEL}-${name}`, spec, apiUrl: api.url, appBin: APP, claudeBin: CLAUDE, storeExtra: { ...(name === 'memhog-app' ? { memoryGuard: appMemoryGuardSeed(SOFT_GB, CAP_GB) } : {}), ...(HOST_ROLE === 'hostd' && HOST_CLIENT === 'none' ? { accesMobile: { enabled: true, servePort: 8445, allowedLogin: MOBILE_LOGIN, tailnetHost: '' } } : {}) } });
   curRig = rig; curBaselineMB = null;
   if (name === 'memhog-app') say(`[${name}] app memory guard NEUTRALISED for this rig (Admission OFF, levels 0.6 / 0.5 GB) so only the CAP is under test: ${JSON.stringify(appMemoryGuardSeed(SOFT_GB, CAP_GB))}`);
   say(`[${name}] RIG H=${rig.H} workers=${spec.workers.map((w) => `${w.k}:${w.kind}`).join(' ')}`);
@@ -167,14 +167,16 @@ async function runExercise(name) {
   let app, result = 'ABORT';
   const abort = (cyc, msg) => Object.assign(new Error(msg), { cyc });
   try {
+    // #847 no window (HOST_CLIENT=none): account B's key + base URL cannot go through the window's IPC — the keystore file is seeded (plaintext entries decode as stored)
+    if (HOST_ROLE === 'hostd' && HOST_CLIENT === 'none') fs.writeFileSync(path.join(rig.H, 'userData', 'orchestra', 'secrets.json'), JSON.stringify({ accountApiKeys: { [ACCT_B]: { value: B_KEY, enc: false } }, accountBaseUrls: { [ACCT_B]: { value: api.url, enc: false } } }), { mode: 0o600 });
     app = await launchApp(rig, { extraEnv: name === 'memhog-app' ? { ORCHESTRA_MEMORY_SCOPE_PREFIX: MH_UNIT_PREFIX } : {}, hostRole: { role: HOST_ROLE, client: HOST_CLIENT } });
     await sleep(3000);
     const who = await app.cli(spec.lead, ['whoami'], { run: spec.lead });
     check(null, 'cli_speaks_control', who.out.length > 0, `whoami rc=${who.code}`);
     // account B = an API-key account saved through the app's own IPC (keystore); its usage probe `POST <baseUrl>/v1/messages max_tokens:1` is answered by the fake API with quota headers
-    const k = await app.cdp.eval(`window.orchestra.saveAccountApiKey(${JSON.stringify(ACCT_B)}, ${JSON.stringify(B_KEY)}).then(() => window.orchestra.saveAccountBaseUrl(${JSON.stringify(ACCT_B)}, ${JSON.stringify(api.url)})).then(() => 'saved')`).catch((e) => `ERR ${e}`);
+    const k = app.human ? 'saved' : await app.cdp.eval(`window.orchestra.saveAccountApiKey(${JSON.stringify(ACCT_B)}, ${JSON.stringify(B_KEY)}).then(() => window.orchestra.saveAccountBaseUrl(${JSON.stringify(ACCT_B)}, ${JSON.stringify(api.url)})).then(() => 'saved')`).catch((e) => `ERR ${e}`);
     check(null, 'account_b_apikey_and_baseurl_saved', k === 'saved', `${k}`);
-    const sendTo = (id, text) => app.cdp.eval(`window.orchestra.agentSdkSend(${JSON.stringify(id)}, ${JSON.stringify(text)})`);
+    const sendTo = (id, text) => app.human ? app.human.send(id, text) : app.cdp.eval(`window.orchestra.agentSdkSend(${JSON.stringify(id)}, ${JSON.stringify(text)})`);
 
     for (let c = 1; c <= CYCLES; c++) {
       stopIfVoid();
@@ -212,7 +214,7 @@ async function runExercise(name) {
       // #847: the daemon is the host, and still is — read at the start and the end of every cycle; the must-FAIL arm stops it here, mid-work
       const hostdWitness = async (when) => { if (!app.daemon) return; const w = await witness(app.daemon); check(cyc, `daemon_still_the_host_${when}`, w.ok, w.why); };
       await hostdWitness('mid_work');
-      if (INJECT === 'daemon-stop' && c === 1 && app.daemon) { say(`   INJECT daemon-stop: SIGKILL to the daemon pid ${app.daemon.identity.pid} (mid-work, cycle 1)`); app.daemon.stop('SIGKILL'); await sleep(1500); }
+      if (INJECT === 'daemon-stop' && c === 1 && app.daemon) { say(`   INJECT daemon-stop: SIGKILL to the daemon pid ${app.daemon.identity.pid} (mid-work, cycle 1)`); app.daemon.stop('SIGKILL'); await sleep(1500); await hostdWitness('after_inject'); }   // must-FAIL: this check reads RED by design
       const idPre = identities();
       // positive control of the session-identity instrument: a member whose keeper/CLI could not be read would pass every "same pid+start" comparison vacuously
       check(cyc, 'identity_instrument_armed', spec.workers.every((w) => idPre[w.k]?.claude && idPre[w.k]?.keeper), `keeper+CLI identity read for ${spec.workers.filter((w) => idPre[w.k]?.claude && idPre[w.k]?.keeper).length}/${spec.workers.length} workers`);
