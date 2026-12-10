@@ -1,6 +1,6 @@
 // #456 — `fleetHost`: WHICH host runs the fleet (the app's main process, or the windowless daemon). A Settings value, default 'app' until
 // the switch ticket; read at start by BOTH roles (ADR 0013 decision 6). It is a host choice, so it is NOT a frozen per-run `run_flags` switch.
-import type { HostRoleVerdict } from './host-role.ts';
+import type { HostRole } from './host-role.ts';
 
 export type FleetHost = 'app' | 'daemon';
 
@@ -19,7 +19,7 @@ export interface StartRoleInput {
   envRole: string | undefined;
   fleetHost: FleetHost;
   /** `decideHostRole` over the ONE lock record — the verdict if THIS process asked to be the host. */
-  hostVerdict: HostRoleVerdict;
+  hostVerdict: HostRole;
 }
 
 export interface StartRoleDecision {

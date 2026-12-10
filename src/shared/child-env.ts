@@ -33,8 +33,7 @@ export const PROCESS_LOCAL_ENV_VARS = [
   'ARGV0',
   'OWD',
   'ORCHESTRA_OZONE_RELAUNCHED',
-  // #456: `hostd` makes THIS process the windowless fleet host; a child that inherited it (a dev Electron an agent starts) would become a second host.
-  'ORCHESTRA_ROLE',
+  'ORCHESTRA_ROLE', // #455: the windowless host's role marker — a child Orchestra (a dev build in a Run tab) must not boot as a daemon
 ] as const;
 
 /**

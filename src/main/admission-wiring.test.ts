@@ -11,7 +11,7 @@ const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 const ws = read('src/main/workspaces.ts');
 const restart = read('src/main/restart-workspace.ts');
 const hooks = read('src/main/hooks-server.ts');
-const index = read('src/main/index.ts');
+const index = (read('src/main/index.ts') + '\n' + read('src/main/host-services.ts'));
 const cli = read('src/cli/index.ts');
 
 /** The text of one function body: from its signature to the next top-level closing brace. */
@@ -122,9 +122,9 @@ test('/busStatus lists the held starts and the CLI prints them (no line when non
 test('lifecycle: admission starts right after the guard and stops before it', () => {
   const start = index.indexOf('startAdmission();');
   assert.ok(start > index.indexOf('startMemoryGuard();'), 'startAdmission after startMemoryGuard');
-  const body = index.slice(index.indexOf('function shutdownSubsystems(): void {'));
+  const body = index.slice(index.indexOf('export function stopHostServices(): void {'));
   const shutdown = body.slice(0, body.indexOf('\n}\n'));
-  assert.ok(shutdown.indexOf('stopAdmission();') > 0 && shutdown.indexOf('stopAdmission();') < shutdown.indexOf('stopMemoryGuard();'), 'stopped inside shutdownSubsystems, before the guard');
+  assert.ok(shutdown.indexOf('stopAdmission();') > 0 && shutdown.indexOf('stopAdmission();') < shutdown.indexOf('stopMemoryGuard();'), 'stopped inside stopHostServices, before the guard');
 });
 
 test('startAdmission follows FI-2 item 5: SUBSCRIBE first, then reconcile (a boot kick) — and the no-replay wording says so', () => {
@@ -145,11 +145,11 @@ test('who imports Admission: the #286 start gates + the #287 wake path + the REA
       .sort();
   // Tripwires BY DESIGN: #288 (Veille) adds its importer HERE.
   // #289's alert and banner READ the held-start count (`listHeldStarts().length`) for what they tell the LEAD / the human — they never gate or release a start.
-  assert.deepEqual(importers(/from '\.\/admission(\.ts)?'/), ['admission-wake.ts', 'bus-wake.ts', 'hooks-server.ts', 'host-services.ts', 'index.ts', 'memory-alert-host.ts', 'memory-banner-host.ts', 'restart-workspace.ts', 'workspaces.ts']);
+  assert.deepEqual(importers(/from '\.\/admission(\.ts)?'/), ['admission-wake.ts', 'bus-wake.ts', 'hooks-server.ts', 'host-services.ts', 'memory-alert-host.ts', 'memory-banner-host.ts', 'restart-workspace.ts', 'workspaces.ts']);
   // #427: the Relance is a wake site too — a Relance of a SLEEPING fleet member is a start (pinned in relance-wiring.test.ts: the hold precedes `sdkStartAndDeliver`).
   // #747: the loop's order is a start of a sleeping member too — `deliverOrderNow` (fanout-acceptance-wiring.ts) holds it behind Admission before `sdkStartAndDeliver`.
   // #756: the Reprise's resume turn (pause-trap-host.ts) is a start of a sleeping member too — held behind Admission before `sdkStartAndDeliver` (pinned in fanout-acceptance-wiring.test.ts).
-  assert.deepEqual(importers(/from '\.\/admission-wake'/), ['api-handlers.ts', 'fanout-acceptance-wiring.ts', 'host-services.ts', 'index.ts', 'pause-trap-host.ts', 'prompt-queue.ts', 'relance-host.ts', 'workspaces.ts']);
+  assert.deepEqual(importers(/from '\.\/admission-wake'/), ['api-handlers.ts', 'fanout-acceptance-wiring.ts', 'host-services.ts', 'pause-trap-host.ts', 'prompt-queue.ts', 'relance-host.ts', 'workspaces.ts']);
 });
 
 // ─── #287: the wake sites (each: the hold sits BEFORE anything is started or cleared, durable state untouched) ───────────────────────

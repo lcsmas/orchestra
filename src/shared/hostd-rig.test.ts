@@ -44,7 +44,7 @@ test('7. every claim has a must-FAIL arm in the rig, and each is wired to the SA
     assert.ok(c.redWhen.test(body), `the must-FAIL arm for "${c.claim}" passes only when its instrument reads RED`);
   }
   // the wake claim's red arm is the fleethost-ignored one run the other way round: "woken" must be measurable at all (mf-fleethost-ignored); the unit-level arms live in the three test files
-  for (const f of ['socket-probe.test.ts', 'host-lock-io.test.ts', 'fleet-host.test.ts']) {
+  for (const f of ['socket-probe.test.ts', 'fleet-host.test.ts']) {
     assert.match(fs.readFileSync(path.join(root, 'src/shared', f), 'utf8'), /MUST-FAIL arm/, `${f} carries its must-FAIL arm`);
   }
 });
@@ -52,23 +52,17 @@ test('7. every claim has a must-FAIL arm in the rig, and each is wired to the SA
 test('7 must-FAIL: the build-level mutants name anchors that exist in the product source (a renamed guard turns the arm VOID, not green)', () => {
   const hostd = fs.readFileSync(path.join(root, 'src/main/hostd.ts'), 'utf8');
   const probe = fs.readFileSync(path.join(root, 'src/shared/socket-probe.ts'), 'utf8');
-  assert.match(hostd, /role !== 'hostd'/);
+  const index = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
+  assert.match(index, /!r \|\| r\.role !== 'host'\) exitBeforeReady\(r \? `another host is already running/);
   assert.match(hostd, /!== 'dead'/);
-  assert.match(hostd, /!== 'taken'/);
   assert.match(probe, /verdict === 'live' \|\| verdict === 'unknown'/);
 });
 
-test('open point 5 (#844): the daemon starts/stops the sidecars through the ONE pair; the shared host list never starts them (an app attached to a daemon cannot run them twice)', () => {
+test('open point 5 (#844): the sidecars start once, inside the shared host list — the daemon is the host, so it never calls them a second time', () => {
   const code = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8').split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*')).join('\n');
-  const hostd = code('src/main/hostd.ts');
-  assert.match(hostd, /startHostSidecars\('daemon'\)/);
-  assert.match(hostd, /stopHostSidecars\(\)/);
-  assert.ok(hostd.indexOf('stopHostSidecars()') < hostd.indexOf('stopHostServices()'), 'sidecars stop before the socket goes away');
-  const services = code('src/main/host-services.ts');
-  for (const n of ['startSlackBotHost', 'startAccesMobileHost', 'startClaudeCodeUpdate', 'stopSlackBotHost', 'stopAccesMobileHost', 'stopClaudeCodeUpdate']) assert.ok(!services.includes(n), `${n} is not in the shared host list`);
-  // must-FAIL: the hostd running the OLD list (sidecars inside startHostServices AND the pair) would start each twice — the count of start sites is the instrument
   const sites = (src: string) => (src.match(/startSlackBotHost\(\)/g) ?? []).length;
-  assert.equal(sites(services) + sites(code('src/main/host-sidecars.ts')), 1, 'exactly one start site reachable from the daemon');
+  // must-FAIL: a daemon that ran the list AND its own pair would show 2 start sites — the count is the instrument
+  assert.equal(sites(code('src/main/host-services.ts')) + sites(code('src/main/hostd.ts')) + sites(code('src/main/index.ts')), 1, 'exactly one start site reachable from the daemon');
 });
 
 test('open point 6 (#845): the list the daemon runs starts the dead-loop reaper right after the bus opens, the hooks server (host ops, /noagent/start), and the Pause trap deps + trap (Reprise resume turn)', () => {
@@ -79,5 +73,6 @@ test('open point 6 (#845): the list the daemon runs starts the dead-loop reaper 
   assert.ok(bus < reaper && reaper < hooks, 'bus → reaper → hooks server');
   assert.ok(deps < trap, 'trap deps registered before the trap starts');
   assert.ok(bus < trap, 'the trap starts after the bus opens');
-  assert.match(code('src/main/hostd.ts'), /startHostServices\(\)/, 'the daemon runs that list');
+  const idx = code('src/main/index.ts');
+  assert.ok(idx.slice(idx.indexOf('async function bootWindowless')).includes('await startHostServices()'), 'the daemon runs that list');
 });

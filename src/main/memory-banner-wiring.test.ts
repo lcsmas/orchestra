@@ -43,7 +43,7 @@ test('WIRING host (FI-2.5): SUBSCRIBE to the guard FIRST, then refresh from the 
 });
 
 test('WIRING index.ts: the pull channel is registered ONCE at module scope; the banner starts after the memory alert (after the memory Pause: its runs are written on the same edge) and stops before it', () => {
-  const s = read('src/main/index.ts');
+  const s = (read('src/main/index.ts') + '\n' + read('src/main/host-services.ts'));
   assert.equal(s.split('registerMemoryBannerIpc();').length - 1, 1, 'registered exactly once');
   assert.ok(s.indexOf('registerMemoryBannerIpc();') > s.indexOf('registerPauseUiIpc();'), 'module scope, beside the Pause UI registrar');
   const pause = s.indexOf('startMemoryPause();');
@@ -51,9 +51,9 @@ test('WIRING index.ts: the pull channel is registered ONCE at module scope; the 
   const banner = s.indexOf('startMemoryBanner();');
   assert.ok(pause > 0 && alert > pause && banner > alert, 'start order: memory Pause, alert, banner');
   assert.equal(s.split('startMemoryBanner();').length - 1, 1, 'started exactly once');
-  const shut = s.slice(s.indexOf('function shutdownSubsystems(): void {'));
+  const shut = s.slice(s.indexOf('export function stopHostServices(): void {'));
   const body = shut.slice(0, shut.indexOf('\n}\n'));
-  assert.ok(body.indexOf('stopMemoryBanner();') > 0 && body.indexOf('stopMemoryBanner();') < body.indexOf('stopMemoryAlert();'), 'stopped inside shutdownSubsystems, before the alert');
+  assert.ok(body.indexOf('stopMemoryBanner();') > 0 && body.indexOf('stopMemoryBanner();') < body.indexOf('stopMemoryAlert();'), 'stopped inside stopHostServices, before the alert');
 });
 
 test('WIRING memory-banner.ts is Electron-free (importable under node --test); only the host binding holds the real guard / bus / store / ipc', () => {

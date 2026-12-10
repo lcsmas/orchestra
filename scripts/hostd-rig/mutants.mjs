@@ -1,6 +1,6 @@
 // #456 hostd rig — BUILD-LEVEL mutants of the PACKAGED app (same mechanism as scripts/pause-canary/mutants.mjs: a SAME-LENGTH byte edit of a unique anchor in a LIVE
 // bundle of a COPY of the unpacked app; a count mismatch is PATTERN-GONE = the arm is VOID, never a silent green).
-// `unguarded` removes EVERY "one host at a time" guard of the daemon: the verdict check, the lock-taken check, the live-listener precheck and the hooks-server connect probe.
+// `unguarded` removes EVERY "one host at a time" guard of the daemon: the lock-role check (#455 verdict), the live-listener precheck and the hooks-server connect probe.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -11,11 +11,10 @@ const rx = (re, to, expect = 1) => ({ re: new RegExp(re.source, 'g'), to, expect
 
 export const MUTANTS = {
   unguarded: {
-    desc: 'a second host is never refused: verdict ignored, lock result ignored, no live-listener precheck, the hooks-server probe never says live/unknown (an unconditional unlink, as before #456)',
+    desc: 'a second host is never refused: lock role ignored, no live-listener precheck, the hooks-server probe never says live/unknown (an unconditional unlink, as before #456)',
     edits: [
-      rx(/\.info\(`hostd: fleetHost='\$\{(\w+)\}' lock-verdict='\$\{(\w+)\}' [^`]*`\),(\w+)\.role!=="hostd"\)/, (m) => m[0].replace(`${m[3]}.role!=="hostd")`, `${m[3]}.role==="hostx")`)),
+      rx(/\(!(\w+)\|\|\1\.role!=="host"\)&&(\w+)\(\1\?`another host is already running/, (m) => m[0].replace(`(!${m[1]}||`, `(!${m[1]}&&`)),
       rx(/await (\w+)\((\w+)\(\)\)!=="dead"&&/, (m) => `await ${m[1]}(${m[2]}())==="deax"&&`),
-      rx(/if\(await (\w+)\((\w+)\)!=="taken"\)\{/, (m) => `if(await ${m[1]}(${m[2]})==="takex"){`),
       rx(/(\w+)==="live"\|\|\1==="unknown"\)throw new/, (m) => `${m[1]}==="lixe"||${m[1]}==="unknowx")throw new`),
     ],
   },

@@ -22,7 +22,7 @@ const at = (code: string, needle: string): number => {
 };
 
 test('index.ts starts the trap AFTER the bus liveness sweep, registers the turn-start observer first, and stops it before the bus closes', () => {
-  const code = codeOf('src/main/index.ts');
+  const code = (codeOf('src/main/index.ts') + '\n' + codeOf('src/main/host-services.ts'));
   const live = at(code, 'startBusLiveness();');
   const buildDeps = at(code, 'buildPauseTrapDeps()');
   const turn = at(code, 'setTurnStartObserver(makeTurnStartObserver(');

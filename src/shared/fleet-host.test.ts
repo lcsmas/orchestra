@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { decideStartRole, normalizeFleetHost, DEFAULT_FLEET_HOST } from './fleet-host.ts';
 import { readFleetHostFromFile } from './fleet-host-file.ts';
-import type { HostRoleVerdict } from './host-role.ts';
+import type { HostRole } from './host-role.ts';
 
 function storeWith(content: string | null): string {
   const dir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), 'fh-'));
@@ -15,7 +15,7 @@ function storeWith(content: string | null): string {
   if (content !== null) fs.writeFileSync(f, content);
   return f;
 }
-const VERDICTS: HostRoleVerdict[] = ['host', 'client', 'exit'];
+const VERDICTS: HostRole[] = ['host', 'client', 'exit'];
 
 test('5a. default is "app": absent file, absent field, garbage and unknown values all read "app"; only the exact "daemon" selects the daemon', () => {
   assert.equal(DEFAULT_FLEET_HOST, 'app');
@@ -28,7 +28,7 @@ test('5a. default is "app": absent file, absent field, garbage and unknown value
 });
 
 test('5b. the value written in store.json decides the role of the DAEMON at start: daemon runs only with fleetHost=daemon and a free lock', () => {
-  const asDaemon = (file: string, hostVerdict: HostRoleVerdict) => decideStartRole({ envRole: 'hostd', fleetHost: readFleetHostFromFile(file), hostVerdict });
+  const asDaemon = (file: string, hostVerdict: HostRole) => decideStartRole({ envRole: 'hostd', fleetHost: readFleetHostFromFile(file), hostVerdict });
   assert.equal(asDaemon(storeWith('{"fleetHost":"daemon"}'), 'host').role, 'hostd');
   assert.equal(asDaemon(storeWith('{}'), 'host').role, 'exit', "fleetHost 'app' (default): the daemon does not run");
   assert.match(asDaemon(storeWith('{}'), 'host').reason, /fleetHost is 'app'/);
@@ -36,7 +36,7 @@ test('5b. the value written in store.json decides the role of the DAEMON at star
 });
 
 test('5c. the same value decides the role of the APP at start: it hosts by default; with a live daemon it is never the host', () => {
-  const asApp = (file: string, hostVerdict: HostRoleVerdict) => decideStartRole({ envRole: undefined, fleetHost: readFleetHostFromFile(file), hostVerdict });
+  const asApp = (file: string, hostVerdict: HostRole) => decideStartRole({ envRole: undefined, fleetHost: readFleetHostFromFile(file), hostVerdict });
   assert.equal(asApp(storeWith('{}'), 'host').role, 'host', 'today: the app is the host');
   assert.equal(asApp(storeWith('{"fleetHost":"app"}'), 'client').role, 'client', 'a live daemon holds the lock: the app steps aside');
   assert.equal(asApp(storeWith('{"fleetHost":"daemon"}'), 'client').role, 'client');
@@ -57,18 +57,20 @@ test('5d. never two hosts: over every (role × fleetHost × verdict) at most one
 });
 
 test('MUST-FAIL arm: ignoring the setting (the daemon decides on the lock alone) starts a daemon for fleetHost=app — the 5b assertion goes RED on it', () => {
-  const ignoring = (_fleetHost: 'app' | 'daemon', hostVerdict: HostRoleVerdict) => (hostVerdict === 'host' ? 'hostd' : 'exit');
+  const ignoring = (_fleetHost: 'app' | 'daemon', hostVerdict: HostRole) => (hostVerdict === 'host' ? 'hostd' : 'exit');
   assert.throws(() => assert.equal(ignoring('app', 'host'), 'exit'), /hostd/);
 });
 
 test('wiring: both roles read the setting through the SAME sync reader before the store loads; the Settings value has its channel pair + preload + typed API', () => {
   const code = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8').split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n');
   assert.ok(/store\.readFleetHostSync\(\)/.test(code('src/main/hostd.ts')), 'the daemon reads it at start');
-  assert.ok(/store\.readFleetHostSync\(\)/.test(code('src/main/start-role.ts')), 'the app reads it at start');
-  assert.ok(code('src/main/hostd.ts').indexOf('readFleetHostSync') < code('src/main/hostd.ts').indexOf('loadHostState()'), 'before the store loads');
+  const idx = code('src/main/index.ts');
+  assert.ok(/decideRoleAtStart\(undefined, r\.role\)/.test(idx) && /hostdGate\(\)/.test(idx), 'both roles decide at start through hostd.ts');
+  assert.ok(idx.indexOf('hostdGate()') < idx.indexOf("acquireHostRole('hostd'"), 'the daemon reads fleetHost before it takes the lock');
+  assert.ok(/store\.readFleetHostSync\(\)/.test(code('src/main/hostd.ts')) && idx.indexOf('hostdGate()') < idx.indexOf('app.whenReady()'), 'read before ready, so before the store loads');
   assert.ok(/readFleetHostFromFile\(this\.file\)/.test(code('src/main/store.ts')) && /fleetHost\?: string;/.test(code('src/main/store.ts')), 'the store field + the sync reader');
   assert.ok(/fleetHost: 'settings:fleetHost'/.test(code('src/main/api-handlers.ts')) && /setFleetHost: 'settings:setFleetHost'/.test(code('src/main/api-handlers.ts')));
   assert.ok(/setFleetHost: \(next\) => ipcRenderer\.invoke\('settings:setFleetHost', next\)/.test(code('src/preload/index.ts')));
   assert.ok(/setFleetHost: \(next: FleetHost\) => Promise<FleetHost>/.test(code('src/shared/ipc.ts')));
-  assert.ok(/!ORCHESTRA_HOSTD && !app\.requestSingleInstanceLock\(\)/.test(code('src/main/index.ts')), 'the daemon is fenced by the host lock, not the app single-instance lock');
+  assert.ok(/ROLE === 'app'[\s\S]*?requestSingleInstanceLock/.test(code('src/main/index.ts')), 'the daemon is fenced by the host lock, not the app single-instance lock');
 });

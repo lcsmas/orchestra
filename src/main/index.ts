@@ -7,6 +7,7 @@ import { startFanoutLoopReaper } from './fanout-acceptance-wiring.ts';
 import { APPIMAGE_PATH } from './app-image';
 import { stripProcessLocalEnv } from '../shared/child-env';
 import { shouldMuteAudio } from '../shared/audio-mute';
+import { processKindFromEnv, type ProcessKind } from '../shared/host-role';
 
 // ---------------------------------------------------------------- CLI mode ---
 // The same binary doubles as the `orchestra` CLI: `Orchestra.AppImage cli …`
@@ -23,8 +24,8 @@ const ORCHESTRA_CLI_MODE = (() => {
   return argv[start] === 'cli';
 })();
 
-// #456: the same binary started as the windowless fleet host (ADR 0013) — no window, no ozone relaunch, no app single-instance lock (its own host lock decides).
-const ORCHESTRA_HOSTD = !ORCHESTRA_CLI_MODE && process.env.ORCHESTRA_ROLE === 'hostd';
+// #455: the role of this process — `hostd` (ORCHESTRA_ROLE=hostd: windowless, runs only the host) or `app` (the window; today also the host).
+const ROLE: ProcessKind = processKindFromEnv(process.env);
 
 if (ORCHESTRA_CLI_MODE) {
   const argv = process.argv.slice(1);
@@ -54,6 +55,9 @@ if (ORCHESTRA_CLI_MODE) {
     });
 }
 
+// Set when this process has handed over to its ozone relaunch: it must take no lock (below).
+let ozoneRelaunching = false;
+
 // Ozone platform selection. Chromium picks its windowing backend BEFORE this
 // script runs, so app.commandLine.appendSwitch('ozone-platform'/'ozone-
 // platform-hint', …) is too late to move the browser process off XWayland.
@@ -74,18 +78,23 @@ if (ORCHESTRA_CLI_MODE) {
 // ELECTRON_OZONE_PLATFORM_HINT (making us think the hint was present at
 // launch when Chromium never saw it), and the decision must reflect the real
 // launch-time environment, which for GUI launches has no rc additions.
-if (!ORCHESTRA_CLI_MODE && !ORCHESTRA_HOSTD && process.platform === 'linux') {
+// #455: the windowless role has no window to place: it wants the `headless` platform (#404 F-B1: without it Chromium exits "Failed to initialize Wayland platform"
+// with no display). `appendSwitch('ozone-platform')` is too late for the browser process (see above — measured: the daemon still tried Wayland), so the daemon takes the
+// SAME early channel as the app: the hint in the launch environment, relaunching itself once when it is missing (a systemd unit, #460, sets it and never relaunches).
+if (!ORCHESTRA_CLI_MODE && process.platform === 'linux') {
   const override = process.env.ORCHESTRA_OZONE;
   const want =
-    override === 'x11' || override === 'wayland'
-      ? override
-      : process.env.WAYLAND_DISPLAY
-        ? 'wayland'
-        : 'x11';
+    ROLE === 'hostd'
+      ? 'headless'
+      : override === 'x11' || override === 'wayland'
+        ? override
+        : process.env.WAYLAND_DISPLAY
+          ? 'wayland'
+          : 'x11';
   const hint = process.env.ELECTRON_OZONE_PLATFORM_HINT;
   // x11 is also the no-hint default, so only relaunch to force it when a
   // conflicting hint (e.g. exported from the user's shell rc) would win.
-  const needsRelaunch = want === 'wayland' ? hint !== 'wayland' : hint === 'wayland';
+  const needsRelaunch = want === 'x11' ? hint === 'wayland' : hint !== want; // x11 is the no-hint default; wayland / headless must be the hint itself
   if (needsRelaunch && !process.env.ORCHESTRA_OZONE_RELAUNCHED) {
     process.env.ORCHESTRA_OZONE_RELAUNCHED = '1';
     process.env.ELECTRON_OZONE_PLATFORM_HINT = want;
@@ -106,6 +115,7 @@ if (!ORCHESTRA_CLI_MODE && !ORCHESTRA_HOSTD && process.platform === 'linux') {
       } else {
         app.relaunch();
       }
+      ozoneRelaunching = true;
       app.exit(0);
     } catch {
       // Spawning failed — carry on in this process; worst case is XWayland.
@@ -171,126 +181,36 @@ if (!ORCHESTRA_CLI_MODE) {
 if (!ORCHESTRA_CLI_MODE && process.env.ORCHESTRA_HOME) {
   app.setPath('userData', path.join(process.env.ORCHESTRA_HOME, 'userData'));
 }
-import { initPlatform, platform } from './platform';
+import { initPlatform, orchestraHome, platform } from './platform';
 import { createElectronPlatform } from './platform/electron';
 import { flushBrowserTabs, flushProfileStorage, initBrowserPanels } from './browser-panel';
 import { initBrowserProfiles } from './browser-profiles-host';
 import { createBrowserTabsStore } from './browser-tabs-store';
 import { selectLinuxPasswordStore } from './linux-keyring';
-import { reencryptInBackground, setKeyringSelectionReason } from './secrets';
+import { setKeyringSelectionReason } from './secrets';
 import { disposeAllEndpoints, initBrowserCliHost } from './browser-cdp-host';
 import { initVoice, disposeVoice } from './voice';
 import { store } from './store';
-import { sweepAgentTmpDirs } from './agent-tmpdir';
-import { initBus, closeBus, busPath, getBus, send, expireAllOrphanedAsks } from './bus';
+import { getBus, send } from './bus';
 import { registerBusPaneIpc, registerStaleRunSource } from './bus-pane';
-import { pushWatchersToRenderer, stopAllWatchers } from './watchers';
 import { registerWatchersIpc } from './watchers-host';
-import { reconcilePauseUi, registerPauseUiIpc, startPauseUiWatcher, stopPauseUiWatcher } from './pause-ui-host';
+import { registerPauseUiIpc } from './pause-ui-host';
 import { setLiveSwitches, getLiveSwitches } from './bus-settings';
-import {
-  startBusWake,
-  stopBusWake,
-  setWakeRoster,
-  setWakeRosterEntry,
-  setWakeKeeperResident,
-  setWakeDeliver,
-  setWakeSwitchReader,
-  setAskGateSwitchReader,
-  readWaitingReaders,
-} from './bus-wake';
-import { busSwitch } from './bus-runs';
-import {
-  startBusLiveness,
-  stopBusLiveness,
-  setLivenessRoster,
-  setLivenessWaiting,
-  setLivenessReleased,
-  readReleasedReaders,
-} from './bus-liveness';
-import { buildLivenessRoster } from './bus-liveness-roster';
-import { configureTurnErrorRetry, startTurnErrorRetry } from './turn-error-retry';
-import { coordinatorOf as coordinatorOfWs } from '../shared/run-position';
-import { sdkStartAndDeliver } from './sdk-delivery';
-import { wakeRosterEntry } from './wake-roster';
-import { startRelanceHost, stopRelance } from './relance-host';
-import { registerVagueMarksIpc, startVagueEndormieHost, stopVagueEndormie } from './vague-endormie-host';
-import { pauseRefusal } from './pause-gate';
-import {
-  ensureRoot,
-  pruneOrphanedWorkspaces,
-  resolveWaveRunId,
-  listStaleRunWorkspaces,
-  startRunsForParentlessWorkspaces,
-  startRunsForOwnerWorkspaces,
-  reconcileRunClosureAtStart,
-} from './workspaces';
+import { registerVagueMarksIpc } from './vague-endormie-host';
+import { listStaleRunWorkspaces } from './workspaces';
 import { stopAll } from './pty';
-import { startHooksServer, stopHooksServer } from './hooks-server';
-import { startAccesMobileHost, stopAccesMobileHost } from './acces-mobile-host';
-import { startSlackBotHost, stopSlackBotHost } from './slack-host';
-import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from './cli-shim';
-import {
-  installKeeper,
-  listLiveKeepers,
-  killKeeper,
-  probeKeeper,
-  setAppQuitting,
-  onMemoryKill,
-  onMemorySoft,
-  drainAllMemNotices,
-  sweepScopeNet,
-  primeCapStates,
-} from './keeper-client';
-import { startMemoryNotices } from './memory-notice';
-import { sendGated } from './memory-notice-bus';
-import { sdkEmitMemNotice, sdkPatchWorkspace } from './agent-sdk';
-import { restoreRunningFromKeeper, setTurnStartObserver } from './activity';
-import { startPauseTrap, stopPauseTrap } from './pause-trap';
-import { buildPauseTrapDeps, makeTurnStartObserver } from './pause-trap-host';
-import { startEventsSpool, stopEventsSpool } from './events-spool';
-import { setVeilleReliquatPort, startHibernationSweeper, stopHibernationSweeper } from './hibernation.ts';
-import { productionVeilleReliquatPort } from './veille-reliquats-host.ts';
-import { startLoopScan, stopLoopScan } from './loop-scan';
-import { startUsagePolling, stopUsagePolling } from './usage';
-import { startAccountUsagePolling, stopAccountUsagePolling } from './account-usage';
-import { seedAccountInheritDefaults, syncAllAccountsInheritance } from './account-inherit';
-import { closeAllSandboxConnections } from './transport/sandbox-manager';
-import { startSandboxAutoBackup } from './sandbox-import';
-import { primeLocalSyncStates, syncAllRepos } from './repo-sync';
-import { startPromptQueueFlusher, stopPromptQueueFlusher } from './prompt-queue';
-import { reconcileParkedCounts, startInboxWatcher, stopInboxWatcher } from './inbox-tray';
-import {
-  resolveHumanGate,
-  startHumanGatesWatcher,
-  stopHumanGatesWatcher,
-  reconcileHumanGates,
-} from './human-gates';
-import {
-  startSessionWatchdog,
-  stopSessionWatchdog,
-  setBootWedgeRunResolver,
-} from './session-watchdog';
-import { reapKeepersNow, startResourceMonitor, stopResourceMonitor } from './resource-monitor';
-import { startDockerSweep, stopDockerSweep } from './docker-sweep-host';
-import { setMemoryGuardSettingsReader, startMemoryGuard, stopMemoryGuard } from './memory-guard';
-import { livenessSilencedByAdmission, startAdmission, stopAdmission } from './admission';
-import { startDockerHold, stopDockerHold } from './docker-hold-host';
-import { startMemoryPause, stopMemoryPause } from './pause-memory-host';
-import { keeperResident } from './admission-wake';
-import { startMemoryAlert, stopMemoryAlert } from './memory-alert-host';
-import { registerMemoryBannerIpc, startMemoryBanner, stopMemoryBanner } from './memory-banner-host';
-import { registerAppUpdateIpc, startAppUpdate, stopAppUpdate } from './app-update-host';
-import { registerClaudeCodeUpdateIpc, startClaudeCodeUpdate, stopClaudeCodeUpdate } from './claude-code-update-host';
-import { bootFallbackKills } from '../shared/resource-monitor';
-import { sweepStaleSelfTuneRuns } from './self-tune';
+import { setAppQuitting } from './keeper-client';
+import { syncAllRepos } from './repo-sync';
+import { resolveHumanGate } from './human-gates';
+import { registerMemoryBannerIpc } from './memory-banner-host';
+import { registerAppUpdateIpc } from './app-update-host';
+import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
 import { probeDependencies } from './deps';
+import { hostBootSweeps, hostPostBoot, hostPreBoot, loadHostState, startHostServices, startRepoSync, stopHostServices } from './host-services';
+import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock, setClientFocusHandler, setHostLockHome } from './host-lock';
+import { decideRoleAtStart, hostdGate, hostdPreflight, hostdSocketBound } from './hostd';
 import { initLogger, log, isLevelEnabled } from './logger';
-import { reconcileKeepersAtStartup } from './host-boot';
-import { runHostd } from './hostd';
-import { resolveAppStartRole } from './start-role';
-import { releaseHostLock } from './host-lock-file';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
 
 let mainWindow: BrowserWindow | null = null;
@@ -299,25 +219,9 @@ let mainWindow: BrowserWindow | null = null;
 // URLs, reads app paths, etc. through it instead of touching Electron. The
 // Electron implementation targets the main window via this live accessor —
 // installed at module scope so it is in place before the first store access.
-initPlatform(createElectronPlatform(() => mainWindow));
+// #456: the windowless host has no window to attach to — its events spool must still drain (#139 claim 6), so the daemon reports an attached UI.
+initPlatform(ROLE === 'hostd' ? { ...createElectronPlatform(() => null), hasAttachedUi: () => true } : createElectronPlatform(() => mainWindow));
 
-// The embedded browser panel attaches its per-workspace WebContentsView to the
-// main window's content view; give it the same live accessor.
-initBrowserPanels(
-  () => mainWindow,
-  createBrowserTabsStore({
-    file: () => path.join(platform.getUserDataDir(), 'orchestra', 'browser-tabs.json'),
-    warn: (m, e) => log.warn(m, e),
-  }),
-);
-
-// Profils navigateur (#400, ADR 0010): the panel's identity resolver + the HUMAN-ONLY profile channels (create / rename /
-// delete / attach). Module scope, ONCE (a second ipcMain.handle THROWS on darwin); the main-window id is read lazily.
-initBrowserProfiles(() => mainWindow?.webContents.id ?? null);
-
-// Voice dictation (composer mic). Registers its own ipcMain handlers; the
-// feature self-gates on the local STT models existing (voiceAvailable).
-initVoice();
 
 // Wrap ipcMain.handle so any error thrown by a handler is logged with its
 // channel before being re-thrown back to the renderer. Without this, a failing
@@ -409,16 +313,7 @@ if (VITE_DEV_SERVER_URL || process.env.ORCHESTRA_DEBUG_PORT) {
 }
 
 async function createMainWindow() {
-  await store.load();
-  // Seed default inheritance for any account that has none, then materialize
-  // every account's selection into its login dir (symlinks + MCP merge) so an
-  // alternate login starts with the user's global config in place. Best-effort:
-  // never block startup on it.
-  await seedAccountInheritDefaults().catch((err) =>
-    log.warn('account-inherit: seeding failed', err),
-  );
-  void syncAllAccountsInheritance({ caller: 'boot' });
-  await ensureRoot();
+  await loadHostState();
 
   // Drop the default Electron menu (File/Edit/View/Window/Help). We don't ship
   // any custom menu commands; the strip just eats vertical space.
@@ -444,295 +339,10 @@ async function createMainWindow() {
   });
   mainWindow.setMenuBarVisibility(false);
 
-  // THE BUS OPENS *AFTER* THE WINDOW, AND ITS FAILURE NEVER BLOCKS BOOT.
-  // The order is deliberate (LEAD ruling D1, ledger #122): an unread subsystem
-  // may not brick a working app, so agents/keepers/PTYs stay reachable even
-  // with no bus. Do not "fix" this back to a fatal pre-window open.
-  // Load-bearing consequence: initBus() now runs alongside a LIVE renderer that
-  // can start agent sessions, so the moment a later ticket (#115–#121) makes a
-  // subsystem READ the bus, that reader must tolerate `getBus() === null`.
-  //
-  // Still a real gate, not a best-effort shrug: it CONSTRUCTS a Database
-  // (better-sqlite3 defers its native load, so `require()` succeeds under the
-  // WRONG ABI and would log a confident false "bus ready" — spike #109's
-  // headline trap), and a failure is logged loudly AND broadcast so the UI can
-  // show "bus unavailable" (#118 renders it properly).
-  //
-  // SCOPE: opening the DB is ALL this does. Nothing reads or writes it yet.
-  // The pane's READ-ONLY IPC and the switch-write handler are registered at
-  // MODULE TOP LEVEL (see the bus-IPC block after the METHOD_IPC_CHANNELS loop),
-  // not here. That satisfies the "registered before the open attempt, and
-  // unconditionally" requirement (module load precedes any window) AND fixes N1
-  // (reviewer, ledger #123): `createMainWindow()` is re-called by
-  // `app.on('activate')` when 0 windows exist, and on darwin a second
-  // `ipcMain.handle` for an already-registered channel THROWS — a re-registration
-  // here crashed the app on macOS re-activate. Top-level registration runs once.
-  try {
-    const version = initBus();
-    log.info(`bus: opened ${busPath()} (schema v${version})`);
-    // #187 boot backfill: close asks/gates already orphaned by a workspace
-    // deleted before this fix (e.g. the cross-fleet question that re-wakes its
-    // recipient every boot). A live workspace's ask is left untouched; a
-    // non-workspace asker id (host-…/default/run anchor) is excluded by shape.
-    try {
-      const db = getBus();
-      // `store.loadedFromDisk` GATES this destructive pass: an absent/corrupt
-      // store.json falls back to EMPTY defaults, under which EVERY live asker reads
-      // "deleted" and the backfill would close alive workspaces' asks/gates (F1).
-      // Not a "0 workspaces" proxy — a genuinely-empty store reads the same.
-      if (db && !store.loadedFromDisk) {
-        log.warn(
-          'bus: skipping #187 orphaned-ask backfill — store was not loaded from disk (empty/corrupt fallback); would misread live askers as deleted',
-        );
-      } else if (db) {
-        const r = expireAllOrphanedAsks(db, (id) => !!store.getWorkspace(id), store.loadedFromDisk);
-        if (r.questions || r.gates) {
-          log.info(
-            `bus: expired ${r.questions} orphaned question(s) + ${r.gates} gate(s) from ${r.askers.length} deleted asker(s)`,
-          );
-        }
-      }
-    } catch (e) {
-      log.warn('bus: orphaned-ask backfill failed', e);
-    }
-    // #433: a top-level workspace without a run (created before this build) gets its mission BEFORE any
-    // session starts; sessions are never restarted — each resolves its run per call (ADR 0008).
-    if (store.loadedFromDisk) await startRunsForParentlessWorkspaces().catch((e) => log.warn('bus: top-level run migration failed', e));
-    // #434: owners that have a parent (promoted OPS, a plain parent of pre-#434 children) get their vague, parents first.
-    if (store.loadedFromDisk) await startRunsForOwnerWorkspaces().catch((e) => log.warn('bus: owner run migration failed', e));
-    if (store.loadedFromDisk) try { reconcileRunClosureAtStart(); } catch (e) { log.warn('bus: run closure reconcile failed', e); } // #437
-    try { startFanoutLoopReaper(); } catch (e) { log.warn('fanout: the dead-loop reaper did not start', e); } // #788: a loop killed without its own release is ended by the host (at start, then every 10 min)
-  } catch (e) {
-    log.error(`bus: FAILED to open ${busPath()} — the fleet bus is unavailable`, e);
-    // Best-effort surface for the renderer; never let the notification itself
-    // become the thing that breaks boot.
-    try {
-      mainWindow?.webContents.send('bus:unavailable', {
-        path: busPath(),
-        error: e instanceof Error ? e.message : String(e),
-      });
-    } catch {
-      /* the UI may not be listening yet — the log line above is the record */
-    }
-  }
-
-  // Hook server must be ready before any agent session starts: its claude inherits
-  // ORCHESTRA_SOCK from buildSdkEnv (and the Run/nvim PTYs from their spawn env), and that value is
-  // read from getHookSocketPath() which only returns non-null after listen().
-  await startHooksServer();
-  // Accès mobile (#334, ADR 0006): starts the phone server process only if the human turned it on — needs the socket (just bound) + the store.
-  startAccesMobileHost();
-  // Bot slack (#813, ADR 0015): the Slack process only if the human turned it on AND stored both tokens — never blocks boot.
-  startSlackBotHost();
-  initBrowserCliHost(); // #395: sweeps daemons of an earlier run, follows panel teardown
-  // Memory guard (#285): measures MemAvailable (10 s below the Admission threshold, 60 s above), decides, logs every transition,
-  // exposes the state to `bus-status` + Settings. Holds nothing yet. Started with the hooks server (store is loaded above) so the
-  // first `bus-status` already has a reading; thresholds are read from the store at every sample, so a Settings change is hot.
-  setMemoryGuardSettingsReader(() => store.getMemoryGuardSettings());
-  startMemoryGuard();
-  // Admission (#286): holds the AUTOMATIC starts (spawn / restart) of fleet members while the guard holds Admission and releases them in order when
-  // memory recovers (this subscribes to the guard's reopen edge; the queue itself retries every 10 s while it is non-empty).
-  startAdmission();
-  // #330: push watcher degradations / recoveries to the renderer — subscribed BEFORE the first watch is armed (the events spool below is the first), so a boot-time EMFILE is pushed too.
-  pushWatchersToRenderer();
-  // Docker relay hold (#321): publish the guard's EFFECTIVE Admission hold for the keepers' relays (a member's container create/start waits while it says held) and tell a waiting member once per episode.
-  startDockerHold();
-  // Primary activity path: tail the durable per-workspace hook event spools.
-  startEventsSpool();
-  // Poll the signed-in account's rolling 5h/7d usage windows for the sidebar bars.
-  startUsagePolling();
-  // Poll each *configured* account's usage for the per-workspace badges.
-  startAccountUsagePolling();
-  // Deliver usage-limit-parked prompts once their account's window resets.
-  startPromptQueueFlusher();
-  // Watch ~/.orchestra/inbox so the composer's inbox tray (issue #64) reflects
-  // parked peer messages — including drains done by the inbox shell hook, which
-  // the main process never initiates and would otherwise never hear about.
-  startInboxWatcher();
-  // Watch the bus DB directory so human-directed decision gates (#161) surface in
-  // the app the moment an agent opens one via `orchestra gate open --to human`
-  // (a CLI write that bypasses the main process), and retract when resolved.
-  // Reconcile once so a gate opened/resolved via the CLI while the app was closed
-  // paints/clears correctly at boot (the DB row is the source of truth).
-  startHumanGatesWatcher();
-  reconcileHumanGates();
-  // #257 — the fleet Pause overview push (rides the same bus-dir watch) + a boot publish: a pause may have landed while the app was down.
-  startPauseUiWatcher();
-  reconcilePauseUi();
-  // Re-derive every workspace's parked-inbox count from disk (#88). The counts
-  // are persisted, but the inbox FILES are the source of truth and the shell
-  // hook drains them without the main process — including while the app was
-  // closed. Without this a workspace whose inbox was drained during a quit
-  // would boot showing a queue-stall badge for mail that is no longer parked.
-  // Chained, not fire-and-forget beside the watchdog: the watchdog ACTS on
-  // parked counts, and starting it before the reconcile lands would let its
-  // first tick read counts that are stale in the direction that recycles a
-  // healthy workspace. The watchdog's own `observableSince` floor is stamped
-  // at start, so gating it behind this also gives it an honest zero.
-  void reconcileParkedCounts()
-    .catch(() => {})
-    .finally(() => {
-      // Self-healing session watchdog (#90): recycles a session that has
-      // stopped starting turns entirely while work is parked for it, so the
-      // wedge #88 badges never needs a human to act on it. Main-side and
-      // single-writer by necessity — a renderer-derived check cannot act with
-      // no window open, and would act N times with N windows.
-      //
-      // #197 — wire the wave-run resolver so a boot-wedge escalation names the
-      // member's OWN run (its $ORCHESTRA_RUN_ID anchor), the run the coordinator's
-      // `orchestra check` reads. Injected for the same strip-types reason as the
-      // liveness/wake rosters: `resolveWaveRunId` lives behind the platform seam.
-      setBootWedgeRunResolver(resolveWaveRunId);
-      startSessionWatchdog();
-      // Always-on resource monitor + reaper (#198 T8): samples /proc every 60s
-      // into <ORCHESTRA_HOME>/logs/resources.jsonl and reaps a session tree whose
-      // workspace was deleted (a leak the delete path leaves behind — #124 D3 is
-      // the fix, this is the safety net). Started AFTER store.load() (in
-      // createMainWindow) so its reaper — which treats absence-from-store as
-      // proof-of-deletion — never runs against an unloaded store; decideReap
-      // additionally refuses unless `store.loadedFromDisk`.
-      startResourceMonitor();
-      startDockerSweep(); // #696: containers of deleted workspaces; after store.load() for the same reason
-    });
-  // Insights & Improvements: manual-only since 2026-09-30 (no auto-run) —
-  // just sweep a run left `running` by a previous session.
-  sweepStaleSelfTuneRuns();
-  // Periodic fail-safe snapshots of every sandbox-hosted workspace — the
-  // container is the only copy of unpushed work, so a dead sandbox must cost
-  // at most one backup interval.
-  startSandboxAutoBackup();
-  // Wake-as-turn (#117): watch the bus for rows addressed to a reader and order
-  // that reader to run `orchestra check` — the host never checks FOR an agent
-  // and never acks on its behalf. Started AFTER initBus() and deliberately not
-  // gated on it succeeding: the sweep tolerates `getBus() === null` (D1) and a
-  // bus that opens later is picked up by the next tick. SHIPS OFF — the switch
-  // (#118) defaults to false, so out of the box this only COUNTS would-have-woken.
-  // The roster is injected, not imported by bus-wake: `store.ts` reaches the
-  // platform seam through a directory import that node's strip-types test
-  // runner cannot resolve, and importing it there would make the whole wake
-  // module untestable under `pnpm run test`.
-  setWakeRoster(() => store.workspaces.map(wakeRosterEntry));
-  setWakeRosterEntry((id) => {
-    const w = store.getWorkspace(id);
-    return w ? wakeRosterEntry(w) : null;
-  });
-  setWakeKeeperResident(keeperResident); // #287 F1: a keeper-resident member's wake only reattaches — never held for memory
-  // #134 — wire the per-run switch readers the wake sweep consults. Until now
-  // these stayed the shipped default `() => false`, so even a run frozen wake=ON
-  // was COUNTED, never fired. Each reads the flag FROZEN ON THE RUN ROW (never
-  // the live store — that is the freeze), tolerating `getBus() === null` (D1):
-  // an unopened bus reads OFF, the coexistence-safe direction. `busSwitch`
-  // returns false for an unknown run/mechanism, so a reader whose run row does
-  // not exist is counted, not fired. Wake and askGate flip independently, so
-  // they are wired to their OWN mechanisms.
-  setWakeSwitchReader((runId) => {
-    const db = getBus();
-    return db ? busSwitch(db, runId, 'wake') : false;
-  });
-  setAskGateSwitchReader((runId) => {
-    const db = getBus();
-    return db ? busSwitch(db, runId, 'ask_gate') : false;
-  });
-  // `sdkStartAndDeliver` is the cycle-safe seam over sdkWake: it lazy-starts a
-  // session (resuming prior context) and delivers the order as that turn.
-  setWakeDeliver((wsId, text) => sdkStartAndDeliver(wsId, text));
-  startBusWake();
-  // Liveness + phase (#120): DERIVE staleness from the app's own activity signals
-  // (the status dot's sources) and escalate a silent-with-a-task member to its
-  // coordinator. Reuses the hibernation idle clock (`idleClockOf`, fed by
-  // `applyAgentEvent`'s `noteActivity` on every lifecycle event incl. tool-call
-  // START) — NO new probe. The roster is INJECTED for the same reason as the wake roster:
-  // `store.ts` reaches the platform seam through a directory import the
-  // strip-types test runner cannot resolve. SHIPS OFF — the `liveness` switch
-  // (#118) defaults false, so out of the box this only COUNTS. Tolerates
-  // `getBus() === null` (D1): the sweep logs once and returns. #119's asker
-  // `waiting` surface is CONSUMED via `setLivenessWaiting` (below) — #119 owns
-  // `readWaitingReaders` (the sender/opener parked on an open ask or gate), and
-  // #120 subtracts that set, on top of the app-level `waiting` status. The
-  // app-level exclusion alone stays coexistence-safe if the bus half ever fails.
-  // #252 row 15: the SAME live-tree pause decision the gates use silences a paused run's members.
-  // #286: a member whose start is HELD for memory is not silent — it was told "accepted, held"; escalating it as a stall would be the false alarm the HELD marker prevents.
-  setLivenessRoster(buildLivenessRoster(store, resolveWaveRunId, (ws) => pauseRefusal(ws, 'auto') !== null || livenessSilencedByAdmission(ws.id)));
-  // Wire #119's real asker-`waiting` accessor: readWaitingReaders(db, {reader,
-  // runId}[]) → the set of members parked as the OPENER of an unanswered ask or
-  // unresolved gate. #120 CONSUMES it verbatim — it never reimplements #119's
-  // predicate. The seam type was pre-aligned to this exact signature.
-  setLivenessWaiting(readWaitingReaders);
-  // #160: exclude a member whose TASK reached done+released (it SENT a
-  // `worker_done` AND was not since re-tasked) from staleness — a finished member
-  // is idle-and-drained on purpose, so escalating it is the dead-vs-slow trap on
-  // the DONE axis (canary-5 F-C5-5, the 5-burst at wave end). This is a POSITIVE
-  // task-state marker, NEVER empty-inbox/mail: the true zombie (dispatched, never
-  // started, never sent worker_done) is NOT in this set and STILL escalates. The
-  // set ORs on top of each member's own `doneAndReleased` (currently unset in the
-  // roster — the durable bus signal is authoritative here).
-  setLivenessReleased(readReleasedReaders);
-  startBusLiveness();
-  // #789: a turn a transient API error stopped is retried (30 s / 2 min / 10 min); a session still failing is ERRORED and escalated to its coordinator (at once, then every
-  // 30 min); an account failing across sessions is ONE gateway incident (toast). The same coordinator + run the liveness roster uses.
-  configureTurnErrorRetry({
-    coordinatorOf: (id) => {
-      const ws = store.getWorkspace(id);
-      const parent = ws ? coordinatorOfWs(ws, (x) => store.getWorkspace(x)) : null;
-      return ws && parent && !parent.archived ? { id: parent.id, runId: resolveWaveRunId(ws) } : null;
-    },
-    accountOf: (id) => store.getWorkspace(id)?.accountId ?? 'default',
-    notify: (title, body) => platform.notify({ wsId: store.workspaces.find((w) => !w.archived)?.id ?? '', kind: 'needsInput', title, body }),
-  });
-  startTurnErrorRetry();
-  // Relance (#427): a fleet member idle with an unfinished task is handed ONE turn, naming them, when its Reliquats end (its detached test chain, a script it launched) — the
-  // end of a detached process wakes nobody otherwise (the incident of 2026-11-10). Reads the kernel-scope census; delivery = a Réveil's path + Admission.
-  startRelanceHost();
-  // Vague endormie (#428): a vague with unfinished tasks where nothing can wake anyone (nobody active / waiting, no live process, no Pause) for 10 min gets its COORDINATOR one Relance; shown in `orchestra bus-status`.
-  startVagueEndormieHost({ heldStart: livenessSilencedByAdmission });
-  // Plafond mémoire (#322): when the cap kills a member's command (or its memory crosses the warning level) the member gets a notice row and its coordinator ONE bus message; then deliver what the
-  // keepers recorded while the app was closed (m1) — AFTER the sink is subscribed, BEFORE any session starts. Tolerates `getBus() === null` (the record stays owed and is retried).
-  startMemoryNotices(
-    {
-      getWorkspace: (id) => store.getWorkspace(id),
-      patchWorkspace: sdkPatchWorkspace,
-      emitLive: sdkEmitMemNotice,
-      sendToCoordinator: (m) => {
-        const db = getBus();
-        if (!db) throw new Error('no bus');
-        return sendGated(db, m, log); // the run's `liveness` switch gates the write (review F6); see memory-notice-bus.ts
-      },
-      resolveRunId: resolveWaveRunId,
-      log,
-    },
-    { onMemoryKill, onMemorySoft },
-  );
-  drainAllMemNotices((id) => !!store.getWorkspace(id));
-  // #343: a scope the backstop emptied while the app was down (keeper and CLI both gone) left no notice file — the kernel log is the record; check each remembered scope that ended, ONCE.
-  void sweepScopeNet((id) => !!store.getWorkspace(id));
-  primeCapStates(); // #343 gap 2 (review M3): every live keeper's cap state, before the Resources page asks (keepers are unattached after a restart)
-  // Fleet PAUSE host trap (#252 D1b, ADR 0003): when a run becomes hard-paused (the CLI writes the
-  // bus directly) snapshot every member worktree to a pause ref, write the Bilan de pause, interrupt
-  // the turn and kill the tool process trees — never the session or keeper. Drains a pause that
-  // landed while the app was down. Inert unless a run's FROZEN `pause` switch is ON and it is paused.
-  {
-    const pauseTrapDeps = buildPauseTrapDeps();
-    setTurnStartObserver(makeTurnStartObserver(pauseTrapDeps));
-    startPauseTrap(pauseTrapDeps);
-  }
-  // Memory Pause (#290): critical memory ⇒ a Pause dure (motive memory) on the `pause`-ON runs, an automatic Reprise above the Admission threshold. Subscribes to the guard FIRST, then reconciles
-  // from its snapshot (FI-2.5). AFTER the trap deps above: `buildPauseTrapDeps()` registers the live workspace tree the Reprise's addressee plan and the ancestor walks read — a boot-time reconcile
-  // before it would lift on the bus run tree alone and bypass the wake-OFF hold (review m3).
-  startMemoryPause();
-  // Memory alert (#289): ONE escalation row per memory episode to the LEAD (the coordinator of every root run with a live fleet). Subscribes to the guard FIRST, then reconciles (FI-2.5). After the memory Pause, with the store loaded.
-  startMemoryAlert();
-  // Memory banner (#289, D5 D-pick3): the state the app's banner shows (Admission held / memory Pause in effect), pushed on change. After the memory Pause: its runs are written on the same guard edge.
-  startMemoryBanner();
-  // « Nouvelle version installée »: the installed AppImage replaced on disk ⇒ the app (and the phone) say a relaunch picks it up.
-  startAppUpdate();
-  // « Mise à jour disponible »: a newer Claude Code is published than the one installed ⇒ the sidebar strip says so and can run `claude update`.
-  startClaudeCodeUpdate();
-  // Stop the agent processes of long-idle workspaces to reclaim their memory;
-  // the conversation survives (SDK sdkSessionId) so a
-  // hibernated agent restores on the next send/activation.
-  // Veille and Reliquats (#326): an idle member with live Reliquats waits the Reliquat delay (Garde mémoire setting), then its Veille stops + lists them. Registered BEFORE the first sweep.
-  setVeilleReliquatPort(productionVeilleReliquatPort());
-  startHibernationSweeper();
+  // The host (#455): the bus, then every fleet mechanism — the SAME list the windowless role runs (src/main/host-services.ts). The window above already exists,
+  // so a bus failure can still be shown (`bus:unavailable`) and a session started from it finds the hooks socket bound.
+  await startHostServices();
+  initBrowserCliHost(); // #395: sweeps daemons of an earlier run, follows panel teardown (window-bound: the frontend's)
 
   // NOTE: these two handlers are independent and NOT deduped against each
   // other. A `target="_blank"` click normally routes only through the
@@ -844,14 +454,7 @@ async function createMainWindow() {
     log.info('renderer responsive again');
   });
 
-  // Drop workspaces whose worktree was deleted out-of-band BEFORE the renderer
-  // fetches the list, so stale "ghost" rows (a ~12 KB husk, no working actions)
-  // never appear. Cheap (one `git worktree list` per repo); guarded against
-  // pruning when a repo is merely unmounted. Best-effort — never block startup.
-  await pruneOrphanedWorkspaces().catch((e) => log.warn('pruneOrphanedWorkspaces failed', e));
-  // Disk TMPDIRs of workspaces that no longer exist (deleted while the app was down). See agent-tmpdir.ts.
-  try { sweepAgentTmpDirs(store.workspaces.map((w) => w.id)); } catch (e) { log.warn('sweepAgentTmpDirs failed', e); }
-
+  await hostBootSweeps(); // before the renderer fetches the list: no ghost rows
   if (VITE_DEV_SERVER_URL) {
     await mainWindow.loadURL(VITE_DEV_SERVER_URL);
   } else {
@@ -866,19 +469,20 @@ async function createMainWindow() {
   // resumes the stored `sdkSessionId`), so the conversation still picks up
   // where it left off — just on demand.
 
-  // Base-branch sync: prime local state immediately (no network) so the
-  // sidebar paints with whatever the on-disk refs say, then kick a real
-  // fetch in the background. Prime must complete before sync starts —
-  // otherwise the prime's late `syncing:false, syncedAt:0` event races
-  // ahead of sync completion and clobbers the success state. Subsequent
-  // fetches are driven by window focus.
-  primeLocalSyncStates()
-    .catch((e) => log.warn('primeLocalSyncStates failed', e))
-    .then(() => syncAllRepos())
-    .catch((e) => log.warn('syncAllRepos failed', e));
+  startRepoSync(); // base-branch sync, host state; the window's focus below re-triggers it
   mainWindow.on('focus', () => {
     void syncAllRepos().catch((e) => log.warn('syncAllRepos (focus) failed', e));
   });
+}
+
+/** The windowless role's boot (`ORCHESTRA_ROLE=hostd`, #455): the host and nothing else — the same list the app role runs around its window. */
+async function bootWindowless(): Promise<void> {
+  if (!(await hostdPreflight())) return; // #456: the daemon's own checks (src/main/hostd.ts) around the same host list
+  await loadHostState();
+  await startHostServices();
+  if (!(await hostdSocketBound())) return;
+  await hostBootSweeps();
+  startRepoSync();
 }
 
 function getMainWindow(): BrowserWindow {
@@ -886,79 +490,107 @@ function getMainWindow(): BrowserWindow {
   return mainWindow;
 }
 
-// ---------- IPC ----------
+// ---------- The frontend's module-scope registrations (ONCE) ----------
 //
-// Every request/response handler lives in the shared table
-// (src/main/api-handlers.ts), keyed by OrchestraAPI member name; here it is
-// wired MECHANICALLY to its historical ipcMain channel, so the renderer and
-// preload are untouched by the extraction.
+// #455: everything below needs a window or a renderer (the panel, profiles, voice, the ipcMain channels). The windowless role never runs it, and it is called exactly once at
+// module scope — NOT from createMainWindow (a second ipcMain.handle THROWS on darwin when `activate` re-creates the window). The host's own channels (the registrar calls)
+// stay here until the transport (#457) carries them.
+function registerFrontend(): void {
+  // The embedded browser panel attaches its per-workspace WebContentsView to the
+  // main window's content view; give it the same live accessor.
+  initBrowserPanels(
+    () => mainWindow,
+    createBrowserTabsStore({
+      file: () => path.join(platform.getUserDataDir(), 'orchestra', 'browser-tabs.json'),
+      warn: (m, e) => log.warn(m, e),
+    }),
+  );
 
-for (const [method, channel] of Object.entries(METHOD_IPC_CHANNELS)) {
-  const handler = apiHandlers[method as keyof typeof apiHandlers] as (
-    ...args: unknown[]
-  ) => unknown;
-  handle(channel, (_e, ...args) => handler(...args));
+  // Profils navigateur (#400, ADR 0010): the panel's identity resolver + the HUMAN-ONLY profile channels (create / rename /
+  // delete / attach). Module scope, ONCE (a second ipcMain.handle THROWS on darwin); the main-window id is read lazily.
+  initBrowserProfiles(() => mainWindow?.webContents.id ?? null);
+
+  // Voice dictation (composer mic). Registers its own ipcMain handlers; the
+  // feature self-gates on the local STT models existing (voiceAvailable).
+  initVoice();
+
+  // ---------- IPC ----------
+  //
+  // Every request/response handler lives in the shared table
+  // (src/main/api-handlers.ts), keyed by OrchestraAPI member name; here it is
+  // wired MECHANICALLY to its historical ipcMain channel, so the renderer and
+  // preload are untouched by the extraction.
+
+  for (const [method, channel] of Object.entries(METHOD_IPC_CHANNELS)) {
+    const handler = apiHandlers[method as keyof typeof apiHandlers] as (
+      ...args: unknown[]
+    ) => unknown;
+    handle(channel, (_e, ...args) => handler(...args));
+  }
+
+  // ── Fleet-bus IPC (#118) — registered ONCE at module top level ───────────────
+  //
+  // N1 (reviewer, ledger #123): these MUST NOT live in createMainWindow(), which
+  // `app.on('activate')` re-calls when 0 windows exist. On darwin `ipcMain.handle`
+  // THROWS on a second registration for the same channel, so a re-registration
+  // crashed the app on macOS re-activate. Registering at module scope runs exactly
+  // once, and still BEFORE any window / the bus open (module load precedes
+  // app.whenReady) — which is what T118.5/D1 require: a down bus must answer
+  // `bus:snapshot` with an `available:false` snapshot, never leave it unhandled and
+  // blank the pane. The pane's registrar (registerBusPaneIpc) reads getBus()/
+  // getLiveSwitches() LAZILY at invoke time, so top-level registration is safe.
+  registerBusPaneIpc();
+  // #142 — wire the stale-run source so the pane can list workspaces re-parented
+  // with --no-restart (store flag `busRunStale`). A LAZY read at snapshot time, so
+  // top-level registration is safe (same shape as the counter source seam).
+  registerStaleRunSource(listStaleRunWorkspaces);
+  // #257 — the fleet Pause UI channels (`pause:*`): ONE read + the three shipped writers, each marked in PAUSE_UI_IPC_CHANNELS. NOT through registerBusPaneIpc() (read-only).
+  registerPauseUiIpc();
+  registerMemoryBannerIpc(); // #289 — the memory banner's pull channel (ONCE, module scope)
+  registerVagueMarksIpc(); // #429 — the Vague endormie marks' pull + Relancer (ONCE, module scope)
+  registerAppUpdateIpc(); // « Nouvelle version installée »: pull + relaunch (ONCE, module scope)
+  registerClaudeCodeUpdateIpc(); // « Mise à jour disponible » (Claude Code): pull + run + acknowledge (ONCE, module scope)
+  // Bloc HTML navigation (#416): the confirmation is pushed to the app window; only a confirmed id reaches openUrlExternally (the path a link in a reply takes).
+  const blocNavGate = createBlocNavigationGate({
+    showConfirmation: (req) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(BLOC_NAV_PUSH_CHANNEL, req); },
+    clearConfirmation: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(BLOC_NAV_PUSH_CHANNEL, null); },
+    open: (req) => void openUrlExternally(req.url, 'bloc-confirm'),
+  });
+  installBlocNavigationGate(blocNavGate);
+  registerBlocNavigationIpc(ipcMain, blocNavGate);
+  registerWatchersIpc(); // #330 — the directory-watcher health pull channel (ONCE, module scope)
+  // The switch WRITE, deliberately NOT through registerBusPaneIpc(): that registrar
+  // refuses write handlers, so the read-only boundary (T118.4) stays enforced and a
+  // settings write cannot be smuggled in as a pane channel. It writes the store
+  // ONLY — no run row is touched, which is what makes a mid-wave flip a no-op for
+  // runs already in flight (T118.2).
+  handle('bus:setSwitches', async (_e, next: Record<string, boolean>) => {
+    await setLiveSwitches((next ?? {}) as Record<string, boolean>);
+    return getLiveSwitches();
+  });
+
+  // #161 — the human's gate RESOLVE, deliberately NOT through registerBusPaneIpc()
+  // (that registrar refuses writes): recording the human's ruling is a write, on
+  // its own channel like bus:setSwitches. resolveHumanGate() records
+  // resolved_by=human and re-wakes the asker via the shared #158 path, then
+  // broadcasts the updated open set so surface A and surface B both flip live.
+  handle('bus:resolveHumanGate', async (_e, gateId: number, resolution: string) =>
+    resolveHumanGate(Number(gateId), String(resolution ?? '')),
+  );
+
+  // Frontend-local by design: the native directory picker needs a host window,
+  // so it is NOT part of the shared table.
+  handle('dialog:pickDir', async () => {
+    const res = await dialog.showOpenDialog(getMainWindow(), {
+      properties: ['openDirectory'],
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+  });
+
 }
 
-// ── Fleet-bus IPC (#118) — registered ONCE at module top level ───────────────
-//
-// N1 (reviewer, ledger #123): these MUST NOT live in createMainWindow(), which
-// `app.on('activate')` re-calls when 0 windows exist. On darwin `ipcMain.handle`
-// THROWS on a second registration for the same channel, so a re-registration
-// crashed the app on macOS re-activate. Registering at module scope runs exactly
-// once, and still BEFORE any window / the bus open (module load precedes
-// app.whenReady) — which is what T118.5/D1 require: a down bus must answer
-// `bus:snapshot` with an `available:false` snapshot, never leave it unhandled and
-// blank the pane. The pane's registrar (registerBusPaneIpc) reads getBus()/
-// getLiveSwitches() LAZILY at invoke time, so top-level registration is safe.
-registerBusPaneIpc();
-// #142 — wire the stale-run source so the pane can list workspaces re-parented
-// with --no-restart (store flag `busRunStale`). A LAZY read at snapshot time, so
-// top-level registration is safe (same shape as the counter source seam).
-registerStaleRunSource(listStaleRunWorkspaces);
-// #257 — the fleet Pause UI channels (`pause:*`): ONE read + the three shipped writers, each marked in PAUSE_UI_IPC_CHANNELS. NOT through registerBusPaneIpc() (read-only).
-registerPauseUiIpc();
-registerMemoryBannerIpc(); // #289 — the memory banner's pull channel (ONCE, module scope)
-registerVagueMarksIpc(); // #429 — the Vague endormie marks' pull + Relancer (ONCE, module scope)
-registerAppUpdateIpc(); // « Nouvelle version installée »: pull + relaunch (ONCE, module scope)
-registerClaudeCodeUpdateIpc(); // « Mise à jour disponible » (Claude Code): pull + run + acknowledge (ONCE, module scope)
-// Bloc HTML navigation (#416): the confirmation is pushed to the app window; only a confirmed id reaches openUrlExternally (the path a link in a reply takes).
-const blocNavGate = createBlocNavigationGate({
-  showConfirmation: (req) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(BLOC_NAV_PUSH_CHANNEL, req); },
-  clearConfirmation: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(BLOC_NAV_PUSH_CHANNEL, null); },
-  open: (req) => void openUrlExternally(req.url, 'bloc-confirm'),
-});
-installBlocNavigationGate(blocNavGate);
-registerBlocNavigationIpc(ipcMain, blocNavGate);
-registerWatchersIpc(); // #330 — the directory-watcher health pull channel (ONCE, module scope)
-// The switch WRITE, deliberately NOT through registerBusPaneIpc(): that registrar
-// refuses write handlers, so the read-only boundary (T118.4) stays enforced and a
-// settings write cannot be smuggled in as a pane channel. It writes the store
-// ONLY — no run row is touched, which is what makes a mid-wave flip a no-op for
-// runs already in flight (T118.2).
-handle('bus:setSwitches', async (_e, next: Record<string, boolean>) => {
-  await setLiveSwitches((next ?? {}) as Record<string, boolean>);
-  return getLiveSwitches();
-});
-
-// #161 — the human's gate RESOLVE, deliberately NOT through registerBusPaneIpc()
-// (that registrar refuses writes): recording the human's ruling is a write, on
-// its own channel like bus:setSwitches. resolveHumanGate() records
-// resolved_by=human and re-wakes the asker via the shared #158 path, then
-// broadcasts the updated open set so surface A and surface B both flip live.
-handle('bus:resolveHumanGate', async (_e, gateId: number, resolution: string) =>
-  resolveHumanGate(Number(gateId), String(resolution ?? '')),
-);
-
-// Frontend-local by design: the native directory picker needs a host window,
-// so it is NOT part of the shared table.
-handle('dialog:pickDir', async () => {
-  const res = await dialog.showOpenDialog(getMainWindow(), {
-    properties: ['openDirectory'],
-  });
-  if (res.canceled || res.filePaths.length === 0) return null;
-  return res.filePaths[0];
-});
+if (ROLE === 'app') registerFrontend();
 
 // Special: workspaces:deleteProgress used to be sent to the invoking window
 // from the deleteMany handler; the shared table now broadcasts it through the
@@ -991,56 +623,21 @@ async function checkDependencies(): Promise<void> {
 // In CLI mode the GUI lifecycle is never wired up — the dynamic import at the
 // top of this module handles the command and exits the process.
 
-function shutdownSubsystems(): void {
+function shutdownFrontend(): void {
   flushBrowserTabs(); // #393: the debounced tab snapshot must reach disk before the process goes
   flushProfileStorage(); // #400: a profile's cookies are flushed with it, or a sign-in made seconds ago is lost
   stopAll();
-  stopAllWatchers(); // #330: cancels every pending watcher retry (each subsystem's own stop below is then a no-op for its watch)
-  stopLoopScan();
-  stopEventsSpool();
-  stopSlackBotHost();
-  stopAccesMobileHost(); // before the socket it relays to goes away
-  stopHooksServer();
   void disposeAllEndpoints(); // #395: close each workspace's CDP proxy + its agent-browser daemon
-  stopUsagePolling();
-  stopAccountUsagePolling();
-  stopPromptQueueFlusher();
-  stopInboxWatcher();
-  stopHumanGatesWatcher();
-  stopPauseUiWatcher();
-  stopSessionWatchdog();
-  stopResourceMonitor();
-  stopDockerSweep();
-  stopAdmission();
-  stopDockerHold();
-  stopMemoryBanner();
-  stopAppUpdate();
-  stopClaudeCodeUpdate();
-  stopMemoryAlert();
-  stopMemoryPause();
-  stopMemoryGuard();
-  stopHibernationSweeper();
-  closeAllSandboxConnections();
   disposeVoice();
-  // Before closeBus(): the sweep reads the bus connection, so stopping it after
-  // the close would leave a timer able to fire against a closed handle.
-  stopBusWake();
-  // Same reason as stopBusWake: the liveness sweep reads the bus connection, so
-  // stop its timer before closeBus() so it can never fire against a closed handle.
-  stopBusLiveness();
-  stopRelance();
-  stopVagueEndormie();
-  stopPauseTrap();
-  // Last: a clean close checkpoints the WAL back into the main file and
-  // truncates it to 0 (spike #109 arm 3 measured ~600 KB left behind by a
-  // crash). Committed rows survive either way — WAL recovery reads them on the
-  // next open — so this is hygiene, not durability.
-  closeBus();
-  releaseHostLock(); // #456: the app's host record goes with it (only a record that is still ours)
+}
+
+function shutdownSubsystems(): void {
+  shutdownFrontend();
+  stopHostServices();
 }
 
 if (!ORCHESTRA_CLI_MODE) {
-  // Single-instance guard (the APP role; the daemon is fenced by the host lock instead — #456). Two GUI instances would share the same global event
+  // Single-instance guard. Two GUI instances would share the same global event
   // spool dir (~/.orchestra/events) and the same store.json (both keyed off a
   // fixed userData), and each one wipes the events dir on startup and tails
   // every spool. A second launch landing on a live agent's spool resets its
@@ -1057,25 +654,77 @@ if (!ORCHESTRA_CLI_MODE) {
   //
   // This is the only backend fence: Orchestra's backend runs exclusively inside
   // the Electron main process, so app-vs-app is the whole hazard space.
-  if (!ORCHESTRA_HOSTD && !app.requestSingleInstanceLock()) {
-    // We lost the race: a primary instance already holds the lock and will get
-    // our launch via its `second-instance` handler (focusing its window). Exit
-    // immediately — `app.exit(0)`, not `app.quit()` — so the lifecycle wiring
-    // below never runs and we never reach `ready`, touch the shared store, or
-    // wipe the events dir. Mirrors the ozone-relaunch bail above.
-    log.info('another Orchestra instance is already running — focusing it and exiting');
+  //
+  // #455: that fence is now TWO file locks (src/main/host-lock.ts), because Electron's lock would also fence the CLIENT app once a daemon holds it:
+  //  - the CLIENT lock — one app window at a time. A second app launch exits and focuses the first (SIGUSR2 to the holder, identity proven by its record).
+  //    The windowless role never takes it nor Electron's lock; the app role ALSO keeps Electron's (an older build knows no client lock).
+  //  - the HOST lock — ONE record `{pid, startTicks, bootId}` decides host / client / exit (`decideHostRole`). Today an app launch that finds a live host exits
+  //    (the client lock already refused a second app); a windowless role that finds a live host exits and never touches the sockets or the store.
+  const lockDeps = setHostLockHome(orchestraHome());
+  const exitBeforeReady = (why: string): void => {
+    log.info(why);
+    releaseClientLock(lockDeps);
     app.exit(0);
+  };
+  const lockFailed = (e: unknown): void => log.warn('host/client lock failed — continuing without it (as before #455)', e);
+  if (ozoneRelaunching) {
+    // this process already spawned its replacement and is on its way out — it takes no lock the replacement would read as live
+  } else if (ROLE === 'app') {
+    let gotClient = true;
+    try {
+      gotClient = acquireClientLock();
+    } catch (e) {
+      lockFailed(e); // an unwritable home must not stop an app master would have started
+    }
+    // Electron's own lock stays for the app role ONLY (never the daemon's): a build older than #455 knows no client lock, so this is what still fences a new launch against it.
+    if (gotClient && !app.requestSingleInstanceLock()) {
+      gotClient = false;
+    }
+    if (!gotClient) {
+      // We lost the race: a primary app already holds the client lock (told to focus its window by SIGUSR2) or Electron's lock (`second-instance`). Exit immediately — `app.exit(0)`,
+      // not `app.quit()` — so the lifecycle wiring below never runs and we never reach `ready`, touch the shared store, or wipe the events dir.
+      exitBeforeReady('another Orchestra instance is already running — focusing it and exiting');
+    } else {
+      try {
+        const r = acquireHostRole('app', lockDeps);
+        decideRoleAtStart(undefined, r.role); // #456: fleetHost + the lock verdict, logged (the app steps aside for a live daemon, hosts itself otherwise)
+        if (r.role === 'client') {
+          // A live host that is not this window (a daemon) — the attach transport is #457; until then an app cannot be its client.
+          exitBeforeReady(`a host is already running (pid ${r.holder?.pid ?? '?'}) — this app cannot attach to it yet (#457); exiting`);
+        } else if (r.role === 'exit') {
+          exitBeforeReady('the host lock refused this app — exiting');
+        }
+      } catch (e) {
+        lockFailed(e);
+      }
+    }
+  } else {
+    // The windowless host without its lock could run beside another host (two hosts steal each other's keepers): it exits instead.
+    let r: ReturnType<typeof acquireHostRole> | null = null;
+    try {
+      const refused = hostdGate(); // #456: fleetHost='app' ⇒ this daemon never runs (exit 78), before it touches the lock
+      if (refused !== null) { releaseClientLock(lockDeps); app.exit(refused); }
+      r = acquireHostRole('hostd', lockDeps);
+    } catch (e) {
+      log.error('host lock failed — the windowless host will not run without it', e);
+    }
+    if (!r || r.role !== 'host') exitBeforeReady(r ? `another host is already running (pid ${r.holder?.pid ?? '?'}) — the windowless host exits and touches nothing` : 'no host lock — exiting');
   }
+  app.on('quit', () => {
+    releaseHostLock(lockDeps);
+    releaseClientLock(lockDeps);
+  });
 
-  app.on('second-instance', () => {
-    // A second launch was attempted against this (primary) instance; surface
-    // the existing window instead of opening another.
+  const focusMainWindow = (): void => {
+    // A second launch was attempted against this (primary) instance; surface the existing window instead of opening another.
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
       mainWindow.focus();
     }
-  });
+  };
+  setClientFocusHandler(focusMainWindow); // the client lock's SIGUSR2
+  app.on('second-instance', focusMainWindow); // Electron's lock's (an older build's launch, and non-Linux)
 
   // Diagnostics for helper-process deaths (GPU, utility, …). Nothing to
   // recover here — Chromium respawns these itself — but the log line is the
@@ -1097,63 +746,16 @@ if (!ORCHESTRA_CLI_MODE) {
           ` [${keyringDecision.facts}]`,
       );
     }
-    if (ORCHESTRA_HOSTD) {
-      // The windowless host: no dependency dialog, no window. runHostd exits the process itself when it is not the host.
-      await runHostd().catch((e) => { log.error('hostd failed to start', e); app.exit(1); });
-      return;
-    }
-    // The app role: the Settings value fleetHost + the host lock decide (a live daemon keeps the fleet; the attach client is a later ticket).
-    const startRole = await resolveAppStartRole();
-    if (startRole.role !== 'host') {
-      log.info(`start-role: not hosting (${startRole.role}) — ${startRole.reason}; exiting`);
-      // Never a silent no-op: the human clicked the icon (the attach client that would show the daemon's fleet is a later ticket).
-      if (startRole.role === 'client') dialog.showErrorBox('Orchestra', `The fleet host is already running (${startRole.reason}). Stop it (or set fleetHost back to 'app' and restart it) to open the app.`);
-      app.exit(0);
-      return;
-    }
     try {
-      // Dependency probing spawns subshells; don't make the user wait at a
-      // blank screen for it. Run it concurrently with window creation — the
-      // only thing it does is pop a warning dialog when a tool is missing,
-      // which is fine to surface a beat after the window opens.
-      void checkDependencies().catch((e) => log.warn('checkDependencies failed', e));
-      // Agent-facing shim: written to a dir we prepend to every agent session's
-      // PATH (see agent-sdk.ts buildSdkEnv), so the CLI the injected skills/hooks call
-      // resolves regardless of the user's login PATH or platform. MUST run
-      // before createMainWindow(), after which the renderer can start agent
-      // sessions at any moment — otherwise an early agent could get the PATH
-      // entry before the shim file exists and fall through to the raw
-      // binary (which launches the GUI on a bare `orchestra <subcmd>`).
-      installAgentCliShim();
-      installAgentGuiLaunchShims(); // agent-started desktop browser must not keep the workspace TMPDIR
-      // Keeper runtime: copied OUT of the install dir so a detached session
-      // host survives the app (asar / AppImage mount) going away. Before the
-      // window for the same reason as the CLI shim — an early structured send
-      // must find the runtime in place.
-      installKeeper();
-      await createMainWindow();
-      // Seal plaintext secrets once the platform can encrypt (#389). At startup ONLY when this process just selected
-      // libsecret after an UNLOCKED probe: isEncryptionAvailable() fetches the key synchronously and would freeze the main
-      // thread on a locked keyring (a recognised desktop's own choice is never probed). Every other case is re-attempted when
-      // Settings opens (api-handlers getSecretsState) — after the window, so a slow keyring never delays it.
-      if (keyringDecision?.store === 'gnome-libsecret') reencryptInBackground('startup');
-      // Reap keepers whose workspace no longer exists (deleted while the app
-      // was closed) and restore the `running` dot for keeper turns still in
-      // flight — everything else stays lazily attachable; also prunes
-      // stale pid/sock files for dead keepers as a side effect. MUST run after
-      // createMainWindow: store.load() happens in there, and reaping against
-      // an unloaded store reads every workspace as missing and kills every
-      // legitimate keeper (caught by verify-keeper-detach.mjs). Fired without
-      // await: probing N keepers is socket round-trips that must not delay
-      // "main window ready".
-      void reconcileKeepersAtStartup();
-      // Transcript-based loop reconcile: backfills `loopingSince` for loops
-      // whose ScheduleWakeup calls Orchestra never observed live (CC-daemon
-      // -hosted iterations, loops predating the flag, ticks while the app was
-      // closed) and clears flags for loops that stopped/died meanwhile.
-      startLoopScan();
-      installCliShim();
-      log.info('main window ready');
+      // Dependency probing spawns subshells; don't make the user wait at a blank screen for it. Frontend only (it pops a native dialog).
+      if (ROLE === 'app') void checkDependencies().catch((e) => log.warn('checkDependencies failed', e));
+      // The host's pre-window steps (CLI shim, keeper runtime): an early agent session must find them in place.
+      hostPreBoot();
+      if (ROLE === 'app') await createMainWindow();
+      else await bootWindowless();
+      // The host's post-boot steps: seal secrets, reconcile keepers, loop scan, CLI shim. After the store is loaded (loadHostState).
+      hostPostBoot(keyringDecision?.store === 'gnome-libsecret');
+      log.info(ROLE === 'app' ? 'main window ready' : 'hostd ready (no window)');
     } catch (e) {
       log.error('startup failed', e);
       throw e;
@@ -1178,6 +780,6 @@ if (!ORCHESTRA_CLI_MODE) {
   });
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+    if (ROLE === 'app' && BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
 }

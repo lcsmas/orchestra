@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // and the projection in src/shared/acces-mobile.test.ts.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
-const index = read('src/main/index.ts');
+const index = (read('src/main/index.ts') + '\n' + read('src/main/host-services.ts'));
 const hooks = read('src/main/hooks-server.ts');
 const host = read('src/main/acces-mobile-host.ts');
 const entry = read('src/acces-mobile/index.ts');
