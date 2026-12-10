@@ -32,7 +32,9 @@ const { role: HOST_ROLE, client: HOST_CLIENT } = roleFromEnv();
 // the canary sends its human prompts (`SCN:work …`) through a window: the daemon run needs the app attached; and it needs the daemon on the tree — otherwise VOID BEFORE anything is built
 if (HOST_ROLE === 'hostd') {
   if (HOST_CLIENT !== 'attached') voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the canary delivers its human prompts through a window (HOST_CLIENT=attached); the no-client run needs a window-less prompt channel (#458)');
-  if (!fs.existsSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), 'src', 'main', 'hostd.ts'))) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the tree has no daemon role (src/main/hostd.ts, #456)');
+  const hostdFile = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), 'src', 'main', 'hostd.ts');
+  if (args.some((a) => /memhog/.test(a))) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the memhog exercises run their own runner (no host role): HOST_ROLE=hostd does not apply to them');
+  if (!fs.existsSync(hostdFile) || !/runHostd/.test(fs.readFileSync(hostdFile, 'utf8'))) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the tree has no daemon role (src/main/hostd.ts exporting runHostd, #456)');
 }
 const PLAIN = opt('shape', 'fleet') === 'plain';   // #438: the SMALL run — ONE plain parent that owns its mission run + ONE child (douce / dure / reprise; `--members 1`, the contract shape is the three exercises × ≥ 3 cycles)
 // #324: the MEMORY-HOG exercise (real keepers in real 256 MiB scopes + the H1 stand-in CLI: no packaged app, no sway) has its own runner — `canary:pause -- --exercise memhog[,chain]` hands over to it (it exits by itself)
@@ -255,7 +257,7 @@ if (!flag('proof')) {
   // the contract shape is 4 exercises × ≥ 3 cycles: a green run of less is PARTIAL, never PASS (`--exercise dures` / `--cycles 0` can no longer print a PASS over an empty table)
   const word = r.verdict === 'PASS' && !full ? 'PARTIAL' : r.verdict;
   say(`PAUSE-CANARY${REHEARSAL ? ' DRY-REHEARSAL (plumbing, not the Q11 run)' : ''}: ${word}${PLAIN ? ' (PLAIN PAIR: one plain parent that owns its mission run + 1 child — the small run of #438, not the 10-worker contract)' : members < (MH_REPORT ? 6 : 10) ? ` (${members} workers — labelled, not the ${MH_REPORT ? 6 : 10} of the ticket)` : ''}`);
-  emitRoleLine({ rig: 'canary:pause', role: HOST_ROLE, client: HOST_CLIENT, verdict: word === 'PASS' || word === 'PARTIAL' ? 'PASS' : r.verdict === 'VOID' ? 'VOID' : 'FAIL', why: `${word}, ${r.cycles.length} cycles, ${r.checks.filter((c) => !c.ok).length} red checks` });
+  emitRoleLine({ rig: 'canary:pause', role: HOST_ROLE, client: HOST_CLIENT, verdict: word === 'PASS' ? 'PASS' : r.verdict === 'VOID' ? 'VOID' : 'FAIL', why: `${word}, ${r.cycles.length} cycles, ${r.checks.filter((c) => !c.ok).length} red checks` });
   process.exit(word === 'PASS' ? 0 : word === 'PARTIAL' ? 4 : r.verdict === 'VOID' ? 3 : 1);   // 4 = green but not the contract shape (4 exercises × ≥ 3 cycles): never an exit-0 PASS
 }
 

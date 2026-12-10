@@ -107,7 +107,7 @@ function report() {
   }
   const missing = ARM_NAMES.filter((n) => !results.some((r) => r.name === n));
   const partial = !!UPTO;
-  hostLine = { verdict: red === 0 && !partial && missing.length === 0 ? 'PASS' : red === 0 && partial ? 'PASS' : 'FAIL', why: `${results.length - red}/${results.length} arms${partial ? `, stopped after ${UPTO}` : ''}` };
+  hostLine = { verdict: red === 0 && !partial && missing.length === 0 ? 'PASS' : 'FAIL', why: `${partial ? 'PARTIAL — not a complete night: ' : ''}` + `${results.length - red}/${results.length} arms${partial ? `, stopped after ${UPTO}` : ''}` };
   console.log(`COMPOSED NIGHT: ${red === 0 && !partial && missing.length === 0 ? 'ALL PASS' : red === 0 ? (partial ? 'PARTIAL PASS' : 'INCOMPLETE') : `RED ${results.filter((r) => r.error || r.checks.some((c) => !c.ok)).map((r) => r.name).join(',')}`} (${results.length - red}/${results.length} arms${partial ? `, stopped after ${UPTO}` : ''}${missing.length && !partial ? `, NOT RUN: ${missing.join(',')}` : ''}) tree ${REPO}`);
   lastRed = red;
   return red === 0 && !partial && missing.length === 0;
@@ -145,6 +145,7 @@ if (HOST_ROLE === 'hostd') {
     if (HOST_CLIENT === 'attached') throw new HostdAbsent('HOST_CLIENT=attached needs the app attach protocol (#457), which this tree does not have');
     daemon = await enterHostdInProcess({ repo: REPO, home: process.env.ORCHESTRA_HOME });
   } catch (e) {
+    finished = true; // the exit guard below is for a night that ends with no verdict; a VOID / a failed start already printed its own line
     if (e instanceof HostdAbsent) voidExit(RIG_ID, HOST_ROLE, HOST_CLIENT, e.message);
     console.log(`FAIL daemon start — ${String(e?.stack ?? e).split('\n').slice(0, 3).join(' ⏎ ')}`);
     emitRoleLine({ rig: RIG_ID, role: HOST_ROLE, client: HOST_CLIENT, verdict: 'FAIL', why: `the daemon did not start: ${String(e?.message ?? e)}` });

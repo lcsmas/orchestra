@@ -170,5 +170,6 @@ export async function waitFor(pred, ms, step = 250) {
 export function armStopAt(role, env = process.env) {
   const ms = Number(env.HOST_ROLE_STOP_AT_MS ?? 0);
   if (role !== 'hostd' || !(ms > 0)) return null;
+  process.once('SIGTERM', () => process.exit(143)); // a signal death runs no 'exit' hook: exit by hand so every rig's own end-of-run guard speaks
   return setTimeout(() => { console.log(`HOST-ROLE-INJECT stopping the daemon (SIGTERM to pid ${process.pid}) at +${ms} ms`); process.kill(process.pid, 'SIGTERM'); }, ms);
 }

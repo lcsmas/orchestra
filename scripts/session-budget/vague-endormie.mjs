@@ -68,15 +68,19 @@ export const MUTANT_ARMS = [
 
 ensureBuilt(repo);
 let bad = 0;
+let ran = false;
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 async function arm(label, o, judge, wantFail) {
   if (only && label !== only) return;
+  ran = true;
   const res = await runVagueArm({ repo, arm: label, timeoutMs: 280_000, hostRole: o.hostRole ?? hostRole, ...o });
   const r = res.vague;
   if (r?.hostVoid) voidExit(RIG, role, client, r.hostVoid);
   if (wantFail === 'red') {
     // the must-FAIL arm of the daemon role: the daemon stopped mid-rig must NEVER read PASS (no result line, an error, or a red clause all count)
-    const failed = !res.error && r && !r.error ? Object.entries(judge(r)).filter(([, ok]) => !ok).map(([k]) => k) : ['no-result'];
+    // RED only counts when the stop REALLY fired (a broken arm — no build, a crash before the stop — must not read as a green proof)
+    const failed = !res.injected ? ['stop-never-fired'] : !res.error && r && !r.error ? Object.entries(judge(r)).filter(([, ok]) => !ok).map(([k]) => k) : ['no-result'];
+    if (!res.injected) { bad++; console.log(`${label}: BROKEN — the daemon stop never fired (${String(res.error ?? r?.error ?? 'no result').slice(0, 200)})`); return; }
     if (!failed.length) bad++;
     console.log(`${label}: ${failed.length ? `RED [${failed.join(', ')}]` : 'PASS'} (${failed.length ? 'expected' : 'UNEXPECTED — a stopped daemon read PASS'})${failed.includes('no-result') ? ` — ${String(res.error ?? r?.error ?? 'no result').slice(0, 160)}` : ''}`);
     return;
@@ -102,6 +106,7 @@ if (proof) {
 }
 // the must-FAIL arm of the daemon role: SIGTERM to the daemon 20 s into the run (the scenario takes minutes) — the rig must read RED
 if (role === 'hostd' && (proof || process.argv.includes('--stop-daemon') || only === 'vague-daemon-stopped')) await arm('vague-daemon-stopped', { hostRole: { role, client, stopAtMs: 20_000 } }, judgeVague, 'red');
+if (only && !ran) { console.log(`--only ${only}: no such arm`); process.exit(2); }
 console.log(bad ? `vague: DIRTY (${bad})` : 'vague: CLEAN');
 emitRoleLine({ rig: only ? `${RIG}#${only}` : RIG, role, client, verdict: bad ? 'FAIL' : 'PASS', why: `${proof ? 'proof' : 'plain'} run, ${bad ? `${bad} arm(s) unexpected` : 'every arm as expected'}` });
 process.exit(bad ? 1 : 0);

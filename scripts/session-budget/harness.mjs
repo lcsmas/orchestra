@@ -139,6 +139,7 @@ async function runContained(o, script, label, extraCfg, resultPrefix) {
     result = { error: `no result line (rc=${rc}): ${errLine.trim()}${out.trim() ? ` | stdout tail: ${out.trim().slice(-300).replace(/\s+/g, ' ')}` : ''}` };
   }
   result.rc = rc;
+  result.injected = out.includes('HOST-ROLE-INJECT'); // #847: the must-FAIL arm's daemon stop really fired
   result.root = root;
   result.reaped = reapScratchProcesses(root); // 0 under a pid namespace; the keeper's descendants otherwise
   if (!o.keep && !process.env.SB_KEEP && !result.error) fs.rmSync(root, { recursive: true, force: true });
