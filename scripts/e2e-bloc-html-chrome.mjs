@@ -145,27 +145,28 @@ function clause(arm, name, ok, detail) { results.push({ arm, clause: name, ok: !
 function saveShot(name, buf) { fs.mkdirSync(OUT, { recursive: true }); const f = path.join(OUT, name); fs.writeFileSync(f, buf); shots.push({ file: f, md5: md5(buf) }); return f; }
 
 // ── the mutants: ONE regex-matched string in a disposable COPY of the built app (minified names move: match by shape, count must be 1) ──
+// Minified identifiers can contain `$` (`$G=64*1024`, #857): capture names as `[\w$]+`, never `\w+` — a `\w`-only anchor goes stale when the minifier happens to pick a `$` name.
 // `also` = clauses that legitimately go red as a consequence (the removed guard feeds them); every OTHER clause must stay green.
 const MUTANTS = {
-  clip: { clause: 'C1', dir: 'dist/assets', re: /const (\w+)=(\w+)>(\w+),(\w+)=\1&&!(\w+)&&!(\w+);/g, to: 'const $1=$2>$3,$4=!1&&!$5&&!$6;', also: ['C3', 'C3b'], only: ['C'] },
-  source: { clause: 'S1', dir: 'dist/assets', re: /(\w+)\?(\w+)\.jsx\((\w+),\{source:(\w+)\}\):\2\.jsxs\(\2\.Fragment/g, to: '$1?null:$2.jsxs($2.Fragment', also: ['S2', 'S3'] },
-  label: { clause: 'A1', dir: 'dist/assets', re: /"aria-label":`Agrandir : \$\{(\w+)\}`/g, to: '"data-x":`Agrandir : ${$1}`', also: [] },
-  esc: { clause: 'E1', dir: 'dist/assets', re: /(\w+)\.key==="Escape"&&\((\w+)\.preventDefault\(\),\2\.stopPropagation\(\),(\w+)\(\)\)/g, to: '$1.key==="EscapeX"&&($2.preventDefault(),$2.stopPropagation(),$3())', also: ['E5'] },
-  leak: { clause: 'E5', dir: 'dist/assets', re: /(\w+)\.key==="Escape"&&\((\w+)\.preventDefault\(\),\2\.stopPropagation\(\),(\w+)\(\)\)/g, to: '$1.key==="Escape"&&($2.preventDefault(),$3())', also: [] },
+  clip: { clause: 'C1', dir: 'dist/assets', re: /const ([\w$]+)=([\w$]+)>([\w$]+),([\w$]+)=\1&&!([\w$]+)&&!([\w$]+);/g, to: 'const $1=$2>$3,$4=!1&&!$5&&!$6;', also: ['C3', 'C3b'], only: ['C'] },
+  source: { clause: 'S1', dir: 'dist/assets', re: /([\w$]+)\?([\w$]+)\.jsx\(([\w$]+),\{source:([\w$]+)\}\):\2\.jsxs\(\2\.Fragment/g, to: '$1?null:$2.jsxs($2.Fragment', also: ['S2', 'S3'] },
+  label: { clause: 'A1', dir: 'dist/assets', re: /"aria-label":`Agrandir : \$\{([\w$]+)\}`/g, to: '"data-x":`Agrandir : ${$1}`', also: [] },
+  esc: { clause: 'E1', dir: 'dist/assets', re: /([\w$]+)\.key==="Escape"&&\(([\w$]+)\.preventDefault\(\),\2\.stopPropagation\(\),([\w$]+)\(\)\)/g, to: '$1.key==="EscapeX"&&($2.preventDefault(),$2.stopPropagation(),$3())', also: ['E5'] },
+  leak: { clause: 'E5', dir: 'dist/assets', re: /([\w$]+)\.key==="Escape"&&\(([\w$]+)\.preventDefault\(\),\2\.stopPropagation\(\),([\w$]+)\(\)\)/g, to: '$1.key==="Escape"&&($2.preventDefault(),$3())', also: [] },
   escframe: { clause: 'E2', dir: 'dist/assets', re: /if\(e\.key==='Escape'\)parent\.postMessage/g, to: "if(e.key==='EscapeX')parent.postMessage", also: [] },
-  focus: { clause: 'E4', dir: 'dist/assets', re: /(\w+)\.current&&!(\w+)&&\(\((\w+)=(\w+)\.current\)==null\|\|\3\.focus\(\)\),\1\.current=\2/g, to: '$1.current&&!$2&&0,$1.current=$2', also: [] },
+  focus: { clause: 'E4', dir: 'dist/assets', re: /([\w$]+)\.current&&!([\w$]+)&&\(\(([\w$]+)=([\w$]+)\.current\)==null\|\|\3\.focus\(\)\),\1\.current=\2/g, to: '$1.current&&!$2&&0,$1.current=$2', also: [] },
   hover: { clause: 'S0', dir: 'dist/assets', re: /addEventListener\('mouseenter',/g, to: "addEventListener('mouseenterX',", also: ['S1', 'S2'] },
   overlap: { clause: 'S1', dir: 'dist/assets', css: true, re: /\.av-bloc\.is-source>\.av-bloc-tools\{position:static;justify-content:flex-end;margin-bottom:4px\}/g, to: '.av-bloc.is-source>.av-bloc-tools{opacity:1}', also: [] },
   ghost: { clause: 'S0', dir: 'dist/assets', css: true, re: /\.av-bloc-tools\{position:absolute;top:-6px;right:0;z-index:2;display:flex;gap:2px;opacity:0;pointer-events:none;/g, to: '.av-bloc-tools{position:absolute;top:-6px;right:0;z-index:2;display:flex;gap:2px;opacity:0;', also: [] },
-  tab: { clause: 'A2', dir: 'dist/assets', re: /scrolling:"no",tabIndex:\w+\?void 0:-1,/g, to: 'scrolling:"no",', also: [] },
+  tab: { clause: 'A2', dir: 'dist/assets', re: /scrolling:"no",tabIndex:[\w$]+\?void 0:-1,/g, to: 'scrolling:"no",', also: [] },
   perm: { clause: 'P1', dir: 'dist/assets', css: true, re: /(\.av-permission-backdrop\{[^}]*?)z-index:60;/g, to: '$1z-index:40;', also: [] },
   popover: { clause: 'P4', dir: 'dist/assets', css: true, re: /(\.av-bloc-overlay\{[^}]*?)z-index:50;/g, to: '$1z-index:10;', also: [] },
-  askpre: { clause: 'P5', dir: 'dist/assets', re: /\|\|(\w+)&&\1!==(\w+)\)&&/g, to: '||$1)&&', also: [] },
-  ask: { clause: 'P2', dir: 'dist/assets', re: /\|\|(\w+)&&\1!==(\w+)\)&&/g, to: ')&&', also: ['P1', 'E5', 'P5'] },
-  pane: { clause: 'P3', dir: 'dist/assets', re: /\(!(\w+)\.classList\.contains\("active"\)\|\|/g, to: '(', also: [] },
-  srccap: { clause: 'S3', dir: 'dist/assets', re: /done:(\w+)\.length<=(\w+)\}\)/g, to: 'done:!0})', also: [] },
-  trap: { clause: 'E7', dir: 'dist/assets', re: /onFocus:(\w+)\("close"\)/g, to: 'onFocus:void 0', also: [] },
-  single: { clause: 'L1', dir: 'dist/assets', re: /(\w+)\?(\w+)\.jsx\("div",\{style:\{height:(\w+)\},"aria-hidden":!0\}\):\2\.jsx\((\w+),\{title:(\w+),source:(\w+),mode:"inline"/g, to: '$1?$2.jsx($4,{title:$5,source:$6,mode:"inline",onHeight:()=>{}}):$2.jsx($4,{title:$5,source:$6,mode:"inline"', also: [] },
+  askpre: { clause: 'P5', dir: 'dist/assets', re: /\|\|([\w$]+)&&\1!==([\w$]+)\)&&/g, to: '||$1)&&', also: [] },
+  ask: { clause: 'P2', dir: 'dist/assets', re: /\|\|([\w$]+)&&\1!==([\w$]+)\)&&/g, to: ')&&', also: ['P1', 'E5', 'P5'] },
+  pane: { clause: 'P3', dir: 'dist/assets', re: /\(!([\w$]+)\.classList\.contains\("active"\)\|\|/g, to: '(', also: [] },
+  srccap: { clause: 'S3', dir: 'dist/assets', re: /done:([\w$]+)\.length<=([\w$]+)\}\)/g, to: 'done:!0})', also: [] },
+  trap: { clause: 'E7', dir: 'dist/assets', re: /onFocus:([\w$]+)\("close"\)/g, to: 'onFocus:void 0', also: [] },
+  single: { clause: 'L1', dir: 'dist/assets', re: /([\w$]+)\?([\w$]+)\.jsx\("div",\{style:\{height:([\w$]+)\},"aria-hidden":!0\}\):\2\.jsx\(([\w$]+),\{title:([\w$]+),source:([\w$]+),mode:"inline"/g, to: '$1?$2.jsx($4,{title:$5,source:$6,mode:"inline",onHeight:()=>{}}):$2.jsx($4,{title:$5,source:$6,mode:"inline"', also: [] },
 };
 function makeMutantCopy(armDir, m) {
   const copy = path.join(armDir, 'app'); fs.mkdirSync(copy, { recursive: true });
