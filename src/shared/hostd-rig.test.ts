@@ -60,9 +60,10 @@ test('7 must-FAIL: the build-level mutants name anchors that exist in the produc
 
 test('open point 5 (#844): the sidecars start once, inside the shared host list — the daemon is the host, so it never calls them a second time', () => {
   const code = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8').split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*')).join('\n');
-  const sites = (src: string) => (src.match(/startSlackBotHost\(\)/g) ?? []).length;
-  // must-FAIL: a daemon that ran the list AND its own pair would show 2 start sites — the count is the instrument
+  const sites = (src: string) => (src.match(/startHostSidecars\(/g) ?? []).length;
+  // must-FAIL: a daemon that ran the list AND its own pair would show 2 start sites — the count is the instrument (#844: the list calls the composer, the composer starts each sidecar once)
   assert.equal(sites(code('src/main/host-services.ts')) + sites(code('src/main/hostd.ts')) + sites(code('src/main/index.ts')), 1, 'exactly one start site reachable from the daemon');
+  assert.equal((code('src/main/host-sidecars.ts').match(/startSlackBotHost\(\)/g) ?? []).length, 1, 'the composer starts Slack once');
 });
 
 test('open point 6 (#845): the list the daemon runs starts the dead-loop reaper right after the bus opens, the hooks server (host ops, /noagent/start), and the Pause trap deps + trap (Reprise resume turn)', () => {

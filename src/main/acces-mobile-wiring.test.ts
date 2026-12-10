@@ -21,8 +21,12 @@ test('CONTROL: sources are the real files', () => {
 });
 
 test('boot starts the host right after the hooks socket is bound; shutdown stops it before the socket', () => {
-  assert.match(index, /await startHooksServer\(\);\n(?:\s*\/\/.*\n)*\s*startAccesMobileHost\(\);/);
-  assert.match(index, /stopAccesMobileHost\(\);[^\n]*\n\s*stopHooksServer\(\);/);
+  const hs = read('src/main/host-services.ts'); // #455/#844: the host's start list calls the composer (src/main/host-sidecars.ts) right after the socket
+  assert.match(hs, /await startHooksServer\(\);\n(?:\s*\/\/.*\n)*\s*startHostSidecars\(/);
+  assert.match(hs, /stopHostSidecars\(\);[^\n]*\n\s*stopHooksServer\(\);/);
+  const sidecars = read('src/main/host-sidecars.ts');
+  assert.match(sidecars, /startAccesMobileHost\(\);/);
+  assert.match(sidecars, /stopAccesMobileHost\(\);/);
 });
 
 
@@ -51,7 +55,7 @@ test('the server listens on its Unix socket only, created 0600 (umask before bin
 });
 
 test('a failure of the optional feature never stops main\'s boot', () => {
-  assert.match(host, /export function startAccesMobileHost\(\): void \{\n  try \{\n    applyAccesMobile/);
+  assert.match(host, /export function startAccesMobileHost\(\): void \{\n  quitting = false;[^\n]*\n  try \{\n    applyAccesMobile/);
   assert.match(host, /function startChildSafe\(s: AccesMobileSettings\): void \{\n  try \{\n    startChild\(s\);/);
   assert.match(host, /function startChildSafe[\s\S]*?\} catch \(e\) \{[\s\S]*?scheduleRetry\(msg\);/, 'a thrown start becomes a retry');
   assert.doesNotMatch(host.replace(/function startChildSafe[\s\S]*?\n\}\n/, ''), /[^e]startChild\(desired\)|  startChild\(s\);/, 'every other start goes through startChildSafe');
@@ -208,10 +212,12 @@ test('relaunch from the phone (Lucas 2026-10-20): the private channel only, the 
   assert.doesNotMatch(hooks, /\/mobile\/relaunch/, 'not on the hooks socket any agent can reach');
   const host = read('src/main/app-update-host.ts');
   assert.match(host, /export function relaunchInstalled\(\)[^\n]*\{\n\s*return relaunchApp\(\{ requireUpdate: true, quitDelayMs: 0, by: 'desktop' \}\);/, 'control: the desktop banner keeps « only a newer install »');
-  // every refusal is decided before the relaunch script is spawned and before anything quits
-  const fn = host.slice(host.indexOf('export function relaunchApp('), host.indexOf('export function relaunchInstalled('));
-  assert.ok(fn.indexOf('if (refusal)') > 0 && fn.indexOf('if (refusal)') < fn.indexOf("spawn('/bin/sh'") && fn.indexOf("spawn('/bin/sh'") < fn.indexOf('app.quit()'), 'refuse → spawn → quit, in that order');
-  assert.match(fn, /if \(o\.quitDelayMs > 0\) setTimeout\(\(\) => app\.quit\(\), o\.quitDelayMs\);/);
+  // every refusal is decided before the relaunch script is spawned and before anything quits (#846: the decision lives in app-relaunch.ts, the host binds it)
+  const fn = read('src/main/app-relaunch.ts');
+  assert.ok(fn.indexOf('if (refusal)') > 0 && fn.indexOf('if (refusal)') < fn.indexOf('d.spawnExec(') && fn.indexOf('d.spawnExec(') < fn.indexOf('d.quit()'), 'refuse → spawn → quit, in that order');
+  assert.match(fn, /d\.after\(\(\) => d\.quit\(\), Math\.max\(0, o\.quitDelayMs\)\);/);
+  assert.match(host, /export const relaunchApp = createRelauncher\(/);
+  assert.match(host, /if \(ms > 0\) setTimeout\(fn, ms\);/);
   const server = read('src/acces-mobile/server.ts');
   assert.match(server, /const POST_PATHS = new Set\(\[[^\]]*'\/api\/relaunch'/);
   assert.match(server, /const WRITE_ROUTES = new Set\(\[[^\]]*'\/mobile\/relaunch'/, 'in the in-flight write bound');

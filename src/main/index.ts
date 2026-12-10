@@ -8,6 +8,7 @@ import { APPIMAGE_PATH } from './app-image';
 import { stripProcessLocalEnv } from '../shared/child-env';
 import { shouldMuteAudio } from '../shared/audio-mute';
 import { processKindFromEnv, type ProcessKind } from '../shared/host-role';
+import { setHostSidecarsRole } from './host-sidecars';
 
 // ---------------------------------------------------------------- CLI mode ---
 // The same binary doubles as the `orchestra` CLI: `Orchestra.AppImage cli …`
@@ -26,6 +27,7 @@ const ORCHESTRA_CLI_MODE = (() => {
 
 // #455: the role of this process — `hostd` (ORCHESTRA_ROLE=hostd: windowless, runs only the host) or `app` (the window; today also the host).
 const ROLE: ProcessKind = processKindFromEnv(process.env);
+setHostSidecarsRole(ROLE === 'hostd' ? 'daemon' : 'app'); // #844: `bus-status` says which role hosts the sidecars; the env var is stripped below
 // #457 (B2a): the daemon role captures ipcMain so every host channel is served over the attach socket (hostd-host.ts); an app that meets a live daemon is its CLIENT (`hostdLink`, set in whenReady).
 const hostdIpc = !ORCHESTRA_CLI_MODE && ROLE === 'hostd' ? captureIpcHandle(ipcMain) : null;
 let attachAsClient = false;
@@ -208,7 +210,7 @@ import { setAppQuitting } from './keeper-client';
 import { syncAllRepos } from './repo-sync';
 import { resolveHumanGate } from './human-gates';
 import { registerMemoryBannerIpc } from './memory-banner-host';
-import { registerAppUpdateIpc } from './app-update-host';
+import { registerAppUpdateIpc, watchInstalledApp, stopAppUpdate, appUpdateState, relaunchInstalled } from './app-update-host';
 import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
 import { probeDependencies } from './deps';
@@ -217,7 +219,7 @@ import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock,
 import { decideRoleAtStart, hostdGate, runHostd } from './hostd';
 import { PARKED_METHOD } from '../shared/hostd-protocol';
 import { attachHostdClient, HostdLinkError, type HostdClient } from './hostd-client';
-import { captureIpcHandle, installForwarders, runHostOpen, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
+import { captureIpcHandle, installForwarders, runHostOpen, DAEMON_PUSH_DROPPED, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
 import { startHostdAttachServer, stopHostdAttachServer } from './hostd-host';
 import { initLogger, log, isLevelEnabled } from './logger';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
@@ -534,7 +536,10 @@ async function createClientWindow(link: HostdClient): Promise<void> {
     pathDelimiter: path.delimiter,
     envPath: process.env.PATH ?? '',
   });
-  const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, terminals);
+  // #846: « Nouvelle version installée » answers about THIS app (vs the daemon's build from the hello) and « Relancer » relaunches THIS app only
+  const appLocal: Record<string, (...args: any[]) => unknown> = { appUpdateState: () => appUpdateState(), relaunchInstalled: () => relaunchInstalled() };
+  watchInstalledApp();
+  const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, { ...terminals, ...appLocal });
   log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${local.length} terminal channel(s) run in the app`);
   link.onPush((channel, args) => {
     // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
@@ -542,6 +547,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
       runHostOpen(args, { openUrl: (u) => openUrlExternally(u, 'host-open'), openPath: (p) => platform.openPath(p), openLogin: (id, u, l) => platform.openAccountLoginUrl(id, u, l) });
       return;
     }
+    if (DAEMON_PUSH_DROPPED.includes(channel)) return;
     send(channel, ...args);
   });
   let wasDown = false;
@@ -906,6 +912,7 @@ if (!ORCHESTRA_CLI_MODE) {
     // surviving quit is the feature; shutdownSubsystems stays SDK-free.
     setAppQuitting();
     if (hostdLink) {
+      stopAppUpdate();
       hostdLink.close();
       shutdownFrontend();
     } else shutdownSubsystems();
