@@ -23,6 +23,10 @@ export interface HostClientsPorts {
   reattachSession(wsId: string): Promise<boolean>;
   /** Whether the host holds a live in-memory session for `wsId`. */
   hasSession(wsId: string): boolean;
+  /** Whether the member's keeper (and so its CLI, still waiting on the callback) is alive — a record is dropped ONLY when it is not. */
+  keeperAlive(wsId: string): Promise<boolean>;
+  /** Slack can answer for `wsId` (a fil lié): Slack counts as a client of THAT workspace's requests only. */
+  slackReaches(wsId: string): boolean;
   /** Directory of the parked-request record (ORCHESTRA_HOME). */
   home(): string;
   /** Run `fn` on the user's display: only the single-process app ever does (the daemon pushes instead). */
@@ -42,6 +46,8 @@ const defaultPorts: HostClientsPorts = {
   liveParked: () => [],
   reattachSession: async () => false,
   hasSession: () => false,
+  keeperAlive: async () => false,
+  slackReaches: () => true,
   home: () => orchestraHome(),
   openLocal: async (req) => {
     if (req.kind === 'external') await platform.openExternal(req.url);
@@ -82,10 +88,12 @@ export interface ParkedView {
 /** What a `bus-status` / sidebar reader sees: the requests the agents wait on with NO client connected to answer them.
  *  Empty while any client is attached — the request then « goes to it » and is only `waiting`. */
 export function parkedRequests(): ParkedView[] {
-  if (connectedClientKinds().length > 0) return [];
-  const live = P().liveParked().filter((r) => r.requests > 0);
+  const kinds = connectedClientKinds();
+  if (kinds.includes('desktop') || kinds.includes('phone')) return [];
+  // Slack alone answers only the requests of a fil lié workspace: a request elsewhere is still parked
+  const live = P().liveParked().filter((r) => r.requests > 0 && !(kinds.includes('slack') && P().slackReaches(r.wsId)));
   // a request that outlived the host (the CLI still waits on it) is parked too, until a client reattaches and it is re-raised
-  const across = parkedAcrossRestart().filter((ws) => !live.some((r) => r.wsId === ws)).map((wsId) => ({ wsId, requests: 1 }));
+  const across = kinds.includes('slack') ? [] : parkedAcrossRestart().filter((ws) => !live.some((r) => r.wsId === ws)).map((wsId) => ({ wsId, requests: 1 }));
   return [...live, ...across];
 }
 
@@ -150,24 +158,29 @@ export function parkedAcrossRestart(): string[] {
 /** Re-raise every request parked across a restart, now that `client` is attached: reattach the keeper session, whose CLI
  *  redelivers the pending `can_use_tool` through the SAME `canUseTool` — so it is parked again, answerable from every surface,
  *  and nothing is denied. A workspace with no keeper left has no CLI waiting: its stale record is dropped. */
+const reraising = new Set<string>();
 export async function reraiseParkedRequestsAsync(client: ClientKind): Promise<string[]> {
   const p = P();
   const raised: string[] = [];
   for (const wsId of parkedAcrossRestart()) {
-    let ok = false;
+    if (reraising.has(wsId)) continue; // two clients attaching at once: ONE reattach per workspace
+    reraising.add(wsId);
     try {
-      ok = await p.reattachSession(wsId);
-    } catch (e) {
-      p.log?.(`host-clients: reattach ${wsId} failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    if (ok) {
-      raised.push(wsId);
-      continue;
-    }
-    if (!p.hasSession(wsId)) {
-      const m = readRecord();
-      m.delete(wsId);
-      writeRecord(m); // nobody left to answer for: the CLI is gone
+      let ok = false;
+      try {
+        ok = await p.reattachSession(wsId);
+      } catch (e) {
+        p.log?.(`host-clients: reattach ${wsId} failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (ok) {
+        raised.push(wsId);
+      } else if (!p.hasSession(wsId) && !(await p.keeperAlive(wsId).catch(() => true))) {
+        const m = readRecord();
+        m.delete(wsId);
+        writeRecord(m); // the keeper is gone: no CLI waits for an answer. A live keeper whose reattach failed keeps its record (retried at the next edge)
+      }
+    } finally {
+      reraising.delete(wsId);
     }
   }
   if (raised.length) p.log?.(`host-clients: ${client} attached — ${raised.length} parked request(s) re-raised (${raised.join(', ')})`);

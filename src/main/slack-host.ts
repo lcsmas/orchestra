@@ -24,7 +24,7 @@ import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } fr
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
 import { noteClientsChanged } from './host-clients';
-import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkSend } from './agent-sdk';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkLiveAnswerables, sdkParkedByWorkspace, sdkSend } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -144,6 +144,11 @@ function registerSlackRead(): void {
   });
 }
 
+/** #458: offer the answerables already parked to the bridge (it posts each once: `seen`), so a request raised while Slack was down is answerable from the thread. */
+function replayLiveToSlack(): void {
+  for (const { wsId } of sdkParkedByWorkspace()) for (const ev of sdkLiveAnswerables(wsId) ?? []) getQuestions().onAgentEvent(wsId, ev as AgentEvent);
+}
+
 function getRoutes(): SlackRoutes {
   routes ??= createSlackRoutes({
     threadPrompt: (i) => slackThreadPrompt(i, contextDeps),
@@ -166,6 +171,7 @@ function getRoutes(): SlackRoutes {
     setHealth: (h) => {
       reported = h;
       if (h.state === 'disconnected' && h.reason) lastReason = h.reason;
+      if (h.state === 'connected') replayLiveToSlack(); // #458: a request raised before Slack was up is posted now
       noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request
     },
     onDemande: (at) => demandeListener?.(at),

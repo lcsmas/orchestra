@@ -115,7 +115,7 @@ export function formatSlackPermission(title: string): string {
 export function parseSlackPermission(text: string): 'allow' | 'deny' | 'unclear' | 'empty' {
   const body = typeof text === 'string' ? cleanSlackText(text).toLowerCase().replace(/[.!]+$/, '') : '';
   if (!body) return 'empty';
-  if (/^(oui|yes|y|ok|allow|autoriser|autorise|go)$/.test(body)) return 'allow';
-  if (/^(non|no|n|deny|refuser|refuse|stop)$/.test(body)) return 'deny';
+  if (/^(oui|yes|allow|autoriser|autorise)$/.test(body)) return 'allow';
+  if (/^(non|no|deny|refuser|refuse)$/.test(body)) return 'deny';
   return 'unclear';
 }

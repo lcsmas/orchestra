@@ -129,6 +129,22 @@ test('criterion 3 (dead keeper): a record whose keeper is gone is dropped, not l
   assert.deepEqual(parkedAcrossRestart(), []);
 });
 
+test('criterion 3 (live keeper, failed reattach): the record is KEPT and retried at the next edge, never dropped while a CLI may still wait', async () => {
+  noteParked('w2', 'req-2');
+  configureHostClients({ reattachSession: async () => false, keeperAlive: async () => true });
+  assert.deepEqual(await reraiseParkedRequestsAsync('desktop'), []);
+  assert.deepEqual(parkedAcrossRestart(), ['w2']);
+});
+
+test('criterion 2 (Slack scope): Slack connected un-parks only the requests of a workspace Slack can reach (a fil lié)', () => {
+  live = [{ wsId: 'filie', requests: 1 }, { wsId: 'other', requests: 1 }];
+  slack = true;
+  configureHostClients({ slackReaches: (ws) => ws === 'filie' });
+  assert.deepEqual(parkedRequests().map((p) => p.wsId), ['other']);
+  phone = true;
+  assert.deepEqual(parkedRequests(), [], 'the phone reaches every workspace');
+});
+
 // ── 4. the grep gate classifies every UI call ────────────────────────────────────────────────────────────────────────────────────
 test('criterion 4: scripts/check-host-ui-calls.mjs is CLEAN on the tree, its self-test bites, and every platform member is classified', () => {
   const clean = spawnSync(process.execPath, ['scripts/check-host-ui-calls.mjs'], { cwd: ROOT, encoding: 'utf8' });

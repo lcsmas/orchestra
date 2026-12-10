@@ -35,8 +35,8 @@ export const MUTANTS = {
   },
   'nc-parked-always': {
     file: '/src/main/host-clients.ts',
-    find: /  if \(connectedClientKinds\(\)\.length > 0\) return \[\];\n  const live = /g,
-    replace: '  const live = ',
+    find: /  if \(kinds\.includes\('desktop'\) \|\| kinds\.includes\('phone'\)\) return \[\];\n/g,
+    replace: '',
   },
   'nc-no-record': {
     file: '/src/main/host-clients.ts',

@@ -227,6 +227,7 @@ import { startHooksServer, stopHooksServer } from './hooks-server';
 import { startAccesMobileHost, stopAccesMobileHost } from './acces-mobile-host';
 import { startSlackBotHost, stopSlackBotHost, slackBotView } from './slack-host';
 import { configureHostClients, noteClientsChanged } from './host-clients';
+import { filLieKeyOfWorkspace } from './slack-fil-lie';
 import { mobileFeedState } from './acces-mobile-feed';
 import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from './cli-shim';
 import {
@@ -526,6 +527,8 @@ async function createMainWindow() {
     liveParked: sdkParkedByWorkspace,
     reattachSession: sdkAttachIfDetached,
     hasSession: sdkHasSession,
+    keeperAlive: async (ws) => !!(await probeKeeper(ws))?.running,
+    slackReaches: (ws) => !!filLieKeyOfWorkspace(ws),
     log: (l) => log.info(l),
   });
   await startHooksServer();
