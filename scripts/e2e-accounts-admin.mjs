@@ -32,7 +32,7 @@ const broadcasts = [];
 let hasUi = false;
 const { initPlatform } = await import(`${TREE}/src/main/platform/index.ts`);
 initPlatform({
-  kind: 'headless-e2e-accounts-admin', broadcast: (ch, ...a) => { broadcasts.push([ch, ...a]); }, broadcastPtyData: () => true, canBroadcast: () => true, isFocused: () => false, hasAttachedUi: () => hasUi, notify: () => {},
+  kind: 'headless-e2e-accounts-admin', broadcast: (ch, ...a) => { broadcasts.push([ch, ...a]); }, broadcastPtyData: () => true, canBroadcast: () => hasUi, isFocused: () => false, notify: () => {},
   openExternal: () => {}, showItemInFolder: () => {}, openPath: () => {}, openAccountLoginUrl: () => {}, closeAccountLogin: () => {},
   getUserDataDir: () => home, getLogsDir: () => `${home}/logs`, getAppVersion: () => '0.0.0-e2e-accounts-admin', getAppMetrics: () => [],
   isEncryptionAvailable: () => false, encryptString: (s) => s, decryptString: (s) => s,
@@ -154,7 +154,7 @@ arm('env_unset', false, unset.code === 0 && !('ANTHROPIC_BASE_URL' in (store.acc
 
 // ---- login
 const noUi = await cli('accounts', 'login', 'perso', '--output', 'json');
-arm('login_no_ui', true, noUi.code === 1 && json(noUi)?.reason === 'no-ui' && !broadcasts.some((b) => b[0] === 'accounts:loginRequest'));
+arm('login_no_ui', true, noUi.code === 1 && json(noUi)?.reason === 'no-ui' && /open Orchestra/.test(String(json(noUi)?.message ?? json(noUi)?.error ?? noUi.stdout + noUi.stderr)) && !broadcasts.some((b) => b[0] === 'accounts:loginRequest'));
 hasUi = true;
 const login = await cli('accounts', 'login', 'perso', '--output', 'json');
 arm('login', false, login.code === 0 && broadcasts.some((b) => b[0] === 'accounts:loginRequest' && b[1] === store.accounts.find((a) => a.label === 'perso').id));

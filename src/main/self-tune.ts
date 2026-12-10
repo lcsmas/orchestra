@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { platform } from './platform';
+import { openOnClient } from './host-clients';
 import { store } from './store';
 import { log } from './logger';
 import {
@@ -130,8 +131,8 @@ export function listSelfTuneReports(): SelfTuneReport[] {
 export async function openSelfTuneReport(loginId: string): Promise<boolean> {
   const report = listSelfTuneReports().find((r) => r.loginId === loginId);
   if (!report?.reportPath) return false;
-  const err = await platform.openPath(report.reportPath);
-  if (err) throw new Error(err);
+  const r = await openOnClient({ kind: 'path', path: report.reportPath });
+  if (!r.ok) throw new Error(r.error);
   return true;
 }
 

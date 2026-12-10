@@ -77,19 +77,22 @@ export const DAEMON_PUSH_DROPPED: readonly string[] = ['appUpdate:update'];
 
 // ── #458 open point: `host:open` — the daemon asks the attached desktop to open something on ITS display ────────────
 export const HOST_OPEN_CHANNEL = 'host:open';
-export interface HostOpenRequest { kind: 'url' | 'path' | 'login'; url?: string; path?: string; accountId?: string; label?: string }
+export interface HostOpenRequest { kind: 'url' | 'path' | 'reveal' | 'login'; url?: string; path?: string; accountId?: string; label?: string }
 export interface HostOpenDeps {
   openUrl: (url: string) => void | Promise<unknown>;
   openPath: (p: string) => void | Promise<unknown>;
   openLogin: (accountId: string, url: string, label?: string) => void;
+  /** #458: show a file in the file manager (`reveal`). */
+  reveal: (p: string) => void | Promise<unknown>;
 }
 
-/** Run one `host:open` push on the client's own display. Returns false for a frame it does not understand (nothing is opened). #458's `host-clients.ts openLocal` replaces `deps` at its CONNECT. */
+/** Run one `host:open` push on the client's own display. Returns false for a frame it does not understand (nothing is opened). The app binds `deps` to `host-clients.ts` `openLocal` (#458). */
 export function runHostOpen(args: unknown[], deps: HostOpenDeps): boolean {
   const r = args[0] as Partial<HostOpenRequest> | undefined;
   if (!r || typeof r !== 'object') return false;
   if (r.kind === 'url' && typeof r.url === 'string') return void deps.openUrl(r.url), true;
   if (r.kind === 'path' && typeof r.path === 'string') return void deps.openPath(r.path), true;
+  if (r.kind === 'reveal' && typeof r.path === 'string') return void deps.reveal(r.path), true;
   if (r.kind === 'login' && typeof r.accountId === 'string' && typeof r.url === 'string') return deps.openLogin(r.accountId, r.url, r.label), true;
   return false;
 }

@@ -214,6 +214,7 @@ import { registerAppUpdateIpc, watchInstalledApp, stopAppUpdate, appUpdateState,
 import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
 import { probeDependencies } from './deps';
+import { noteClientsChanged, openLocal } from './host-clients';
 import { hostBootSweeps, hostPostBoot, hostPreBoot, loadHostState, startHostServices, startRepoSync, stopHostServices } from './host-services';
 import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock, setClientFocusHandler, setHostLockHome } from './host-lock';
 import { decideRoleAtStart, hostdGate, runHostd } from './hostd';
@@ -231,8 +232,8 @@ let mainWindow: BrowserWindow | null = null;
 // URLs, reads app paths, etc. through it instead of touching Electron. The
 // Electron implementation targets the main window via this live accessor —
 // installed at module scope so it is in place before the first store access.
-// #456: the windowless host has no window to attach to — its events spool must still drain (#139 claim 6), so the daemon reports an attached UI.
-initPlatform(ROLE === 'hostd' ? { ...createElectronPlatform(() => null), hasAttachedUi: () => true, ...hostdFocusPlatform } : createElectronPlatform(() => mainWindow)); // #842: the daemon's « seen » + notifications are its attached client's
+// #456/#458: the windowless host has no window to attach to — its events spool drains anyway (no UI gate); #842: the daemon's « seen » + notifications are its attached client's
+initPlatform(ROLE === 'hostd' ? { ...createElectronPlatform(() => null), ...hostdFocusPlatform } : createElectronPlatform(() => mainWindow));
 
 
 // Wrap ipcMain.handle so any error thrown by a handler is logged with its
@@ -350,6 +351,8 @@ async function createMainWindow() {
     },
   });
   mainWindow.setMenuBarVisibility(false);
+  // #458: the desktop client attached — re-raise what was parked across a restart. (A closed window is no longer a client: `canBroadcast` reads it live.)
+  mainWindow.webContents.once('did-finish-load', () => noteClientsChanged());
 
   // The host (#455): the bus, then every fleet mechanism — the SAME list the windowless role runs (src/main/host-services.ts). The window above already exists,
   // so a bus failure can still be shown (`bus:unavailable`) and a session started from it finds the hooks socket bound.
@@ -564,7 +567,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   link.onPush((channel, args) => {
     // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
     if (channel === HOST_OPEN_CHANNEL) {
-      runHostOpen(args, { openUrl: (u) => openUrlExternally(u, 'host-open'), openPath: (p) => platform.openPath(p), openLogin: (id, u, l) => platform.openAccountLoginUrl(id, u, l) });
+      runHostOpen(args, { openUrl: (u) => openUrlExternally(u, 'host-open'), openPath: (p) => openLocal({ kind: 'path', path: p }), openLogin: (id, u, l) => openLocal({ kind: 'account-login', accountId: id, url: u, label: l }), reveal: (p) => openLocal({ kind: 'reveal', path: p }) });
       return;
     }
     if (DAEMON_PUSH_DROPPED.includes(channel)) return;

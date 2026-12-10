@@ -55,6 +55,7 @@ import {
 } from './linear-tickets';
 import { classifyMessageRoute } from '../shared/broadcast-targets.ts';
 import { dispatchLoginUrlRequest } from './login-url';
+import { connectedClientKinds, parkedRequests, slackUnreachable } from './host-clients';
 import { dispatchAccountsAdmin } from './accounts-admin';
 import { collectHostDown } from './host-down';
 import { dispatchReloadSkillsRequest } from './agent-sdk';
@@ -504,6 +505,10 @@ export async function startHooksServer(): Promise<void> {
               ...(browserTabsView ? { browserTabs: browserTabsView, browserTabLabels: Object.fromEntries(browserTabsView.byWorkspace.map((w) => [w.wsId, heldStartLabel(store.getWorkspace(w.wsId), w.wsId)])) } : {}),
               // #330: the directory watchers' health (every armed watcher; a degraded one has its since / last error / fallback) — the CLI prints the `watchers:` block.
               watchers: watchersStatus(),
+              // #458: which clients are attached (desktop / phone / slack) and the requests parked with NONE of them — the CLI prints the `clients:` line.
+              clients: connectedClientKinds(),
+              parked: parkedRequests().map((r) => ({ ...r, label: heldStartLabel(store.getWorkspace(r.wsId), r.wsId) })),
+              slackUnreachable: slackUnreachable().map((r) => ({ ...r, label: heldStartLabel(store.getWorkspace(r.wsId), r.wsId) })),
               // #844: the opt-in sidecars the host runs (Slack bot, phone, Claude Code update) — the CLI prints the `sidecars:` block.
               sidecars: hostSidecarsView(),
               ...(down ? { down } : {}),
@@ -556,7 +561,7 @@ export async function startHooksServer(): Promise<void> {
             // xdg-open/open shim → `orchestra login-url`): open it in that
             // account's isolated login window instead of the system browser.
             if (typeof msg.accountId === 'string' && typeof msg.url === 'string') {
-              send(200, dispatchLoginUrlRequest({ accountId: msg.accountId, url: msg.url }));
+              send(200, await dispatchLoginUrlRequest({ accountId: msg.accountId, url: msg.url }));
             } else {
               send(200, { ok: false, error: 'missing accountId or url' });
             }

@@ -1,6 +1,7 @@
 // Explicit index.ts path so this module also resolves under Node's
 // type-stripping test runner (logger.test.ts pulls it in).
 import { platform, orchestraHome } from './platform/index.ts';
+import { openOnClient } from './host-clients.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -276,9 +277,9 @@ export async function revealLogs(): Promise<void> {
   const primary = sinks[0];
   if (!primary) return;
   if (fs.existsSync(primary.file)) {
-    platform.showItemInFolder(primary.file);
+    await openOnClient({ kind: 'reveal', path: primary.file });
   } else {
-    await platform.openPath(primary.dir);
+    await openOnClient({ kind: 'path', path: primary.dir });
   }
 }
 

@@ -162,6 +162,11 @@ export function runSlackQuestionArm(o) {
   return runContained(o, 'slack-question-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"slackQuestion"');
 }
 
+/** The no-client rig (`no-client.mjs`, #458): real parked permission / AskUserQuestion with no desktop client, answered from the phone, Slack, a late desktop and across a host restart. */
+export function runNoClientArm(o) {
+  return runContained(o, 'no-client-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"noClient"');
+}
+
 /** The turn-clock rig (`turn-clock.mjs`, #747 case 2): the session's own turn clock around a real turn and the loop's order delivered as the next one. */
 export function runTurnClockArm(o) {
   return runContained(o, 'turn-clock-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"turnClock"');

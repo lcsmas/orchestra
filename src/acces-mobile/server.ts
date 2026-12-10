@@ -96,9 +96,9 @@ export const MAX_STREAMS = 8;
 /** At most this many sends / answers / launches waiting on main at once (each may wait 45 s on a cold session start) — #338 review m1, #375. */
 export const MAX_WRITES_IN_FLIGHT = 4;
 /** The only paths a POST may reach. Every other method / path pair is a 405. */
-const POST_PATHS = new Set(['/api/seen', '/api/send', '/api/answer', '/api/launch', '/api/interrupt', '/api/rewind-preview', '/api/rewind', '/api/archive', '/api/relaunch', '/api/bloc']);
+const POST_PATHS = new Set(['/api/seen', '/api/send', '/api/answer', '/api/permission', '/api/launch', '/api/interrupt', '/api/rewind-preview', '/api/rewind', '/api/archive', '/api/relaunch', '/api/bloc']);
 /** Main routes bounded by MAX_WRITES_IN_FLIGHT (they act on an agent session — a rewind preview may wake one). */
-const WRITE_ROUTES = new Set(['/mobile/send', '/mobile/answer', '/mobile/launch', '/mobile/interrupt', '/mobile/rewind-preview', '/mobile/rewind', '/mobile/archive', '/mobile/relaunch']);
+const WRITE_ROUTES = new Set(['/mobile/send', '/mobile/answer', '/mobile/permission', '/mobile/launch', '/mobile/interrupt', '/mobile/rewind-preview', '/mobile/rewind', '/mobile/archive', '/mobile/relaunch']);
 
 /** Constant-time compare on fixed-length digests (lengths never leak, unequal lengths never throw). */
 export function tokenMatches(presented: string, expected: string): boolean {
@@ -331,6 +331,17 @@ export function createAccesMobileServer(opts: AccesMobileServerOptions): http.Se
           Object.values(answers).every((v) => Array.isArray(v) && v.length <= 50 && v.every((l) => typeof l === 'string' && l.length <= 2000));
         if (!okShape) return refuse(400, 'bad-answers');
         relay('/mobile/answer', { id, requestId, answers }, 15_000);
+      });
+    }
+    if (pathOnly === '/api/permission' && method === 'POST') {
+      // #458: allow / deny a parked permission request. Shape-checked here, matched to the live request in main.
+      const id = wsId();
+      const requestId = query.get('request');
+      if (!id) return refuse(400, 'bad-id');
+      if (!requestId || !/^[A-Za-z0-9_-]{1,200}$/.test(requestId)) return refuse(400, 'bad-request-id');
+      return readJson((body) => {
+        if (body.behavior !== 'allow' && body.behavior !== 'deny') return refuse(400, 'bad-behavior');
+        relay('/mobile/permission', { id, requestId, behavior: body.behavior }, 15_000);
       });
     }
     if (pathOnly === '/api/launch' && method === 'POST') {

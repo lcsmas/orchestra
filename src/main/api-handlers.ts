@@ -1,6 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { platform } from './platform';
+import { openOnClient } from './host-clients';
 import { store } from './store';
 import {
   detectRemoteUrl,
@@ -475,7 +476,8 @@ export async function openUrlExternally(url: string, origin = 'unknown'): Promis
   }
   olog.info(`open external (${origin}): ${url.slice(0, 200)}`);
   try {
-    await platform.openExternal(url);
+    const r = await openOnClient({ kind: 'external', url });
+    if (!r.ok) olog.warn(`open external refused (${origin}): ${r.error}`);
   } catch (err) {
     olog.warn(`open external failed (${origin}) for ${url.slice(0, 200)}`, err);
   }
@@ -723,7 +725,7 @@ export const apiHandlers: ApiHandlerTable = {
   // path: Claude OAuth pages open in the account's isolated login surface,
   // anything else externally.
   accountLoginOpenUrl: async (accountId, url) => {
-    const res = dispatchLoginUrlRequest({ accountId, url });
+    const res = await dispatchLoginUrlRequest({ accountId, url });
     if (!res.ok) throw new Error(res.error ?? 'failed to open url');
   },
 
@@ -1002,8 +1004,8 @@ export const apiHandlers: ApiHandlerTable = {
     } catch {
       return false;
     }
-    const err = await platform.openPath(filePath);
-    if (err) throw new Error(err);
+    const r = await openOnClient({ kind: 'path', path: filePath });
+    if (!r.ok) throw new Error(r.error);
     return true;
   },
 
