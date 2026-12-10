@@ -6,7 +6,7 @@ import path from 'node:path';
 const read = (p: string) => fs.readFileSync(path.join(import.meta.dirname, '../..', p), 'utf8');
 
 test('« Nouvelle version installée » wiring: channels in lockstep, started + stopped with the app, mounted on every screen', () => {
-  const host = read('src/main/app-update-host.ts'), preload = read('src/preload/index.ts'), index = read('src/main/index.ts'), app = read('src/renderer/App.tsx');
+  const host = read('src/main/app-update-host.ts'), preload = read('src/preload/index.ts'), index = (read('src/main/index.ts') + '\n' + read('src/main/host-services.ts')), app = read('src/renderer/App.tsx');
   assert.match(host, /APP_UPDATE_PULL_CHANNEL = 'appUpdate:state'/);
   assert.match(host, /APP_UPDATE_PUSH_CHANNEL = 'appUpdate:update'/);
   assert.match(host, /APP_UPDATE_RELAUNCH_CHANNEL = 'appUpdate:relaunch'/);
@@ -14,7 +14,7 @@ test('« Nouvelle version installée » wiring: channels in lockstep, started + 
   assert.match(preload, /ipcRenderer\.on\('appUpdate:update', listener\)/);
   assert.match(preload, /relaunchInstalled: \(\) => ipcRenderer\.invoke\('appUpdate:relaunch'\)/);
   assert.match(read('src/main/api-handlers.ts'), /\| 'appUpdateState'\s*\| 'relaunchInstalled'/, 'not in the generic served table');
-  assert.match(index, /^registerAppUpdateIpc\(\);/m);
+  assert.match(index, /^ {2}registerAppUpdateIpc\(\);/m);
   assert.match(index, /^\s+startAppUpdate\(\);/m);
   assert.match(index, /^\s+stopAppUpdate\(\);/m);
   assert.match(app, /\{loaded && !active && <AppUpdateBanner \/>\}/);

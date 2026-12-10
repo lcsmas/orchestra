@@ -16,6 +16,8 @@ import type { SelfTuneRun } from '../shared/self-tune';
 import { normalizeModelDefaults, type ModelDefaults } from '../shared/model-defaults';
 import { normalizeEffortDefaults, type EffortDefaults } from '../shared/effort-defaults';
 import { normalizeMemoryGuardSettings, type MemoryGuardSettings } from '../shared/memory-guard';
+import { normalizeFleetHost, type FleetHost } from '../shared/fleet-host';
+import { readFleetHostFromFile } from '../shared/fleet-host-file';
 import { normalizeAccesMobileSettings, type AccesMobileSettings } from '../shared/acces-mobile';
 import { normalizeSlackBotSettings, type SlackBotSettings } from '../shared/slack-bot';
 import { normalizeBrowserProfiles } from '../shared/browser-profile';
@@ -72,6 +74,9 @@ interface StoreShape {
   browserProfiles?: BrowserProfile[];
   /** Bloc HTML switch (#418, ADR 0011): the instruction at session start + rendering. Absent → ON (shared/bloc-html-setting.ts). */
   blocHtmlEnabled?: boolean;
+  /** #456, ADR 0013 decision 6: WHICH host runs the fleet — 'app' (the main process, default) or 'daemon' (the windowless hostd). Raw — shared/fleet-host.ts
+   *  normalizes (absent / unknown → 'app'). Read at start by BOTH roles, before this store is loaded (see readFleetHostSync). A host choice, not a frozen run switch. */
+  fleetHost?: string;
   /** Vague endormie delays (#429), in minutes — raw, shared/vague-human.ts normalizes. Absent → 10 / 15. */
   vagueDelays?: { asleepMin?: unknown; humanMin?: unknown };
 }
@@ -468,6 +473,22 @@ class Store {
   async setMemoryGuardSettings(next: MemoryGuardSettings): Promise<void> {
     this.data.memoryGuard = next;
     await this.save();
+  }
+
+  /** The fleet host choice, normalized (always valid). */
+  getFleetHost(): FleetHost {
+    return normalizeFleetHost(this.data.fleetHost);
+  }
+
+  async setFleetHost(next: FleetHost): Promise<void> {
+    this.data.fleetHost = normalizeFleetHost(next);
+    await this.save();
+  }
+
+  /** The fleet host choice straight from store.json — SYNC and BEFORE load(): the role is decided at start, ahead of the store and of any service.
+   *  Unreadable / absent file → 'app' (the in-app host is the safe default; a daemon never starts on a guess). */
+  readFleetHostSync(): FleetHost {
+    return readFleetHostFromFile(this.file);
   }
 
   /** The Bloc HTML switch, raw (absent ⇒ undefined); callers normalize through shared/bloc-html-setting.ts. */

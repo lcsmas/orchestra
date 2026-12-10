@@ -70,8 +70,8 @@ test('preload maps every OrchestraAPI Pause member to its channel and the push c
 
 test('index.ts registers the channels at MODULE scope (a second registration throws on darwin), starts the watcher + boot publish after the bus opens and stops it at quit', () => {
   const raw = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
-  assert.ok(/^registerPauseUiIpc\(\);$/m.test(raw), 'registerPauseUiIpc() sits at column 0 — module scope, never inside createMainWindow');
-  const idx = codeOf('src/main/index.ts');
+  assert.ok(/^ {2}registerPauseUiIpc\(\);$/m.test(raw) && /^if \(ROLE === 'app'\) registerFrontend\(\);$/m.test(raw), 'registerPauseUiIpc() sits in registerFrontend(), which index.ts calls ONCE at column 0 — module scope, never inside createMainWindow (#455)');
+  const idx = (codeOf('src/main/index.ts') + '\n' + codeOf('src/main/host-services.ts'));
   assert.ok(at(idx, 'startPauseUiWatcher();') > at(idx, 'initBus();'), 'the watcher starts after the bus open attempt');
   assert.ok(at(idx, 'reconcilePauseUi();') > at(idx, 'startPauseUiWatcher();'), 'the boot publish follows the watcher');
   assert.ok(idx.includes('stopPauseUiWatcher();'), 'stopped at quit');

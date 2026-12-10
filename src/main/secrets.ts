@@ -436,6 +436,10 @@ function countEntries(data: SecretsFile): { plaintext: number; encrypted: number
 }
 
 let selectionReason: PasswordStoreReason | null = null;
+/** The keyring decision taken at boot (read-only; never touches safeStorage) — `orchestra bus-status` names a locked keyring from it (#460). */
+export function keyringSelectionReason(): PasswordStoreReason | null {
+  return selectionReason;
+}
 /** index.ts hands over WHY it picked its `--password-store` (decided before `ready`), so Settings can say the keyring was deliberately skipped. */
 export function setKeyringSelectionReason(reason: PasswordStoreReason | null): void {
   selectionReason = reason;

@@ -390,7 +390,6 @@ function collectCommon(needle) {
   facts.leadRun = runRow(LEAD);
   const end = snapNow();
   facts.end = end;
-  facts.staleMarker = (() => { try { return fs.readFileSync(path.join(repoDir, '.orchestra', 'bus-run-stale'), 'utf8'); } catch { return null; } })();
   const cli = firstCli(end);
   const kf = keyFacts(MEMBER, cli?.pid);
   facts.env = kf.facts;
@@ -437,7 +436,6 @@ try {
     };
     if (arm === 'app_closed') {
       facts.hostDown = { sockFileExists: facts.hookSock ? fs.existsSync(facts.hookSock) : null, connectable: facts.hookSock ? await canConnect(facts.hookSock) : null, pointerFile: fs.existsSync(path.join(orchHome, 'sock')) };
-      facts.marker = { body: facts.staleMarker ? facts.staleMarker.split('\n').slice(0, 3).join(' | ').slice(0, 240) : null, newRun: /^new run:[ \t]*(\S+)/m.exec(facts.staleMarker ?? '')?.[1] ?? null };
     }
   } else if (arm === 'superseded') {
     await turn('PROMPT-SUP-1 first session.');
@@ -568,7 +566,6 @@ facts.leak.runnerOutput = facts.leak.runnerOutput || finalLeak.runnerOutput;
 if (td.teardownError && !error) error = `teardown: ${td.teardownError}`;
 if (scriptErrors.length) facts.scriptErrors = scriptErrors;
 delete facts.keyHolder;
-delete facts.staleMarker;
 try {
   for (const k of secrets) if (JSON.stringify(facts).includes(k)) throw new Error('SAFETY: a fact carried the session key — refusing to print it');
 } catch (e) { error = String(e.message); delete facts.env; }

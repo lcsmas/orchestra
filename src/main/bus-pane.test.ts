@@ -225,8 +225,9 @@ test('N1 — bus IPC is registered OUTSIDE createMainWindow (no double-register 
   );
   // And the must-PASS half: they ARE registered somewhere at module scope. Without
   // this, deleting the registration entirely would also satisfy the guard above.
-  assert.match(indexSrc, /^registerBusPaneIpc\(\);/m, 'registerBusPaneIpc must be registered at module top level');
-  assert.match(indexSrc, /^handle\(\s*'bus:setSwitches'/m, 'bus:setSwitches must be registered at module top level');
+  assert.match(indexSrc, /^ {2}registerBusPaneIpc\(\);/m, 'registerBusPaneIpc must be registered at module top level');
+  assert.match(indexSrc, /^if \(ROLE === 'app'\) registerFrontend\(\);$/m, '…inside registerFrontend(), which index.ts calls ONCE at module scope (#455)');
+  assert.match(indexSrc, /^ {2}handle\(\s*'bus:setSwitches'/m, 'bus:setSwitches must be registered at module top level');
 });
 
 // ─── F3 — IN-PROCESS execution of the two functions, not source text ─────────

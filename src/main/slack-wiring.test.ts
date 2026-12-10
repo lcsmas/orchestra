@@ -33,7 +33,7 @@ test('feature off by default; the tokens are in the keyring file, never store.js
 });
 
 test('boot + quit + build wiring', () => {
-  const index = code('src/main/index.ts');
+  const index = (code('src/main/index.ts') + '\n' + code('src/main/host-services.ts'));
   assert.match(index, /startSlackBotHost\(\);/);
   assert.match(index, /stopSlackBotHost\(\);/);
   const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };

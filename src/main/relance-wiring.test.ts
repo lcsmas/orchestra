@@ -11,7 +11,7 @@ const read = (f: string): string => fs.readFileSync(path.join(here, f), 'utf8');
 const live = (src: string, needle: string): boolean => src.split('\n').some((l) => l.includes(needle) && !l.trimStart().startsWith('//') && !l.trimStart().startsWith('*'));
 
 test('the app starts the Relance after the liveness sweep and stops it before the bus closes', () => {
-  const index = read('index.ts');
+  const index = (read('index.ts') + '\n' + read('host-services.ts'));
   assert.ok(live(index, "import { startRelanceHost, stopRelance } from './relance-host';"));
   assert.ok(live(index, '  startRelanceHost();'));
   assert.ok(index.indexOf('  startBusLiveness();') < index.indexOf('  startRelanceHost();'), 'started after the liveness sweep');

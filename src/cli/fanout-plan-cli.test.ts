@@ -148,18 +148,18 @@ test('CLI fails closed: no host / a key the host does not vouch → the agent su
   const host = await startHost(t, home);
   // the coordinator with a wrong key: the host cannot vouch it
   const c1 = await cli(home, ['fanout', 'plan', '--tickets', 'A,B'], { sock: host.sock, ws: RUN, key: 'ff'.repeat(32) });
-  assert.equal(c1.code, 2);
-  assert.match(c1.stderr, /\[plan-caller\]/);
+  assert.equal(c1.code, 1, c1.stderr); // #460: refused at the identity step (the host cannot vouch the key), before any plan verb runs
+  assert.match(c1.stderr, /could not vouch/);
   // no app at all
   const c2 = await cli(home, ['fanout', 'plan', '--tickets', 'A,B'], { ws: RUN, key: KEY_RUN });
-  assert.equal(c2.code, 2);
-  assert.match(c2.stderr, /\[plan-caller\]/);
+  assert.equal(c2.code, 1, c2.stderr); // #460: a keyed session with no host to vouch it is refused by the CLI itself (no env fallback)
+  assert.match(c2.stderr, /host does not answer/);
   assert.equal(host.spawns.length, 0);
   // an agent that the host does not vouch, with a sidecar that names it
   await cli(home, ['fanout', 'plan', '--tickets', 'A,B', '--timeout', '0.01', '--no-tree-check'], { sock: host.sock, ws: RUN, key: KEY_RUN }); // spawns the agent, times out
   const forged = await cli(home, ['fanout', 'plan', 'submit', '-', '--run', RUN], { ws: AGENT, key: KEY_AGENT, stdin: JSON.stringify(PLAN) }); // env says AGENT, the host is unreachable
-  assert.equal(forged.code, 2);
-  assert.match(forged.stderr, /^\[plan-caller\]/);
+  assert.equal(forged.code, 1, forged.stderr);
+  assert.match(forged.stderr, /host does not answer/);
   assert.equal(readState(stateFile(home, RUN))?.loopPlan, undefined);
 });
 

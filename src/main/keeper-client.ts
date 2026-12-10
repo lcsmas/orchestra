@@ -30,6 +30,7 @@ import { PassThrough, Writable, type Readable } from 'node:stream';
 import {
   createLineSplitter,
   encodeKeeperFrame,
+  KEEPER_PROTOCOL,
   parseKeeperFrame,
   type KeeperClientFrame,
   type KeeperDaemonFrame,
@@ -927,7 +928,7 @@ async function killKeeperUnlocked(wsId: string, reason: string): Promise<void> {
   let signalled = false;
   try {
     const sock = await connectSock(sockPath);
-    sock.write(encodeKeeperFrame({ t: 'hello', wsId }));
+    sock.write(encodeKeeperFrame({ t: 'hello', wsId, protocol: KEEPER_PROTOCOL }));
     sock.write(encodeKeeperFrame({ t: 'kill', signal: 'SIGTERM' }));
     signalled = true;
     log.info(`keeper[${wsId}] killing keeper (kill frame; pid=${pid ?? '?'}, reason=${reason})`);
@@ -1301,7 +1302,7 @@ export function makeKeeperSpawn(
             reject(e);
           },
         };
-        s.write(encodeKeeperFrame({ t: 'hello', wsId }));
+        s.write(encodeKeeperFrame({ t: 'hello', wsId, protocol: KEEPER_PROTOCOL }));
       });
 
     void (async () => {

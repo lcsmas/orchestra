@@ -43,7 +43,7 @@ test('NO agent-facing surface (CLI, socket routes, MCP browser tools, agent sess
 
 test('positive control: the same scan DOES match the human wiring (so the arm above can fail)', () => {
   assert.match(code('main/browser-profiles-host.ts'), OPS);
-  assert.match(code('main/index.ts'), OPS);
+  assert.match((code('main/index.ts') + '\n' + code('main/host-services.ts')), OPS);
   assert.match(code('preload/index.ts'), OPS);
   assert.match(code('renderer/components/BrowserPanel.tsx'), OPS);
   assert.match('orchestra browser profile attach x', VERBS);
@@ -84,9 +84,9 @@ test('preload ↔ registrar: each OrchestraAPI method invokes the channel the re
 });
 
 test('index.ts installs the human wiring ONCE, at module scope, reading the main window lazily', () => {
-  const idx = code('main/index.ts');
+  const idx = (code('main/index.ts') + '\n' + code('main/host-services.ts'));
   assert.equal([...idx.matchAll(/initBrowserProfiles\(/g)].length, 1);
-  assert.match(idx, /^initBrowserProfiles\(\(\) => mainWindow\?\.webContents\.id \?\? null\);$/m);
+  assert.match(idx, /^ {2}initBrowserProfiles\(\(\) => mainWindow\?\.webContents\.id \?\? null\);$/m);
   assert.match(idx, /flushProfileStorage\(\);/, 'sign-ins are flushed at quit');
 });
 

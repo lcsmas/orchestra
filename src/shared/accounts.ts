@@ -208,8 +208,10 @@ export interface PoolUsage {
   paid: boolean;
   /** Every seat, coolest 7-day window first. A seat never routed to reads 0 (its window has not opened). */
   seatList?: PoolSeat[];
-  /** Per-person spend over the gateway's in-memory request window (`GET /analytics` perClient); null = the route gave none. */
+  /** Per-person spend: the ledger's last {@link usersDays} days (`GET /analytics/ledger`), else the gateway's in-memory request window (`GET /analytics` perClient); null = neither route gave one. */
   users?: PoolUser[] | null;
+  /** Days `users` covers (ledger read); absent = the in-memory window of the last N requests. */
+  usersDays?: number;
 }
 
 export interface PoolSeat {
@@ -226,6 +228,8 @@ export interface PoolUser {
   requests: number;
   /** API-equivalent USD of those requests. */
   cost: number;
+  /** Per model, most expensive first (ledger read only). */
+  models?: Array<{ model: string; requests: number; cost: number }>;
 }
 
 /** The routing a gateway reported on a probe (`x-dario-account` / `x-dario-routing`); null = header absent. */

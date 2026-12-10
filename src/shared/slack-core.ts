@@ -417,17 +417,24 @@ function clipMrkdwn(m: string): string {
   return `${cut}${(tail.match(/`/g) ?? []).length % 2 ? '`' : ''}… _${SLACK_CLIP_NOTE}_`;
 }
 
+/** The agent's text as the thread shows it: CommonMark → mrkdwn, clipped near {@link SLACK_REPLY_CLIP}. Shared by the turn reply and `orchestra slack reply` (#850). */
+function replyBody(raw: string): string {
+  const m = slackMrkdwnFrom(raw);
+  return m.length <= SLACK_REPLY_CLIP ? m : clipMrkdwn(m);
+}
+
 /** The ONE reply of a turn end: the result (CommonMark → mrkdwn, clipped near {@link SLACK_REPLY_CLIP}), the duration, the link; plus the reaction that
  *  replaces 👀. */
 export function formatSlackReply(input: SlackReplyInput): SlackReply {
   const raw = (input.text ?? '').trim();
-  let body: string;
-  if (!raw) body = input.outcome === 'ok' ? '(aucun texte)' : '(le tour a échoué)';
-  else {
-    const m = slackMrkdwnFrom(raw);
-    body = m.length <= SLACK_REPLY_CLIP ? m : clipMrkdwn(m);
-  }
+  const body = raw ? replyBody(raw) : input.outcome === 'ok' ? '(aucun texte)' : '(le tour a échoué)';
   const link = mobileLink(input.mobileBase, input.workspaceId);
   const meta = [`${input.outcome === 'ok' ? '✅' : '❌ échec'} · ${formatDuration(input.durationMs)}`, ...(link ? [link] : [])].join(' · ');
   return { text: `${body}\n\n${meta}`, reaction: input.outcome === 'ok' ? 'white_check_mark' : 'x' };
+}
+
+/** #850: a message the fil lié agent posts itself (`orchestra slack reply`) — the same conversion + clip as a turn reply, then the workspace link; no duration, no reaction. */
+export function formatSlackFollowUp(input: { text: string; workspaceId: string; mobileBase: string | null | undefined }): string {
+  const link = mobileLink(input.mobileBase, input.workspaceId);
+  return `${replyBody(input.text.trim())}${link ? `\n\n${link}` : ''}`;
 }
