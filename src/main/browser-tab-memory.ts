@@ -22,6 +22,11 @@ export function setBrowserTabSource(s: BrowserTabSource | null): void {
   warned = false;
 }
 
+/** The source this process registered (the app's own panels); null in the daemon until `browser-tab-source-remote.ts` installs the attached app's. */
+export function getBrowserTabSource(): BrowserTabSource | null {
+  return source;
+}
+
 /** Just these pids' /proc stats (Linux) or one `ps -p` (elsewhere) — what the bus-status read needs without scanning the whole table. */
 export function readPidTable(pids: readonly number[]): ProcSample[] {
   const out: ProcSample[] = [];

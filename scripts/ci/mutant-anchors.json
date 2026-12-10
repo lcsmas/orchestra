@@ -149,6 +149,11 @@
   },
   "scripts/fanout-ci-read-mutants.mjs": {
    "check": "own"
+  },
+  "scripts/browser-forward-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
   }
  },
  "exempt": {
