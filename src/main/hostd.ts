@@ -10,6 +10,8 @@ import { log } from './logger';
 import { getHookSocketPath, hostSocketPath } from './hooks-server';
 import { currentHostLockDeps, releaseHostLock } from './host-lock';
 import { setAppQuitting } from './keeper-client';
+import * as appUpdateHost from './app-update-host';
+import { wireHostdUnitRestartFrom } from './hostd-unit';
 import { hostBootSweeps, loadHostState, startHostServices, startRepoSync } from './host-services';
 
 /** Exit codes of a daemon that did not become the host: 0 = another host holds the lock (benign, a unit must not restart-loop on it); 78 = fleetHost is 'app'; 3 = the socket bind was refused. */
@@ -76,6 +78,7 @@ export async function runHostd(): Promise<void> {
   await loadHostState();
   await startHostServices();
   if (!(await hostdSocketBound())) return;
+  wireHostdUnitRestartFrom(appUpdateHost); // #846 point: a relaunch under systemd = `systemctl --user restart` (KillMode=process keeps the keepers)
   await hostBootSweeps();
   startRepoSync();
 }
