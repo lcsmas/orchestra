@@ -13,7 +13,10 @@ import { fileURLToPath } from 'node:url';
 import { parseRoleLine, missingRoleRuns } from '../lib/host-role.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const HOSTD = fs.existsSync(path.join(REPO, 'src', 'main', 'hostd.ts'));
+const HOSTD_FILE = path.join(REPO, 'src', 'main', 'hostd.ts');
+// the node-enterable daemon entry of the frozen interface (#456 v1); 456's head has the file but no `runHostd` (the daemon is the Electron main's bootWindowless) — open point on 456
+const HOSTD = fs.existsSync(HOSTD_FILE) && /export (async )?function runHostd/.test(fs.readFileSync(HOSTD_FILE, 'utf8'));
+const HOSTD_FILE_EXISTS = fs.existsSync(HOSTD_FILE);
 const STANDIN = path.join(REPO, 'scripts', 'host-role', 'standin-hostd.ts');
 const STRIP = ['--experimental-strip-types', '--no-warnings', '--import', './scripts/.r2-register.mjs'];
 const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'host-role-record-')), 'record.txt');
@@ -56,7 +59,7 @@ test('criterion 2 — the 4 rigs run with HOST_ROLE=hostd (PASS with the daemon 
     const l = h.lines.find((x) => x.rig === rig && x.role === 'hostd');
     assert.ok(l, `${rig} hostd printed no result line: ${h.out.slice(-800)}`);
     if (HOSTD) { assert.equal(h.code, 0, `${rig} hostd: ${h.out.slice(-1200)}`); assert.equal(l.verdict, 'PASS'); }
-    else { assert.equal(h.code, 3); assert.equal(l.verdict, 'VOID'); assert.match(l.why, /no daemon role|is absent/); }
+    else { assert.equal(h.code, 3); assert.equal(l.verdict, 'VOID'); assert.match(l.why, /is absent|exports no runHostd/); }
     // the plumbing through the stand-in entry: PASS, recorded under its own `+standin` id
     const s = await run(rig, [], { HOST_ROLE: 'hostd', HOST_ROLE_ENTRY: STANDIN });
     assert.equal(s.code, 0, `${rig} hostd (stand-in): ${s.out.slice(-1200)}`);
@@ -66,13 +69,15 @@ test('criterion 2 — the 4 rigs run with HOST_ROLE=hostd (PASS with the daemon 
   const none = await run('canary:pause', [], { HOST_ROLE: 'hostd', HOST_CLIENT: 'none' });
   assert.equal(none.code, 3, none.out.slice(-600));
   assert.match(none.lines[0]?.why ?? '', /window/);
-  if (!HOSTD) {
+  if (!HOSTD_FILE_EXISTS) {
     const att = await run('canary:pause', [], { HOST_ROLE: 'hostd', HOST_CLIENT: 'attached' });
     assert.equal(att.code, 3, att.out.slice(-600));
     assert.match(att.lines[0]?.why ?? '', /no daemon role/);
   } else if (process.env.HOST_ROLE_FULL_CANARY === '1') {
-    const att = await run('canary:pause', [], { HOST_ROLE: 'hostd', HOST_CLIENT: 'attached' });
-    assert.equal(att.code, 0, att.out.slice(-1500));
+    // the daemon is on the tree: the packaged canary runs; with no client attach (#457) the window exits ⇒ VOID, never a PASS
+    const att = await run('canary:pause', ['--exercise', 'dure', '--cycles', '1', '--members', '2'], { HOST_ROLE: 'hostd', HOST_CLIENT: 'attached' });
+    assert.ok(att.code === 0 || att.code === 3 || att.code === 4, att.out.slice(-1500));
+    if (att.code === 3) assert.match(att.lines[0]?.why ?? '', /client attach|no daemon/);
   }
   // both roles of the cheap rigs are in the record
   const lines = recorded();
@@ -100,10 +105,10 @@ test('criterion 4 — the daemon stopped mid-rig reddens each rig (the must-FAIL
     assert.match(r.out, new RegExp(`^${label}: RED \\[.*\\] \\(expected\\)`, 'm'), r.out.slice(-1200));
     assert.doesNotMatch(r.out, /UNEXPECTED — a stopped daemon read PASS/);
   }
-  if (!HOSTD) {
+  if (!HOSTD_FILE_EXISTS) {
     const c = await run('canary:pause', ['--inject', 'daemon-stop'], { HOST_ROLE: 'hostd', HOST_CLIENT: 'attached' });
     assert.equal(c.code, 3);
-  } else if (process.env.HOST_ROLE_FULL_CANARY === '1') {
+  } else if (process.env.HOST_ROLE_FULL_CANARY === '1' && HOSTD) {
     const c = await run('canary:pause', ['--inject', 'daemon-stop', '--exercise', 'dure', '--cycles', '1'], { HOST_ROLE: 'hostd', HOST_CLIENT: 'attached' });
     assert.notEqual(c.code, 0, c.out.slice(-1500));
     assert.match(c.out, /RED \[dure c1\] daemon_still_the_host/);

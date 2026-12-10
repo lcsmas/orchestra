@@ -260,7 +260,7 @@ export async function launchApp(rig, { extraEnv = {}, hostRole = null } = {}) {
   // #847: HOST_ROLE=hostd — the DAEMON (the packaged binary, ORCHESTRA_ROLE=hostd, no window) is brought up FIRST on the rig's home with `fleetHost: 'daemon'` seeded; the window below is then the app role, a CLIENT of it
   let daemon = null;
   if (hostRole?.role === 'hostd') {
-    daemon = await startHostdChild({ bin: rig.appBin, args: [], env: baseEnv, home: rig.H, storeFile: path.join(rig.H, 'userData', 'orchestra', 'store.json'), logFile: path.join(rig.H, 'hostd.log') });
+    daemon = await startHostdChild({ bin: rig.appBin, args: ['--ozone-platform=wayland'], env: baseEnv, home: rig.H, storeFile: path.join(rig.H, 'userData', 'orchestra', 'store.json'), logFile: path.join(rig.H, 'hostd.log') });
     say(`HOSTD pid=${daemon.identity.pid}@${daemon.identity.startTicks} socket=${pointerSocket(rig.H)} (the window below is its client)`);
   }
   const logf = path.join(rig.H, 'app.log');
@@ -268,7 +268,7 @@ export async function launchApp(rig, { extraEnv = {}, hostRole = null } = {}) {
   say(`APP pid=${app.pid} cdp=${port} PACKAGED ${rig.appBin}`);
   let target;
   for (let i = 0; i < 120 && !target; i++) { await sleep(500); try { const t = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); target = t.find((x) => x.type === 'page' && x.url.includes('index.html')); } catch { /* not up */ } }
-  if (!target) throw new Error('ABORT no page target');
+  if (!target) throw new Error(daemon && app.exitCode !== null ? `VOID-HOSTD-ATTACH the window exited (code ${app.exitCode}) while the daemon held the host lock` : 'ABORT no page target');
   const env = fs.readFileSync(`/proc/${app.pid}/environ`, 'utf8').split('\0');
   const hasEnv = (k) => env.find((l) => l.startsWith(`${k}=`)) ?? `${k}=<unset>`;
   say(`APP-ENV ${hasEnv('WAYLAND_DISPLAY')} ${hasEnv('DISPLAY')} ${hasEnv('ORCHESTRA_HOME')} ${hasEnv('CLAUDE_CONFIG_DIR')} ${hasEnv('HOME')}`);

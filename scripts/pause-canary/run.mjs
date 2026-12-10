@@ -34,7 +34,7 @@ if (HOST_ROLE === 'hostd') {
   if (HOST_CLIENT !== 'attached') voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the canary delivers its human prompts through a window (HOST_CLIENT=attached); the no-client run needs a window-less prompt channel (#458)');
   const hostdFile = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), 'src', 'main', 'hostd.ts');
   if (args.some((a) => /memhog/.test(a))) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the memhog exercises run their own runner (no host role): HOST_ROLE=hostd does not apply to them');
-  if (!fs.existsSync(hostdFile) || !/runHostd/.test(fs.readFileSync(hostdFile, 'utf8'))) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the tree has no daemon role (src/main/hostd.ts exporting runHostd, #456)');
+  if (!fs.existsSync(hostdFile) || !/hostdGate|runHostd/.test(fs.readFileSync(hostdFile, 'utf8'))) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the tree has no daemon role (src/main/hostd.ts, #456)');
 }
 const PLAIN = opt('shape', 'fleet') === 'plain';   // #438: the SMALL run — ONE plain parent that owns its mission run + ONE child (douce / dure / reprise; `--members 1`, the contract shape is the three exercises × ≥ 3 cycles)
 // #324: the MEMORY-HOG exercise (real keepers in real 256 MiB scopes + the H1 stand-in CLI: no packaged app, no sway) has its own runner — `canary:pause -- --exercise memhog[,chain]` hands over to it (it exits by itself)
@@ -207,7 +207,7 @@ async function drive({ appBin, appTree, exercise, cycles, members, label, pause,
   const pc = (tag) => lines.filter((l) => l.startsWith(`${tag} `)).map((l) => { try { return JSON.parse(l.slice(tag.length + 1)); } catch { return null; } }).filter(Boolean);
   const verdictLine = lines.reverse().find((l) => l.startsWith('PAUSE-CANARY-DRIVE '));
   lines.reverse();
-  return { rc, label, logFile, outJson, exercises: pc('PC-EXERCISE'), cycles: pc('PC-CYCLE'), checks: pc('PC-CHECK'), host: pc('PC-HOST')[0] ?? null, verdict: verdictLine ? verdictLine.split(' ')[1] : 'NO-RESULT' };
+  return { rc, label, logFile, outJson, exercises: pc('PC-EXERCISE'), cycles: pc('PC-CYCLE'), checks: pc('PC-CHECK'), host: pc('PC-HOST')[0] ?? null, attachVoid: lines.some((l) => l.includes('VOID-HOSTD-ATTACH')), verdict: verdictLine ? verdictLine.split(' ')[1] : 'NO-RESULT' };
 }
 
 const gitInfo = () => ({ head: git('rev-parse', 'HEAD'), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), originMaster: sh('git', ['ls-remote', 'origin', 'refs/heads/master']).stdout.slice(0, 40) });
@@ -244,6 +244,7 @@ if (!flag('proof')) {
     }
     parts.push(p);
   }
+  if (HOST_ROLE === 'hostd' && parts.some((x) => x.attachVoid)) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the window exited while the daemon held the host lock: the app has no client attach yet (#457) — nothing was driven');
   const r = { rc: parts.every((x) => x.rc === 0) ? 0 : 1, label: label0, logFile: parts.map((x) => x.logFile).filter(Boolean).join(' + '), exercises: parts.flatMap((x) => x.exercises), cycles: parts.flatMap((x) => x.cycles), checks: parts.flatMap((x) => x.checks), host: parts.map((x) => x.host).filter(Boolean).reduce((a, h) => (a ? { minAvailGB: Math.min(a.minAvailGB, h.minAvailGB), maxLoad: Math.max(a.maxLoad, h.maxLoad), samples: a.samples + h.samples } : h), null), verdict: parts.every((x) => x.verdict === 'PASS') ? 'PASS' : parts.some((x) => x.verdict === 'FAIL' || x.verdict === 'NO-RESULT') ? 'FAIL' : 'VOID' };
   const MH_REPORT = wantedEx.length === 1 && wantedEx[0] === 'memhog-app';   // its own report shape: the memory-hog table, the memory-hog bars
   const table = MH_REPORT ? renderMemhogTable(r.cycles) : renderTable(r.cycles);

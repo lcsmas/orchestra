@@ -126,7 +126,7 @@ export async function enterHostdInProcess({ repo, home }) {
   if (!fs.existsSync(entry)) throw new HostdAbsent(`${entry} is absent — the tree has no daemon role (#456)`);
   process.env.ORCHESTRA_ROLE = 'hostd';
   const mod = await import(entry);
-  if (typeof mod.runHostd !== 'function') throw new HostdAbsent(`${entry} exports no runHostd (frozen interface #456 v1)`);
+  if (typeof mod.runHostd !== 'function') throw new HostdAbsent(`${entry} exports no runHostd (frozen interface #456 v1): the daemon is the Electron main's bootWindowless, which a node-hosted rig cannot enter (open point on 456)`);
   await mod.runHostd();
   const identity = identityOf(process.pid);
   const answers = await waitFor(async () => socketAnswers(pointerSocket(home)), 15_000);
