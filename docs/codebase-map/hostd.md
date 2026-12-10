@@ -64,7 +64,7 @@ Tests: `src/main/bus-single-migrator.test.ts` (built CLI against a newer / older
 
 ---
 
-# The fanout loop under the daemon (#845, spec #448, ADR 0013)
+## The fanout loop under the daemon (#845, spec #448, ADR 0013)
 
 One host runs at a time: the app, or the windowless daemon (`fleetHost`, #456). This doc is the map of what the daemon serves; each B ticket adds its section. Verify every `file:line` against live source.
 
