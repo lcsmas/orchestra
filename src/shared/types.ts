@@ -139,6 +139,8 @@ export interface Workspace {
   noAgent?: boolean;
   /** #612 — the shell command of a {@link noAgent} workspace (`orchestra spawn --run-command`), started detached by `POST /noagent/start`. */
   runCommand?: string;
+  /** #850 — started by a Slack demande (a fil lié workspace): its sessions carry the `orchestra slack reply` notice from their very first start, before the fil lié table links it. Main-side only. */
+  slackFilLie?: boolean;
   /** Model this workspace's agent runs on (a Claude Code model arg: an alias
    * like `haiku`/`sonnet`/`opus` or a full model id). Set at creation by
    * `/spawn`'s `model` param (`orchestra spawn --model`); absent = the login's

@@ -73,6 +73,7 @@ import { FANOUT_REVIEWER_SKILL_TEMPLATE } from '../shared/fanout-reviewer-skill.
 import { FANOUT_IMPLEMENTER_SKILL_TEMPLATE } from '../shared/fanout-implementer-skill.ts';
 import { FANOUT_LOOP_IMPLEMENTER_TEMPLATE, FANOUT_LOOP_REVIEWER_TEMPLATE } from '../shared/fanout-loop-roles.ts';
 import { blocHtmlInstructionScript } from '../shared/bloc-html-instruction.ts';
+import { slackFilLieInstructionScript } from '../shared/slack-fil-lie-instruction.ts';
 import { DEFAULT_BUS_SWITCHES, busSwitchNotice, busSwitchNoticeDecision, mechanismFromWire, serializeSwitches } from '../shared/bus-switches.ts';
 import { anyChildLive } from '../shared/refreeze-liveness.ts';
 import {
@@ -358,7 +359,7 @@ export async function createWorkspace(
   defaultKind: ModelDefaultKind = 'workspace',
   /** #382: `namedBy` = the id of the agent that NAMED this workspace at `orchestra spawn --name` (→ `namedByParent`). Absent → today's record.
    *  `exactName` = the agent route: when the requested name and all its suffixes are taken, REFUSE instead of falling back to a random branch. */
-  naming?: { namedBy?: string; exactName?: boolean; /** #587 PR B: a respawn on the ticket's branch — the requested name IS the existing branch (no suffix pick). Set only by `fanout start`. */ reuseBranch?: boolean; /** #612: a no-agent workspace — `orchestra spawn --no-agent --run-command`. Main-side only (never a renderer field). */ noAgent?: { runCommand: string } },
+  naming?: { namedBy?: string; exactName?: boolean; /** #587 PR B: a respawn on the ticket's branch — the requested name IS the existing branch (no suffix pick). Set only by `fanout start`. */ reuseBranch?: boolean; /** #612: a no-agent workspace — `orchestra spawn --no-agent --run-command`. Main-side only (never a renderer field). */ noAgent?: { runCommand: string }; /** #850: a Slack demande's workspace (a fil lié) — carries the `orchestra slack reply` session notice from its first start. */ slackFilLie?: boolean },
   /** #401: asks the agent spawn route which profil navigateur this workspace inherits. Called SYNCHRONOUSLY at the record build — after the worktree
    *  exists (the slow part), with no `await` before the first upsert — so a human detach / switch of the parent meanwhile is honoured. Deliberately not
    *  a {@link CreateWorkspaceInput} field: that type crosses the renderer IPC. */
@@ -478,6 +479,7 @@ export async function createWorkspace(
     // Same for the reasoning effort; "model default" leaves `sdkEffort` unset.
     ...(newEffort ? { sdkEffort: newEffort } : {}),
     ...(naming?.noAgent ? { noAgent: true, runCommand: naming.noAgent.runCommand } : {}), // #612
+    ...(naming?.slackFilLie ? { slackFilLie: true } : {}), // #850
     ...(inheritedProfile ? { browserProfileId: inheritedProfile } : {}),
   };
   await store.upsertWorkspace(ws);
@@ -1543,6 +1545,8 @@ export async function dispatchSpawnRequest(
     reuseBranch?: boolean;
     /** #612: `orchestra spawn --no-agent --run-command <cmd>` — the child is a no-agent workspace: no task, no dispatch, no agent session; the host starts `runCommand` detached. Only the agent route (hooks `/spawn`) passes it. */
     noAgent?: { runCommand: string };
+    /** #850: set ONLY by the Slack bot's spawn (`slack-host.ts`): the workspace is a fil lié, its sessions carry the `orchestra slack reply` notice. */
+    slackFilLie?: boolean;
   },
 ): Promise<SpawnResult> {
   const task = input.task.trim();
@@ -1633,7 +1637,7 @@ export async function dispatchSpawnRequest(
       branch: input.branch,
       ...(input.account ? { account: input.account } : {}),
       ...(input.from ? { accountFrom: input.from } : {}), // #480: also for --detached (it skips only the parent nesting)
-    }, input.defaultKind, { namedBy: input.namedBy, exactName: input.exactName, ...(input.noAgent ? { noAgent: { runCommand: input.noAgent.runCommand.trim() } } : {}), ...(input.reuseBranch ? { reuseBranch: true } : {}) }, input.profile !== undefined ? decideProfile : undefined);
+    }, input.defaultKind, { namedBy: input.namedBy, exactName: input.exactName, ...(input.noAgent ? { noAgent: { runCommand: input.noAgent.runCommand.trim() } } : {}), ...(input.reuseBranch ? { reuseBranch: true } : {}), ...(input.slackFilLie ? { slackFilLie: true } : {}) }, input.profile !== undefined ? decideProfile : undefined);
     created = { id: ws.id, branch: ws.branch };
     if (input.noAgent) {
       // #612: no agent, so no dispatch and no start funnel — the HOST starts the command (detached, vouched). A start that fails removes the workspace again: a refusal creates nothing.
@@ -3521,6 +3525,10 @@ const HOOK_BUS_SWITCHES_CMD =
 const HOOK_BLOC_HTML_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/bloc-html-instruction.sh"; [ -f "$f" ] && bash "$f" || true';
 
+// #850: the fil lié workspace's `orchestra slack reply` rule, SessionStart only (re-injected after a compaction); silent unless the CLI carries ORCHESTRA_SLACK_FIL_LIE.
+const HOOK_SLACK_FIL_LIE_CMD =
+  'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/slack-fil-lie-instruction.sh"; [ -f "$f" ] && bash "$f" || true';
+
 // #233: the SessionStart readiness-sentinel hook (touched $ORCHESTRA_READY_FILE for the PTY task injector) is retired — evicted from installed settings.
 const isRetiredReadyCmd = (cmd: string): boolean => cmd.includes('ORCHESTRA_READY_FILE');
 
@@ -4251,6 +4259,7 @@ exit 0
 
 // The hook script (src/shared/bloc-html-instruction.ts): a hash-gated constant; WHETHER it prints is the env var, frozen per CLI.
 const BLOC_HTML_INSTRUCTION_SCRIPT = blocHtmlInstructionScript();
+const SLACK_FIL_LIE_INSTRUCTION_SCRIPT = slackFilLieInstructionScript();
 
 // Hard-enforcement companion to the reminder above, wired as a PreToolUse
 // hook on the file-mutation tools (ORCHESTRATOR_GUARD_MATCHER). An
@@ -4523,6 +4532,7 @@ const HOOKS_VERSION = createHash('sha256')
       SELF_MODIFY_INSTRUCTION_SCRIPT,
       BUS_SWITCHES_INSTRUCTION_SCRIPT,
       BLOC_HTML_INSTRUCTION_SCRIPT,
+      SLACK_FIL_LIE_INSTRUCTION_SCRIPT,
       FIELDGUIDE_INSTRUCTION_SCRIPT,
       SPAWN_SKILL,
       COMMS_SKILL,
@@ -4557,6 +4567,7 @@ const HOOKS_VERSION = createHash('sha256')
       HOOK_SELF_MODIFY_CMD,
       HOOK_BUS_SWITCHES_CMD,
       HOOK_BLOC_HTML_CMD,
+      HOOK_SLACK_FIL_LIE_CMD,
       HOOK_FIELDGUIDE_CMD,
       ORCHESTRATOR_GUARD_MATCHER,
       HOOK_HOME_ROOT_GUARD_CMD,
@@ -4905,6 +4916,7 @@ export async function installOrchestraHooks(
       w('self-modify-instruction.sh', SELF_MODIFY_INSTRUCTION_SCRIPT),
       w('bus-switches-instruction.sh', BUS_SWITCHES_INSTRUCTION_SCRIPT),
       w('bloc-html-instruction.sh', BLOC_HTML_INSTRUCTION_SCRIPT),
+      w('slack-fil-lie-instruction.sh', SLACK_FIL_LIE_INSTRUCTION_SCRIPT),
       w('fieldguide-instruction.sh', FIELDGUIDE_INSTRUCTION_SCRIPT),
     ]);
 
@@ -5089,6 +5101,7 @@ export async function installOrchestraHooks(
     // the run, so a per-turn injection would re-bill an unchanging block forever.
     upsertHookCommand(sessionStartList, HOOK_BUS_SWITCHES_CMD);
     upsertHookCommand(sessionStartList, HOOK_BLOC_HTML_CMD);
+    upsertHookCommand(sessionStartList, HOOK_SLACK_FIL_LIE_CMD);
     // Parent's swarm field guide, re-injected at every context reset (the
     // script self-silences without a parent or a guide file).
     upsertHookCommand(sessionStartList, HOOK_FIELDGUIDE_CMD);

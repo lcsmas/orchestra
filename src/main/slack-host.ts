@@ -17,6 +17,7 @@ import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './sla
 import { configureFilLie, filLieKeyOfWorkspace } from './slack-fil-lie';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
 import { setSlackReadDeps } from './slack-read-host';
+import { setSlackReplyDeps } from './slack-reply-host';
 import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
@@ -142,6 +143,19 @@ function registerSlackRead(): void {
   });
 }
 
+/** #850: `orchestra slack reply` (hooks socket) → main's outbox → the Slack process. Off / not running ⇒ the command says so. */
+function registerSlackReply(): void {
+  setSlackReplyDeps({
+    verify: (id, key) => sessionKeys().verify(id, key),
+    isLiveWorkspace: (id) => {
+      const ws = store.getWorkspace(id);
+      return !!ws && !ws.archived;
+    },
+    filLieKeyOf: filLieKeyOfWorkspace,
+    post: (id, text) => getRoutes().postFromAgent(id, text),
+  });
+}
+
 function getRoutes(): SlackRoutes {
   routes ??= createSlackRoutes({
     threadPrompt: (i) => slackThreadPrompt(i, contextDeps),
@@ -149,7 +163,7 @@ function getRoutes(): SlackRoutes {
     tokens: getSlackTokens,
     repos: () => projectSlackRepos(store.repos, store.accounts),
     // The phone launch's path: human defaults — the repo's Compte, default model + effort, top-level, bypassPermissions, generated branch.
-    spawn: ({ repoPath, task }) => dispatchSpawnRequest({ repoPath, task, detached: true, defaultKind: 'workspace', origin: 'human' }),
+    spawn: ({ repoPath, task }) => dispatchSpawnRequest({ repoPath, task, detached: true, defaultKind: 'workspace', origin: 'human', slackFilLie: true }),
     send: async (id, text) => {
       await sdkSend(id, text, undefined, undefined, undefined, false, false, 'human');
     },
@@ -282,6 +296,7 @@ async function reconcile(resetBackoff = true): Promise<void> {
 /** Boot: called once the store is loaded and the hooks socket is up. */
 export function startSlackBotHost(): void {
   registerSlackRead();
+  registerSlackReply();
   quitting = false;
   void reconcile();
 }
