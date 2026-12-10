@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assignGroups, isOffPrRig, judgeShards, readRigFile, requiredRigIds, rigWeight, suiteShardsOf, validateRigs } from '../../src/shared/ci-rigs.ts';
+import { assignGroups, isMutantRig, judgeShards, readRigFile, requiredRigIds, rigWeight, suiteShardsOf, validateRigs } from '../../src/shared/ci-rigs.ts';
 import { repoTree, repoTreeWithUntracked } from '../../src/shared/ci-closure.ts';
 import { currentSelection, pathSelectionOn } from './selection.mjs';
 import { generatePaths, prepushProblems, renderSelection, selectRigs, toWire } from '../../src/shared/ci-paths.ts';
@@ -41,7 +41,8 @@ if (cmd === 'select') {
   console.log(JSON.stringify({ include: Array.from({ length: n }, (_, i) => ({ shard: i + 1, shards: n })) }));
 } else if (cmd === 'assign') {
   const file = readRigFile(root);
-  // #623: two phases — the non-mutant rigs balanced over the first `prGroups` groups, then the mutant rigs (skipped on a pull_request) onto the lightest of all `groups`.
+  // #623/#820: two phases — EVERY non-mutant rig (the `nightly` e2e ones too: a dispatch / release run executes them) balanced over the first `prGroups` groups, then the mutant rigs (not in a pull_request run, nor in a
+  // dispatch without `mutants`) onto the lightest of all `groups`.
   const N = file.groups ?? 4, K = Math.min(file.prGroups ?? N, N);
   const w = (r) => rigWeight(file, r);
   // #820: the last `lateGroups` groups start when typecheck (~1 min) / the suite shards (~7 min) free a runner: they begin with that much load.
@@ -50,8 +51,8 @@ if (cmd === 'select') {
   for (const r of file.rigs) delete r.group;
   const ci = file.rigs.filter((r) => r.class === 'RUNS_IN_CI');
   const place = (rs, upTo) => { for (const r of rs.sort((a, b) => w(b) - w(a) || a.id.localeCompare(b.id))) { const g = load.indexOf(Math.min(...load.slice(0, upTo))); r.group = g + 1; load[g] += w(r); } };
-  place(ci.filter((r) => !isOffPrRig(r)), K);
-  place(ci.filter((r) => isOffPrRig(r)), N);
+  place(ci.filter((r) => !isMutantRig(r.id)), K);
+  place(ci.filter((r) => isMutantRig(r.id)), N);
   const groups = assignGroups(file);
   file.groups = N;
   fs.writeFileSync(path.join(root, '.github', 'ci-rigs.json'), JSON.stringify(file, null, 1) + '\n');
@@ -87,7 +88,7 @@ if (cmd === 'select') {
   const results = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))) : [];
   const needs = JSON.parse(process.env.NEEDS_JSON || '{}');
   const file = readRigFile(root);
-  const sel = pathSelectionOn() ? toWire(currentSelection(root, file)) : null;
+  const sel = pathSelectionOn() || process.env.CI_SKIP_MUTANTS === '1' ? toWire(currentSelection(root, file)) : null; // #820: a dispatch without mutants expects the non-mutant rigs only
   const allCi = file.rigs.filter((r) => r.class === 'RUNS_IN_CI').map((r) => r.id);
   const rigsExpected = sel ? allCi.filter((id) => sel.ids.includes(id)) : allCi;
   const lines = []; let bad = 0;
@@ -116,7 +117,7 @@ if (cmd === 'select') {
   const local = file.rigs.filter((r) => r.class === 'LOCAL_ONLY');
   if (sel) lines.unshift(renderSelection(sel, allCi.length));
   lines.push('', `## LOCAL-ONLY rigs (${local.length}) — NOT run by CI; the verifier / owner runs them locally`, '', '| rig | reason |', '|---|---|', ...local.map((r) => `| \`${r.id}\` | ${String(r.reason).replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`));
-  lines.push('', suiteLine, '', bad ? `**❌ ${bad} problem(s)**` : `**✅ typecheck + ${nShards} suite shard(s) + ${rigsExpected.length} rigs green${sel && sel.mode === 'paths' ? ` (${sel.skipped.length} rigs SKIPPED BY PATH — see the selection above; the release gate runs them all)` : ''}; ${local.length} local-only rigs listed above**`);
+  lines.push('', suiteLine, '', bad ? `**❌ ${bad} problem(s)**` : `**✅ typecheck + ${nShards} suite shard(s) + ${rigsExpected.length} rigs green${sel && sel.mode === 'paths' ? ` (${sel.skipped.length} rigs SKIPPED BY PATH — see the selection above; the release gate runs every non-mutant rig, mutants.yml the mutant ones after it)` : sel && sel.skipped.length ? ` (${sel.skipped.length} mutant rigs left out of this run — mutants.yml runs them after the release; dispatch with mutants=true to run them here)` : ''}; ${local.length} local-only rigs listed above**`);
   const md = lines.join('\n') + '\n';
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
   console.log(md);
