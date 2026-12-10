@@ -33,6 +33,8 @@ export interface HostdFocusDeps {
 export interface HostdFocus {
   attachClient(): () => void;
   detachClient(): void;
+  /** The client's listeners are bound: replay the queue (once, oldest first) and push live from now on. */
+  clientReady(): void;
   setFocus(focused: boolean): void;
   setActiveWorkspace(id: string | null): void;
   enqueueNotification(n: UiNotification): void;
@@ -49,6 +51,7 @@ export interface HostdFocus {
 
 export function createHostdFocus(deps: HostdFocusDeps, epoch = `${process.pid}-${Math.random().toString(36).slice(2, 8)}`): HostdFocus {
   let attached = false;
+  let ready = false; // the attached client said its push listeners are bound: until then a notification is queued (a push before its listener would be lost)
   let focused = false;
   let active: string | null = null;
   let seq = 0;
@@ -66,17 +69,23 @@ export function createHostdFocus(deps: HostdFocusDeps, epoch = `${process.pid}-$
   const self: HostdFocus = {
     attachClient() {
       attached = true;
+      ready = false;
       focused = false; // a client's focus + open workspace are only what IT said since it attached
       forgetActive();
+      deps.push(HOSTD_FOCUS_SYNC_CHANNEL); // « say your focus + that you are listening »: a binding that outlived a reconnect answers it; a first attach binds after the ack and calls on its own
+      return () => self.detachClient();
+    },
+    clientReady() {
+      if (!attached || ready) return;
+      ready = true;
       // Replay once, oldest first; the queue is emptied BEFORE sending so a push that re-enters cannot show one twice.
       const replay = queue;
       queue = [];
       for (const p of replay) send(p);
-      deps.push(HOSTD_FOCUS_SYNC_CHANNEL);
-      return () => self.detachClient();
     },
     detachClient() {
       attached = false;
+      ready = false;
       focused = false;
       forgetActive(); // the next client says its own; a left client's workspace must not mute another's
     },
@@ -92,7 +101,7 @@ export function createHostdFocus(deps: HostdFocusDeps, epoch = `${process.pid}-$
     },
     enqueueNotification(n) {
       const p = stamp(n);
-      if (attached) return send(p);
+      if (attached && ready) return send(p);
       queue.push(p);
       while (queue.length > NOTIFY_QUEUE_BOUND) {
         queue.shift();
@@ -132,6 +141,8 @@ export const setActiveWorkspace = (id: string | null): void => singleton.setActi
 export const enqueueNotification = (n: UiNotification): void => singleton.enqueueNotification(n);
 /** Client → host: a notification was clicked. */
 export const notificationClick = (wsId: string): void => singleton.notificationClick(wsId);
+/** Client → host: its push listeners are bound — replay the queued notifications. */
+export const notificationsReady = (): void => singleton.clientReady();
 /** Called by the daemon's attach server when its (single) client connects / leaves. */
 export const attachFocusClient = (): (() => void) => singleton.attachClient();
 export const detachFocusClient = (): void => singleton.detachClient();
@@ -145,8 +156,33 @@ export const hostdFocusPlatform = {
   notify: (n: UiNotification): void => singleton.enqueueNotification(n),
 };
 
+/** The attach server's attach / detach seams, plus this module's: the (single) client's attach opens its focus state, its detach closes it. The attach is deferred one microtask:
+ *  the server writes the hello ack right after `onAttach`, and the client must see the ack before the focus-sync push. */
+export function withFocusSeams<S extends { onAttach: (write: (frame: unknown) => void) => void; onDetach: () => void }>(seams: S): S {
+  return {
+    ...seams,
+    onAttach: (write) => {
+      seams.onAttach(write);
+      queueMicrotask(() => attachFocusClient());
+    },
+    onDetach: () => {
+      seams.onDetach();
+      detachFocusClient();
+    },
+  };
+}
+
 /** The daemon methods this module owns: merge into the daemon's handler table next to the api-handlers' host methods. */
-export const HOSTD_FOCUS_METHODS = { setFocus, setActiveWorkspace, notificationClick } as const;
+export const HOSTD_FOCUS_METHODS = { setFocus, setActiveWorkspace, notificationClick, notificationsReady } as const;
+
+/** `setFocus` / `notificationClick` as attach-server methods (`(event, ...args)`): they are no OrchestraAPI member, so the captured ipc table never carries them. `setActiveWorkspace` already is one. */
+export function focusHostMethods(): [string, (event: unknown, ...args: any[]) => unknown][] {
+  return [
+    ['setFocus', (_e, focused) => setFocus(focused === true)],
+    ['notificationClick', (_e, wsId) => (typeof wsId === 'string' ? notificationClick(wsId) : undefined)],
+    ['notificationsReady', () => notificationsReady()],
+  ];
+}
 
 // ── Client side (the app attached to the daemon) ──────────────────────────────────────────────────────────────
 /** Dedupes the daemon's pushes by `epoch:id`: a notification replayed after a reconnect that already showed it is not shown twice. */
@@ -166,6 +202,8 @@ export function createNotifyReceiver(show: (n: UiNotification) => void, keep = 2
 export interface FocusClientPort {
   call(method: string, args: unknown[]): Promise<unknown>;
   onPush(h: (channel: string, args: unknown[]) => void): unknown;
+  /** The link state (HostdClient.onLink): a call made before `attached` is refused, so a RE-attach is answered from here, not from the push that races it. */
+  onLink?(cb: (s: { state: string }) => void): unknown;
 }
 /** The slice of the Electron window / Notification it needs (faked in tests). */
 export interface FocusWindowPort {
@@ -186,6 +224,7 @@ export function bindHostdFocusClient(
   const report = (): void => {
     void client.call('setFocus', [win.isFocused()]).catch(() => {});
     if (lastActive !== undefined) void client.call('setActiveWorkspace', [lastActive]).catch(() => {});
+    void client.call('notificationsReady', []).catch(() => {}); // after the two above: the replay lands on a client whose focus the daemon already knows
   };
   win.on('focus', report);
   win.on('blur', report);
@@ -197,7 +236,10 @@ export function bindHostdFocusClient(
   );
   client.onPush((channel, args) => {
     if (channel === HOSTD_NOTIFY_CHANNEL) receive(args[0] as HostdNotifyPush);
-    else if (channel === HOSTD_FOCUS_SYNC_CHANNEL) report();
+    else if (channel === HOSTD_FOCUS_SYNC_CHANNEL) setTimeout(report, 0); // the push rides right behind the ack, before the link reads `attached`: a macrotask later the call is accepted
+  });
+  client.onLink?.((s) => {
+    if (s.state === 'attached') report();
   });
   report();
   return { resync: report, noteActive: (id) => void (lastActive = id) };

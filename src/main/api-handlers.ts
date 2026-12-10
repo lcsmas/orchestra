@@ -159,6 +159,7 @@ import { isScratchLike } from '../shared/types.ts';
 import { normalizeModelDefaults } from '../shared/model-defaults.ts';
 import { memoryGuardView, setMemoryGuardSettings } from './memory-guard-settings.ts';
 import { isBlocHtmlEnabled, setBlocHtmlEnabled } from './bloc-html-setting.ts';
+import { normalizeFleetHost } from '../shared/fleet-host.ts';
 import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
 import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView } from './slack-host.ts';
@@ -400,6 +401,8 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   setModelDefaults: 'settings:setModelDefaults',
   effortDefaults: 'settings:effortDefaults',
   setEffortDefaults: 'settings:setEffortDefaults',
+  fleetHost: 'settings:fleetHost',
+  setFleetHost: 'settings:setFleetHost',
   blocHtmlEnabled: 'settings:blocHtmlEnabled',
   setBlocHtmlEnabled: 'settings:setBlocHtmlEnabled',
   vagueDelays: 'settings:vagueDelays',
@@ -1210,6 +1213,13 @@ export const apiHandlers: ApiHandlerTable = {
   setEffortDefaults: async (next) => {
     await store.setEffortDefaults(normalizeEffortDefaults({ ...store.getEffortDefaults(), ...next }));
     return store.getEffortDefaults();
+  },
+
+  // #456: WHICH host runs the fleet ('app' | 'daemon'). Persisted at once; it decides the role of the NEXT start (both roles read it at launch) — nothing hot-swaps.
+  fleetHost: async () => store.getFleetHost(),
+  setFleetHost: async (next) => {
+    await store.setFleetHost(normalizeFleetHost(next));
+    return store.getFleetHost();
   },
 
   // Bloc HTML switch (#418): persisted at once; the instruction reaches sessions STARTED afterwards, the renderer follows the echo (no restart).

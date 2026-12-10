@@ -93,6 +93,8 @@ import { configureTurnErrorRetry, noteExternalSend, noteTurnError, noteTurnOk } 
 import { registerSessionKey } from './session-identity-host.ts';
 import { SESSION_KEY_ENV } from '../shared/session-identity.ts';
 import { BLOC_HTML_ENV } from '../shared/bloc-html-setting.ts';
+import { SLACK_FIL_LIE_ENV } from '../shared/slack-fil-lie-instruction.ts';
+import { filLieKeyOfWorkspace } from './slack-fil-lie.ts';
 import { isBlocHtmlEnabled } from './bloc-html-setting.ts';
 import { clearScopedMember, memberHasScope } from './scope-stop-host';
 import { markPauseHumanTurn, markPauseHumanTurnEnd } from './pause-trap';
@@ -844,6 +846,9 @@ async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): P
   // #418: an inherited flag would speak for ANOTHER session; the switch, read now, decides for THIS CLI and stays frozen with it.
   delete env[BLOC_HTML_ENV];
   if (isBlocHtmlEnabled()) env[BLOC_HTML_ENV] = '1';
+  // #850: the `orchestra slack reply` notice is for a Slack-started workspace only — flagged at its creation, or already linked in the fil lié table (older ones).
+  delete env[SLACK_FIL_LIE_ENV];
+  if (ws.slackFilLie || filLieKeyOfWorkspace(ws.id)) env[SLACK_FIL_LIE_ENV] = '1';
   // Same hygiene for the hook socket: a stale inherited path must not leak
   // into a child whose own assignment below is the source of truth. (The
   // value set below is durable across app restarts — hooks-server binds a

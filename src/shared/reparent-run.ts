@@ -73,30 +73,3 @@ export function decideReparentAction(
   if (candidate.hostAnswers) return { kind: 'host-resolved' };
   return noRestart ? { kind: 'mark-stale' } : { kind: 'restart' };
 }
-
-/** The marker file body written into `.orchestra/bus-run-stale` when a live
- *  workspace is re-parented with `--no-restart`. The store-less CLI reads THIS
- *  file (it cannot reach the store) to refuse a send that would land in the
- *  stale run, and prints its first line as the refusal reason. The NEW run id is
- *  named so a human sees which run the send WOULD land in once restarted. */
-export function staleRunMarkerBody(newRunId: string): string {
-  return (
-    `stale run: this workspace was re-parented but its live session still holds the ` +
-    `OLD run id, so bus sends are refused until it restarts.\n` +
-    `new run: ${newRunId}\n` +
-    `fix: orchestra restart ${'${ORCHESTRA_WS_ID}'} (conversation-preserving)\n`
-  );
-}
-
-/** The one-line refusal the CLI `send` prints when the stale marker is present.
- *  Keyed on the marker's FIRST line so the message the human sees and the file
- *  the guard reads are the same string. */
-export function staleRunRefusalMessage(markerFirstLine: string, opts: { hostDidNotAnswer?: boolean } = {}): string {
-  return (
-    `refused: ${markerFirstLine.trim()}\n` +
-    (opts.hostDidNotAnswer
-      ? // #379: a keyed session whose host is down/slow is not stale — the host resolves its run while it answers; a restart is refused mid-turn anyway
-        `  the Orchestra host did not answer — reopen Orchestra, or retry in a moment if it is busy; while it answers, this session's run is resolved by the host.`
-      : `  run \`orchestra restart\` to re-derive this workspace's run and clear the block.`)
-  );
-}

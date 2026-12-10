@@ -36,16 +36,16 @@ test('WIRING host: the real store, bus, beginReprise and the clock; an unloaded 
 });
 
 test('WIRING index.ts: the memory Pause starts AFTER the guard AND after `buildPauseTrapDeps()` registered the live workspace tree (review m3: a boot-time reconcile before it lifts on the bus run tree alone), and stops BEFORE the guard at shutdown', () => {
-  const s = read('index.ts');
+  const s = (read('index.ts') + '\n' + read('host-services.ts'));
   const guard = s.indexOf('startMemoryGuard();');
   const trapDeps = s.indexOf('buildPauseTrapDeps();');
   const trapStart = s.indexOf('startPauseTrap(pauseTrapDeps);');
   const pause = s.indexOf('startMemoryPause();');
   assert.ok(guard > 0 && trapDeps > guard && trapStart > trapDeps && pause > trapStart, 'order: guard, then trap deps (live tree registered), then the trap, then the memory Pause');
   assert.equal(s.split('startMemoryPause();').length - 1, 1, 'started exactly once');
-  const shut = s.slice(s.indexOf('function shutdownSubsystems(): void {'));
+  const shut = s.slice(s.indexOf('export function stopHostServices(): void {'));
   const body = shut.slice(0, shut.indexOf('\n}\n'));
-  assert.ok(body.indexOf('stopMemoryPause();') > 0 && body.indexOf('stopMemoryPause();') < body.indexOf('stopMemoryGuard();'), 'stopped inside shutdownSubsystems, before the guard');
+  assert.ok(body.indexOf('stopMemoryPause();') > 0 && body.indexOf('stopMemoryPause();') < body.indexOf('stopMemoryGuard();'), 'stopped inside stopHostServices, before the guard');
   assert.match(s, /import \{ startMemoryPause, stopMemoryPause \} from '\.\/pause-memory-host';/);
 });
 

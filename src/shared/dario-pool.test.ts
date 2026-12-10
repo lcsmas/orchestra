@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PoolUsage } from './accounts.ts';
-import { poolText, readDarioPool, readDarioUsers } from './dario-pool.ts';
+import { costByFamily, LEDGER_USER_DAYS, modelFamily, poolText, readDarioLedgerUsers, readDarioPool, readDarioUsers } from './dario-pool.ts';
 import { gatewayText, gatingWindows } from './usage-gateway.ts';
 
 // #766 part 2 — the pool behind a Dario gateway. RECORDED-SHAPE fixtures: the field set of askalf/dario v6.25.2 `GET /accounts` (src/proxy.ts), values invented to cover each verdict; the real gateway is never called.
@@ -129,4 +129,64 @@ test('per-user spend: one row per person (two addresses merge), costs summed acr
 test('per-user spend: no perClient (an older gateway, or the route refused) → null, never an empty list read as « nobody »', () => {
   assert.equal(readDarioUsers(null), null);
   assert.equal(readDarioUsers({ window: {} }), null);
+});
+
+// mobile-club/dario#313 — the ledger's `users` split (day → tailnet login → model → bucket cells; `priced.users` the same as USD). Shape recorded from a live 6.27.0 gateway 2026-12-10, values invented.
+const cell = (requests: number) => ({ requests, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreateTokens: 0, thinkingTokens: 0 });
+const NOW = Date.parse('2026-12-10T12:00:00Z');
+const LEDGER = {
+  days: {},
+  users: {
+    '2026-12-03': { 'ann@x.io': { 'claude-opus-5-5': { covered: cell(99) } } }, // 8th day back: out of range
+    '2026-12-04': { 'ann@x.io': { 'claude-opus-5-5': { covered: cell(10) } } },
+    '2026-12-10': {
+      'ann@x.io': { 'claude-opus-5-5': { covered: cell(5), metered: cell(1) }, 'claude-haiku-4-5-20251001': { covered: cell(4) } },
+      'bob@x.io': { 'claude-sonnet-5-5': { covered: cell(50) } },
+    },
+  },
+  priced: {
+    days: {},
+    users: {
+      '2026-12-03': { 'ann@x.io': { 'claude-opus-5-5': { covered: 1000 } } },
+      '2026-12-04': { 'ann@x.io': { 'claude-opus-5-5': { covered: 3 } } },
+      '2026-12-10': {
+        'ann@x.io': { 'claude-opus-5-5': { covered: 2, metered: 0.5 }, 'claude-haiku-4-5-20251001': { covered: 0.01 } },
+        'bob@x.io': { 'claude-sonnet-5-5': { covered: 4 } },
+      },
+    },
+  },
+};
+
+test('per-person spend from the ledger: the last 7 UTC days, both buckets, per model, most expensive first', () => {
+  assert.equal(LEDGER_USER_DAYS, 7);
+  const users = readDarioLedgerUsers(LEDGER, NOW);
+  assert.deepEqual(users, [
+    { user: 'ann@x.io', requests: 20, cost: 5.51, models: [
+      { model: 'claude-opus-5-5', requests: 16, cost: 5.5 },
+      { model: 'claude-haiku-4-5-20251001', requests: 4, cost: 0.01 },
+    ] },
+    { user: 'bob@x.io', requests: 50, cost: 4, models: [{ model: 'claude-sonnet-5-5', requests: 50, cost: 4 }] },
+  ]);
+});
+
+test('per-person spend from the ledger: no `users` split or nothing in range → null (the caller falls back to /analytics)', () => {
+  assert.equal(readDarioLedgerUsers(null, NOW), null);
+  assert.equal(readDarioLedgerUsers({ days: {}, priced: {} }, NOW), null); // dario before #313
+  assert.equal(readDarioLedgerUsers({ users: { '2026-11-01': LEDGER.users['2026-12-04'] } }, NOW), null);
+  // A ledger with no priced block still counts the calls (cost 0), never drops the person.
+  assert.equal(readDarioLedgerUsers({ users: LEDGER.users }, NOW)?.[0]?.requests, 50);
+});
+
+test('the per-person bar: cost per model family, in a fixed order, zero families dropped', () => {
+  assert.equal(modelFamily('claude-haiku-4-5-20251001'), 'haiku');
+  assert.equal(modelFamily('claude-fable-5-2'), 'fable');
+  assert.equal(modelFamily('unknown'), 'other');
+  const u = { user: 'a', requests: 0, cost: 0, models: [
+    { model: 'claude-sonnet-5-5', requests: 1, cost: 2 },
+    { model: 'claude-opus-5-5', requests: 1, cost: 5 },
+    { model: 'claude-opus-4-1', requests: 1, cost: 1 },
+    { model: 'unknown', requests: 1, cost: 0 },
+  ] };
+  assert.deepEqual(costByFamily(u), [{ family: 'opus', cost: 6 }, { family: 'sonnet', cost: 2 }]);
+  assert.deepEqual(costByFamily({ user: 'b', requests: 1, cost: 1 }), []); // the /analytics fallback has no models: one grey bar
 });

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { loginColor } from './AccountBadge';
 import { gatewayText } from '../../shared/usage-gateway';
-import type { PoolUsage, UsageErrorKind, UsageWindowDetail } from '../../shared/types';
+import { costByFamily, MODEL_FAMILIES } from '../../shared/dario-pool';
+import type { PoolUsage, PoolUser, UsageErrorKind, UsageWindowDetail } from '../../shared/types';
 
 // Slim progress bars showing the active workspace's account rolling usage
 // limits: the 5-hour session window, the 7-day weekly window, and — when the
@@ -146,12 +147,25 @@ function MiniBar({
   );
 }
 
-// Behind a Dario gateway: every seat's 7-day window, then each person's share of the gateway's recent spend (#766 follow-up).
+// `claude-sonnet-5-5` → `sonnet-5-5`, `claude-haiku-4-5-20251001` → `haiku-4-5`, as dario's own dashboard names them.
+const usd = (v: number): string => (v > 0 && v < 1 ? '<$1' : `$${Math.round(v)}`);
+
+const shortModel = (m: string): string => m.replace(/^claude-/, '').replace(/-\d{8}$/, '');
+
+function userTitle(u: PoolUser): string {
+  const head = `${u.user} — ${u.requests.toLocaleString()} requests · $${Math.round(u.cost)} API-equivalent`;
+  const models = (u.models ?? []).map((m) => `${shortModel(m.model)}: ${m.requests.toLocaleString()} calls · $${m.cost.toFixed(2)}`);
+  return [head, ...models].join('\n');
+}
+
+// Behind a Dario gateway: every seat's 7-day window, then each person's spend, the bar cut by model family (#766 follow-up).
 function PoolBreakdown({ pool }: { pool: PoolUsage }) {
   const users = pool.users ?? [];
   const total = users.reduce((t, u) => t + u.cost, 0);
   const top = users[0]?.cost ?? 0;
   const requests = users.reduce((t, u) => t + u.requests, 0);
+  const seen = new Set(users.flatMap((u) => costByFamily(u).map((p) => p.family)));
+  const families = MODEL_FAMILIES.filter((f) => seen.has(f));
   return (
     <div className="usage-pool">
       {pool.seatList?.map((s) => {
@@ -168,16 +182,36 @@ function PoolBreakdown({ pool }: { pool: PoolUsage }) {
       })}
       {users.length > 0 && (
         <>
-          <div className="usage-pool-sub">users · last {requests.toLocaleString()} requests</div>
-          {users.map((u) => (
-            <div key={u.user} className="usage-pool-line" title={`${u.user} — ${u.requests.toLocaleString()} requests · $${Math.round(u.cost)} API-equivalent`}>
-              <span className="usage-pool-name">{u.user.replace(/@.*$/, '')}</span>
-              <div className="usage-bar-track">
-                <div className="usage-bar-fill" style={{ width: `${top > 0 ? (u.cost / top) * 100 : 0}%`, background: 'var(--text-dim)' }} />
+          <div className="usage-pool-sub">
+            {pool.usersDays ? `users · last ${pool.usersDays} days · $${Math.round(total)}` : `users · last ${requests.toLocaleString()} requests`}
+          </div>
+          {users.map((u) => {
+            const parts = costByFamily(u);
+            const width = (cost: number): string => `${top > 0 ? (cost / top) * 100 : 0}%`;
+            return (
+              <div key={u.user} className="usage-pool-line usage-pool-line-cost" title={userTitle(u)}>
+                <span className="usage-pool-name">{u.user.replace(/@.*$/, '')}</span>
+                <div className="usage-bar-track usage-bar-stack">
+                  {parts.length > 0 ? (
+                    parts.map((p) => <div key={p.family} className={`usage-model-seg model-${p.family}`} style={{ width: width(p.cost) }} />)
+                  ) : (
+                    <div className="usage-bar-fill" style={{ width: width(u.cost), background: 'var(--text-dim)' }} />
+                  )}
+                </div>
+                <span className="usage-row-pct usage-row-cost">{usd(u.cost)}</span>
               </div>
-              <span className="usage-row-pct">{total > 0 ? Math.round((u.cost / total) * 100) : 0}%</span>
+            );
+          })}
+          {families.length > 0 && (
+            <div className="usage-model-legend">
+              {families.map((f) => (
+                <span key={f}>
+                  <i className={`model-${f}`} />
+                  {f}
+                </span>
+              ))}
             </div>
-          ))}
+          )}
         </>
       )}
     </div>
