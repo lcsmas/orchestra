@@ -37,7 +37,7 @@ export interface ClientLinkHandle {
   detach(): void;
 }
 
-function emit(attached: boolean): void {
+const fire = (attached: boolean): void => {
   for (const l of [...listeners]) {
     try {
       l(attached);
@@ -45,6 +45,13 @@ function emit(attached: boolean): void {
       /* a listener never breaks the transport */
     }
   }
+};
+/** The ATTACH edge is deferred: a listener that asks the app at once must not write ahead of the hello reply the transport sends right after `attachClientLink` (the app reads its first line as the handshake). Detach is immediate; an attach already gone by then is not announced. */
+function emit(attached: boolean): void {
+  if (!attached) return fire(false);
+  setImmediate(() => {
+    if (current) fire(true);
+  });
 }
 
 function failAll(link: Link, why: string): void {

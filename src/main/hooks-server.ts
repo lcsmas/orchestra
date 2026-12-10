@@ -41,6 +41,7 @@ import { accountingView } from '../shared/container-accounting.ts';
 import { currentMemberMemory } from './member-memory-host.ts';
 import { currentBrowserTabMemory } from './browser-tab-memory.ts';
 import { watchersStatus } from './watchers.ts';
+import { hostSidecarsView } from './host-sidecars.ts';
 import { heldStartLabel } from '../shared/admission.ts';
 import { store } from './store';
 import { repriseStatusView } from './pause-reprise.ts';
@@ -63,7 +64,8 @@ import { dispatchSlackReadRequest } from './slack-read-host.ts';
 import { dispatchSlackReplyRequest } from './slack-reply-host.ts';
 import { dispatchNoAgentStart } from './noagent.ts';
 import { dispatchHandoffRequest } from './handoff-host.ts';
-import { dispatchBrowserRequest } from './browser-cdp-host.ts';
+import { dispatchBrowserRequest, panelsAreLocal } from './browser-cdp-host.ts';
+import { followBrowserTabSource } from './browser-tab-source-remote.ts';
 import { log } from './logger';
 import { orchestraHome } from './platform';
 import { prepareSocketForBind } from '../shared/socket-probe.ts';
@@ -80,6 +82,8 @@ import { prepareSocketForBind } from '../shared/socket-probe.ts';
 
 let server: http.Server | null = null;
 let socketPath: string | null = null;
+/** #843: the daemon reads the attached app's browser tabs for billing; inert in the app-host (it owns its panels). */
+let tabFollower: { stop(): void } | null = null;
 
 function defaultSocketPath(): string {
   // STABLE per-ORCHESTRA_HOME name (hash of the home path), NOT per-PID. The
@@ -500,6 +504,8 @@ export async function startHooksServer(): Promise<void> {
               ...(browserTabsView ? { browserTabs: browserTabsView, browserTabLabels: Object.fromEntries(browserTabsView.byWorkspace.map((w) => [w.wsId, heldStartLabel(store.getWorkspace(w.wsId), w.wsId)])) } : {}),
               // #330: the directory watchers' health (every armed watcher; a degraded one has its since / last error / fallback) — the CLI prints the `watchers:` block.
               watchers: watchersStatus(),
+              // #844: the opt-in sidecars the host runs (Slack bot, phone, Claude Code update) — the CLI prints the `sidecars:` block.
+              sidecars: hostSidecarsView(),
               ...(down ? { down } : {}),
               // #428: the vagues asleep right now (an open episode: since when, what remains, was the coordinator told); empty = none — the CLI prints no line.
               asleepVagues: asleepVagues(),
@@ -673,12 +679,15 @@ export async function startHooksServer(): Promise<void> {
         }
       }
       writePointerFile(target);
+      tabFollower ??= followBrowserTabSource({ enabled: () => !panelsAreLocal(), warn: (m, e) => log.warn(m, e) });
       resolve();
     });
   });
 }
 
 export function stopHooksServer(): void {
+  tabFollower?.stop();
+  tabFollower = null;
   if (server) {
     try {
       server.close();

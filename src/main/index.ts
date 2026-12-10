@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu, Notification } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -8,6 +8,7 @@ import { APPIMAGE_PATH } from './app-image';
 import { stripProcessLocalEnv } from '../shared/child-env';
 import { shouldMuteAudio } from '../shared/audio-mute';
 import { processKindFromEnv, type ProcessKind } from '../shared/host-role';
+import { setHostSidecarsRole } from './host-sidecars';
 
 // ---------------------------------------------------------------- CLI mode ---
 // The same binary doubles as the `orchestra` CLI: `Orchestra.AppImage cli …`
@@ -26,6 +27,7 @@ const ORCHESTRA_CLI_MODE = (() => {
 
 // #455: the role of this process — `hostd` (ORCHESTRA_ROLE=hostd: windowless, runs only the host) or `app` (the window; today also the host).
 const ROLE: ProcessKind = processKindFromEnv(process.env);
+setHostSidecarsRole(ROLE === 'hostd' ? 'daemon' : 'app'); // #844: `bus-status` says which role hosts the sidecars; the env var is stripped below
 // #457 (B2a): the daemon role captures ipcMain so every host channel is served over the attach socket (hostd-host.ts); an app that meets a live daemon is its CLIENT (`hostdLink`, set in whenReady).
 const hostdIpc = !ORCHESTRA_CLI_MODE && ROLE === 'hostd' ? captureIpcHandle(ipcMain) : null;
 let attachAsClient = false;
@@ -208,7 +210,7 @@ import { setAppQuitting } from './keeper-client';
 import { syncAllRepos } from './repo-sync';
 import { resolveHumanGate } from './human-gates';
 import { registerMemoryBannerIpc } from './memory-banner-host';
-import { registerAppUpdateIpc } from './app-update-host';
+import { registerAppUpdateIpc, watchInstalledApp, stopAppUpdate, appUpdateState, relaunchInstalled } from './app-update-host';
 import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
 import { probeDependencies } from './deps';
@@ -217,8 +219,9 @@ import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock,
 import { decideRoleAtStart, hostdGate, runHostd } from './hostd';
 import { PARKED_METHOD } from '../shared/hostd-protocol';
 import { attachHostdClient, HostdLinkError, type HostdClient } from './hostd-client';
-import { captureIpcHandle, installForwarders, runHostOpen, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
+import { captureIpcHandle, installForwarders, runHostOpen, DAEMON_PUSH_DROPPED, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
 import { startHostdAttachServer, stopHostdAttachServer } from './hostd-host';
+import { bindHostdFocusClient, hostdFocusPlatform } from './hostd-focus';
 import { initLogger, log, isLevelEnabled } from './logger';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
 
@@ -229,7 +232,7 @@ let mainWindow: BrowserWindow | null = null;
 // Electron implementation targets the main window via this live accessor —
 // installed at module scope so it is in place before the first store access.
 // #456: the windowless host has no window to attach to — its events spool must still drain (#139 claim 6), so the daemon reports an attached UI.
-initPlatform(ROLE === 'hostd' ? { ...createElectronPlatform(() => null), hasAttachedUi: () => true } : createElectronPlatform(() => mainWindow));
+initPlatform(ROLE === 'hostd' ? { ...createElectronPlatform(() => null), hasAttachedUi: () => true, ...hostdFocusPlatform } : createElectronPlatform(() => mainWindow)); // #842: the daemon's « seen » + notifications are its attached client's
 
 
 // Wrap ipcMain.handle so any error thrown by a handler is logged with its
@@ -351,7 +354,6 @@ async function createMainWindow() {
   // The host (#455): the bus, then every fleet mechanism — the SAME list the windowless role runs (src/main/host-services.ts). The window above already exists,
   // so a bus failure can still be shown (`bus:unavailable`) and a session started from it finds the hooks socket bound.
   await startHostServices();
-  initBrowserCliHost(); // #395: sweeps daemons of an earlier run, follows panel teardown (window-bound: the frontend's)
 
   // NOTE: these two handlers are independent and NOT deduped against each
   // other. A `target="_blank"` click normally routes only through the
@@ -535,14 +537,37 @@ async function createClientWindow(link: HostdClient): Promise<void> {
     pathDelimiter: path.delimiter,
     envPath: process.env.PATH ?? '',
   });
-  const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, terminals);
+  // #846: « Nouvelle version installée » answers about THIS app (vs the daemon's build from the hello) and « Relancer » relaunches THIS app only
+  const appLocal: Record<string, (...args: any[]) => unknown> = { appUpdateState: () => appUpdateState(), relaunchInstalled: () => relaunchInstalled() };
+  watchInstalledApp();
+  const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, { ...terminals, ...appLocal });
   log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${local.length} terminal channel(s) run in the app`);
+  // #842: the window's focus + open workspace go to the daemon (its « seen »); the daemon's notifications are shown here and a click goes back through it
+  const focusBinding = bindHostdFocusClient(
+    link,
+    { isFocused: () => !win.isDestroyed() && win.isFocused(), on: (ev, h) => void (ev === 'focus' ? win.on('focus', h) : win.on('blur', h)), reveal: () => { if (!win.isDestroyed()) { win.show(); win.focus(); } } },
+    (n, onClick) => {
+      try {
+        const toast = new Notification({ title: n.title, body: n.body, silent: true });
+        toast.on('click', onClick);
+        toast.show();
+      } catch {
+        /* notifications unsupported on this platform */
+      }
+    },
+  );
+  ipcMain.removeHandler(METHOD_IPC_CHANNELS.setActiveWorkspace);
+  ipcMain.handle(METHOD_IPC_CHANNELS.setActiveWorkspace, (_e, id: string | null) => {
+    focusBinding.noteActive(id);
+    return link.call('setActiveWorkspace', [id]);
+  });
   link.onPush((channel, args) => {
     // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
     if (channel === HOST_OPEN_CHANNEL) {
       runHostOpen(args, { openUrl: (u) => openUrlExternally(u, 'host-open'), openPath: (p) => platform.openPath(p), openLogin: (id, u, l) => platform.openAccountLoginUrl(id, u, l) });
       return;
     }
+    if (DAEMON_PUSH_DROPPED.includes(channel)) return;
     send(channel, ...args);
   });
   let wasDown = false;
@@ -859,6 +884,8 @@ if (!ORCHESTRA_CLI_MODE) {
       );
     }
     try {
+      // #395 / #843: the panels live in THIS app whichever host it has — it sweeps agent-browser daemons of an earlier run, owns the CDP seat and answers the daemon's browser calls (bindHostRequestHandlers)
+      if (ROLE === 'app') initBrowserCliHost();
       // Dependency probing spawns subshells; don't make the user wait at a blank screen for it. Frontend only (it pops a native dialog).
       if (ROLE === 'app' && attachAsClient) {
         // #457: attach to the daemon; refused / unreachable → this app can be neither client nor host (the lock is the daemon's): say so and leave.
@@ -905,6 +932,7 @@ if (!ORCHESTRA_CLI_MODE) {
     // surviving quit is the feature; shutdownSubsystems stays SDK-free.
     setAppQuitting();
     if (hostdLink) {
+      stopAppUpdate();
       hostdLink.close();
       shutdownFrontend();
     } else shutdownSubsystems();
