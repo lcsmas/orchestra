@@ -44,7 +44,7 @@ export async function startHostdAttachServer(captured: ReadonlyMap<string, (even
     methods: new Map([...buildHostMethods(captured, METHOD_IPC_CHANNELS), ...focusHostMethods()]), // #842: setFocus / notificationClick are daemon-only calls (no OrchestraAPI member)
     hostVersion: platform.getAppVersion(),
     answerHello: serverHandshake(platform.getAppVersion()), // #846: build + protocol judged on the first line
-    ...withFocusSeams(reverseServerSeams()), // #843: host → app requests (the browser panel) ride the attach socket; #842: the client's focus + the notification replay ride attach / detach
+    ...withFocusSeams({ ...reverseServerSeams() }), // #843: host → app requests (the browser panel) ride the attach socket; #842: the client's focus + the notification replay ride attach / detach
     parked: parkedPushes,
     subscribe: onBroadcast,
     log: (m) => hlog.info(m),
