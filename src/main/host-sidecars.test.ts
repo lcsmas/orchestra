@@ -135,10 +135,12 @@ test('criterion 4: the host starts the three sidecars with ONE call and stops th
   assert.match(read('src/main/acces-mobile-host.ts'), /export function startAccesMobileHost\(\): void \{\n\s+quitting = false;/);
   assert.match(read('src/main/claude-code-update-host.ts'), /export function stopClaudeCodeUpdate\(\): void \{[\s\S]*monitor = null;/);
   // the app host (fleetHost: app) still starts + stops them from its own boot / shutdown; the daemon calls the same pair
-  const index = read('src/main/index.ts');
-  assert.match(index, /startHostSidecars\('app'\);/);
-  assert.match(index, /stopHostSidecars\(\);/);
-  assert.doesNotMatch(index, /\b(startSlackBotHost|startAccesMobileHost|startClaudeCodeUpdate)\(\)/, 'no second, window-bound start site');
+  const hs = read('src/main/host-services.ts'); // the ONE host start list both roles run (#455): the role is read from ORCHESTRA_ROLE
+  assert.match(hs, /startHostSidecars\(process\.env\.ORCHESTRA_ROLE === 'hostd' \? 'daemon' : 'app'\);/);
+  assert.match(hs, /stopHostSidecars\(\);/);
+  for (const f of ['src/main/index.ts', 'src/main/host-services.ts', 'src/main/hostd.ts']) {
+    assert.doesNotMatch(read(f), /\b(startSlackBotHost|startAccesMobileHost|startClaudeCodeUpdate)\(\)/, `${f}: no second start site`);
+  }
 });
 
 test('criterion 5: `orchestra bus-status` carries the sidecars block from the host (/busStatus → sidecars)', () => {

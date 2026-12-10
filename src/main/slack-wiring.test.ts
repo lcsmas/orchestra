@@ -33,8 +33,8 @@ test('feature off by default; the tokens are in the keyring file, never store.js
 });
 
 test('boot + quit + build wiring', () => {
-  const index = code('src/main/index.ts');
-  assert.match(index, /startHostSidecars\('app'\);/); // #844: the composer starts + stops Slack with the other sidecars
+  const index = (code('src/main/index.ts') + '\n' + code('src/main/host-services.ts'));
+  assert.match(index, /startHostSidecars\(/); // #844: the composer starts + stops Slack with the other sidecars
   assert.match(index, /stopHostSidecars\(\);/);
   assert.match(read('src/main/host-sidecars.ts'), /startSlackBotHost\(\);[\s\S]*stopSlackBotHost\(\);/);
   const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };

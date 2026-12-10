@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // and the projection in src/shared/acces-mobile.test.ts.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
-const index = read('src/main/index.ts');
+const index = (read('src/main/index.ts') + '\n' + read('src/main/host-services.ts'));
 const hooks = read('src/main/hooks-server.ts');
 const host = read('src/main/acces-mobile-host.ts');
 const entry = read('src/acces-mobile/index.ts');
@@ -21,8 +21,9 @@ test('CONTROL: sources are the real files', () => {
 });
 
 test('boot starts the host right after the hooks socket is bound; shutdown stops it before the socket', () => {
-  assert.match(index, /await startHooksServer\(\);\n(?:\s*\/\/.*\n)*\s*startHostSidecars\('app'\);/); // #844: the composer starts Accès mobile (src/main/host-sidecars.ts)
-  assert.match(index, /stopHostSidecars\(\);[^\n]*\n\s*stopHooksServer\(\);/);
+  const hs = read('src/main/host-services.ts'); // #455/#844: the host's start list calls the composer (src/main/host-sidecars.ts) right after the socket
+  assert.match(hs, /await startHooksServer\(\);\n(?:\s*\/\/.*\n)*\s*startHostSidecars\(/);
+  assert.match(hs, /stopHostSidecars\(\);[^\n]*\n\s*stopHooksServer\(\);/);
   const sidecars = read('src/main/host-sidecars.ts');
   assert.match(sidecars, /startAccesMobileHost\(\);/);
   assert.match(sidecars, /stopAccesMobileHost\(\);/);
