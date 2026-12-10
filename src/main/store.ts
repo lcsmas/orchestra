@@ -74,8 +74,8 @@ interface StoreShape {
   browserProfiles?: BrowserProfile[];
   /** Bloc HTML switch (#418, ADR 0011): the instruction at session start + rendering. Absent → ON (shared/bloc-html-setting.ts). */
   blocHtmlEnabled?: boolean;
-  /** #456, ADR 0013 decision 6: WHICH host runs the fleet — 'app' (the main process, default) or 'daemon' (the windowless hostd). Raw — shared/fleet-host.ts
-   *  normalizes (absent / unknown → 'app'). Read at start by BOTH roles, before this store is loaded (see readFleetHostSync). A host choice, not a frozen run switch. */
+  /** #456, ADR 0013 decision 6: WHICH host runs the fleet — 'app' (the main process) or 'daemon' (the windowless hostd). Raw — shared/fleet-host.ts
+   *  normalizes (absent / unknown → DEFAULT_FLEET_HOST). Read at start by BOTH roles, before this store is loaded (see readFleetHostSync). A host choice, not a frozen run switch. */
   fleetHost?: string;
   /** Vague endormie delays (#429), in minutes — raw, shared/vague-human.ts normalizes. Absent → 10 / 15. */
   vagueDelays?: { asleepMin?: unknown; humanMin?: unknown };
@@ -496,7 +496,7 @@ class Store {
   }
 
   /** The fleet host choice straight from store.json — SYNC and BEFORE load(): the role is decided at start, ahead of the store and of any service.
-   *  Unreadable / absent file → 'app' (the in-app host is the safe default; a daemon never starts on a guess). */
+   *  Unreadable / absent file → DEFAULT_FLEET_HOST (shared/fleet-host-default.ts). */
   readFleetHostSync(): FleetHost {
     return readFleetHostFromFile(this.file);
   }

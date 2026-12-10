@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { COMPOSED_RIGS } from './host-switch-evidence.ts';
 import { normalizeFleetHost, FLEET_HOSTS } from './fleet-host.ts';
 import { DEFAULT_FLEET_HOST } from './fleet-host-default.ts';
+import { readFleetHostFromFile } from './fleet-host-file.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SCRIPT = path.join(ROOT, 'scripts/host-switch-evidence.mjs');
@@ -105,6 +106,11 @@ test('4. the default flips in a separate commit: one file, one line, nothing els
   assert.equal(normalizeFleetHost('nonsense'), DEFAULT_FLEET_HOST);
   assert.equal(normalizeFleetHost('app'), 'app');
   assert.equal(normalizeFleetHost('daemon'), 'daemon');
+  // The gate: the daemon is the default ONLY on a head whose committed evidence the judge reads GO (a PENDING head cannot carry the flip).
+  if (DEFAULT_FLEET_HOST === 'daemon') {
+    const j = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', SCRIPT, 'judge'], { cwd: ROOT, env: { ...process.env, EVIDENCE: path.join(ROOT, 'docs/evidence/461-host-switch.jsonl') }, encoding: 'utf8' });
+    assert.equal(j.status, 0, `the default is 'daemon' but the judge does not read GO: ${j.stdout}${j.stderr}`);
+  }
   const git = (...a: string[]) => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8' }).trim();
   if (git('rev-parse', '--is-shallow-repository') === 'true') return; // CI suite checkout is depth 1: the history half runs wherever the history is
   const commits = git('log', '--format=%H', '--', 'src/shared/fleet-host-default.ts').split('\n').filter(Boolean);
@@ -116,5 +122,19 @@ test('4. the default flips in a separate commit: one file, one line, nothing els
     assert.deepEqual(files, ['src/shared/fleet-host-default.ts'], 'the flip commit touches ONLY the default file');
     const stat = git('show', '--format=', '--numstat', flip).split('\t');
     assert.deepEqual(stat.slice(0, 2), ['1', '1'], 'one line added, one removed');
+  }
+});
+
+test('4b. `orchestra hostd status` reads the effective fleetHost through the same normalizer as both roles', async () => {
+  const { readFleetHost } = await import('../cli/ensure-hostd.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hse-fh-'));
+  const env = { ORCHESTRA_HOME: dir } as NodeJS.ProcessEnv;
+  const { appStoreFile } = await import('../cli/store-file.ts');
+  const file = appStoreFile(env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (const [content, want] of [[null, DEFAULT_FLEET_HOST], ['{}', DEFAULT_FLEET_HOST], ['{"fleetHost":"nonsense"}', DEFAULT_FLEET_HOST], ['{"fleetHost":"app"}', 'app'], ['{"fleetHost":"daemon"}', 'daemon']] as const) {
+    if (content === null) fs.rmSync(file, { force: true }); else fs.writeFileSync(file, content);
+    assert.equal(readFleetHost(env), want, `store ${content}`);
+    assert.equal(readFleetHost(env), readFleetHostFromFile(file), 'the CLI and both roles agree');
   }
 });

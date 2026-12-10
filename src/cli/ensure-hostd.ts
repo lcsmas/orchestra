@@ -7,6 +7,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { getSocketPath } from './host-socket.ts';
+import { readFleetHostFromFile } from '../shared/fleet-host-file.ts';
 import { appStoreFile } from './store-file.ts';
 import {
   hasUserSystemd,
@@ -69,14 +70,9 @@ export function hostProcessAlive(env: NodeJS.ProcessEnv = process.env): boolean 
   }
 }
 
-/** `fleetHost` as the store records it (top-level key of store.json, default 'app'); unreadable ⇒ 'app' — never start a host on a guess. */
+/** `fleetHost` as both host roles read it (store.json, absent / unreadable / unknown → DEFAULT_FLEET_HOST, shared/fleet-host.ts). */
 export function readFleetHost(env: NodeJS.ProcessEnv = process.env): 'app' | 'daemon' {
-  try {
-    const raw = JSON.parse(fs.readFileSync(appStoreFile(env), 'utf8')) as { fleetHost?: unknown };
-    return raw.fleetHost === 'daemon' ? 'daemon' : 'app';
-  } catch {
-    return 'app';
-  }
+  return readFleetHostFromFile(appStoreFile(env));
 }
 
 function defaultDeps(env: NodeJS.ProcessEnv): EnsureHostdDeps {
