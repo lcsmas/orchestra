@@ -10,7 +10,7 @@ no configured owner ⇒ everything ignored; a channel `message` is never acted o
 
 | File | Role |
 |---|---|
-| `src/shared/slack-core.ts` | PURE, Electron-free: `slackEventFrom` (a Socket Mode `events_api` payload → `SlackEvent`; `app_mention` + a DM only; bots / edits / junk dropped), `decideSlackEvent(event, {slackUserId, defaultRepo})` → `start` / `send` (`event.linked`) / `ignore` (+ reason; `answer` / `ephemeral-note` are the later tickets' kinds), `filLieKeyOf` / `parseFilLieKey` (team:channel:threadTs; a DM = team:channel; a top-level mention's own ts is the thread root), `formatSlackReply` (result clipped near 3000 + « suite dans Orchestra », `&<>` escaped so an agent text can never mention `@channel`, duration, `https://<tailnet>:<port>/#w=<id>` link, reaction ✅/❌), `formatDuration` |
+| `src/shared/slack-core.ts` | PURE, Electron-free: `slackEventFrom` (a Socket Mode `events_api` payload → `SlackEvent`; `app_mention` + a DM only; bots / edits / junk dropped), `decideSlackEvent(event, {slackUserId, defaultRepo})` → `start` / `send` (`event.linked`) / `ignore` (+ reason; `answer` / `ephemeral-note` are the later tickets' kinds), `filLieKeyOf` / `parseFilLieKey` (team:channel:threadTs; a DM = team:channel; a top-level mention's own ts is the thread root), `formatSlackReply` (result converted CommonMark → mrkdwn by `slackMrkdwnFrom`, then clipped near 3000 by `clipMrkdwn` + « suite dans Orchestra », duration, `https://<tailnet>:<port>/#w=<id>` link, reaction ✅/❌), `formatDuration` — see § Reply formatting |
 | `src/shared/slack-bot.ts` | settings (`enabled` / `slackUserId` / `defaultRepo`, OFF by default, fail closed; a token key is never kept), health (`off` / `connected` / `disconnected` + reason), `SlackBotSettingsView` (settings + which tokens are stored), `redactSlackTokens` |
 | `src/main/slack-fil-lie.ts` | the fil lié table: `$ORCHESTRA_HOME/slack/fil-lie.json` (0600, atomic rename, a torn file = empty table); `filLieKey`, `resolveFilLie`, `recordFilLie`, `setFilLieReply` (the bot's last reply ts), `findFilLieByWorkspace` (reverse: only a fil lié workspace posts — never an agent it spawned); `pendingDemandes` / `setPendingDemandes` = the demandes still owed a reply, persisted in the same file (a turn that outlives an app restart still posts; > 24 h dropped) |
 | `src/main/slack-routes.ts` | `createSlackRoutes(deps)`, Electron-free: the operations on the PRIVATE fd-3 channel (never the hooks socket) — `/slack/hello` (the tokens, once, to a process that was started; refused while the feature is off), `/slack/settings`, `/slack/lookup`, `/slack/start` (owner re-check → shape → registered repo → not already linked → `spawn` → `recordFilLie`), `/slack/send`, `/slack/replied` (records `lastReplyTs`), `/slack/health`; stream `/slack/events` pushes reply items (replayed after a restart until `/slack/replied`). `onAgentEvent` = the `turn-end` of a fil lié workspace → ONE `formatSlackReply` item (deduped per event `seq@at`; a turn end seen before the start returned is kept 60 s) |
@@ -28,12 +28,33 @@ A DM fil lié (key = team:channel) is replied to at the top level (no `thread_ts
 
 Tests: `src/shared/slack-core.test.ts` (core), `src/main/slack-fil-lie.test.ts`, `src/main/slack-wiring.test.ts` (pins: no `/slack/` on the hooks socket, no socket code in main, allowlisted env, boot wiring),
 `src/slack-bot/slack-bot.test.ts` (the REAL process spawned like main spawns it + the fake Slack + main's real routes / fil lié file, fake spawn: owner mention, one reply, ❌, agents never post,
-non-owner, forged start, redelivery, linked thread, reconnect, token scan). Mutants `pnpm run test:slack-bot-mutants` (`scripts/slack-bot-mutants.mjs`, M1–M15: owner check in the core and in main,
-token in the process / main log, spawned agents post, double reply, feature off still hands tokens out, no clip, no escape, unregistered repo, token written in clear without a keyring (M12) / into a plain file (M13), pending demandes memory-only (M14), a failed send stays owed (M15) — each turns a test red).
+non-owner, forged start, redelivery, linked thread, reconnect, token scan). Mutants `pnpm run test:slack-bot-mutants` (`scripts/slack-bot-mutants.mjs`, M1–M23: owner check in the core and in main,
+token in the process / main log, spawned agents post, double reply, feature off still hands tokens out, no clip, no escape, unregistered repo, the reply's Markdown not converted — bold / link — or the converter's escape skipped, the clip cutting inside a fence / link / entity (M18–M23), token written in clear without a keyring (M12) / into a plain file (M13), pending demandes memory-only (M14), a failed send stays owed (M15) — each turns a test red).
 Built-app rig `pnpm run test:slack-bot` (`scripts/e2e-slack-bot.{sh,mjs}`, LOCAL_ONLY until a runner run is green): off by default, tokens through the real IPC, one process with no token in argv/environ,
 the owner's mention → ONE top-level workspace → the real CLI against the fake Anthropic API → one reply + 👀→✅, a colleague runs nothing, SIGKILL of the process ⇒ restart + next mention answered, token scan, off again.
 Traps: the `/bin/bash -c` wrapper sources the SYSTEM bashrc when its stdin is a socketpair, so the process's environ carries a few distro keys (assert what of MAIN's env crosses, not the exact set);
 two Orchestra instances with the same tokens split events at random (ADR 0015) — the dev home must not hold the owner's tokens.
+
+## Reply formatting — CommonMark → Slack mrkdwn (2026-12-10)
+
+The agent writes CommonMark; Slack's mrkdwn is another dialect, so a raw post showed `**bold**`, `[t](u)` and stray backslashes literally (seen live on the first real use). `slackMrkdwnFrom(md)` in `src/shared/slack-core.ts` (pure, line-based: blocks in `slackMrkdwnFrom` / `blockLine`, spans in `inlineToMrkdwn`) converts, and `formatSlackReply` calls it BEFORE the clip.
+
+| CommonMark | mrkdwn |
+|---|---|
+| `**x**` `__x__` / `*x*` `_x_` / `***x***` / `~~x~~` | `*x*` / `_x_` / `*_x_*` / `~x~` |
+| `[t](u)` `![t](u)` with u = http / https / mailto | `<u\|t>` (u re-encoded: blanks, `<` `>` `\|` percent-encoded, `&` → `&amp;`); `[t](<https://u>)` too |
+| `[t](u)` any other scheme (`javascript:`, `ftp:`, relative, `#a`) | plain « t (u) » — never a link |
+| `# heading` | `*heading*` (bold inside is not doubled) |
+| `- ` `* ` `+ ` bullets / `1.` lists | `• ` / kept; nested indent kept; `---` rule → `———` |
+| `> quote` | `> quote` (the one raw `>` is the marker we build) |
+| GFM table | aligned monospace code block (cells reduced to plain text) |
+| `` `code` `` and fences | verbatim, escaped only; a fence's language tag is dropped (Slack would show it); a `` ``` `` inside gets a zero-width space; an unclosed fence is closed |
+| raw URL, `<https://x>` | plain URL (its `_` / `*` are not emphasis); `\*` → `*` |
+
+**Safety (M9 / M20):** every character of the agent's text goes through `escapeSlackText`; the ONLY raw `<…>` in the output are the `<url|text>` links built here (scheme allow-list + re-encoding), so an agent can never produce `<!channel>`, `<@U…>` or a link Slack resolves to something else. The test's hostile-soup sweep asserts every `<` of the output opens one of our links.
+Intra-word `_` / `*` (`snake_case`, `a*b*c`), a span that never closes and `2 * 3` stay literal. **Known edges:** `\*x\*` becomes `*x*` (Slack has no escape, so it reads as bold); a bold span cut by the clip may leave a dangling `*`.
+
+**Clip** (`clipMrkdwn`, on the CONVERTED text, SLACK_REPLY_CLIP = 3000): whitespace boundary within 200 chars, never inside a surrogate pair, a `<url|text>` link (an open `<` goes — every `<` left is ours), half an entity (`&am`) or a partial fence line; a fence the cut leaves open is CLOSED (`` ``` `` + the « … suite dans Orchestra » line after it) and so is an open code span. Tests: `slack-core.test.ts` (the 2026-12-10 reply as a fixture, a sweep of every cut offset 2850–3010 for fence / link / entity).
 
 ## Choosing the repo (#816)
 

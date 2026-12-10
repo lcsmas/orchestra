@@ -1,7 +1,7 @@
 // Bot slack (#813): the pure decision core.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decideSlackEvent, formatSlackReply, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
+import { decideSlackEvent, formatSlackReply, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
 import { normalizeSlackBotSettings, patchSlackBotSettings, redactSlackTokens } from './slack-bot.ts';
 
 const S = { slackUserId: 'U0OWNER01', defaultRepo: '/repos/orchestra' };
@@ -82,6 +82,95 @@ test('formatSlackReply: clipped near 3000 with « suite dans Orchestra », never
   assert.ok(!/<!channel>|<@U1>/.test(esc.text) && esc.text.includes('&amp;'));
   assert.equal(/#w=/.test(esc.text), false, 'no Accès mobile base ⇒ no link');
   assert.equal(formatSlackReply({ text: 'x', outcome: 'ok', durationMs: 1, workspaceId: 'a', mobileBase: 'http://insecure' }).text.includes('#w='), false, 'https only');
+});
+// ---- CommonMark → mrkdwn: the agent's reply is no longer posted raw ----
+const md = slackMrkdwnFrom;
+/** Every `<` of converted text must open a link WE built: `<http(s)://…|…>` / `<mailto:…|…>`, closed by a `>`. */
+const onlyOurLinks = (out: string): boolean => (out.match(/<[^>]*>?/g) ?? []).every((t) => /^<(?:https?:\/\/|mailto:)[^\s<>|]+(?:\|[^<>]*)?>$/.test(t));
+const REPLY_2026_12_10 = [
+  '**Verdict : le run est vert, `size_only` passe.**',
+  '→ [run 48521855676](https://github.com/mobile-club/workspace/actions/runs/48521855676) — 3 jobs, 0 échec',
+  '→ le garde `size_only` ne regarde que la taille du bundle (size_only reste snake_case)',
+  '',
+  '- **Reste** : rien à faire',
+].join('\n');
+
+test('the 2026-12-10 reply: bold first line, → lines, a run link, a size_only code span', () => {
+  assert.equal(md(REPLY_2026_12_10), [
+    '*Verdict : le run est vert, `size_only` passe.*',
+    '→ <https://github.com/mobile-club/workspace/actions/runs/48521855676|run 48521855676> — 3 jobs, 0 échec',
+    '→ le garde `size_only` ne regarde que la taille du bundle (size_only reste snake_case)',
+    '',
+    '• *Reste* : rien à faire',
+  ].join('\n'));
+  const r = formatSlackReply({ text: REPLY_2026_12_10, outcome: 'ok', durationMs: 5000, workspaceId: 'a', mobileBase: '' });
+  assert.ok(!/\*\*|\]\(/.test(r.text), 'no raw Markdown left in the posted reply');
+});
+test('emphasis: ** and __ → *, * and _ → _, ~~ → ~, *** → both; intra-word _ and * stay; an unclosed span stays literal', () => {
+  assert.equal(md('**a** __b__ *c* _d_ ~~e~~ ***f***'), '*a* *b* _c_ _d_ ~e~ *_f_*');
+  assert.equal(md('snake_case_name and a*b*c and 2 * 3 * 4 and **open'), 'snake_case_name and a*b*c and 2 * 3 * 4 and **open');
+  assert.equal(md('**bold _it_ more** and *it **b** x*'), '*bold _it_ more* and _it *b* x_');
+  assert.equal(md('**https://x.io/a_b_c/d**, ok'), '*https://x.io/a_b_c/d*, ok', 'a raw URL keeps its underscores and stays plain');
+  assert.equal(md('\\*x\\* C:\\Users'), '*x* C:\\Users', 'a backslash before punctuation is dropped, others kept');
+});
+test('links: http / https / mailto → <url|text>; any other scheme → « t (u) »; & in a url is escaped; a url cannot close the link early', () => {
+  assert.equal(md('[a](https://h.io/p?x=1&y=2) [m](mailto:a@b.io) [**b**](http://h.io)'), '<https://h.io/p?x=1&amp;y=2|a> <mailto:a@b.io|m> <http://h.io|b>');
+  assert.equal(md('[x](javascript:alert(1))'), 'x (javascript:alert(1))');
+  assert.equal(md('[f](ftp://h/x) [r](./rel/path) [a](#anchor) [d](data:text/html,<b>)'), 'f (ftp://h/x) r (./rel/path) a (#anchor) d (data:text/html,&lt;b&gt;)');
+  assert.equal(md('[u](https://h.io/a>b|c) [v](<https://h.io/a b>)'), '<https://h.io/a%3Eb%7Cc|u> <https://h.io/a%20b|v>', '`>`, `|` and blanks in a url are percent-encoded: they would end the Slack link early');
+  assert.equal(md('[https://h.io](https://h.io) and ![img](https://h.io/p.png) and <https://h.io/z_z>'), '<https://h.io> and <https://h.io/p.png|img> and https://h.io/z_z');
+  assert.equal(md('see https://h.io/a_b and http://h.io/(x)).'), 'see https://h.io/a_b and http://h.io/(x)).', 'a raw URL stays plain');
+});
+test('safety: <!channel>, <@U…> and a javascript: link never survive as Slack control sequences', () => {
+  const out = md('<!channel> <@U123|bob> <!here> <#C123> [x](javascript:alert(1)) [<!channel>](https://h.io) `<!channel>`\n> <!channel>\n```\n<!channel> [x](javascript:alert(1))\n```\n| <!channel> | b |\n|---|---|\n| [<@U1>](https://h.io) | **<!here>** |');
+  assert.ok(!/<!|<@|<#/.test(out), out);
+  assert.ok(onlyOurLinks(out), out);
+  assert.ok(out.includes('&lt;!channel&gt;') && out.includes('x (javascript:alert(1))'), out);
+  const r = formatSlackReply({ text: '<!channel> [x](javascript:alert(1))', outcome: 'ok', durationMs: 1, workspaceId: 'a', mobileBase: '' });
+  assert.ok(r.text.startsWith('&lt;!channel&gt; x (javascript:alert(1))\n\n'), r.text);
+  // a hostile soup: whatever the shape, every `<` of the output opens one of OUR links
+  const soup = ['<', '>', '&', '[', ']', '(', ')', '`', '*', '_', '~', '|', '!', '\\', '\n', ' ', 'http://a.b/', '<!channel>', '<@U1>', '](javascript:x)', '](https://h.io/', '```', '> ', '# ', '- '];
+  let seed = 7;
+  for (let n = 0; n < 400; n++) {
+    let t = '';
+    for (let k = 0; k < 30; k++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; t += soup[seed % soup.length]; }
+    const o = md(t);
+    assert.ok(onlyOurLinks(o), `${JSON.stringify(t)} → ${JSON.stringify(o)}`);
+  }
+});
+test('blocks: # headings → *bold*, bullets → •, numbered lists kept, quotes kept, rules, tables → a code block', () => {
+  assert.equal(md('# Titre **fort**\n## Sous\nsuite'), '*Titre fort*\n*Sous*\nsuite');
+  assert.equal(md('- a\n* b **c**\n+ d\n  - nested\n1. one\n2. _two_'), '• a\n• b *c*\n• d\n  • nested\n1. one\n2. _two_');
+  assert.equal(md('> a **b** <x>\n>> deeper'), '> a *b* &lt;x&gt;\n> deeper');
+  assert.equal(md('a\n---\nb'), 'a\n———\nb');
+  assert.equal(md('#hashtag and C#'), '#hashtag and C#');
+  assert.equal(md('| a | b |\n|---|:-:|\n| **x** | `y` |\n| long | [t](https://u.io) |\nend'), '```\na    | b\n-----+-----------------\nx    | y\nlong | t (https://u.io)\n```\nend');
+});
+test('code: spans and fences are kept verbatim — nothing inside is converted, only escaped', () => {
+  assert.equal(md('`a **b** [c](https://d.io) <!here>` ok'), '`a **b** [c](https://d.io) &lt;!here&gt;` ok');
+  assert.equal(md('```ts\nconst a = "<b>" ** x ** [t](https://u.io)\n# not a heading\n- not a bullet\n```\nafter **x**'), '```\nconst a = "&lt;b&gt;" ** x ** [t](https://u.io)\n# not a heading\n- not a bullet\n```\nafter *x*');
+  assert.equal(md('~~~\n```\n~~~'), '```\n`\u200b``\n```', 'a ``` inside cannot end the Slack block early');
+  assert.equal(md('```\nunclosed'), '```\nunclosed\n```', 'an unclosed fence is closed');
+  assert.equal(md('a ``` b ```` c'), 'a ``` b ```` c', 'unmatched backtick runs are text');
+});
+test('clip: never inside a code fence (it is closed), a <url|text> link or an entity; never leaves an odd fence', () => {
+  const clipped = (text: string) => formatSlackReply({ text, outcome: 'ok', durationMs: 1, workspaceId: 'a', mobileBase: '' }).text.split('\n\n').slice(0, -1).join('\n\n');
+  let sawFence = 0, sawLink = 0, sawEntity = 0;
+  for (let pad = 2850; pad < 3010; pad++) {
+    const fence = clipped('a '.repeat(pad / 2 - 10) + '\n```\n' + 'code <x> & line\n'.repeat(80) + '```\nend');
+    assert.match(fence, /suite dans Orchestra/);
+    assert.equal((fence.match(/^```$/gm) ?? []).length % 2, 0, `pad ${pad}: odd fences`);
+    if (/\n```\n… _suite/.test(fence)) sawFence++;
+    const link = clipped('a '.repeat(pad / 2 - 10) + ' [a rather long link label with words](https://example.com/some/long/path?a=1&b=2) ' + 'tail '.repeat(200));
+    assert.ok(onlyOurLinks(link), `pad ${pad}: ${link.slice(-120)}`);
+    if (/<https:[^>]*>… /.test(link) || /\|[^<>]*>/.test(link.slice(2800))) sawLink++;
+    const ent = clipped('x'.repeat(pad - 100) + '&'.repeat(400)); // no blank near the cut ⇒ a hard cut, which can land inside `&amp;`
+    assert.ok(!/&[a-z]{0,3}…/.test(ent), `pad ${pad}: half entity ${ent.slice(-40)}`);
+    if (/&amp;… /.test(ent)) sawEntity++;
+  }
+  assert.ok(sawFence > 0 && sawLink > 0 && sawEntity > 0, `the sweep must reach each boundary (${sawFence}/${sawLink}/${sawEntity})`);
+  const span = clipped('x '.repeat(1480) + '`code span that runs past the cut ' + 'w '.repeat(100) + '`');
+  assert.equal((span.match(/`/g) ?? []).length % 2, 0, 'an open code span is closed');
 });
 test('formatDuration', () => {
   assert.deepEqual([0, 12_400, 61_000, 3_725_000, null].map(formatDuration), ['< 1 s', '12 s', '1 min 01 s', '1 h 02', '—']);
