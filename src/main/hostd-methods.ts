@@ -69,6 +69,12 @@ export function installForwarders(ipc: IpcRegister, client: ClientLike, tableCha
   return { forwarded, local };
 }
 
+// ── #846: the update strip + « Relancer » answer about the APP, so they never ride the transport ────────────────
+/** Host members an attached app answers ITSELF (its own AppImage vs the daemon's build, its own relaunch): forwarding them would run « Relancer » in the daemon = a unit restart, the app untouched. */
+export const APP_LOCAL_HOST_MEMBERS: readonly string[] = ['appUpdateState', 'relaunchInstalled'];
+/** The daemon's own strip push: the attached window shows the app's strip (app-update-host, against the daemon's build), not the daemon's. */
+export const DAEMON_PUSH_DROPPED: readonly string[] = ['appUpdate:update'];
+
 // ── #458 open point: `host:open` — the daemon asks the attached desktop to open something on ITS display ────────────
 export const HOST_OPEN_CHANNEL = 'host:open';
 export interface HostOpenRequest { kind: 'url' | 'path' | 'login'; url?: string; path?: string; accountId?: string; label?: string }
