@@ -376,6 +376,11 @@ export function initBrowserPanels(
   });
 }
 
+/** True once this process owns a window the panels attach to (`initBrowserPanels`); the windowless daemon never does — its panels live in the attached app (#843). */
+export function hasPanelHost(): boolean {
+  return getWindow !== null;
+}
+
 /** Write any pending tab snapshot to disk now (app quit). */
 export function flushBrowserTabs(): void {
   persistence?.flush();
