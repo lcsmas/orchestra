@@ -43,6 +43,7 @@ test('W4 the dead-loop reaper: exported once, idempotent (a second start is a no
   const w = code('fanout-acceptance-wiring.ts');
   assert.match(w, /export function startFanoutLoopReaper\(\): void \{\n\s*if \(reaperTimer\) return;/);
   assert.match(w, /export function stopFanoutLoopReaper\(\): void/);
-  assert.match(code('index.ts'), /import \{ startFanoutLoopReaper \} from '\.\/fanout-acceptance-wiring\.ts'/);
-  assert.match(code('index.ts'), /try \{ startFanoutLoopReaper\(\); \}/);
+  assert.match(code('host-services.ts'), /import \{ startFanoutLoopReaper \} from '\.\/fanout-acceptance-wiring\.ts'/);
+  assert.match(code('host-services.ts'), /try \{ startFanoutLoopReaper\(\); \}/);
+  assert.match(code('host-services.ts'), /startPauseTrap\(pauseTrapDeps\)/);
 });
