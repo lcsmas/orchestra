@@ -33,8 +33,8 @@ const MUTANTS = [
   // --- claim 4: tab memory
   ['a replaced app\'s copy stays installed under its successor', S, '    uninstall(); // a replaced', '    if (!isAttached) uninstall(); // a replaced'],
   ['the follower withdraws a source that is not its own', S, 'if (current() === source) set(null);', 'set(null);'],
-  ['a detached app leaves its tab source (and its last copy) installed', S, '    snap = null;\n    if (installed) {\n      installed = false;\n      set(null);\n    }\n', ''],
-  ['a detached app reads as an empty panel (0 MB), not « no panel »', S, '      installed = false;\n      set(null);', '      installed = false;\n      set({ tabs: () => [], nonTabPids: () => [] });'],
+  ['a detached app leaves its tab source (and its last copy) installed', S, '    snap = null;\n    if (installed) {\n      installed = false;\n      if (current() === source) set(null);\n    }\n', ''],
+  ['a detached app reads as an empty panel (0 MB), not « no panel »', S, '      installed = false;\n      if (current() === source) set(null);', '      installed = false;\n      if (current() === source) set({ tabs: () => [], nonTabPids: () => [] });'],
   ['a copy the app stopped refreshing is trusted forever', S, 'if (!snap || now() - snap.at > maxAgeMs)', 'if (!snap)'],
   ['the follower overrides the panels the process owns (app-host)', S, 'if (!enabled() || !attached()) return false;', 'if (!attached()) return false;'],
   ['the app answers the tab source with a source it does not have as an empty one', S, "if (!src) throw new Error('this app has no browser panel to read');", 'if (!src) return { tabs: [], nonTabPids: [] };'],
