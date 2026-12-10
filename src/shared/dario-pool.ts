@@ -126,6 +126,22 @@ export function readDarioLedgerUsers(body: unknown, now: number, days: number = 
     .sort((a, b) => b.cost - a.cost || b.requests - a.requests || a.user.localeCompare(b.user));
 }
 
+/** The model families the per-person bar is cut into, in bar order. */
+export const MODEL_FAMILIES = ['opus', 'sonnet', 'fable', 'haiku', 'other'] as const;
+export type ModelFamily = (typeof MODEL_FAMILIES)[number];
+
+export function modelFamily(model: string): ModelFamily {
+  const m = model.toLowerCase();
+  return (MODEL_FAMILIES.find((f) => f !== 'other' && m.includes(f)) ?? 'other') as ModelFamily;
+}
+
+/** A person's cost per model family, in {@link MODEL_FAMILIES} order, zero families dropped. */
+export function costByFamily(u: PoolUser): Array<{ family: ModelFamily; cost: number }> {
+  const sums = new Map<ModelFamily, number>();
+  for (const m of u.models ?? []) sums.set(modelFamily(m.model), (sums.get(modelFamily(m.model)) ?? 0) + m.cost);
+  return MODEL_FAMILIES.filter((f) => (sums.get(f) ?? 0) > 0).map((family) => ({ family, cost: sums.get(family)! }));
+}
+
 /** One line for the UI. The paid state leads and says it is billed. */
 export function poolText(p: PoolUsage): string {
   const seats = `${p.serviceable}/${p.seats} seats serviceable`;
