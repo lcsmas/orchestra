@@ -10,7 +10,7 @@ import ts from 'typescript';
 
 const read = (f: string) => fs.readFileSync(path.join(process.cwd(), 'src', 'main', f), 'utf8');
 const API = read('api-handlers.ts');
-const INDEX = read('index.ts');
+const INDEX = (read('index.ts') + '\n' + read('host-services.ts'));
 const ROSTER = read('wake-roster.ts');
 const body = (src: string, start: string, end: string): string => {
   const a = src.indexOf(start);

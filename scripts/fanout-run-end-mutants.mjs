@@ -13,7 +13,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
 const TESTS = ['src/shared/fanout-run-end.test.ts', 'src/cli/fanout-audit-after-end.test.ts', 'src/main/run-end-wake.test.ts'];
-const LP = 'src/shared/fanout-loop.ts', HO = 'src/shared/fanout-acceptance-host.ts', BW = 'src/shared/bus-wake.ts', AE = 'src/shared/fanout-after-end.ts', AU = 'src/shared/fanout-audit.ts', BR = 'src/shared/fanout-implementer-brief.ts', RO = 'src/shared/fanout-loop-roles.ts', DU = 'src/shared/fanout-loop-dummy.ts', RE = 'src/shared/fanout-loop-reaper.ts', SD = 'src/shared/fanout-loop-side.ts', RC = 'src/main/bus-run-close.ts', IX = 'src/main/index.ts', WS = 'src/main/workspaces.ts';
+const LP = 'src/shared/fanout-loop.ts', HO = 'src/shared/fanout-acceptance-host.ts', BW = 'src/shared/bus-wake.ts', AE = 'src/shared/fanout-after-end.ts', AU = 'src/shared/fanout-audit.ts', BR = 'src/shared/fanout-implementer-brief.ts', RO = 'src/shared/fanout-loop-roles.ts', DU = 'src/shared/fanout-loop-dummy.ts', RE = 'src/shared/fanout-loop-reaper.ts', SD = 'src/shared/fanout-loop-side.ts', RC = 'src/main/bus-run-close.ts', IX = 'src/main/host-services.ts', WS = 'src/main/workspaces.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
