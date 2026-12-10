@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PoolUsage } from './accounts.ts';
-import { LEDGER_USER_DAYS, poolText, readDarioLedgerUsers, readDarioPool, readDarioUsers } from './dario-pool.ts';
+import { costByFamily, LEDGER_USER_DAYS, modelFamily, poolText, readDarioLedgerUsers, readDarioPool, readDarioUsers } from './dario-pool.ts';
 import { gatewayText, gatingWindows } from './usage-gateway.ts';
 
 // #766 part 2 — the pool behind a Dario gateway. RECORDED-SHAPE fixtures: the field set of askalf/dario v6.25.2 `GET /accounts` (src/proxy.ts), values invented to cover each verdict; the real gateway is never called.
@@ -175,4 +175,18 @@ test('per-person spend from the ledger: no `users` split or nothing in range →
   assert.equal(readDarioLedgerUsers({ users: { '2026-11-01': LEDGER.users['2026-12-04'] } }, NOW), null);
   // A ledger with no priced block still counts the calls (cost 0), never drops the person.
   assert.equal(readDarioLedgerUsers({ users: LEDGER.users }, NOW)?.[0]?.requests, 50);
+});
+
+test('the per-person bar: cost per model family, in a fixed order, zero families dropped', () => {
+  assert.equal(modelFamily('claude-haiku-4-5-20251001'), 'haiku');
+  assert.equal(modelFamily('claude-fable-5-2'), 'fable');
+  assert.equal(modelFamily('unknown'), 'other');
+  const u = { user: 'a', requests: 0, cost: 0, models: [
+    { model: 'claude-sonnet-5-5', requests: 1, cost: 2 },
+    { model: 'claude-opus-5-5', requests: 1, cost: 5 },
+    { model: 'claude-opus-4-1', requests: 1, cost: 1 },
+    { model: 'unknown', requests: 1, cost: 0 },
+  ] };
+  assert.deepEqual(costByFamily(u), [{ family: 'opus', cost: 6 }, { family: 'sonnet', cost: 2 }]);
+  assert.deepEqual(costByFamily({ user: 'b', requests: 1, cost: 1 }), []); // the /analytics fallback has no models: one grey bar
 });
