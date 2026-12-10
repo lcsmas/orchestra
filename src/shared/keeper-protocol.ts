@@ -15,12 +15,33 @@
 import type { MemKillRecord, MemSoftRecord } from './memory-scope.ts';
 import type { DockerLimitOverrides } from './docker-limits.ts';
 
+/** #459 — the protocol integer a client puts in its `hello`. Bump when a frame change would break an older keeper/client pair. */
+export const KEEPER_PROTOCOL = 1;
+/** The protocol versions this build's keeper serves. 0 = a client whose `hello` carries no field (served for one release so keepers/clients running across the upgrade are not cut). */
+export const KEEPER_SERVED_PROTOCOLS: readonly number[] = [0, 1];
+
+export type HelloProtocolDecision =
+  | { serve: true; protocol: number; /** true = the hello had no `protocol` field (served as protocol 0; the keeper logs it once) */ legacy: boolean }
+  | { serve: false; reason: string };
+
+/** #459 — judge the `protocol` field of a `hello`: absent → protocol 0 (served), a served integer → served, anything else → refused with a reason naming BOTH versions. */
+export function decideHelloProtocol(field: unknown): HelloProtocolDecision {
+  if (field === undefined) return { serve: true, protocol: 0, legacy: true };
+  if (typeof field === 'number' && Number.isInteger(field) && KEEPER_SERVED_PROTOCOLS.includes(field)) {
+    return { serve: true, protocol: field, legacy: false };
+  }
+  return {
+    serve: false,
+    reason: `keeper protocol mismatch: the client speaks protocol ${JSON.stringify(field)}, this keeper serves protocol ${KEEPER_SERVED_PROTOCOLS.join(', ')} (current ${KEEPER_PROTOCOL})`,
+  };
+}
+
 /** Client → keeper frames. */
 export type KeeperClientFrame =
   /** Identify + CLAIM the client slot (preempts any previous client — last
    *  wins, so a stale half-dead connection can never brick reattach). Keeper
    *  answers with `helloAck`. */
-  | { t: 'hello'; wsId: string }
+  | { t: 'hello'; wsId: string; /** #459: the client's protocol integer; absent (an older client) = served as protocol 0 for one release. */ protocol?: number }
   /** Read-only liveness check: answered with `helloAck` but does NOT claim the
    *  client slot — safe to send while another client is attached (used by
    *  probeKeeper/listLiveKeepers without kicking a live session). */

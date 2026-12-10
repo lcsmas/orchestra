@@ -18,7 +18,7 @@ import {
   type PoolUsage,
   type RawUsageResponse,
 } from '../shared/accounts';
-import { readDarioPool, readDarioUsers } from '../shared/dario-pool';
+import { LEDGER_USER_DAYS, readDarioLedgerUsers, readDarioPool, readDarioUsers } from '../shared/dario-pool';
 import { probeStatus, readUsageProbe } from '../shared/usage-gateway';
 import { getAccountApiCredentials } from './secrets';
 import { accountKeyMissingMessage } from '../shared/secrets-state';
@@ -236,14 +236,17 @@ async function fetchDarioJson(apiKey: string, baseUrl: string | undefined, path:
   }
 }
 
-/** The pool (`/accounts`) and who spends it (`/analytics` perClient), fetched together. */
+/** The pool (`/accounts`) and who spends it: the ledger's per-person split over the last days, else (older dario, ledger off) `/analytics` perClient over the last requests. */
 async function fetchDarioPool(apiKey: string, baseUrl: string | undefined, routing: string | null, signal: AbortSignal): Promise<PoolUsage | null> {
-  const [accounts, analytics] = await Promise.all([
+  const [accounts, ledger] = await Promise.all([
     fetchDarioJson(apiKey, baseUrl, '/accounts', signal),
-    fetchDarioJson(apiKey, baseUrl, '/analytics', signal),
+    fetchDarioJson(apiKey, baseUrl, '/analytics/ledger', signal),
   ]);
   const pool = readDarioPool(accounts, routing);
-  return pool ? { ...pool, users: readDarioUsers(analytics) } : null;
+  if (!pool) return null;
+  const people = readDarioLedgerUsers(ledger, Date.now());
+  if (people) return { ...pool, users: people, usersDays: LEDGER_USER_DAYS };
+  return { ...pool, users: readDarioUsers(await fetchDarioJson(apiKey, baseUrl, '/analytics', signal)) };
 }
 
 /** Usage for an API-KEY account. `/api/oauth/usage` requires an OAuth token

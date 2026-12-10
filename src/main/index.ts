@@ -213,7 +213,7 @@ import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handl
 import { probeDependencies } from './deps';
 import { hostBootSweeps, hostPostBoot, hostPreBoot, loadHostState, startHostServices, startRepoSync, stopHostServices } from './host-services';
 import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock, setClientFocusHandler, setHostLockHome } from './host-lock';
-import { decideRoleAtStart, hostdGate, hostdPreflight, hostdSocketBound } from './hostd';
+import { decideRoleAtStart, hostdGate, runHostd } from './hostd';
 import { PARKED_METHOD } from '../shared/hostd-protocol';
 import { attachHostdClient, HostdLinkError, type HostdClient } from './hostd-client';
 import { captureIpcHandle, installForwarders, runHostOpen, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
@@ -485,13 +485,12 @@ async function createMainWindow() {
 
 /** The windowless role's boot (`ORCHESTRA_ROLE=hostd`, #455): the host and nothing else — the same list the app role runs around its window. */
 async function bootWindowless(): Promise<void> {
-  if (!(await hostdPreflight())) return; // #456: the daemon's own checks (src/main/hostd.ts) around the same host list
-  await loadHostState();
-  await startHostServices();
-  if (!(await hostdSocketBound())) return;
-  if (hostdIpc) await startHostdAttachServer(hostdIpc.handlers); // #457: serve the host channels to the attached app
-  await hostBootSweeps();
-  startRepoSync();
+  await runHostd({
+    // #457: the daemon serves its host channels to the attached app once the hooks socket is ours
+    afterSocketBound: async () => {
+      if (hostdIpc) await startHostdAttachServer(hostdIpc.handlers);
+    },
+  }); // #456: preflight + the same host list + socket-bound wait (src/main/hostd.ts)
 }
 
 function getMainWindow(): BrowserWindow {

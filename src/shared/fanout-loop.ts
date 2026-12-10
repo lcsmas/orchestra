@@ -658,12 +658,14 @@ export async function stepConnect(ctx: LoopCtx): Promise<void> {
 
 /** #628 — refusals another step already has a rule for (CI waits and parks, the corrections / review steps, the nominations step reading a moved head, an unfinished upstream, a closed PR): noted only. Every OTHER refusal goes to the ticket's implementer (#715: `upstream-changed` too — nobody else owes the rebase). */
 export const RULED_REFUSALS: ReadonlySet<string> = new Set(['head-moved', 'ci-red', 'no-checks', 'zero-steps', 'review-blocking', 'verdict-head-mismatch', 'upstream-not-merged', 'pr-closed', 'record-missing', 'no-verdict', 'timeout', 'acceptance-pending', 'gh-failed', 'pr-not-open', 'pr-mismatch', 'no-ticket']);
+/** #856 — the reasons whose order is the SYNC order: the delivery's `merge-conflict` and the loop's own `conflicting` (the PR reads CONFLICTING, whatever made it so). */
+export const isSyncReason = (r: string): boolean => r === 'merge-conflict' || r === 'conflicting';
 export function renderSyncOrder(i: { ticket: string; target: string; pr: number; reason: string; detail: string; /** #744 — `upstreamHeadsOf`: '' / absent = none (byte-identical) */ heads?: string }): string {
   const out = renderSyncBody(i);
   return i.heads ? `${out}\n${i.heads}` : out;
 }
 function renderSyncBody(i: { ticket: string; target: string; pr: number; reason: string; detail: string }): string {
-  const conflict = i.reason === 'merge-conflict';
+  const conflict = isSyncReason(i.reason);
   if (i.reason === 'upstream-changed') { // #715: the upstream merged at another head than the one this ticket was built on — the merged content comes in by a merge commit, the LOOP records --built-on, the reviewer reads the new head
     return [
       `SYNC ${i.target}`,
@@ -698,7 +700,7 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
     const heads = await upstreamHeadsOf(ctx, ctx.st(), id);
     await deps.fleet.wake(t.implementer!, withPreface(preface, renderSyncOrder({ ticket: id, target: ctx.st().target, pr: t.pr!, reason, detail, heads: heads.text })));
     ctx.update((x) => ({ ...x, loop: { ...x.loop, orders: { ...x.loop.orders, [id]: { head: t.head!, n, at: now, reason } } } }));
-    ctx.did(`${id}: ${reason} — ${preface ? 're-order' : 'order'} ${n} sent to ${t.implementer}`, { kind: preface ? 'reorder' : 'order', role: 'implementer', ...(preface ? { what: `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head` } : {}), order: reason === 'merge-conflict' ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head), ...(heads.list.length ? { upstreamHeads: heads.list } : {}) });
+    ctx.did(`${id}: ${reason} — ${preface ? 're-order' : 'order'} ${n} sent to ${t.implementer}`, { kind: preface ? 'reorder' : 'order', role: 'implementer', ...(preface ? { what: `the ${isSyncReason(reason) || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head` } : {}), order: isSyncReason(reason) ? 'sync' : reason === 'upstream-changed' ? 'rebase' : 'fix', ticket: id, actor: t.implementer!, reason, n, pr: t.pr!, head: head12(t.head), ...(heads.list.length ? { upstreamHeads: heads.list } : {}) });
   };
   if (!sameHead) return send(1); // a new head = progress: the count starts again
   if (replacing) { // released on purpose but still alive (the release failed): again
@@ -707,7 +709,7 @@ async function orderImplementer(ctx: LoopCtx, id: string, reason: string, detail
   }
   if (o.n === 0) return send(1); // a fresh implementer: it gets the order at once
   const ws = t.implementer;
-  const what = `the ${reason === 'merge-conflict' || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head`;
+  const what = `the ${isSyncReason(reason) || reason === 'upstream-changed' ? 'SYNC' : 'FIX'} order's new head`;
   const waited = loopMs(now) - loopMs(o.at);
   const idle = idleNow(ctx, ws);
   const outcome = wakeOutcome({ idle, started: startedAfter(ctx, ws, o.sentAt ?? o.at) }); // #731: what the last order PRODUCED, not how long the session has been idle
@@ -786,6 +788,28 @@ async function orderUpstreamChanged(ctx: LoopCtx, s0: LoopState, id: string): Pr
   await orderImplementer(ctx, id, dec.reason, dec.detail);
 }
 
+/** #856 — the readings of one head in a row, capped at 2 (= the order is owed); another head starts again at 1. */
+export const nextConflictReading = (rec: { head: string; n: number } | undefined, head: string): number => (rec && loopSameSha(rec.head, head) ? Math.min(rec.n + 1, 2) : 1);
+/** #856 — a ticket's open PR that the forge reads CONFLICTING (two readings, never UNKNOWN) gets the SYNC order, whatever made it conflict (a sibling's merge, an unrelated one, its upstream's) and whatever its approval: GitHub starts no CI on a conflicting PR, so an approval held on its CI proof,
+ *  the ci-missing re-delivery (skips CONFLICTING) and the ladder's `ci` state would all wait for nobody. Journal `order` reason `conflicting`; a NEW head restarts the readings (ONE order per conflicting head, then `orderImplementer`'s own spacing / re-order / replace). */
+async function orderConflicting(ctx: LoopCtx, s0: LoopState, id: string): Promise<void> {
+  const t = s0.tickets[id];
+  if (!t.head || !t.pr || !t.implementer) return;
+  const rec = s0.loop.conflicting?.[id];
+  const put = (v: { head: string; n: number } | null): void => { ctx.update((x) => { const { [id]: _o, ...rest } = x.loop.conflicting ?? {}; return withLoop(x, { ...x.loop, conflicting: v ? { ...rest, [id]: v } : rest }); }); };
+  if (t.dependsOn.some((u) => !t.builtOn[u] && s0.loop.asked[id]?.[u])) return; // a CONNECT is in flight: the head it pushes is the move
+  const pr = await ctx.deps.forge.prState(t.pr);
+  if (pr.state !== 'open' || pr.mergeable === 'MERGEABLE') { if (rec) put(null); return; }
+  if (pr.mergeable !== 'CONFLICTING') return; // UNKNOWN (GitHub is computing it) or a port that cannot tell: not a reading
+  if (!loopSameSha(pr.head, t.head)) return; // the PR moved off the recorded head: another step's
+  const n = nextConflictReading(rec, t.head);
+  if (!rec || rec.n !== n || !loopSameSha(rec.head, t.head)) put({ head: t.head, n });
+  if (n < 2) return;
+  const o = ctx.st().loop.orders[id];
+  if (o && loopSameSha(o.head, t.head) && o.reason === 'upstream-changed') return; // its SYNC order (merge the target in) already asks for this head
+  await orderImplementer(ctx, id, 'conflicting', `the PR conflicts with ${s0.target}`);
+}
+
 /** Decision 10 + #649: recorded approval on the head + green CI on the head + upstreams merged — merged most-depended-on first, then in READINESS order (the moment the last condition held), never declaration order. */
 export async function stepDeliver(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
@@ -800,6 +824,7 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     if (!t.pr) { ctx.note(`${id}: not delivered — no PR yet (status ${t.status}, head ${t.head.slice(0, 12)})`, { kind: 'skip', ticket: id, reason: 'no-pr', status: t.status, head: head12(t.head) }); return; }
     if (!a) { // #744: no approval (a hold voids it) never hides the SYNC order the loop owes: the upstream merged at another head than the one this ticket was built on, whatever its approval state
       await orderUpstreamChanged(ctx, s0, id);
+      await orderConflicting(ctx, s0, id); // #856: a CONFLICTING PR is the implementer's to sync whatever made it conflict — an approval held on its CI proof never reaches the delivery's own merge-conflict refusal (an approved head does: `decideDelivery`)
       ctx.note(`${id}: not delivered — no recorded approval on ${t.head.slice(0, 12)} yet — ${stuckWhy(s0, id)}`, { kind: 'skip', ticket: id, reason: 'no-approval', head: head12(t.head), turn: turnOf(s0, id, (ws) => deps.fleet.live(ws)) });
       return;
     }
@@ -990,6 +1015,8 @@ export function turnClassify(s: LoopState, id: string, live: (ws: string) => boo
     const ups = t.dependsOn.map((u) => `${u}@${(s.tickets[u]?.mergedHead ?? '').slice(0, 8) || 'merged'}`).join(', ');
     return at('order', `the implementer ${t.implementer} (${ord.reason === 'upstream-changed' ? `rebase on ${ups}` : `${ord.reason}: merge the target in`} — order ${ord.n} sent)`);
   }
+  const cf = s.loop.conflicting?.[id]; // #856: the PR reads CONFLICTING (two readings) and no order is on the head yet (a fresh implementer, a head that moved): the sync is the implementer's, not CI's
+  if (cf && cf.n >= 2 && loopSameSha(cf.head, t.head)) return at('order', `the implementer ${t.implementer} (conflicting: merge the target in)`);
   const cr = s.loop.ciRead?.[id]; // #823: a red check on the current head is the IMPLEMENTER's to move — the ladder asks, then replaces; it never parks as « ci owes it »
   if (cr && cr.head === t.head && cr.red.length) return at('ci-red', `the implementer ${t.implementer} (red: ${cr.red.join(', ')} — fix and push)`);
   return at('ci', 'CI / the forge (the loop merges when green)');

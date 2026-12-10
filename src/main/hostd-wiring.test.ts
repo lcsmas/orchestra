@@ -13,7 +13,9 @@ test('#457 — the daemon role captures ipcMain BEFORE it registers the host cha
   const reg = index.indexOf("if (ROLE === 'hostd') registerHostChannels();");
   assert.ok(capture > 0 && reg > capture, 'capture is installed before registerHostChannels() runs');
   const boot = between('async function bootWindowless()', 'function getMainWindow()');
-  assert.match(boot, /hostdSocketBound\(\)\)\) return;\n\s*if \(hostdIpc\) await startHostdAttachServer\(hostdIpc\.handlers\)/);
+  assert.match(boot, /runHostd\(\{[\s\S]{0,200}afterSocketBound: async \(\) => \{\s*if \(hostdIpc\) await startHostdAttachServer\(hostdIpc\.handlers\)/);
+  const hostd = fs.readFileSync(path.join(root, 'src/main/hostd.ts'), 'utf8');
+  assert.match(hostd, /hostdSocketBound\(\)\)\) return;\n\s*await opts\.afterSocketBound\?\.\(\);/, 'the attach server starts only once the hooks socket is ours');
   assert.match(index, /void stopHostdAttachServer\(\)/);
   // the app role registers the SAME host channels (through registerFrontend), the daemon never registers frontend-only ones
   assert.match(between('function registerFrontend()', 'if (ROLE === \'app\') registerFrontend()'), /registerHostChannels\(\);/);

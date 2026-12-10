@@ -491,6 +491,115 @@ test('a reply answers ONE demande: a turn typed in Orchestra, or the synthetic t
   }
 });
 
+test("#850 `orchestra slack reply`: the fil lié agent posts ONE message in its thread (no reaction); fleet turns, the owner's turns and a spawned agent post nothing by themselves", async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const root = '1700000060.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go, hand it to a worker', ts: root }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000, resultText: 'worker launched' })); // the demande's one reply
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, root).join() === 'white_check_mark', 8000, '👀 → ✅ on the demande');
+    // the woken turn after the worker reported, a turn the owner typed, a spawned agent's turn: nothing is posted by itself
+    for (const [i, t] of ['The worker finished: 3 files changed.', 'typed on the desktop', 'typed on the phone'].entries()) h.routes.onAgentEvent('ws-1', turnEnd({ seq: 2 + i, at: 2000 + i, resultText: t }));
+    h.routes.onAgentEvent('ws-9', turnEnd({ seq: 1, at: 1000, resultText: 'a spawned agent' }));
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(h.fake.posts().length, 1, 'no auto-post');
+    // the agent decides: one explicit message
+    const r = await h.routes.postFromAgent('ws-1', 'The worker finished: **3 files** changed. [PR](https://example.com/pr/1)');
+    assert.ok(r.ok && r.ts, 'the command gets Slack\'s ts');
+    const posts = h.fake.posts();
+    assert.equal(posts.length, 2);
+    assert.equal(posts[1].thread_ts, root, 'in the same thread');
+    assert.match(posts[1].text, /The worker finished: \*3 files\* changed\. <https:\/\/example\.com\/pr\/1\|PR>/, 'the same CommonMark → mrkdwn conversion as a turn reply');
+    assert.match(posts[1].text, /#w=ws-1/, 'with the workspace link');
+    assert.deepEqual(h.fake.reactionsOn(CHAN, root), ['white_check_mark'], 'no reaction swap for it');
+    assert.equal(h.fake.calls.filter((c) => c.method === 'reactions.add' && c.body.name === 'white_check_mark').length, 1);
+    // the owner typed in Orchestra (a human turn, no demande owed) and ASKED to post something: the command is gated by WHO CALLS (the fil lié workspace), never by who started the turn
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 20, at: 20_000, resultText: 'ok, posting it' }));
+    const asked = await h.routes.postFromAgent('ws-1', 'As the owner asked: the release is on Friday.');
+    assert.ok(asked.ok && asked.ts, 'accepted after an owner-typed turn');
+    assert.equal(h.fake.posts().length, 3);
+    assert.match(h.fake.posts()[2].text, /the release is on Friday/);
+    // a workspace the fil lié agent spawned (or any other) is refused — nothing is posted
+    const spawned = await h.routes.postFromAgent('ws-9', 'sneaky');
+    assert.ok(!spawned.ok && /not linked to a Slack thread/.test(spawned.error));
+    await new Promise((r2) => setTimeout(r2, 300));
+    assert.equal(h.fake.posts().length, 3);
+    // it is not the demande's reply: the next demande's context still starts after the bot's last REAL reply
+    assert.notEqual(resolveFilLie(filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: root }))?.lastReplyTs, r.ts);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('#850 an agent post is queued until Slack confirms: replayed to the next Slack process and to the next app, never posted twice; empty / oversized / off / process down are refused', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-agent-post-test-'));
+  const file = path.join(dir, 'fil-lie.json');
+  let enabled = true;
+  const mk = () => {
+    configureFilLie(file);
+    return createSlackRoutes({
+      settings: () => ({ enabled, slackUserId: OWNER, defaultRepo: REPO }),
+      tokens: async () => TOKENS,
+      repos: () => [{ name: 'orchestra', path: REPO, hasAccount: true }],
+      spawn: async () => ({ ok: true, id: 'ws-5' }),
+      send: async () => {},
+      workspaceState: () => 'live',
+      unarchive: async () => {},
+      mobileBase: () => 'https://box.tail-net.ts.net:8445',
+      setHealth: () => {},
+    });
+  };
+  const attach = (routes: SlackRoutes, seen: { id: number; note?: boolean; text: string }[]) =>
+    routes.handlers.stream!('/slack/events', (m) => { const x = m as { item?: { id: number; note?: boolean; text: string } }; if (x.item) seen.push(x.item); })!;
+  try {
+    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000070.000100' });
+    const before = mk();
+    await before.handlers.call('/slack/start', { key, repoPath: REPO, prompt: 'go', ts: '1700000070.000100', user: OWNER });
+    assert.deepEqual(await before.postFromAgent('ws-5', 'x'), { ok: false, error: 'the Slack process is not running — nothing was posted' }, 'process down ⇒ it says so');
+    const seen: { id: number; note?: boolean; text: string }[] = [];
+    const detach = attach(before, seen);
+    assert.equal((await before.postFromAgent('ws-5', '   ')).ok, false, 'empty');
+    assert.equal((await before.postFromAgent('ws-5', 'x'.repeat(13_000))).ok, false, 'oversized');
+    enabled = false;
+    const off = await before.postFromAgent('ws-5', 'x');
+    assert.ok(!off.ok && /off/.test(off.error), 'feature off ⇒ it says so');
+    enabled = true;
+    seen.length = 0;
+    const pending = before.postFromAgent('ws-5', 'worker done'); // not confirmed yet
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].note, true);
+    detach(); // the Slack process died before it confirmed: replayed to the next one, once
+    seen.length = 0;
+    const detach2 = attach(before, seen);
+    assert.equal(seen.length, 1, 'replayed to the next Slack process');
+    detach2();
+    // the app restarted too: a NEW routes object still offers it
+    const after = mk();
+    const seen2: { id: number; note?: boolean; text: string }[] = [];
+    const detach3 = attach(after, seen2);
+    assert.equal(seen2.length, 1, 'survives an app restart');
+    assert.equal(seen2[0].text, seen[0].text);
+    const again = await after.postFromAgent('ws-5', 'second'); // ids never collide with the replayed one — and it waits for ITS ts
+    void again;
+    assert.equal(seen2.length, 2);
+    assert.notEqual(seen2[0].id, seen2[1].id);
+    await after.handlers.call('/slack/replied', { id: seen2[0].id, ts: '1700000071.000100' });
+    await after.handlers.call('/slack/replied', { id: seen2[1].id, ts: '1700000072.000100' });
+    assert.equal(after.pendingReplies(), 0);
+    detach3();
+    const seen3: { id: number; note?: boolean; text: string }[] = [];
+    attach(mk(), seen3)();
+    assert.equal(seen3.length, 0, 'confirmed ⇒ never replayed, never posted twice');
+    void pending;
+  } finally {
+    configureFilLie(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('an app restart between the mention and the turn end: the NEW main still owes the reply (👀 swapped, one post)', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-restart-test-'));
   const file = path.join(dir, 'fil-lie.json');
