@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 // shims that log every call and exit 97; the control arm (no flag) must reach the first shim call, else an empty log proves nothing.
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const SCRIPTS = ['scripts/reliquats-memory-mutants.mjs', 'scripts/memcap-settings-mutants.mjs'];
+const SCRIPTS = ['scripts/memcap-settings-mutants.mjs']; // #265: reliquats-memory-mutants.mjs left with its rig
 const SHIMMED = ['git', 'pnpm', 'npm', 'npx', 'systemd-run', 'systemctl', 'docker', 'electron', 'bash', 'sway', 'swaymsg'];
 
 function run(script: string, args: string[]) {

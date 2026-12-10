@@ -1205,7 +1205,7 @@ node scripts/bus-pane-render-smoke.mjs        # T118.1 — seeded values reach t
 pnpm run test:bus-notice                      # T118.3 — inverted freeze gate: two notices in
                                               #   ONE run BYTE-IDENTICAL across a flip; new run
                                               #   picks the flip up; ON/OFF/decoy/absent arms
-RIG_WAYLAND=<marker-verified> pnpm run test:bus-pane
+RIG_WAYLAND=<marker-verified> node scripts/verify-bus-pane.mjs   # (`test:bus-pane` pnpm script dropped, #265)
                                               # T118.4+T118.5 under REAL Electron: bus-down,
                                               #   seeded control arm, broken-table arm, and the
                                               #   registrar refusing a writes:true channel.
@@ -2000,7 +2000,7 @@ under capability=ON; a `--cap` on a status is accepted but ignored (attribution)
 - **A start never runs without the dispatch:** `startWorkspaceAgentOnce` calls `ensureOwedDispatch` once the brief is owed — a child with a (live) parent and no dispatch row in its own run OR its parent's run (it may own a run by now — spawn → held → promoted → release must start) gets it written first, in the PARENT's run (no pre-ack: it may hold unread mail), a failed write REFUSES the start (kept child after a failed teardown / a spawn killed between create and write).
 - **Owner-child:** a spawned child that itself spawned owns a run of its own (#434), but its capability sits in its coordinator's run. The CLI (`filedWithCoordinator`, `verbToken` in `bus-verbs.ts`; `memberRunForCaller` in `index.ts` reads the store file) files a `worker_done` addressed to the caller's DIRECT coordinator in the coordinator's run (a `status` keeps landing in the sender's own run, the coordinator woken naming it and reads it with `check --run <that run>` — what OPS → LEAD does today, pinned by the #221 E2E / bus-identity tests; LEAD ruling on #435, ledger #443; the generated comms skill §2b says so) (verified against that run's capability + switch, not fenced), and `orchestra token` without `--run` falls back to the coordinator's run. An explicit `--run` is honoured as named; mail to a member of the caller's own run stays in its own run; `dispatch`/gates unchanged (#436 judges them on `ownRunId`).
 - Not fenced: the host write carries no coordinator generation (like `bus-mirror.ts`); the dispatch rides the spawner's live `/spawn` call.
-- Tests: `src/main/spawn-dispatch.test.ts` (BUILT CLI `token`/`send`/`check` vs real bus + store; failure-injection arms) · mutants `pnpm run test:spawn-dispatch-mutants` (`scripts/spawn-dispatch-mutants.mjs`).
+- Tests: `src/main/spawn-dispatch.test.ts` (BUILT CLI `token`/`send`/`check` vs real bus + store; failure-injection arms) · mutants `test:spawn-dispatch-mutants` (dropped, #265) (spawn-dispatch-mutants.mjs (deleted, #265)).
 
 ### Files / symbols (all in `src/main/bus.ts`, `## Dispatch capability tokens` section)
 
@@ -2464,7 +2464,7 @@ is refused for EVERY target and prints the equivalent `orchestra send --type sta
 (#441-fu: `dispatchMessageRequest` no longer calls `mirrorDispatch`; a stranger's emergency must not
 become a `dispatch` row in the target's run, #436). `bus-mirror.ts` and its counters remain for a
 caller that hands it a row, with no `host-<ts>` fallback run (no run → no row, counted `missed`).
-The refusal echoes the FULL trimmed text and quotes the id (`equivalentSendCommand`). Mutants `pnpm run test:old-channel-closed-mutants`, rig `pnpm run test:old-channel-closed`.
+The refusal echoes the FULL trimmed text and quotes the id (`equivalentSendCommand`). Mutants `test:old-channel-closed-mutants` (dropped, #265), rig `pnpm run test:old-channel-closed`.
 (b) The reverse, parent→plain-child `send`, would have been accepted into a run the child
 never reads; `/resolveHandle` now carries each workspace's wave `runId` (the CLI computes
 it from `store.json` when the app is down) and `send` / `ask --to` / `gate open --to` all
@@ -2548,7 +2548,7 @@ coordinators.
 `activePauseCarriers` / `softPausingCarriers` / `autoPausedRuns` / `memoryPausedRuns`, `memory-cap-view` (already filtered `closedAt`).
 `orchestra bus-status` prints `closed: CLOSED since …` (`runStatusView.closedAt`); the pane already rendered `closed`. NOT filtered: the
 Pause CHAIN walks (`pauseChain`, `ancestorRunIds`) — a live child under a closed paused ancestor is a #438 question.
-Tests: `src/main/bus-run-close.test.ts` (built CLI vs real bus + store.json; real enumerators); mutants `pnpm run test:run-close-mutants`
+Tests: `src/main/bus-run-close.test.ts` (built CLI vs real bus + store.json; real enumerators); mutants `test:run-close-mutants` (dropped, #265)
 (33, each guard removed → red; the archive/delete/unarchive call sites are source-pinned only — `workspaces.ts` cannot load under `node --test`).
 
 ## The FLAT-mission gap and the admin refreeze (`orchestra run refreeze`, #156)
@@ -2671,7 +2671,7 @@ an own-run-retrieval must-FAIL that shows the permanent loop as RED.
   the SAME baked env sends; the sweep touches no store bytes and re-freezes nothing; no env + no `--run` is refused on
   `send`/`run hold`/`bus-status`, `--run default` is an unknown run; `bus-status` against a stub app socket whose reply is
   the real `busStatusRunView` prints the lone workspace's run + frozen switches. Guard-removed mutants:
-  `scripts/top-level-run-mutants.mjs` (`pnpm run test:top-level-run-mutants`, 14 mutants M01, M03–M15 — M02 retired as equivalent since #434 —, byte-exact restore).
+  top-level-run-mutants.mjs (deleted, #265) (`test:top-level-run-mutants` (dropped, #265), 14 mutants M01, M03–M15 — M02 retired as equivalent since #434 —, byte-exact restore).
 - `src/main/bus-wake-run-switch.test.ts` — G7 the REAL accessor fires a frozen-ON
   run, COUNTS a frozen-OFF run, unwired-accessor arm reproduces the master defect.
 - `src/main/bus-parent-run.test.ts` (**#221**) — the REAL `computeAnchorInfo` +
@@ -2917,7 +2917,7 @@ promoted member — `refreeze --only memory_cap` (paused vague) is the explicit 
 (CLI resolution + marker guard) · `src/cli/bus-identity.test.ts` (the BUILT CLI vs a fake host on a real unix socket; `ORCHESTRA_TEST_CLI=<master cli.js>` is the must-FAIL run: 8/14 red on master)
 · `src/main/session-identity-binding.test.ts` (source pins) · the promote-refresh rig arms H1–H8 (RETIRED by #440 — it drove the removed promote verb; a port to `attach` is tracked in the #442 stale-rig sweep; the 9 mutants it also killed keep their unit killers) ·
 `scripts/e2e-keeper-session-key.mjs` (real keeper daemon: register-before-CLI, attach keeps, fresh replaces, failing registration blocks the spawn; `pnpm run test:session-key-keeper`) ·
-`scripts/session-identity-mutants.mjs` (39 in-place mutants, `pnpm run test:session-identity-mutants`) · **the real-session rig `scripts/session-identity/`** (`pnpm run test:session-identity`, ~13 s, bwrap net+pid
+session-identity-mutants.mjs (deleted, #265) (39 in-place mutants, `test:session-identity-mutants` (dropped, #265)) · **the real-session rig `scripts/session-identity/`** (`pnpm run test:session-identity`, ~13 s, bwrap net+pid
 containment, zero tokens: real `sdkSend` → keeper → real `claude` vs the fake API, the real hooks server, the built CLI as the agent's `orchestra`): arms `same_turn` (spawn → promote [verb removed by #440: this arm and `app_closed` still call `orchestra promote` and are STALE until the #442 sweep ports them] → send in ONE turn lands in the new run, no restart, key hash = registry,
 key in no file/request/output), `superseded` (old key refused by the host and the CLI after a fresh start), `app_closed` (`stopHooksServer()` → send refused by the marker, check allowed), `attach_keeps_key` (two app processes: the reattach keeps the live key), `restart_window` (a coordinator's real `sdkRestart(fresh)`: generation bumped, no successor yet — the replaced key is `unregistered`, a hand-run send with the old env is fenced by the DB, then the successor lands); `--proof` = 8
 must-FAIL mutants, `--selftest` = every judge clause reddens, `--repo <tree>` = the master run (`same_turn` reds a1/b2/c/e1/e2: "stale run" refusal — the #171 symptom). Not covered: the packaged Electron app, sandbox/remote, a CLI-bundle mutant.
@@ -2998,7 +2998,7 @@ kind (`worker_done`, `escalation`, `handoff`, …) to an agent OUTSIDE the sende
 (status + ask + cross-run answer, both directions), outsider / sibling-vague member → member of a vague, dispatch / gate / other kinds refused
 with the reason (0 rows, 0 gates, 0 capabilities), no-row recipient refused, in-fleet unchanged (rows in the sender's run, dispatch still mints,
 "answered" semantics pinned). `src/cli/bus-verbs.test.ts` carries the unit-level `#436` arms (replacing the #175/#221 must-FAIL arms).
-Mutants: `pnpm run test:mail-strangers-mutants` (`scripts/mail-strangers-mutants.mjs`, 12 guards, byte-exact restore).
+Mutants: `test:mail-strangers-mutants` (dropped, #265) (mail-strangers-mutants.mjs (deleted, #265), 12 guards, byte-exact restore).
 
 
 ### #439 — attach / detach: re-pointed runs and mail that follows the agent
@@ -3011,7 +3011,7 @@ is COPIED into the run it checks now (fresh `sequence`s so no old cursor in `toR
 copy also copies its `dispatch_capabilities` row), the cursor in each source run advances past the copied rows and its outstanding delivery is closed —
 a second call, or the agent coming back, finds nothing (**delivered once**). Run-wide broadcasts (recipient NULL) stay in the run left; a CLOSED
 destination copies nothing. `rederiveRunOnBus` composes row start → re-point → forward from the pre-move `relatedRunsOf` snapshot (`getRelatedRunIds`: own ∪
-ancestors ∪ descendants via `parent_run_id`) minus the post-move set. The mover's open gates / unanswered asks are NOT re-filed (re-filing strands the asker's rewake / the reply threads to the copy's sequence): a move is REFUSED while one would be stranded (`openExchangesOf` + `moveRefusalFor`, see workspaces.md §#439); `forwardMailToOthers` forwards the mail the moved subtree filed for recipients left behind; a lot already shown replays (at-least-once). Tests: `bus-reparent-run.test.ts`; mutants `pnpm run test:attach-any-agent-mutants`.
+ancestors ∪ descendants via `parent_run_id`) minus the post-move set. The mover's open gates / unanswered asks are NOT re-filed (re-filing strands the asker's rewake / the reply threads to the copy's sequence): a move is REFUSED while one would be stranded (`openExchangesOf` + `moveRefusalFor`, see workspaces.md §#439); `forwardMailToOthers` forwards the mail the moved subtree filed for recipients left behind; a lot already shown replays (at-least-once). Tests: `bus-reparent-run.test.ts`; mutants `test:attach-any-agent-mutants` (dropped, #265).
 
 ## A recorded reviewer's `worker_done` waits for its record (#589, `seatRecords=on`)
 

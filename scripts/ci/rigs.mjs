@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assignGroups, isMutantRig, judgeShards, readRigFile, requiredRigIds, rigWeight, suiteShardsOf, validateRigs } from '../../src/shared/ci-rigs.ts';
+import { assignGroups, isOffPrRig, judgeShards, readRigFile, requiredRigIds, rigWeight, suiteShardsOf, validateRigs } from '../../src/shared/ci-rigs.ts';
 import { repoTree, repoTreeWithUntracked } from '../../src/shared/ci-closure.ts';
 import { currentSelection, pathSelectionOn } from './selection.mjs';
 import { generatePaths, prepushProblems, renderSelection, selectRigs, toWire } from '../../src/shared/ci-paths.ts';
@@ -50,8 +50,8 @@ if (cmd === 'select') {
   for (const r of file.rigs) delete r.group;
   const ci = file.rigs.filter((r) => r.class === 'RUNS_IN_CI');
   const place = (rs, upTo) => { for (const r of rs.sort((a, b) => w(b) - w(a) || a.id.localeCompare(b.id))) { const g = load.indexOf(Math.min(...load.slice(0, upTo))); r.group = g + 1; load[g] += w(r); } };
-  place(ci.filter((r) => !isMutantRig(r.id)), K);
-  place(ci.filter((r) => isMutantRig(r.id)), N);
+  place(ci.filter((r) => !isOffPrRig(r)), K);
+  place(ci.filter((r) => isOffPrRig(r)), N);
   const groups = assignGroups(file);
   file.groups = N;
   fs.writeFileSync(path.join(root, '.github', 'ci-rigs.json'), JSON.stringify(file, null, 1) + '\n');

@@ -123,7 +123,7 @@ test('repo with no default Compte (named or default) ⇒ a reply naming the repo
     await h.fake.waitFor(() => h.fake.posts().length === 1, 8000, 'the reply');
     assert.match(h.fake.posts()[0].text, /bare/);
     assert.equal(h.spawns.length, 0);
-    assert.equal(h.fake.reactionsOn(CHAN, '1700000104.000100').join(), 'x');
+    await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000104.000100').join() === 'x', 8000, '👀 → ❌'); // the swap follows the reply: waited, not raced (flaked on PR #839)
   } finally {
     await h.stop();
   }

@@ -100,7 +100,7 @@ completion, relaunch reattach + transcript, explicit-stop kill).
   (`components/BootStall*.tsx`, copy in `shared/boot-stall.ts`). Watchdog
   recycles record `watchdog-boot`/`watchdog-stall` restarts (auto-restart row);
   the first `api_retry` of a sequence leaves a persistent warning notice.
-  Pixels: `pnpm run test:network-visibility-shot` (needs RIG_WAYLAND).
+  Pixels: `test:network-visibility-shot` (dropped, #265) (needs RIG_WAYLAND).
 - **Explicit stops genuinely kill**: `sdkStop`'s live path rides the graceful
   close (interrupt → stdin EOF → keeper escalation — preserves the CLI's
   transcript flush) for a session that has produced a `result` AND answered

@@ -212,7 +212,7 @@ test('F2: a gate script that WALKS src is detected, generated into `src/**`, and
 test('F2 repo: every rig whose closure scripts walk a repo dir declares it, and the three single-reader gates carry `src/**`', () => {
   const w = createWalker(realTree, pkgScripts);
   const gated = real.rigs.filter((r) => r.class === 'RUNS_IN_CI' && w.closure(r.command).walked.size > 0);
-  assert.ok(gated.some((r) => r.id === 'test:spawn-account-inherit') && gated.some((r) => r.id === 'test:plain-parent-mutants'), gated.map((r) => r.id).join());
+  assert.ok(gated.some((r) => r.id === 'test:spawn-account-inherit') && gated.some((r) => r.id === 'test:pause-ui-render'), gated.map((r) => r.id).join());
   for (const r of gated) for (const d of w.closure(r.command).walked) assert.ok(matchPaths(expandPaths(real, r.paths!), `${d}/__any__.ts`), `${r.id} walks ${d}/ but does not declare it`);
   assert.ok(!selectRigs(real, ['src/renderer/App.tsx']).ran.every((x) => x.id !== 'test:spawn-account-inherit'), 'App.tsx selects the resolver gate (the review\'s demonstration)');
 });
