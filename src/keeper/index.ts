@@ -41,6 +41,7 @@ import {
   encodeKeeperFrame,
   parseKeeperFrame,
   createKeeperState,
+  decideHelloProtocol,
   DEFAULT_KEEPER_POLICY,
   type KeeperClientFrame,
   type KeeperDaemonFrame,
@@ -99,6 +100,8 @@ function klog(msg: string): void {
 
 let child: ChildProcess | null = null;
 let childExited = false;
+/** #459: the no-protocol-field hello is logged once per keeper process, not once per attach. */
+let loggedLegacyHello = false;
 let client: net.Socket | null = null;
 let shuttingDown = false;
 const state = createKeeperState(policy, Date.now());
@@ -711,7 +714,19 @@ const server = net.createServer((sock) => {
         case 'probe':
           reply(ack());
           return;
-        case 'hello':
+        case 'hello': {
+          // #459: an unknown protocol is refused naming both versions; no field = protocol 0, served and logged ONCE per keeper.
+          const proto = decideHelloProtocol(f.protocol);
+          if (!proto.serve) {
+            klog(`refusing hello: ${proto.reason}`);
+            reply({ t: 'err', msg: proto.reason });
+            sock.destroy();
+            return;
+          }
+          if (proto.legacy && !loggedLegacyHello) {
+            loggedLegacyHello = true;
+            klog('hello without a protocol field — served as protocol 0');
+          }
           if (f.wsId !== wsId) {
             reply({ t: 'err', msg: `wsId mismatch: keeper owns ${wsId}` });
             sock.destroy();
@@ -726,6 +741,7 @@ const server = net.createServer((sock) => {
           klog('client attached');
           reply(ack());
           return;
+        }
         default:
           break;
       }
