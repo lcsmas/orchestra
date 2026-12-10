@@ -48,16 +48,18 @@ test('2. one real small wave: GO only when run id, wall time, réveils and bus-s
   const s = sandbox();
   const before = path.join(s.dir, 'before.txt'); const after = path.join(s.dir, 'after.txt');
   fs.writeFileSync(before, 'run: r1\nwake: 0 pending\n'); fs.writeFileSync(after, '');
-  assert.equal(s.run('wave', 'r1', 'lucas', '5400', '3', before, after).code, 0);
+  assert.equal(s.run('wave', 'r1', 'lucas', 'daemon', '5400', '3', before, after).code, 0);
   const noAfter = s.run('judge');
   assert.match(noAfter.out, /wave NO-GO/);
   assert.match(noAfter.out, /lacks: bus-status after/);
   fs.writeFileSync(after, 'run: r1\nwake: 3 fired\n');
-  assert.equal(s.run('wave', 'r1', 'lucas', '5400', '3', before, after).code, 0);
+  assert.equal(s.run('wave', 'r1', 'lucas', 'daemon', '5400', '3', before, after).code, 0);
   assert.match(s.run('judge').out, /wave GO/);
   assert.match(fs.readFileSync(s.evidence, 'utf8'), /"reveils":3/);
   assert.match(fs.readFileSync(s.evidence, 'utf8'), /"runId":"r1"/);
-  s.run('wave', '', 'lucas', '0', '0', before, after);
+  s.run('wave', 'r2', 'lucas', 'app', '60', '1', before, after);
+  assert.match(s.run('judge').out, /ran with host "app", not the daemon/, 'a wave on the app host proves nothing about the daemon');
+  s.run('wave', '', 'lucas', 'daemon', '0', '0', before, after);
   assert.match(s.run('judge').out, /wave NO-GO[\s\S]*lacks: run id, wall time/, 'the LAST wave record counts: an empty run id / zero wall time is refused');
 });
 
@@ -77,18 +79,20 @@ test('3. rollback: the app is host again with the same keepers (pid + start time
   assert.deepEqual(before.ids.map((k) => k.pid).sort(), kids.map((k) => k.pid!).sort());
   // the rollback leaves the keepers alone: same snapshot after
   const after = snap('after.json');
-  assert.equal(s.run('rollback', 'systemctl --user stop orchestra-hostd', before.f, after.f, 'app').code, 0);
+  assert.equal(s.run('rollback', 'systemctl --user stop orchestra-hostd', 'daemon', before.f, after.f, 'app').code, 0);
   const ok = s.run('judge');
   assert.match(ok.out, /rollback GO/);
   // a keeper replaced during the rollback (same workspace, new pid) is NO-GO, and so is a host that is not the app
   kids[0].kill('SIGKILL'); await new Promise((r) => setTimeout(r, 200)); kids[0] = launch('wsA'); await new Promise((r) => setTimeout(r, 400));
   const replaced = snap('replaced.json');
-  s.run('rollback', 'systemctl --user stop orchestra-hostd', before.f, replaced.f, 'app');
+  s.run('rollback', 'systemctl --user stop orchestra-hostd', 'daemon', before.f, replaced.f, 'app');
   const bad = s.run('judge');
   assert.equal(bad.code, 1);
   assert.match(bad.out, /keeper wsA was pid \d+@\d+, is pid \d+@\d+/);
-  s.run('rollback', 'systemctl --user stop orchestra-hostd', before.f, after.f, 'none');
+  s.run('rollback', 'systemctl --user stop orchestra-hostd', 'daemon', before.f, after.f, 'none');
   assert.match(s.run('judge').out, /host after the rollback is "none"/);
+  s.run('rollback', 'systemctl --user stop orchestra-hostd', 'app', before.f, after.f, 'app');
+  assert.match(s.run('judge').out, /host before the rollback is "app", not the daemon/, 'a drill started on the app rolled nothing back');
 });
 
 test('4. the default flips in a separate commit: one file, one line, nothing else in that commit', () => {

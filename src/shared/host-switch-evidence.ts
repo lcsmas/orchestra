@@ -14,12 +14,14 @@ export interface KeeperId { wsId: string; pid: number; startTicks: number }
 
 export type Rec =
   | { kind: 'rig'; rig: string; role: HostRole; ok: boolean; line: string }
-  | { kind: 'wave'; runId: string; chosenBy: string; wallSec: number; reveils: number; busStatusBefore: string; busStatusAfter: string }
-  | { kind: 'rollback'; command: string; keepersBefore: KeeperId[]; keepersAfter: KeeperId[]; hostAfter: 'app' | 'daemon' | 'none' };
+  | { kind: 'wave'; runId: string; chosenBy: string; host: string; wallSec: number; reveils: number; busStatusBefore: string; busStatusAfter: string }
+  | { kind: 'rollback'; command: string; hostBefore: string; keepersBefore: KeeperId[]; keepersAfter: KeeperId[]; hostAfter: 'app' | 'daemon' | 'none' };
 
 export type Verdict = 'GO' | 'NO-GO' | 'PENDING';
 export interface Judgement { verdict: Verdict; rigs: Verdict; wave: Verdict; rollback: Verdict; reasons: string[] }
 
+/** A malformed record field reads as empty, never throws (the verdict must name the gap, not crash). */
+const str = (x: unknown): string => (typeof x === 'string' ? x.trim() : '');
 const worst = (...vs: Verdict[]): Verdict => (vs.includes('NO-GO') ? 'NO-GO' : vs.includes('PENDING') ? 'PENDING' : 'GO');
 
 /** The LAST record per (rig, role) counts — a re-run supersedes an earlier red. */
@@ -39,24 +41,26 @@ function judgeWave(recs: Rec[], reasons: string[]): Verdict {
   const w = [...recs].reverse().find((r): r is Extract<Rec, { kind: 'wave' }> => r.kind === 'wave');
   if (!w) { reasons.push('no real wave recorded'); return 'PENDING'; }
   const miss: string[] = [];
-  if (!w.runId.trim()) miss.push('run id');
-  if (!w.chosenBy.trim()) miss.push('who chose the wave');
+  if (!str(w.runId)) miss.push('run id');
+  if (!str(w.chosenBy)) miss.push('who chose the wave');
   if (!(w.wallSec > 0)) miss.push('wall time');
   if (!Number.isInteger(w.reveils) || w.reveils < 0) miss.push('réveil count');
-  if (!w.busStatusBefore.trim()) miss.push('bus-status before');
-  if (!w.busStatusAfter.trim()) miss.push('bus-status after');
-  if (miss.length) { reasons.push(`wave ${w.runId || '?'} lacks: ${miss.join(', ')}`); return 'NO-GO'; }
+  if (!str(w.busStatusBefore)) miss.push('bus-status before');
+  if (!str(w.busStatusAfter)) miss.push('bus-status after');
+  if (miss.length) { reasons.push(`wave ${str(w.runId) || '?'} lacks: ${miss.join(', ')}`); return 'NO-GO'; }
+  if (w.host !== 'daemon') { reasons.push(`wave ${w.runId} ran with host "${str(w.host)}", not the daemon`); return 'NO-GO'; }
   return 'GO';
 }
 
 /** Same keepers = the same set of workspaces, each with the same pid AND the same start time (a reused pid has another start time). */
 export function sameKeepers(before: KeeperId[], after: KeeperId[]): string[] {
+  const by = (ks: KeeperId[]) => { const m = new Map<string, string[]>(); for (const k of ks) m.set(k.wsId, [...(m.get(k.wsId) ?? []), `${k.pid}@${k.startTicks}`].sort()); return m; };
+  const a = by(after);
   const diffs: string[] = [];
-  const a = new Map(after.map((k) => [k.wsId, k]));
-  for (const b of before) {
-    const k = a.get(b.wsId);
-    if (!k) diffs.push(`keeper ${b.wsId} (pid ${b.pid}) is gone`);
-    else if (k.pid !== b.pid || k.startTicks !== b.startTicks) diffs.push(`keeper ${b.wsId} was pid ${b.pid}@${b.startTicks}, is pid ${k.pid}@${k.startTicks}`);
+  for (const [ws, ids] of by(before)) {
+    const now = a.get(ws);
+    if (!now) diffs.push(`keeper ${ws} (${ids.join(',')}) is gone`);
+    else if (now.join(',') !== ids.join(',')) diffs.push(`keeper ${ws} was pid ${ids.join(',')}, is pid ${now.join(',')}`);
   }
   return diffs;
 }
@@ -65,6 +69,8 @@ function judgeRollback(recs: Rec[], reasons: string[]): Verdict {
   const r = [...recs].reverse().find((x): x is Extract<Rec, { kind: 'rollback' }> => x.kind === 'rollback');
   if (!r) { reasons.push('rollback not tried'); return 'PENDING'; }
   const bad: string[] = [];
+  if (r.hostBefore !== 'daemon') bad.push(`host before the rollback is "${str(r.hostBefore)}", not the daemon (nothing was rolled back)`);
+  if (!Array.isArray(r.keepersBefore) || !Array.isArray(r.keepersAfter)) return (reasons.push('rollback: keeper snapshots are malformed'), 'NO-GO');
   if (r.keepersBefore.length === 0) bad.push('no keeper was snapshotted before the rollback (nothing proves they survived)');
   bad.push(...sameKeepers(r.keepersBefore, r.keepersAfter));
   if (r.hostAfter !== 'app') bad.push(`host after the rollback is "${r.hostAfter}", not the app`);

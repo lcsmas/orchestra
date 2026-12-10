@@ -19,5 +19,5 @@ read -r -p "Is the APP the host (daemon unit inactive, window live)? [y/N] " yn
 systemctl --user is-active "$unit" >/dev/null 2>&1 && host=daemon
 "${ev[@]}" keepers > "$work/after.json"
 echo "keepers after:  $(cat "$work/after.json")"
-"${ev[@]}" rollback "$cmd" "$work/before.json" "$work/after.json" "$host"
+"${ev[@]}" rollback "$cmd" daemon "$work/before.json" "$work/after.json" "$host"
 "${ev[@]}" judge || true
