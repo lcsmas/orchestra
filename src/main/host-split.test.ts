@@ -53,8 +53,16 @@ test('1. every start*/init*/register*/install* call of the pre-split index.ts is
   assert.equal(Object.keys(PRE_SPLIT).length, 55, 'the pre-split file had 55 distinct calls');
 });
 
+// #844: these three host calls moved behind ONE composer (src/main/host-sidecars.ts); the host list calls `startHostSidecars`
+const COMPOSED = new Set(['startAccesMobileHost', 'startSlackBotHost', 'startClaudeCodeUpdate']);
+
 test('1. each call lives where its class says: host → host-services.ts only, frontend → index.ts only, both-guarded → index.ts, once', () => {
   for (const [name, where] of Object.entries(PRE_SPLIT)) {
+    if (COMPOSED.has(name)) {
+      assert.ok(callsOf(HOST).includes('startHostSidecars'), `${name}() is started by the host list through startHostSidecars()`);
+      assert.equal(callsOf(INDEX).filter((n) => n === name).length + callsOf(HOST).filter((n) => n === name).length, 0, `${name}() has no second start site`);
+      continue;
+    }
     const inIndex = callsOf(INDEX).filter((n) => n === name).length;
     const inHost = callsOf(HOST).filter((n) => n === name).length;
     if (where === 'host') assert.deepEqual([inHost >= 1, inIndex], [true, 0], `${name}() belongs to the host list, not the window path`);
@@ -64,7 +72,7 @@ test('1. each call lives where its class says: host → host-services.ts only, f
 });
 
 test('1. a start*/init*/register*/install* call added later, in neither file\'s table, fails (no silent window-path start)', () => {
-  const known = new Set([...Object.keys(PRE_SPLIT), 'startHostServices', 'startRepoSync', 'acquireClientLock']);
+  const known = new Set([...Object.keys(PRE_SPLIT), 'startHostServices', 'startRepoSync', 'acquireClientLock', 'startHostSidecars']);
   const own = new Set([...declared(INDEX), ...declared(HOST)]);
   for (const [file, src] of [['index.ts', INDEX], ['host-services.ts', HOST]] as const) {
     for (const n of new Set(callsOf(src))) {
