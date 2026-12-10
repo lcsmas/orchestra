@@ -25,6 +25,8 @@ test('the Settings dialog shows state + reason (slackStatusCopy) and the last de
 
 test('a tokenless enabled instance is never started: the host stops the child and reports why', () => {
   const host = code('src/main/slack-host.ts');
-  assert.match(host, /if \(!t\.bot \|\| !t\.app\) \{\s*stopChild\(\);\s*lastReason = 'jetons Slack manquants';\s*return;\s*\}/);
+  // #844: « stored » is not « usable » — the verdict reads the decrypted tokens (a locked keyring ⇒ the same reason), and it is the one that stops the child
+  assert.match(host, /const verdict = slackTokenVerdict\(\{ stored, usable: \{ bot: !!dec\.bot, app: !!dec\.app \} \}\);\s*if \(!verdict\.ok\) \{\s*stopChild\(\);\s*lastReason = verdict\.reason;/);
+  assert.match(code('src/shared/host-sidecars.ts'), /export const SLACK_TOKENS_MISSING = 'jetons Slack manquants';/);
   assert.match(host, /if \(!s\.enabled\) \{\s*stopChild\(\);/);
 });
