@@ -6,6 +6,7 @@ import { scoped } from './log';
  *  that "just doesn't show anything". */
 const slog = scoped('store');
 
+import type { HostLinkState } from '../shared/hostd-protocol';
 import type {
   Account,
   AccountUsageStatus,
@@ -143,6 +144,8 @@ interface State {
   memoryBanner: MemoryBannerState | null;
   /** Directory-watcher health (#330, D-Q8 A): every armed watcher's state, replaced WHOLESALE by the boot pull and by each `watchers:update` push (the later reading wins). The sidebar strip shows while any is degraded. null = not loaded yet. */
   watchers: WatchersStatus | null;
+  /** #457 — the app's link to the daemon, pushed by the app's own main process (`hostd:link`). null = the app hosts the fleet itself (no daemon link). */
+  hostLink: HostLinkState | null;
   /** The asleep vagues the human was told about (#429): replaced WHOLESALE by the boot pull and by each `vague:update` push (the later reading wins). The coordinator's row carries the mark, the members' rows are dimmed. null = not loaded yet. */
   vagueMarks: VagueMarks | null;
   /** The keys (episode + kind [+ Pause cycle]) of every banner « Masquer » hid since the last recovery; any other key shows again (escalation, new Pause cycle, next episode). */
@@ -291,6 +294,7 @@ export const useStore = create<State>((set, get) => ({
   pauseOverview: null,
   memoryBanner: null,
   watchers: null,
+  hostLink: null,
   vagueMarks: null,
   memoryBannerDismissed: [],
   blocHtmlEnabled: false,
@@ -992,6 +996,10 @@ window.orchestra.onWatchersUpdate((status) => {
   useStore.setState((st) => ({ watchers: newerWatchers(st.watchers, status) }));
 });
 // The asleep vagues' marks changed (#429): the human step fired, a member resumed, the pending count moved. Main pushes the whole set; keep the later of it and the boot pull.
+// #457: the daemon link changed (attached / reconnecting / refused). The banner reads it; after a reconnect main reloads the window, which re-pulls every slice.
+window.orchestra.onHostLink((hostLink) => {
+  useStore.setState({ hostLink });
+});
 window.orchestra.onVagueMarks((marks) => {
   useStore.setState((st) => ({ vagueMarks: newerVagueMarks(st.vagueMarks, marks) }));
 });

@@ -113,6 +113,14 @@ class Store {
   get loadedFromDisk(): boolean {
     return this._loadedFromDisk;
   }
+  // #457: an app ATTACHED to the daemon never loads the store (the daemon owns store.json); a save from its empty DEFAULT would wipe the fleet on disk.
+  private _readOnly: string | null = null;
+  setReadOnly(reason: string | null): void {
+    this._readOnly = reason;
+  }
+  private assertWritable(): void {
+    if (this._readOnly) throw new Error(`the store is read-only: ${this._readOnly}`);
+  }
   // Chain of pending saves — each save waits for the previous to finish before
   // writing. Prevents concurrent writeFile calls from interleaving and
   // truncating each other, which was corrupting store.json.
@@ -209,6 +217,7 @@ class Store {
   }
 
   async save() {
+    this.assertWritable();
     // Serialize every save through a single promise chain, and write atomically
     // (tmp + rename) so a mid-write crash or overlapping write can't leave a
     // truncated / interleaved store.json on disk.
@@ -270,6 +279,7 @@ class Store {
   private removedIds = new Set<string>();
 
   async upsertWorkspace(w: Workspace) {
+    this.assertWritable();
     const i = this.data.workspaces.findIndex((x) => x.id === w.id);
     if (i >= 0) this.data.workspaces[i] = w;
     else if (this.removedIds.has(w.id)) {
@@ -537,6 +547,7 @@ class Store {
   }
 
   async setBrowserProfiles(next: BrowserProfile[]): Promise<void> {
+    this.assertWritable();
     this.data.browserProfiles = next;
     await this.save();
   }
