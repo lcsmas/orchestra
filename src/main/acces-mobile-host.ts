@@ -224,6 +224,7 @@ export function applyAccesMobile(s: AccesMobileSettings): void {
 
 /** Boot: called once the hooks socket is listening and the store is loaded. */
 export function startAccesMobileHost(): void {
+  quitting = false; // a stop / start cycle in one process (the daemon's restart of its sidecars, #844)
   try {
     applyAccesMobile(store.getAccesMobileSettings());
   } catch (e) {
@@ -235,6 +236,10 @@ export function stopAccesMobileHost(): void {
   quitting = true;
   stopChild();
   health = { state: 'off' };
+}
+
+export function accesMobileHealth(): AccesMobileHealth {
+  return health;
 }
 
 export function accesMobileView(): AccesMobileView {

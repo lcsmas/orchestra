@@ -2,8 +2,8 @@
 // different builds, and the two NDJSON lines that carry it. The attach transport (#457 `attachHostdClient`) sends `helloLine` FIRST and
 // forwards nothing unless `checkHelloReply` says ok; the daemon's attach server answers its first line with `answerHello`.
 
-/** Bumped when the app↔daemon wire (HOST_API_METHODS args/results, pushes) changes incompatibly. Builds may differ at the same protocol. */
-export const HOSTD_PROTOCOL = 1;
+/** Bumped when the app↔daemon wire changes incompatibly (the ONE constant: hostd-protocol.ts, #457). Builds may differ at the same protocol. */
+export { HOSTD_PROTOCOL } from './hostd-protocol.ts';
 
 /** The first line a client sends: `{"hello":{"build":"0.5.423","protocol":1}}`. */
 export const HELLO_KEY = 'hello';

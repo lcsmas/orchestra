@@ -105,6 +105,33 @@ Focus / notifications (#842), the browser through the host (#843), parked-reques
 
 NOT verified: no packaged-app / headless-sway drive (the app role's `createClientWindow`, `did-finish-load` replay and window reload are pinned by hostd-wiring.test.ts source checks only); the terminals' PTYs were driven with fakes only (no real node-pty / `claude /login`), the account login skips the inheritance sync + `pauseAutoOnLogin` (host-side), a legacy workspace with no port gets no `ORCHESTRA_PORT`; #846 / #843 / #458 modules are bound through seams (not on any branch yet).
 
+## Sidecars in the host (#844)
+
+Three opt-in sidecars used to die with the app window (`shutdownSubsystems`). None needs a window, so they follow the **host role**, whichever process holds it
+(the app while `fleetHost` is `app`, the `hostd` role under `fleetHost: daemon`):
+
+| Sidecar | Module (start / stop) | Gate | What runs |
+|---|---|---|---|
+| Bot slack (#813, ADR 0015) | `slack-host.ts` `startSlackBotHost` / `stopSlackBotHost` | `slackBot.enabled` + both tokens USABLE | the Slack process (Socket Mode), fd-3 RPC, tap on `onBroadcast('agent:event')` |
+| Accès mobile (#334, ADR 0006) | `acces-mobile-host.ts` `startAccesMobileHost` / `stopAccesMobileHost` | `accesMobile.enabled` + `allowedLogin` | the phone server process, 0600 socket, fd-3 RPC |
+| « Mise à jour disponible » | `claude-code-update-host.ts` `startClaudeCodeUpdate` / `stopClaudeCodeUpdate` | none (always on) | the monitor: network 6 h, installed version 30 s |
+
+- **ONE start, ONE stop**: `src/main/host-sidecars.ts` `startHostSidecars()` / `stopHostSidecars()` — 
+  `startHostServices` / `stopHostServices` (`host-services.ts`) call the pair; the role shown in `bus-status` is set once by `index.ts` (`setHostSidecarsRole`, captured from `ROLE` BEFORE `stripProcessLocalEnv` deletes `ORCHESTRA_ROLE` — never re-read from the env, #844 review F1); there is no other start site, pinned by `host-sidecars.test.ts`. A stop → start cycle in
+  one process restarts the enabled ones (`quitting` is cleared; the update monitor is rebuilt).
+- **Off ⇒ nothing**: Slack's `reconcile` and the phone's `applyAccesMobile` stop the child when the setting is off; no process, no connection.
+- **Locked keyring (#460)**: Slack's start reads the DECRYPTED tokens (`getSlackTokens`), not « stored » — `slackTokenVerdict` (`shared/host-sidecars.ts`). Stored-but-undecryptable
+  ⇒ no process, reason **« jetons Slack manquants »**, and a recheck every 60 s (`KEYRING_RECHECK_MS`) until the first login unlocks the keyring.
+- **`orchestra bus-status`** prints a `sidecars (hosted by the app|daemon):` block (`/busStatus` → `sidecars`, `hostSidecarsView()`, `formatSidecarsLines`): slack / phone / claude update.
+- **The update strip with no UI**: the monitor ticks and keeps its state (the push goes nowhere); an attaching client PULLS `claudeCodeUpdateState()`. « Mettre à jour » is the host method
+  `runClaudeCodeUpdate()` (the IPC handler and #457's forwarded `claudeCodeUpdate:run` share it). There is deliberately no phone / CLI route for it (`claude-code-update-wiring.test.ts`: updating is the human's gesture).
+- **Settings dialogs** (`slackBot`, `accesMobile`, …) are host methods of #457's forwarded table; Slack and the phone count as attached clients for #458.
+
+**Rig `pnpm run test:sidecars-hostd`** (`scripts/sidecars-hostd-rig/run.mjs`, criterion 6): the PACKAGED app as `ORCHESTRA_ROLE=hostd` + `fleetHost: daemon`, no app, no window, in the contained sway, real slack-bot / acces-mobile processes + `claude` against a fake Slack and a fake API. Arms `slack` (a demande starts a workspace, answered in the thread) · `phone` (`/api/workspaces` + `/api/send` as the human) · `update` (`bus-status` reads « available ») · `off` (settings off ⇒ no process, nothing connects) · `stopstart` (daemon stopped ⇒ the SAME slack + phone steps FAIL, started ⇒ they answer) · `locked` (undecryptable tokens ⇒ « jetons Slack manquants »). Tokens are seeded as plaintext (`enc:false`) or garbage (`enc:true`); no real gnome-keyring lock is simulated. `test:slack-bot` / `test:acces-mobile` stay CDP-driven on the app host.
+
+Tests: `src/main/host-sidecars.test.ts`, `src/slack-bot/host-sidecars-slack.test.ts`, `src/acces-mobile/host-sidecars-phone.test.ts`, `src/cli/bus-status-sidecars.test.ts`
+(each « criterion N » test names the ticket's acceptance line). The `hostd` boot itself is #456's rig.
+
 ---
 
 # #460 — the systemd unit, the CLI that starts it, the ADR 0008 fallback removed
@@ -135,6 +162,33 @@ The keyring is locked until the first login: Slack (« jetons Slack manquants »
 
 ## Rigs
 `pnpm run test:hostd-unit` — `scripts/hostd-unit/hostd-unit.rig.test.ts`: REAL `systemctl --user`, unique unit names + a stale-unit sweep. Criteria 1 (KillMode, with the `control-group` must-FAIL arm), 2, 3, 4, 6, 7. The host the unit runs is `scripts/hostd-unit/host-standin.mjs` (the real `applyLoginEnv` + the real session-key registry, kept honest by its header) for the unit-text arms; the `REAL Electron daemon` arms run the built bundle (`vite build` + `node_modules/electron`, `HOSTD_TEST_NO_ELECTRON=1` skips them explicitly) under the product's unit and under `hostd run`: unit active after 10 s with `MainPID` = the `host.lock` holder, restart replaces the host pid, stop ends it, 0 pages over CDP, `hostd run` blocks (must-FAIL: drop the hint → red). `/proc/<pid>/environ` of an Electron process is overwritten by Chromium — read the env from `systemctl show`. `ORCHESTRA_HOSTD_BIN` points the rig at the packaged app. #846 point: `runHostd` calls `wireHostdUnitRestartFrom(appUpdateHost)` once the socket is bound — `restartHostdUnit` becomes the daemon-role relaunch (a no-op `false` on a build without #846's `setHostdUnitRestart`). LOCAL_ONLY in `.github/ci-rigs.json` (no user manager on a hosted runner). Criterion 5: `src/cli/host-down.test.ts`; criterion 8: `src/cli/no-bus-run-stale.test.ts`; unit text + decisions: `src/main/hostd-unit.test.ts`.
+
+
+## Daemon ↔ app skew: handshake, strip, relaunch (#846, B10 of #448)
+
+Only the version-skew slice is here; the daemon itself (#456), the attach client (#457) and the systemd unit (#460) add their own sections.
+
+### Attach handshake — `src/shared/hostd-handshake.ts` (pure)
+- `HOSTD_PROTOCOL` (integer, bump on an incompatible app↔daemon wire change); a side = `{build, protocol}`.
+- `decideAttach({client, daemon})`: same protocol ⇒ `{ok:true}` (builds may differ); client newer ⇒ `{ok:false, restart:'daemon'}`; client older ⇒ `restart:'app'`; a non-integer protocol is refused. The message (French) names both builds + both protocols + the side (« relancez le daemon / l’app »).
+- Wire: the client's FIRST line is `helloLine(client)`; the daemon answers it with `answerHello(line, daemon)` (reply + `attach`; closes when refused); the client re-checks with `checkHelloReply` (a daemon with no `hello` = protocol 0 ⇒ refused). The client forwards NOTHING before an ok. The reply's `daemon.build` is what `setDaemonBuild` (below) gets.
+- Hooked (#457 CONNECT): `hostd-handshake-wiring.ts` `clientHandshake`/`serverHandshake` carry the hello on every (re)connect; `app-update-host.ts` does `bindDaemonBuild(setDaemonBuild)` (build on an ok reply, null on disconnect). `HOSTD_PROTOCOL` lives in `hostd-protocol.ts` (re-exported by the handshake module).
+
+### Strip — `shared/app-update.ts` `decideStrip`, `app-update-host.ts`
+- `appUpdateState()` = `decideStrip({boot, installed, daemonBuild})`: with an attached daemon the installed file (sidecar version, `monitor.installed()`) is compared with the RUNNING daemon's build (`compareVersions`), never `getAppVersion`. State gains `daemon` (« … — le daemon tourne encore en vX »); `appUpdateStateKey` includes it. Without a daemon (in-app host, or the daemon itself — its `boot` already is its image) = today's behaviour.
+- `publish()` pushes the combined state when its key changes (monitor change or `setDaemonBuild`).
+
+### Relaunch — `src/main/app-relaunch.ts` (Electron-free) bound in `app-update-host.ts`
+- `createRelauncher(deps)` → `relaunchApp({requireUpdate, quitDelayMs, by})`. `decideRelaunchMode({role, systemdManaged})`: only `role==='hostd'` inside a unit (`INVOCATION_ID` AND `ORCHESTRA_HOSTD_UNIT` — the unit sets the latter; `INVOCATION_ID` alone is inherited by a unit's children — captured at module load) takes `unit-restart` = `restartUnit()` (#460 `restartHostdUnit`, wired with `setHostdUnitRestart`), after `quitDelayMs`; no `sh`, no `app.quit()` — a detached sh escapes the unit and `Restart=` starts a second daemon. Everything else (app role, in-app host, a daemon in the foreground) = the old detached `sh` exec + quit.
+- Role: `daemonBuild !== null` ⇒ `app`; `ORCHESTRA_ROLE=hostd` ⇒ `hostd`; else `host`.
+- The 60 s guard covers both forms (a failed unit restart re-arms it). An unwired unit refuses (`no-unit-control`) before anything happens. The phone route (`/mobile/relaunch`) calls the same function, so it gets the daemon form in the daemon.
+- « Relancer » on the desktop banner = `relaunchInstalled` = the app only.
+
+### Tests
+`hostd-handshake.test.ts` (real unix socket, both directions + must-FAIL arms), `app-relaunch.test.ts` (decision), `hostd-relaunch-rig.test.ts` (real processes: a supervisor playing systemd `Restart=`/`restart`/`KillMode=process` around `test-fixtures/hostd-relaunch-fixture.mjs`; arm `ignore-systemd` = today's sh form ⇒ two daemons).
+
+### Attached app (#846 corrections)
+`appUpdateState` + `relaunchInstalled` are HOST members but an attached app answers them ITSELF: `index.ts createClientWindow` passes `{...terminals, ...appLocal}` to `installForwarders` (else « Relancer » would run in the daemon = a unit restart, the app untouched) and starts its own monitor (`startAppUpdate`); the daemon's `appUpdate:update` push is dropped (`DAEMON_PUSH_DROPPED`, `hostd-methods.ts`). The strip state lives in `src/main/app-strip.ts` (`createAppStrip`, Electron-free), fed by `bindDaemonBuild(setDaemonBuild)`. Test: `hostd-app-update-attached.test.ts` (forwarded channel + daemon-role relauncher, hello → strip chain, must-FAIL arms).
 
 # Focus + notifications of the attached client (#842, B2b of #448)
 
