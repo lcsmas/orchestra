@@ -11,6 +11,7 @@ import { scoped } from './logger';
 import { createWatcher } from './watchers';
 import { createAppUpdateMonitor, type AppUpdateMonitor } from './app-update';
 import { createRelauncher } from './app-relaunch';
+import { bindDaemonBuild } from './hostd-handshake-wiring';
 import { appUpdateStateKey, decideStrip, type AppUpdateState, type RelaunchRole } from '../shared/app-update';
 
 const log = scoped('app-update');
@@ -68,6 +69,8 @@ export function setDaemonBuild(build: string | null): void {
   daemonBuild = build;
   publish();
 }
+bindDaemonBuild(setDaemonBuild); // #457's attach client reports the daemon's build after an ok hello, null on disconnect
+
 /** Wire #460 `restartHostdUnit` — the daemon role's relaunch. */
 export function setHostdUnitRestart(fn: (() => Promise<{ ok: boolean; error?: string }>) | null): void {
   hostdRestart = fn;

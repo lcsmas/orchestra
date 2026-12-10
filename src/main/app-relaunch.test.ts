@@ -82,6 +82,7 @@ test('host wiring: app-update-host binds createRelauncher, the phone route still
   assert.match(host, /export const relaunchApp = createRelauncher\(/);
   assert.match(host, /spawn\('\/bin\/sh', argv, \{ detached: true, stdio: 'ignore', env: process\.env \}\)/);
   assert.match(host, /decideStrip\(\{ boot: monitor\?\.current\(\)/);
+  assert.match(host, /bindDaemonBuild\(setDaemonBuild\)/, 'the attach client (#457) feeds the strip');
   assert.match(host, /daemonBuild \? 'app'/);
   assert.match(host, /BOOT_SYSTEMD = !!process\.env\.INVOCATION_ID && !!process\.env\.ORCHESTRA_HOSTD_UNIT/, 'INVOCATION_ID alone is not « I am the unit’s MainPID »');
   assert.match(read('src/main/acces-mobile-routes.ts'), /relaunchApp\(\{ requireUpdate: false, quitDelayMs: 500, by: 'phone' \}\)/);
