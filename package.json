@@ -109,6 +109,7 @@
     "test:pause-ui-g3": "bash scripts/pause-ui/e2e-pause-ui.sh",
     "test:migrate-transcripts": "bash scripts/e2e-migrate-transcripts.sh",
     "test:artifact-env-mutants": "node scripts/artifact-env-mutants.mjs",
+    "test:hostd-focus-mutants": "node scripts/hostd-focus-mutants.mjs",
     "test:slack-bot": "pnpm run build:bundles && pnpm run build:bus-abi && bash scripts/e2e-slack-bot.sh \"$PWD\"",
     "test:slack-bot-mutants": "node scripts/slack-bot-mutants.mjs",
     "test:accounts-admin": "pnpm run build:cli && node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-accounts-admin.mjs",

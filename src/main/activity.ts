@@ -365,9 +365,8 @@ function fireFinished(id: string, stopReason?: AgentStopReason): void {
     // on the branch afterward — so the pill cycles on/off with each merge
     // and re-divergence rather than being a one-shot terminal state.
     void detectAndUpdateMergeState(id);
-    // OS toast additionally requires the window to be unfocused (`changed` is
-    // already guaranteed by the gate above). The seam posts the native
-    // Electron toast (click-to-focus).
+    // OS toast additionally requires the turn to be UNSEEN — the window unfocused OR another workspace open (#842: `seen`, not `focused`;
+    // the daemon's `seen` is its attached client's — none attached = never seen). `changed` is already guaranteed by the gate above.
     //
     // LOOPING rows skip the toast (and the renderer skips its chime — see
     // App.tsx's onAgentFinished): a /loop ends a turn every iteration, so a
@@ -376,7 +375,7 @@ function fireFinished(id: string, stopReason?: AgentStopReason): void {
     // unseen output — and the loop badge on the glyph already says "alive and
     // recurring". A loop that parks on a QUESTION still notifies: that path is
     // fireNeedsInput, untouched.
-    if (focused || ws.loopingSince || child) return;
+    if (seen || ws.loopingSince || child) return;
     const { title, body } = finishedToast(stopReason, ws.name);
     platform.notify({ wsId: id, kind: 'finished', title, body });
   });
@@ -534,6 +533,7 @@ export async function clearStopReason(id: string): Promise<void> {
 
 export function fireNeedsInput(id: string): void {
   const focused = platform.isFocused();
+  const seen = focused && getActiveWorkspaceId() === id; // #842: the toast gate, as fireFinished's
   void setStatus(id, 'waiting').then((res) => {
     if (!res) return;
     const { ws, changed } = res;
@@ -542,7 +542,7 @@ export function fireNeedsInput(id: string): void {
     // used to gate only the toast while the broadcast still chimed.
     if (!changed) return;
     platform.broadcast('agent:needs-input', id, focused);
-    if (focused) return;
+    if (seen) return;
     platform.notify({
       wsId: id,
       kind: 'needsInput',

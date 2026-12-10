@@ -9897,6 +9897,22 @@
    "group": 25
   },
   {
+   "id": "test:hostd-focus-mutants",
+   "command": "pnpm run test:hostd-focus-mutants",
+   "class": "RUNS_IN_CI",
+   "timeoutMin": 10,
+   "wallSec": 80,
+   "paths": [
+    "scripts/hostd-focus-mutants.mjs",
+    "src/main/activity.ts",
+    "src/main/api-handlers.ts",
+    "src/main/hostd-focus.ts",
+    "src/main/hostd-focus.test.ts"
+   ],
+   "parallel": true,
+   "group": 25
+  },
+  {
    "id": "test:accounts-admin",
    "command": "pnpm run test:accounts-admin",
    "class": "RUNS_IN_CI",
