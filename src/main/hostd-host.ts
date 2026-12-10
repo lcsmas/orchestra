@@ -13,6 +13,7 @@ import { HOSTD_ATTACH_TOKEN_NAME } from '../shared/hostd-protocol';
 import { createAttachServer, type AttachServer } from './hostd-server';
 import { buildHostMethods, missingHostMethods } from './hostd-methods';
 import { serverHandshake } from './hostd-handshake-wiring';
+import { reverseServerSeams } from './hostd-reverse-wiring';
 
 const hlog = scoped('hostd');
 let server: AttachServer | null = null;
@@ -42,6 +43,7 @@ export async function startHostdAttachServer(captured: ReadonlyMap<string, (even
     methods: buildHostMethods(captured, METHOD_IPC_CHANNELS),
     hostVersion: platform.getAppVersion(),
     answerHello: serverHandshake(platform.getAppVersion()), // #846: build + protocol judged on the first line
+    ...reverseServerSeams(), // #843: host → app requests (the browser panel) ride the attach socket
     parked: parkedPushes,
     subscribe: onBroadcast,
     log: (m) => hlog.info(m),

@@ -107,5 +107,5 @@ test('a daemon restart: the app re-sends the hello on the reconnect, the new dae
 test('wired: the daemon\'s attach server answers with serverHandshake, the app attaches with clientHandshake', () => {
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
   assert.match(fs.readFileSync(path.join(root, 'src/main/hostd-host.ts'), 'utf8'), /answerHello: serverHandshake\(platform\.getAppVersion\(\)\)/);
-  assert.match(fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8'), /attachHostdClient\(\{ appVersion: app\.getVersion\(\), \.\.\.clientHandshake\(app\.getVersion\(\)\) \}\)/);
+  assert.match(fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8'), /attachHostdClient\(\{ appVersion: app\.getVersion\(\), \.\.\.clientHandshake\(app\.getVersion\(\)\), onUnknownFrame: reverseClientSeam\(\) \}\)/);
 });
