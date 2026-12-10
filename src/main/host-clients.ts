@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { platform, orchestraHome } from './platform/index.ts';
+import { processKindFromEnv } from '../shared/host-role.ts';
 
 export type ClientKind = 'desktop' | 'phone' | 'slack';
 
@@ -38,6 +39,26 @@ export interface HostClientsPorts {
   log?(line: string): void;
 }
 
+/** Run one open on THIS process's own display (the app, or the single-process host). The attached app binds `runHostOpen`'s deps to this. */
+export async function openLocal(req: OpenRequest): Promise<void> {
+  if (req.kind === 'external') await platform.openExternal(req.url);
+  else if (req.kind === 'path') {
+    const err = await platform.openPath(req.path);
+    if (err) throw new Error(err);
+  } else if (req.kind === 'reveal') platform.showItemInFolder(req.path);
+  else platform.openAccountLoginUrl(req.accountId, req.url, req.label);
+}
+
+/** The `host:open` frame #457's client understands (`HostOpenRequest`, hostd-methods.ts). */
+export function toWireOpen(req: OpenRequest): { kind: 'url' | 'path' | 'reveal' | 'login'; url?: string; path?: string; accountId?: string; label?: string } {
+  switch (req.kind) {
+    case 'external': return { kind: 'url', url: req.url };
+    case 'path': return { kind: 'path', path: req.path };
+    case 'reveal': return { kind: 'reveal', path: req.path };
+    default: return { kind: 'login', accountId: req.accountId, url: req.url, label: req.label };
+  }
+}
+
 /** Defaults: the desktop is attached while the platform can push; the phone / Slack / sessions are wired by index.ts at boot. */
 const defaultPorts: HostClientsPorts = {
   desktopAttached: () => platform.canBroadcast(),
@@ -49,16 +70,9 @@ const defaultPorts: HostClientsPorts = {
   keeperAlive: async () => false,
   slackReaches: () => true,
   home: () => orchestraHome(),
-  openLocal: async (req) => {
-    if (req.kind === 'external') await platform.openExternal(req.url);
-    else if (req.kind === 'path') {
-      const err = await platform.openPath(req.path);
-      if (err) throw new Error(err);
-    } else if (req.kind === 'reveal') platform.showItemInFolder(req.path);
-    else platform.openAccountLoginUrl(req.accountId, req.url, req.label);
-  },
-  pushToClient: (req) => platform.broadcast('host:open', req),
-  isDaemon: () => process.env.ORCHESTRA_ROLE === 'hostd', // 456: the daemon role (ORCHESTRA_ROLE=hostd / fleetHost = daemon)
+  openLocal: (req) => openLocal(req),
+  pushToClient: (req) => platform.broadcast('host:open', toWireOpen(req)),
+  isDaemon: () => processKindFromEnv(process.env) === 'hostd', // #455's role module
 };
 let ports: HostClientsPorts = defaultPorts;
 /** Wire the real sources (boot) or a test's fakes; absent entries keep the default. `null` restores every default. */
@@ -199,6 +213,15 @@ export function noteClientsChanged(): void {
   const now = new Set(connectedClientKinds());
   for (const k of now) if (!lastConnected.has(k)) reraiseParkedRequests(k);
   lastConnected = now;
+}
+
+
+/** The daemon's attach link IS the desktop client: bind `desktopAttached` to it and call `noteClientsChanged` on its attach / detach edge
+ *  (deferred one tick: the server flips its holder before it calls onAttach, and clears it before onDetach). */
+export function bindDaemonLink(clientCount: () => number): { onAttach: () => void; onDetach: () => void } {
+  configureHostClients({ desktopAttached: () => clientCount() > 0 });
+  const edge = (): void => void setImmediate(noteClientsChanged);
+  return { onAttach: edge, onDetach: edge };
 }
 
 // ── Opening something on a screen ───────────────────────────────────────────

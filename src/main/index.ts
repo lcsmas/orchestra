@@ -212,7 +212,7 @@ import { registerAppUpdateIpc } from './app-update-host';
 import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
 import { probeDependencies } from './deps';
-import { noteClientsChanged } from './host-clients';
+import { noteClientsChanged, openLocal } from './host-clients';
 import { hostBootSweeps, hostPostBoot, hostPreBoot, loadHostState, startHostServices, startRepoSync, stopHostServices } from './host-services';
 import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock, setClientFocusHandler, setHostLockHome } from './host-lock';
 import { decideRoleAtStart, hostdGate, runHostd } from './hostd';
@@ -543,7 +543,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   link.onPush((channel, args) => {
     // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
     if (channel === HOST_OPEN_CHANNEL) {
-      runHostOpen(args, { openUrl: (u) => openUrlExternally(u, 'host-open'), openPath: (p) => platform.openPath(p), openLogin: (id, u, l) => platform.openAccountLoginUrl(id, u, l) });
+      runHostOpen(args, { openUrl: (u) => openUrlExternally(u, 'host-open'), openPath: (p) => openLocal({ kind: 'path', path: p }), openLogin: (id, u, l) => openLocal({ kind: 'account-login', accountId: id, url: u, label: l }), reveal: (p) => openLocal({ kind: 'reveal', path: p }) });
       return;
     }
     send(channel, ...args);

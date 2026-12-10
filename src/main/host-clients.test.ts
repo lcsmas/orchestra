@@ -8,8 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { initPlatform } from './platform/index.ts';
 import {
   configureHostClients, connectedClientKinds, noteClientsChanged, noteParked, noteSettled, NO_CLIENT_MESSAGE, openOnClient,
-  parkedAcrossRestart, parkedRequests, reraiseParkedRequestsAsync, requireDesktopClient,
+  parkedAcrossRestart, parkedRequests, reraiseParkedRequestsAsync, requireDesktopClient, bindDaemonLink, toWireOpen,
 } from './host-clients.ts';
+import { createAttachServer, type AttachServer } from './hostd-server.ts';
+import { attachHostdClient } from './hostd-client.ts';
+import { runHostOpen } from './hostd-methods.ts';
 import { createSlackQuestionBridge } from './slack-question.ts';
 import { formatClientsLine } from '../shared/host-clients-status.ts';
 
@@ -120,6 +123,44 @@ test('criterion 3: a request parked across a restart is still « parked » with 
   assert.deepEqual(attached, ['w1'], 'idempotent while the client stays attached');
   noteSettled('w1', 'req-1');
   assert.deepEqual(parkedAcrossRestart(), [], 'answered ⇒ forgotten');
+});
+
+// ── 3b. the desktop attached over #457's transport IS the client (the windowless daemon has no window: canBroadcast() is false) ──
+test('criterion 3 (daemon link): an app attached to the daemon over the real attach socket counts as the desktop, its attach edge re-raises the parked session, a detach parks again', async () => {
+  daemon = true;
+  noteParked('w1', 'req-1');
+  configureHostClients(null);
+  let server: AttachServer | null = null;
+  const link = bindDaemonLink(() => server?.clientCount() ?? 0);
+  configureHostClients({ phoneConnected: () => false, slackConnected: () => false, reattachSession: async (ws) => { attached.push(ws); return true; }, hasSession: () => false, keeperAlive: async () => true, home: () => home, isDaemon: () => true, pushToClient: (r) => void pushed.push(r) });
+  server = await createAttachServer({ socketPath: path.join(home, 'a.sock'), methods: new Map(), hostVersion: '9.9.9', subscribe: () => () => {}, onAttach: () => link.onAttach(), onDetach: () => link.onDetach() });
+  try {
+    assert.deepEqual(connectedClientKinds(), [], 'no app attached');
+    assert.equal(requireDesktopClient(), NO_CLIENT_MESSAGE);
+    assert.deepEqual((await openOnClient({ kind: 'external', url: 'https://x.test' })).ok, false, 'refused with « open Orchestra »');
+    const c = await attachHostdClient({ socketPath: server.socketPath, retryMinMs: 20, retryMaxMs: 80 });
+    await new Promise((r) => setTimeout(r, 150));
+    assert.deepEqual(connectedClientKinds(), ['desktop'], 'the attached app is a client although the daemon has no window');
+    assert.deepEqual(parkedRequests(), []);
+    assert.equal(requireDesktopClient(), null, 'accounts login / the agent browser may run');
+    assert.deepEqual(attached, ['w1'], 'the attach edge reattached the member session ⇒ the CLI redelivers the request');
+    const o = await openOnClient({ kind: 'external', url: 'https://x.test' });
+    assert.deepEqual(o, { ok: true, via: 'pushed' });
+    c.close();
+    await new Promise((r) => setTimeout(r, 150));
+    assert.deepEqual(connectedClientKinds(), [], 'detached ⇒ no client again');
+  } finally {
+    await server.close();
+  }
+});
+
+test('host:open frames: every OpenRequest kind is a frame #457\'s client understands, and runHostOpen runs it on the client\'s own display', () => {
+  const ran: string[] = [];
+  const deps = { openUrl: (u: string) => void ran.push(`url ${u}`), openPath: (p: string) => void ran.push(`path ${p}`), openLogin: (id: string, u: string) => void ran.push(`login ${id} ${u}`), reveal: (p: string) => void ran.push(`reveal ${p}`) };
+  for (const req of [{ kind: 'external', url: 'https://a' }, { kind: 'path', path: '/p' }, { kind: 'reveal', path: '/r' }, { kind: 'account-login', accountId: 'acc', url: 'https://l' }] as const) {
+    assert.equal(runHostOpen([toWireOpen(req)], deps), true, `${req.kind} is understood`);
+  }
+  assert.deepEqual(ran, ['url https://a', 'path /p', 'reveal /r', 'login acc https://l']);
 });
 
 test('criterion 3 (dead keeper): a record whose keeper is gone is dropped, not left « parked » forever', async () => {

@@ -67,7 +67,7 @@ Tests: `src/main/bus-single-migrator.test.ts` (built CLI against a newer / older
 
 ## Who is a « client »
 `src/main/host-clients.ts` — `connectedClientKinds()` → `Array<'desktop'|'phone'|'slack'>` (frozen, c4).
-- `desktop` = the platform can push to a window (`platform.canBroadcast()`; on the daemon: the hostd client of #457).
+- `desktop` = the platform can push to a window (`platform.canBroadcast()` in the app; on the daemon `bindDaemonLink` (`host-clients.ts`, called by `startHostdAttachServer`) reads the #457 attach link: `server.clientCount() > 0`).
 - `phone` = an Accès mobile stream is open (`mobileFeedState().listeners > 0`, wired in `index.ts`).
 - `slack` = the Slack process reports `connected` AND an owner is paired (`slackBotView()`).
 `parkedRequests()` is the ONE reader of « parked »: empty while any client is connected, else the live parked answerables (`sdkParkedByWorkspace`) + the requests that outlived the host. `orchestra bus-status` prints it as the `clients:` line (`shared/host-clients-status.ts`, `hooks-server.ts` `/busStatus`).
@@ -79,10 +79,10 @@ Tests: `src/main/bus-single-migrator.test.ts` (built CLI against a newer / older
 ## Parked across a daemon restart
 The in-memory `pending` map dies with the host; the keeper + CLI live on. MEASURED (docs/spikes/keeper-findings.md S4 + rig arm `restart`): attaching to the keeper redelivers the CLI's parked `can_use_tool` through the SAME `canUseTool`.
 - `noteParked` / `noteSettled` (called from `makeCanUseTool`) keep `<ORCHESTRA_HOME>/parked-requests.json` (`{wsId: [requestId]}`).
-- `noteClientsChanged()` is called at every client's connect edge (window `did-finish-load`, phone stream open, Slack health change); a kind going absent → attached runs `reraiseParkedRequests` → `sdkAttachIfDetached(ws)` for each record with no live session. A record whose keeper is gone is dropped (nothing waits on it).
+- `noteClientsChanged()` is called at every client's connect edge (window `did-finish-load`, phone stream open, Slack health change, and — on the daemon — #457's attach / detach edge through `bindDaemonLink`'s `onAttach` / `onDetach`); a kind going absent → attached runs `reraiseParkedRequests` → `sdkAttachIfDetached(ws)` for each record with no live session. A record whose keeper is gone is dropped (nothing waits on it).
 
 ## Host code never touches the daemon's display
-`openOnClient(req)` is the ONE funnel for `openExternal` / `openPath` / `showItemInFolder` / `openAccountLoginUrl`: local in the single-process app; on the daemon (`ORCHESTRA_ROLE=hostd`) pushed as `host:open` to the attached desktop or refused with `NO_CLIENT_MESSAGE` (« … open Orchestra, then run this again »). Callers: `agent-sdk.ts` MCP OAuth URL, `login-url.ts`, `self-tune.ts`, `logger.ts` `revealLogs`, `api-handlers.ts` (`openUrlExternally`, task transcript). `requireDesktopClient()` gates `accounts login` (`accounts-admin.ts`) and the agent browser (`browser-cdp-host.ts` → `code: 'no-client'`).
+`openOnClient(req)` is the ONE funnel for `openExternal` / `openPath` / `showItemInFolder` / `openAccountLoginUrl`: local in the single-process app; on the daemon (`processKindFromEnv` = `hostd`) pushed as `host:open` (`toWireOpen` → #457's `HostOpenRequest` `url|path|reveal|login`) to the attached desktop or refused with `NO_CLIENT_MESSAGE` (« … open Orchestra, then run this again »). Callers: `agent-sdk.ts` MCP OAuth URL, `login-url.ts`, `self-tune.ts`, `logger.ts` `revealLogs`, `api-handlers.ts` (`openUrlExternally`, task transcript). `requireDesktopClient()` gates `accounts login` (`accounts-admin.ts`) and the agent browser (`browser-cdp-host.ts` → `code: 'no-client'`).
 Gate: `scripts/check-host-ui-calls.mjs` classifies every `platform.*` UI member and `dialog.*` / `shell.*` / `clipboard.*` of `src/main` (broadcast / notify / open / frontend); `--self-test` is its positive + negative control; run by `host-clients.test.ts`.
 
 ## The spool
@@ -91,7 +91,7 @@ Gate: `scripts/check-host-ui-calls.mjs` classifies every `platform.*` UI member 
 ## Rigs
 - `pnpm run test:no-client` (`scripts/session-budget/no-client.mjs`): real keeper + real `claude` against the fake API; arms `no-client` (phone / Slack / late desktop answer, « parked » only with none) and `restart` (host SIGKILLed with a request parked, a client attaches, the answer reaches the turn). `test:no-client-mutants` = `--proof` (mutants `nc-*` in `session-budget/mutants.mjs`, each reds exactly its clause).
 - `src/main/host-clients.test.ts`: the criteria tests of the suite (one per criterion).
-- Not yet wired (belongs to #457's client): the desktop client executing a pushed `host:open` — `openLocal` of `host-clients.ts` is what it must call.
+- The attached app executes a pushed `host:open` in `index.ts` (`runHostOpen`, deps bound to `openLocal` of `host-clients.ts`; `reveal` added to `HostOpenDeps`). Criteria test `criterion 3 (daemon link)` drives a real attach server + client.
 ## The app attached to the daemon (#457, B2a)
 
 An app started while the daemon (`ORCHESTRA_ROLE=hostd`, #456) runs is its **only client** on one NDJSON Unix socket `<ORCHESTRA_HOME>/hostd-attach.sock` (0600).
