@@ -65,6 +65,7 @@ import { formatBrowserTabsLine, type BrowserTabMemoryView } from '../shared/brow
 import { peersExColumn } from '../shared/former-branch.ts';
 import { formatWatchersLines, type WatchersStatus } from '../shared/watcher-status.ts';
 import { formatClientsLine, type ParkedRequestView } from '../shared/host-clients-status.ts';
+import { formatSidecarsLines, type HostSidecarsView } from '../shared/host-sidecars.ts';
 import { getSocketPath } from './host-socket.ts';
 import { appStoreFile } from './store-file.ts';
 import { ensureHostd } from './ensure-hostd.ts';
@@ -2410,6 +2411,10 @@ async function main(argv: string[]): Promise<void> {
       // #458: attached clients + the requests parked with none of them (an agent waits, nobody can answer). Absent from an older app → no line.
       if (Array.isArray(res.clients)) {
         process.stdout.write(`${formatClientsLine(res.clients as string[], Array.isArray(res.parked) ? (res.parked as ParkedRequestView[]) : [])}\n`);
+      }
+      // #844: the opt-in sidecars the host runs (Slack bot, phone, Claude Code update) — a « jetons Slack manquants » (locked keyring) shows here. Absent from an older host → no block.
+      if (res.sidecars && typeof res.sidecars === 'object' && (res.sidecars as HostSidecarsView).slack) {
+        process.stdout.write(`${formatSidecarsLines(res.sidecars as HostSidecarsView).join('\n')}\n`);
       }
       // #460: what the host cannot do (Slack, accounts with a stored secret / `${VAR}`) after a boot with nobody logged in, and why. Absent from an older host → no line.
       if (Array.isArray(res.down)) {

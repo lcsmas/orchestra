@@ -22,11 +22,11 @@ import { startVagueEndormieHost, stopVagueEndormie } from './vague-endormie-host
 import { pauseRefusal } from './pause-gate';
 import { ensureRoot, pruneOrphanedWorkspaces, resolveWaveRunId, startRunsForParentlessWorkspaces, startRunsForOwnerWorkspaces, reconcileRunClosureAtStart } from './workspaces';
 import { startHooksServer, stopHooksServer } from './hooks-server';
-import { startAccesMobileHost, stopAccesMobileHost } from './acces-mobile-host';
-import { startSlackBotHost, stopSlackBotHost, slackBotView } from './slack-host';
+import { slackBotView } from './slack-host';
 import { configureHostClients } from './host-clients';
 import { filLieKeyOfWorkspace } from './slack-fil-lie';
 import { mobileFeedState } from './acces-mobile-feed';
+import { startHostSidecars, stopHostSidecars } from './host-sidecars';
 import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from './cli-shim';
 import { installKeeper, listLiveKeepers, killKeeper, probeKeeper, onMemoryKill, onMemorySoft, drainAllMemNotices, sweepScopeNet, primeCapStates } from './keeper-client';
 import { startMemoryNotices } from './memory-notice';
@@ -59,7 +59,6 @@ import { keeperResident } from './admission-wake';
 import { startMemoryAlert, stopMemoryAlert } from './memory-alert-host';
 import { startMemoryBanner, stopMemoryBanner } from './memory-banner-host';
 import { startAppUpdate, stopAppUpdate } from './app-update-host';
-import { startClaudeCodeUpdate, stopClaudeCodeUpdate } from './claude-code-update-host';
 import { bootFallbackKills } from '../shared/resource-monitor';
 import { sweepStaleSelfTuneRuns } from './self-tune';
 import { METHOD_IPC_CHANNELS } from './api-handlers';
@@ -183,10 +182,8 @@ export async function startHostServices(): Promise<void> {
     log: (l) => log.info(l),
   });
   await startHooksServer();
-  // Accès mobile (#334, ADR 0006): starts the phone server process only if the human turned it on — needs the socket (just bound) + the store.
-  startAccesMobileHost();
-  // Bot slack (#813, ADR 0015): the Slack process only if the human turned it on AND stored both tokens — never blocks boot.
-  startSlackBotHost();
+  // The opt-in sidecars (#844): Accès mobile (#334), Bot slack (#813), the Claude Code update monitor — each gated by its own setting, none blocks boot; the host role (app or `hostd`) owns them, not a window.
+  startHostSidecars(); // the role is index.ts's, captured at module load (the env var is stripped at startup)
   // Memory guard (#285): measures MemAvailable (10 s below the Admission threshold, 60 s above), decides, logs every transition,
   // exposes the state to `bus-status` + Settings. Holds nothing yet. Started with the hooks server (store is loaded above) so the
   // first `bus-status` already has a reading; thresholds are read from the store at every sample, so a Settings change is hot.
@@ -387,8 +384,6 @@ export async function startHostServices(): Promise<void> {
   startMemoryBanner();
   // « Nouvelle version installée »: the installed AppImage replaced on disk ⇒ the app (and the phone) say a relaunch picks it up.
   startAppUpdate();
-  // « Mise à jour disponible »: a newer Claude Code is published than the one installed ⇒ the sidebar strip says so and can run `claude update`.
-  startClaudeCodeUpdate();
   // Stop the agent processes of long-idle workspaces to reclaim their memory;
   // the conversation survives (SDK sdkSessionId) so a
   // hibernated agent restores on the next send/activation.
@@ -480,8 +475,7 @@ export function stopHostServices(): void {
   stopAllWatchers(); // #330: cancels every pending watcher retry (each subsystem's own stop below is then a no-op for its watch)
   stopLoopScan();
   stopEventsSpool();
-  stopSlackBotHost();
-  stopAccesMobileHost(); // before the socket it relays to goes away
+  stopHostSidecars(); // Slack, the phone (before the socket it relays to goes away), the update monitor
   stopHooksServer();
   stopUsagePolling();
   stopAccountUsagePolling();
@@ -496,7 +490,6 @@ export function stopHostServices(): void {
   stopDockerHold();
   stopMemoryBanner();
   stopAppUpdate();
-  stopClaudeCodeUpdate();
   stopMemoryAlert();
   stopMemoryPause();
   stopMemoryGuard();

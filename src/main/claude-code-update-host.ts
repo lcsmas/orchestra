@@ -82,17 +82,22 @@ export function startClaudeCodeUpdate(): void {
 export function stopClaudeCodeUpdate(): void {
   stopClocks?.();
   stopClocks = null;
+  monitor = null; // a later start (the daemon restarting its sidecars, #844) builds a fresh monitor instead of returning on the stale one
+}
+
+/** « Mettre à jour » = `claude update` under no Compte — the HOST method (#844): the IPC handler below and #457's forwarded table call this one. */
+export async function runClaudeCodeUpdate(): Promise<ClaudeCodeUpdateState> {
+  await monitor?.run();
+  return claudeCodeUpdateState();
+}
+export function ackClaudeCodeUpdate(): ClaudeCodeUpdateState {
+  monitor?.acknowledge();
+  return claudeCodeUpdateState();
 }
 
 /** Called ONCE at module scope from index.ts. Renderer-only channels (never on the hooks socket): updating is the human's gesture. */
 export function registerClaudeCodeUpdateIpc(): void {
   ipcMain.handle(CLAUDE_CODE_UPDATE_PULL_CHANNEL, (): ClaudeCodeUpdateState => claudeCodeUpdateState());
-  ipcMain.handle(CLAUDE_CODE_UPDATE_RUN_CHANNEL, async (): Promise<ClaudeCodeUpdateState> => {
-    await monitor?.run();
-    return claudeCodeUpdateState();
-  });
-  ipcMain.handle(CLAUDE_CODE_UPDATE_ACK_CHANNEL, (): ClaudeCodeUpdateState => {
-    monitor?.acknowledge();
-    return claudeCodeUpdateState();
-  });
+  ipcMain.handle(CLAUDE_CODE_UPDATE_RUN_CHANNEL, (): Promise<ClaudeCodeUpdateState> => runClaudeCodeUpdate());
+  ipcMain.handle(CLAUDE_CODE_UPDATE_ACK_CHANNEL, (): ClaudeCodeUpdateState => ackClaudeCodeUpdate());
 }

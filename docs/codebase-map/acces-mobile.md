@@ -217,3 +217,5 @@ Tests: `bloc-route.test.ts` (every refusal beside a control: identity, unknown /
 - In a rig `eval` template literal, `\s` must be written `\\s` (a bare `\s` silently becomes `s`: the text read « Orche tra »).
 - The page's fragment regex is not end-anchored: a > 256-char token stores its first 256 — harmless (it 401s).
 - `qrcode` stays out of the server bundle on purpose (the process that faces the network has no dependency); `qrSvg` is the only seam.
+
+- #844: the host (app or `hostd` daemon) starts and stops this server through `host-sidecars.ts`; with the daemon as host the phone works with no app window (`docs/codebase-map/hostd.md`).
