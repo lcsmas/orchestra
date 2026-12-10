@@ -267,7 +267,7 @@ async function inner() {
     return { liveRefused: exit?.code === 3 && liveStep.socketInoAfter === ino0 && live === 'live', staleTakenOver: staleFile && !!up, left, liveStep };
   };
   await arm('liveprobe', async () => { const r = await liveProbe('liveprobe', {}); return { ok: r.liveRefused && r.staleTakenOver && r.left === 0, ...r }; });
-  await arm('mf-liveprobe-unguarded', async () => { const m = mutant('no-probe'); const r = await liveProbe('mflive', { app: m.bin }); const unlinked = r.liveStep.socketInoAfter !== r.liveStep.socketInoBefore; return { ok: !r.liveRefused && unlinked, readsRed: !r.liveRefused, squatterSocketUnlinked: unlinked, ...r };   // red = the LIVE listener's socket file was replaced, not merely a different exit code });
+  await arm('mf-liveprobe-unguarded', async () => { const m = mutant('no-probe'); const r = await liveProbe('mflive', { app: m.bin }); const unlinked = r.liveStep.socketInoAfter !== r.liveStep.socketInoBefore; return { ok: !r.liveRefused && unlinked, readsRed: !r.liveRefused, squatterSocketUnlinked: unlinked, ...r }; /* red = the LIVE listener's socket file was replaced, not merely a different exit code */ });
 
   // ═══ 5. fleethost — fleetHost='app' (default): the daemon does not run; a member is NOT woken by it ═══
   const fleetHostApp = async (label, { app }) => {
