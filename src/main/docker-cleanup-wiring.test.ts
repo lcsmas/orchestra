@@ -47,7 +47,7 @@ test('the CLI sends --volumes and prints the report', () => {
 });
 
 test('the sweep starts after the store loads and stops at quit; it is only ever handed the store + bus predicates and the real store-ready gate', () => {
-  const idx = code(read('src', 'main', 'index.ts'));
+  const idx = code(read('src', 'main', 'host-services.ts'));
   assert.ok(idx.search(/^ {6}startResourceMonitor\(\);$/m) >= 0 && idx.search(/^ {6}startDockerSweep\(\);$/m) > idx.search(/^ {6}startResourceMonitor\(\);$/m));
   assert.match(idx, /^ {2}stopDockerSweep\(\);$/m);
   const host = code(read('src', 'main', 'docker-sweep-host.ts'));

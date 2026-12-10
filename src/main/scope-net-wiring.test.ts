@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = (rel: string) => readFileSync(path.join(here, rel), 'utf8');
 const keeperClient = src('keeper-client.ts');
-const mainIndex = src('index.ts');
+const mainIndex = (src('index.ts') + '\n' + src('host-services.ts'));
 const live = (s: string, needle: string): boolean => s.split('\n').some((l) => l.includes(needle) && !l.trimStart().startsWith('//') && !l.trimStart().startsWith('*'));
 
 test('W1 a scope is REMEMBERED when it is launched (the cgroup vanishes with its last process): right after the keeper answers, only for a launch that carries limits', () => {
@@ -105,8 +105,8 @@ test('W9 (D-pick B) the Resources page hands the room to the chip, to the MEM to
 });
 
 test('W10 (review M3) an UNATTACHED keeper\'s cap state is probed: at app start for every live keeper, and at every look of the Resources page / bus-status / monitor for the ones not heard from lately', () => {
-  assert.ok(live(src('index.ts'), 'primeCapStates(); // #343 gap 2 (review M3): every live keeper\'s cap state, before the Resources page asks (keepers are unattached after a restart)'));
-  assert.ok(src('index.ts').indexOf('void sweepScopeNet(') < src('index.ts').indexOf('primeCapStates();'), 'after the notice sink exists, with the other boot work');
+  assert.ok(live((src('index.ts') + '\n' + src('host-services.ts')), 'primeCapStates(); // #343 gap 2 (review M3): every live keeper\'s cap state, before the Resources page asks (keepers are unattached after a restart)'));
+  assert.ok((src('index.ts') + '\n' + src('host-services.ts')).indexOf('void sweepScopeNet(') < (src('index.ts') + '\n' + src('host-services.ts')).indexOf('primeCapStates();'), 'after the notice sink exists, with the other boot work');
   assert.ok(live(src('member-memory-host.ts'), 'refreshCapStates(live); // #343 review M3: an unattached keeper never pushes — ask the ones we have not heard from lately (the answer is there for the next look)'));
   assert.ok(live(keeperClient, 'probe: (wsId) => probeKeeper(wsId),'));
   assert.ok(live(keeperClient, 'capCache.refresh(listKeeperRoots().map((r) => r.workspaceId));'));

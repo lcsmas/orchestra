@@ -15,7 +15,8 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null; // one id, or a comma-separated list (one control, one post-control)
 const ONLY_SET = ONLY ? new Set(ONLY.split(',')) : null;
 const SNAP = 'src/main/pause-snapshot.ts', PROCS = 'src/shared/pause-procs.ts', KILL = 'src/main/pause-kill.ts', TRAP = 'src/main/pause-trap.ts', REC = 'src/main/bus-pause-records.ts';
-const IDX = 'src/main/index.ts', SDK = 'src/main/agent-sdk.ts', ACT = 'src/main/activity.ts', HOST = 'src/main/pause-trap-host.ts';
+const IDX = 'src/main/host-services.ts', // #455: the host start list
+   SDK = 'src/main/agent-sdk.ts', ACT = 'src/main/activity.ts', HOST = 'src/main/pause-trap-host.ts';
 const GUARD = 'scripts/pause-trap/pidns-guard.mjs', PROV = 'scripts/pause-trap/provenance-inner.mjs';
 const T = { rigguard: 'src/main/pause-rig-guard.test.ts', wiring: 'src/main/pause-trap-wiring.test.ts', snap: 'src/main/pause-snapshot.test.ts', procs: 'src/shared/pause-procs.test.ts', kill: 'src/main/pause-kill.test.ts', trap: 'src/main/pause-trap.test.ts', status: 'src/cli/run-status.test.ts', runpause: 'src/cli/run-pause.test.ts' };
 

@@ -12,7 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argIdx = process.argv.indexOf('--only');
 const ONLY_SET = argIdx >= 0 ? new Set(process.argv[argIdx + 1].split(',')) : null;
-const MAIN = 'src/main/pause-ui.ts', SH = 'src/shared/pause-ui.ts', HOST = 'src/main/pause-ui-host.ts', IDX = 'src/main/index.ts', PRE = 'src/preload/index.ts', API = 'src/main/api-handlers.ts';
+const MAIN = 'src/main/pause-ui.ts', SH = 'src/shared/pause-ui.ts', HOST = 'src/main/pause-ui-host.ts', IDX = 'src/main/index.ts', HSV = 'src/main/host-services.ts', PRE = 'src/preload/index.ts', API = 'src/main/api-handlers.ts';
 const T = { main: 'src/main/pause-ui.test.ts', shared: 'src/shared/pause-ui.test.ts', wiring: 'src/main/pause-ui-wiring.test.ts' };
 
 const M = [
@@ -55,8 +55,8 @@ const M = [
   { id: 'host-overview-marked-write', file: HOST, find: "{ channel: 'pause:overview', writes: false,", rep: "{ channel: 'pause:overview', writes: true,", tests: [T.wiring], expect: /enumerated with their read\/write marks/ },
   { id: 'host-write-unlisted', file: HOST, find: "  { channel: 'pause:release', writes: true, what: 'releaseMembers (<ws>… | all) as the HUMAN (`all` = the clicked row\\'s own run)' },\n", rep: '', tests: [T.wiring], expect: /enumerated with their read\/write marks/ },
   { id: 'ui-raw-sql-write-after-a-select', file: MAIN, find: 'const one = (sql: string) => db.prepare(sql).get() as Record<string, unknown>;', rep: "const one = (sql: string) => db.prepare(sql).get() as Record<string, unknown>;\n  db.exec('UPDATE runs SET paused_at = NULL');", tests: [T.wiring], expect: /NO SECOND WRITE PATH/ },
-  { id: 'index-register-inside-window', file: IDX, find: '\nregisterPauseUiIpc();', rep: '\n  registerPauseUiIpc();', tests: [T.wiring], expect: /MODULE scope/ },
-  { id: 'index-no-watcher-stop', file: IDX, find: '  stopPauseUiWatcher();', rep: '', tests: [T.wiring], expect: /MODULE scope/ },
+  { id: 'index-register-removed', file: IDX, find: '\n  registerPauseUiIpc();', rep: '', tests: [T.wiring], expect: /MODULE scope/ },
+  { id: 'index-no-watcher-stop', file: HSV, find: '  stopPauseUiWatcher();', rep: '', tests: [T.wiring], expect: /MODULE scope/ },
   { id: 'preload-channel-typo', file: PRE, find: "ipcRenderer.invoke('pause:resume', wsId)", rep: "ipcRenderer.invoke('pause:resumee', wsId)", tests: [T.wiring], expect: /preload maps every/ },
   { id: 'preload-push-channel-typo', file: PRE, find: "ipcRenderer.on('pause:update', listener);", rep: "ipcRenderer.on('pause:updated', listener);", tests: [T.wiring], expect: /preload maps every/ },
   { id: 'api-write-served-generically', file: API, find: "  | 'pausePause'\n", rep: '', tests: [T.wiring], expect: /NOT registered through the read-only/ },

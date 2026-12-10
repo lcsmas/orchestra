@@ -70,7 +70,7 @@ test('R1 the app-start reconcile never reopens a run the loop ended (its coordin
 });
 
 test('R1 the production wiring of the reaper (source pin — Electron-only modules cannot load here): started at app start, the reconcile is told which runs the loop ended', () => {
-  const idx = fs.readFileSync(path.join(here, 'index.ts'), 'utf8');
+  const idx = fs.readFileSync(path.join(here, 'host-services.ts'), 'utf8'); // #455: the host start list
   assert.match(idx, /try \{ startFanoutLoopReaper\(\); \} catch/);
   const wiring = fs.readFileSync(path.join(here, 'fanout-acceptance-wiring.ts'), 'utf8');
   assert.match(wiring, /export function startFanoutLoopReaper\(\): void \{[\s\S]*reapDeadLoops\(\{[\s\S]*closeRun: \(run\) => \{ const db = getBus\(\); if \(db\) closeRunsCoordinatedBy\(db, \[run\]\); \},[\s\S]*setInterval\(look, LOOP_REAP_EVERY_MS\)\.unref\(\);/);
