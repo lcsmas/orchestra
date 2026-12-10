@@ -18,6 +18,7 @@ import { normalizeEffortDefaults, type EffortDefaults } from '../shared/effort-d
 import { normalizeMemoryGuardSettings, type MemoryGuardSettings } from '../shared/memory-guard';
 import { normalizeAccesMobileSettings, type AccesMobileSettings } from '../shared/acces-mobile';
 import { normalizeSlackBotSettings, type SlackBotSettings } from '../shared/slack-bot';
+import { normalizeFleetHost, type FleetHost } from '../shared/fleet-host';
 import { normalizeBrowserProfiles } from '../shared/browser-profile';
 import { scoped } from './logger';
 
@@ -67,6 +68,8 @@ interface StoreShape {
   accesMobile?: Partial<AccesMobileSettings>;
   /** Bot slack (#813): enabled / owner Slack user id / default repo. The two tokens are in the keyring (secrets.ts), never here. */
   slackBot?: Partial<SlackBotSettings>;
+  /** Which process hosts the fleet (#456/#461, ADR 0013): 'app' | 'daemon'. Raw — shared/fleet-host.ts normalizes; absent → the default (shared/fleet-host-default.ts). */
+  fleetHost?: FleetHost;
   /** Profils navigateur (#400, ADR 0010): the named persistent browser identities the human created. Raw —
    *  shared/browser-profile.ts normalizes. Absent → none. A workspace refers to one by `browserProfileId`. */
   browserProfiles?: BrowserProfile[];
@@ -497,6 +500,16 @@ class Store {
 
   async setAccesMobileSettings(next: AccesMobileSettings): Promise<void> {
     this.data.accesMobile = next;
+    await this.save();
+  }
+
+  /** The fleet host, normalized (absent / malformed ⇒ DEFAULT_FLEET_HOST). */
+  getFleetHost(): FleetHost {
+    return normalizeFleetHost(this.data.fleetHost);
+  }
+
+  async setFleetHost(next: FleetHost): Promise<void> {
+    this.data.fleetHost = normalizeFleetHost(next);
     await this.save();
   }
 
