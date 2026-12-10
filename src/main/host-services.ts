@@ -64,8 +64,6 @@ import {
 } from './workspaces';
 import { stopAll } from './pty';
 import { startHooksServer, stopHooksServer } from './hooks-server';
-import { startAccesMobileHost, stopAccesMobileHost } from './acces-mobile-host';
-import { startSlackBotHost, stopSlackBotHost } from './slack-host';
 import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from './cli-shim';
 import {
   installKeeper,
@@ -118,7 +116,7 @@ import { keeperResident } from './admission-wake';
 import { startMemoryAlert, stopMemoryAlert } from './memory-alert-host';
 import { registerMemoryBannerIpc, startMemoryBanner, stopMemoryBanner } from './memory-banner-host';
 import { registerAppUpdateIpc, startAppUpdate, stopAppUpdate } from './app-update-host';
-import { registerClaudeCodeUpdateIpc, startClaudeCodeUpdate, stopClaudeCodeUpdate } from './claude-code-update-host';
+import { registerClaudeCodeUpdateIpc } from './claude-code-update-host';
 import { bootFallbackKills } from '../shared/resource-monitor';
 import { sweepStaleSelfTuneRuns } from './self-tune';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
@@ -128,7 +126,8 @@ import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigatio
 
 let started = false;
 
-/** The ONE list of host start/init/register calls (bus open + migration, the hooks socket, every sweep / watcher / trap). No window is touched. */
+/** (#456 OPEN POINT 5: the opt-in SIDECARS — Slack bot, Accès mobile, the update strip — are NOT in this list: whichever role hosts calls `startHostSidecars(role)` / `stopHostSidecars()` (host-sidecars.ts, #844) ONCE, so an app attached to a daemon never starts a second copy.)
+ *  The ONE list of host start/init/register calls (bus open + migration, the hooks socket, every sweep / watcher / trap). No window is touched. */
 export function startHostServices(): void {
   if (started) return;
   started = true;
@@ -210,9 +209,7 @@ export function startHostServices(): void {
   // read from getHookSocketPath() which only returns non-null after listen().
   await startHooksServer();
   // Accès mobile (#334, ADR 0006): starts the phone server process only if the human turned it on — needs the socket (just bound) + the store.
-  startAccesMobileHost();
   // Bot slack (#813, ADR 0015): the Slack process only if the human turned it on AND stored both tokens — never blocks boot.
-  startSlackBotHost();
   initBrowserCliHost(); // #395: sweeps daemons of an earlier run, follows panel teardown
   // Memory guard (#285): measures MemAvailable (10 s below the Admission threshold, 60 s above), decides, logs every transition,
   // exposes the state to `bus-status` + Settings. Holds nothing yet. Started with the hooks server (store is loaded above) so the
@@ -415,7 +412,6 @@ export function startHostServices(): void {
   // « Nouvelle version installée »: the installed AppImage replaced on disk ⇒ the app (and the phone) say a relaunch picks it up.
   startAppUpdate();
   // « Mise à jour disponible »: a newer Claude Code is published than the one installed ⇒ the sidebar strip says so and can run `claude update`.
-  startClaudeCodeUpdate();
   // Stop the agent processes of long-idle workspaces to reclaim their memory;
   // the conversation survives (SDK sdkSessionId) so a
   // hibernated agent restores on the next send/activation.
@@ -433,8 +429,6 @@ export function stopHostServices(): void {
   stopAllWatchers(); // #330: cancels every pending watcher retry (each subsystem's own stop below is then a no-op for its watch)
   stopLoopScan();
   stopEventsSpool();
-  stopSlackBotHost();
-  stopAccesMobileHost(); // before the socket it relays to goes away
   stopHooksServer();
   void disposeAllEndpoints(); // #395: close each workspace's CDP proxy + its agent-browser daemon
   stopUsagePolling();
@@ -450,7 +444,6 @@ export function stopHostServices(): void {
   stopDockerHold();
   stopMemoryBanner();
   stopAppUpdate();
-  stopClaudeCodeUpdate();
   stopMemoryAlert();
   stopMemoryPause();
   stopMemoryGuard();

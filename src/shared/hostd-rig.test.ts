@@ -57,3 +57,16 @@ test('7 must-FAIL: the build-level mutants name anchors that exist in the produc
   assert.match(hostd, /!== 'taken'/);
   assert.match(probe, /verdict === 'live' \|\| verdict === 'unknown'/);
 });
+
+test('open point 5 (#844): the daemon starts/stops the sidecars through the ONE pair; the shared host list never starts them (an app attached to a daemon cannot run them twice)', () => {
+  const code = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8').split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*')).join('\n');
+  const hostd = code('src/main/hostd.ts');
+  assert.match(hostd, /startHostSidecars\('daemon'\)/);
+  assert.match(hostd, /stopHostSidecars\(\)/);
+  assert.ok(hostd.indexOf('stopHostSidecars()') < hostd.indexOf('stopHostServices()'), 'sidecars stop before the socket goes away');
+  const services = code('src/main/host-services.ts');
+  for (const n of ['startSlackBotHost', 'startAccesMobileHost', 'startClaudeCodeUpdate', 'stopSlackBotHost', 'stopAccesMobileHost', 'stopClaudeCodeUpdate']) assert.ok(!services.includes(n), `${n} is not in the shared host list`);
+  // must-FAIL: the hostd running the OLD list (sidecars inside startHostServices AND the pair) would start each twice — the count of start sites is the instrument
+  const sites = (src: string) => (src.match(/startSlackBotHost\(\)/g) ?? []).length;
+  assert.equal(sites(services) + sites(code('src/main/host-sidecars.ts')), 1, 'exactly one start site reachable from the daemon');
+});

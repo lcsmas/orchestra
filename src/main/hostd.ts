@@ -15,6 +15,7 @@ import { getHookSocketPath, hostSocketPath } from './hooks-server';
 import { installAgentCliShim, installAgentGuiLaunchShims, installCliShim } from './cli-shim';
 import { installKeeper, setAppQuitting } from './keeper-client';
 import { startLoopScan, stopLoopScan } from './loop-scan';
+import { startHostSidecars, stopHostSidecars } from './host-sidecars';
 
 /** Exit codes of a daemon that did not become the host: 0 = another host holds the lock (benign, a unit must not restart-loop on it); 78 = fleetHost is 'app'; 3 = the socket bind was refused. */
 export const HOSTD_EXIT = { lockHeld: 0, fleetHostApp: 78, socketRefused: 3 } as const;
@@ -63,6 +64,7 @@ export async function runHostd(): Promise<void> {
     log.info(`hostd: ${why} — detaching keepers and stopping`);
     setAppQuitting(); // keeper bridges treat everything from here as detach: a turn in flight keeps running in its keeper
     try { stopLoopScan(); } catch (e) { log.warn('hostd: stopLoopScan failed', e); }
+    try { stopHostSidecars(); } catch (e) { log.warn('hostd: stopHostSidecars failed', e); } // before the socket the phone relays through goes away
     try { stopHostServices(); } catch (e) { log.warn('hostd: stopHostServices failed', e); }
     releaseHostLock(own);
     app.exit(0);
@@ -81,6 +83,7 @@ export async function runHostd(): Promise<void> {
     app.exit(HOSTD_EXIT.socketRefused);
     return;
   }
+  startHostSidecars('daemon'); // #844: Slack / phone / update strip live with the HOST (an app attached to this daemon must not call this)
   await hostBootSweeps();
   void reconcileKeepersAtStartup();
   startLoopScan();
