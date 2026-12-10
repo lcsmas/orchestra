@@ -548,6 +548,7 @@ function cliAsync(w: World, from: string, args: string[], sock?: string): Promis
     ORCHESTRA_WS_ID: from,
     ORCHESTRA_RUN_ID: w.tree.runOf(from),
     ORCHESTRA_WORKSPACE_PATH: wt,
+    ORCHESTRA_NO_AUTOSTART: '1', // #460: no host answers here on purpose — the CLI must not start one
   };
   if (sock) env.ORCHESTRA_SOCK = sock; // ONLY the rig's fake app — never the live socket
   return new Promise((resolve) => {

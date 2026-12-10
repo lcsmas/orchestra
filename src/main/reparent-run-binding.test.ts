@@ -1,3 +1,4 @@
+// gate: asserts-absence (scripts/check-no-bus-run-stale.mjs skips test files that name the removed fallback only to assert it is gone)
 // #142 — source-binding gate: the pure decision (reparent-run.test.ts) proves the
 // LOGIC, but a green logic suite says nothing if the admin handlers never CALL the
 // reconcile, or the CLI send never calls the refusal (the #116 review-F2 trap: a
@@ -101,7 +102,7 @@ test('reconcileRunAfterReparent restarts conversation-preserving (fresh:false)',
     /maybeStartRunAtAnchor\(busRunAnchorDeps, reparentAnchor\);\s*await writeBusSwitchState\(ws\.worktreePath, newAnchorId\)/,
     'must start the new anchor row, THEN rewrite the notice for it (#433)',
   );
-  // must-FAIL arm: mark-stale must write the marker the CLI reads AND set the flag.
+  // must-FAIL arm: mark-stale sets the flag (#460: the marker file is gone).
   // (#171 refactor: the marker+flag writes now live in the shared markWorkspaceStaleRun
   // helper, which reconcile calls from BOTH the mark-stale action and the refused-
   // restart fallback — assert reconcile calls it, and the helper does the writes.)
@@ -110,9 +111,8 @@ test('reconcileRunAfterReparent restarts conversation-preserving (fresh:false)',
     'reconcile must mark-stale via the shared helper',
   );
   const helper = bodyOf(workspacesSrc, 'async function markWorkspaceStaleRun');
-  // #379: the marker FILE write is its own helper (a host-resolved session gets the file without the pane flag); mark-stale = file + flag.
-  assert.ok(callsUncommented(helper, 'writeStaleRunMarkerFile(ws, newRunId)'), 'mark-stale must write the CLI marker (via the file helper)');
-  assert.ok(bodyOf(workspacesSrc, 'async function writeStaleRunMarkerFile').includes('staleRunMarkerBody('), 'the file helper writes the CLI marker body');
+  // #460: no marker file any more — mark-stale is the pane flag alone.
+  assert.ok(!helper.includes('staleRunMarkerBody') && !helper.includes('writeStaleRunMarkerFile'), 'mark-stale writes no CLI marker (the ADR 0008 fallback is removed)');
   assert.ok(helper.includes('busRunStale: true'), 'mark-stale must set the pane flag');
 });
 
@@ -141,29 +141,6 @@ test('a manual restart clears the stale block ONLY on a SUCCESSFUL restart (F2)'
   );
 });
 
-test('the CLI send REFUSES a stale-run workspace, and only send', () => {
-  const sendCase = (() => {
-    const i = cliSrc.indexOf("case 'send': {");
-    assert.notEqual(i, -1);
-    const j = cliSrc.indexOf("case 'check': {", i);
-    return cliSrc.slice(i, j === -1 ? undefined : j);
-  })();
-  // REVIEW-142 F3: reject a COMMENTED-OUT call — `includes()` alone passes on
-  // `// refuseIfStaleRun();`. Require a real, uncommented call line.
-  // #379: the guard is the FALLBACK's — it runs only when the host did NOT resolve the identity (the host's answer is the current run).
-  assert.ok(
-    callsUncommented(sendCase, "if (hostIdentity?.source !== 'host') refuseIfStaleRun(liveEnv().ORCHESTRA_RUN_ID);"),
-    'send must actually CALL the stale-run guard (not a commented-out line), on the fallback path only',
-  );
-  // must-FAIL arm: the guard reads the MARKER file, not the store (the CLI is
-  // store-less) — a guard that tried the store would be a no-op in the CLI.
-  assert.ok(
-    cliSrc.includes('bus-run-stale'),
-    'the guard must key on the .orchestra/bus-run-stale marker',
-  );
-  // The refusal must run BEFORE opening the bus (no bus handle for a refused send).
-  const refuseIdx = sendCase.indexOf('refuseIfStaleRun(liveEnv()');
-  const openIdx = sendCase.indexOf('openBusForVerb()');
-  assert.ok(refuseIdx !== -1 && openIdx !== -1 && refuseIdx < openIdx,
-    'refusal must precede openBusForVerb');
+test('#460 the CLI no longer reads a stale-run marker (the ADR 0008 fallback is removed)', () => {
+  assert.ok(!cliSrc.includes('bus-run-stale') && !cliSrc.includes('refuseIfStaleRun'), 'no marker guard in the CLI');
 });

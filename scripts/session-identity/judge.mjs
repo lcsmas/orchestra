@@ -56,11 +56,10 @@ function adoptArm(f, tag) {
     const send = tr(f, 'toolu_ac_send');
     out.push(
       clause('p1_host_is_down', hd.sockFileExists === false && hd.connectable === false, `after stopHooksServer(): socket file exists=${hd.sockFileExists}, connectable=${hd.connectable}`),
-      clause('p2_marker_names_new_run', f.marker?.newRun === f.memberId, `bus-run-stale marker: ${JSON.stringify(f.marker)} (want 'new run: ${f.memberId}')`),
       clause('p3_session_survived_app_close', nr.keeperSame === true && nr.cliSame === true && nr.cliCountEnd === 1, `keeper/CLI identity changed: ${JSON.stringify(nr)}`),
-      clause('s1_send_refused_by_marker', !!send && send.rc === '1' && /stale run/i.test(send.text) && !/superseded/i.test(send.text), `send tool_result: ${JSON.stringify(send)} (want rc 1 + 'stale run')`),
+      clause('s1_send_refused_host_down', !!send && send.rc === '1' && /host does not answer/i.test(send.text) && !/superseded/i.test(send.text), `send tool_result: ${JSON.stringify(send)} (want rc 1 + 'host does not answer' — #460: no env fallback)`),
       clause('s2_refused_send_wrote_no_row', (f.rows ?? []).length === 0, `rows for 'app-closed-379': ${JSON.stringify(f.rows)}`),
-      clause('s3_check_allowed', rcOk(tr(f, 'toolu_ac_check')), `check tool_result: ${JSON.stringify(tr(f, 'toolu_ac_check'))} (want rc 0)`),
+      clause('s3_check_refused_too', !!tr(f, 'toolu_ac_check') && tr(f, 'toolu_ac_check').rc === '1' && /host does not answer/i.test(tr(f, 'toolu_ac_check').text), `check tool_result: ${JSON.stringify(tr(f, 'toolu_ac_check'))} (want rc 1 + 'host does not answer': a keyed check reads the live run from the host only)`),
       clause('e1_registry_hash', e.hashMatches === true && e.registryMode === '600', `session-keys.json: sha256(env key) matches=${e.hashMatches} mode=${e.registryMode}`),
     );
   }
@@ -98,7 +97,7 @@ function restartWindowArm(f) {
     clause('b2_window_is_open', f.midCliCount === 0, `${f.midCliCount} CLI process(es) after the --fresh restart — the successor must not exist yet (the window the zombie lives in)`),
     clause('b3_key_revoked_at_bump', f.registryEntryAfterBump === false, `session-keys.json still holds an entry for the member after the bump (the replaced key still vouches)`),
     clause('h1_host_cannot_vouch_in_window', f.hostOldWindow?.ok === false && f.hostOldWindow?.code === 'unregistered', `host /identity for the replaced key inside the window: ${JSON.stringify(f.hostOldWindow)} (want unregistered — never the new generation)`),
-    clause('z1_zombie_send_fenced', w.send?.rc === 1 && /stale coordinator generation/i.test(w.send?.stderr ?? ''), `hand-run send with the replaced session's env (key, generation 1) inside the window: ${JSON.stringify(w.send)} (want rc 1 + 'stale coordinator generation')`),
+    clause('z1_zombie_send_fenced', w.send?.rc === 1 && /could not vouch|stale coordinator generation/i.test(w.send?.stderr ?? ''), `hand-run send with the replaced session's env (key, generation 1) inside the window: ${JSON.stringify(w.send)} (want rc 1 + 'stale coordinator generation')`),
     clause('z2_zombie_wrote_no_row', w.rowsBefore === 0 && w.rowsAfter === 0, `rows for 'zombie-window-379': ${w.rowsBefore} → ${w.rowsAfter}`),
     clause('n1_successor_send_lands', rcOk(tr(f, 'toolu_rw_send')) && (f.rows ?? []).length === 1 && f.rows[0].run_id === f.memberId, `successor's own send: ${JSON.stringify(tr(f, 'toolu_rw_send'))}, rows ${JSON.stringify(f.rows)} (want one in the member's own run ${f.memberId})`),
     clause('n2_successor_key_registered', f.distinctKeys === true && f.registryHoldsNewHash === true && f.registryHoldsOldHash === false, `distinct keys=${f.distinctKeys}, registry holds new=${f.registryHoldsNewHash} old=${f.registryHoldsOldHash}`),
