@@ -26,6 +26,10 @@ const ORCHESTRA_CLI_MODE = (() => {
 
 // #455: the role of this process — `hostd` (ORCHESTRA_ROLE=hostd: windowless, runs only the host) or `app` (the window; today also the host).
 const ROLE: ProcessKind = processKindFromEnv(process.env);
+// #457 (B2a): the daemon role captures ipcMain so every host channel is served over the attach socket (hostd-host.ts); an app that meets a live daemon is its CLIENT (`hostdLink`, set in whenReady).
+const hostdIpc = !ORCHESTRA_CLI_MODE && ROLE === 'hostd' ? captureIpcHandle(ipcMain) : null;
+let attachAsClient = false;
+let hostdLink: HostdClient | null = null;
 
 if (ORCHESTRA_CLI_MODE) {
   const argv = process.argv.slice(1);
@@ -191,7 +195,15 @@ import { registerPauseUiIpc } from './pause-ui-host';
 import { setLiveSwitches, getLiveSwitches } from './bus-settings';
 import { registerVagueMarksIpc } from './vague-endormie-host';
 import { listStaleRunWorkspaces } from './workspaces';
-import { stopAll } from './pty';
+import { stopAll, startPty, isRunning as ptyIsRunning, stopPty, repaintPty, resizePty, readScrollback } from './pty';
+import { createClientTerminals } from './hostd-terminals';
+import { clientHandshake } from './hostd-handshake-wiring';
+import { reverseClientSeam } from './hostd-reverse-wiring';
+import { buildScriptEnv, loginShellArgv } from './scripts';
+import { accountConfigDir, armLoginWatch, cancelLoginWatch } from './account-usage';
+import { installLoginBrowserShim } from './cli-shim';
+import { hostSocketPath } from './hooks-server';
+import { isClaudeAuthUrl } from '../shared/accounts';
 import { setAppQuitting } from './keeper-client';
 import { syncAllRepos } from './repo-sync';
 import { resolveHumanGate } from './human-gates';
@@ -203,6 +215,10 @@ import { probeDependencies } from './deps';
 import { hostBootSweeps, hostPostBoot, hostPreBoot, loadHostState, startHostServices, startRepoSync, stopHostServices } from './host-services';
 import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock, setClientFocusHandler, setHostLockHome } from './host-lock';
 import { decideRoleAtStart, hostdGate, runHostd } from './hostd';
+import { PARKED_METHOD } from '../shared/hostd-protocol';
+import { attachHostdClient, HostdLinkError, type HostdClient } from './hostd-client';
+import { captureIpcHandle, installForwarders, runHostOpen, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
+import { startHostdAttachServer, stopHostdAttachServer } from './hostd-host';
 import { initLogger, log, isLevelEnabled } from './logger';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
 
@@ -470,7 +486,12 @@ async function createMainWindow() {
 
 /** The windowless role's boot (`ORCHESTRA_ROLE=hostd`, #455): the host and nothing else — the same list the app role runs around its window. */
 async function bootWindowless(): Promise<void> {
-  await runHostd(); // #456: preflight + the same host list + socket-bound wait (src/main/hostd.ts)
+  await runHostd({
+    // #457: the daemon serves its host channels to the attached app once the hooks socket is ours
+    afterSocketBound: async () => {
+      if (hostdIpc) await startHostdAttachServer(hostdIpc.handlers);
+    },
+  }); // #456: preflight + the same host list + socket-bound wait (src/main/hostd.ts)
 }
 
 function getMainWindow(): BrowserWindow {
@@ -478,30 +499,106 @@ function getMainWindow(): BrowserWindow {
   return mainWindow;
 }
 
+/** #457 — the window of an app attached to the daemon: no store, no host service. Host channels forward over the link, host pushes land on the same channels, the link state rides `hostd:link`. */
+async function createClientWindow(link: HostdClient): Promise<void> {
+  Menu.setApplicationMenu(null);
+  const windowIcon = path.join(__dirname, '../dist/icon.png');
+  mainWindow = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 900,
+    minHeight: 600,
+    title: 'Orchestra',
+    backgroundColor: '#0b0d10',
+    autoHideMenuBar: true,
+    ...(fs.existsSync(windowIcon) ? { icon: windowIcon } : {}),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  mainWindow.setMenuBarVisibility(false);
+  const win = mainWindow;
+  const send = (channel: string, ...args: unknown[]) => {
+    if (!win.isDestroyed()) win.webContents.send(channel, ...args);
+  };
+  // Run script / nvim / account login stay in the app: the PTY runs here against the records the daemon owns (read through the forwarded methods).
+  const terminals = createClientTerminals({
+    call: (m, a) => link.call(m, a),
+    startPty, isRunning: ptyIsRunning, stopPty, repaintPty, resizePty, readScrollback,
+    buildScriptEnv, loginShellArgv, accountConfigDir, armLoginWatch, cancelLoginWatch, installLoginBrowserShim,
+    hookSocketPath: () => hostSocketPath(),
+    closeAccountLogin: (id) => platform.closeAccountLogin(id),
+    loginDone: (id) => send('accounts:loginDone', id),
+    mkdir: (dir) => fs.promises.mkdir(dir, { recursive: true }),
+    openLoginUrl: (id, url, label) => platform.openAccountLoginUrl(id, url, label),
+    isClaudeAuthUrl,
+    openExternal: (url) => platform.openExternal(url),
+    shellName: path.basename(process.env.SHELL || 'bash'),
+    pathDelimiter: path.delimiter,
+    envPath: process.env.PATH ?? '',
+  });
+  const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, terminals);
+  log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${local.length} terminal channel(s) run in the app`);
+  link.onPush((channel, args) => {
+    // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
+    if (channel === HOST_OPEN_CHANNEL) {
+      runHostOpen(args, { openUrl: (u) => openUrlExternally(u, 'host-open'), openPath: (p) => platform.openPath(p), openLogin: (id, u, l) => platform.openAccountLoginUrl(id, u, l) });
+      return;
+    }
+    send(channel, ...args);
+  });
+  let wasDown = false;
+  link.onLink((state) => {
+    send(HOST_LINK_CHANNEL, state);
+    if (state.state === 'reconnecting') wasDown = true;
+    // the daemon is back: everything the window holds is rebuildable from the host, so reload it (agents were running throughout)
+    if (state.state === 'attached' && wasDown) {
+      wasDown = false;
+      log.info(`daemon reattached (pid ${state.hostPid}${state.restarted ? ', restarted' : ''}) — reloading the window`);
+      if (!win.isDestroyed()) win.webContents.reload();
+    }
+  });
+  // The window is loaded: re-send what is parked in the host (permission / AskUserQuestion) — the attach-time replay lands before any window listens, and a reload wipes it. The renderer de-dupes by requestId.
+  const replayParked = () =>
+    void link.call(PARKED_METHOD, []).then(
+      (list) => {
+        for (const p of list as Array<{ ch: string; args: unknown[] }>) send(p.ch, ...p.args);
+      },
+      () => {},
+    );
+  win.webContents.on('did-finish-load', () => {
+    send(HOST_LINK_CHANNEL, link.link());
+    replayParked();
+    setTimeout(replayParked, 1500); // the renderer's store subscribes at module load; a slow first paint gets a second chance
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    void openUrlExternally(url, 'window-open');
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame || event.url === 'about:srcdoc') return;
+    event.preventDefault();
+    log.warn(onBlocNavigationAttempt(event.url, blocFrameInfo(event)));
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    const current = win.webContents.getURL();
+    if (url === current) return;
+    if (VITE_DEV_SERVER_URL && url.startsWith(VITE_DEV_SERVER_URL)) return;
+    event.preventDefault();
+    void openUrlExternally(url, 'will-navigate');
+  });
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+  if (VITE_DEV_SERVER_URL) await win.loadURL(VITE_DEV_SERVER_URL);
+  else await win.loadFile(path.join(__dirname, '../dist/index.html'));
+}
+
 // ---------- The frontend's module-scope registrations (ONCE) ----------
 //
 // #455: everything below needs a window or a renderer (the panel, profiles, voice, the ipcMain channels). The windowless role never runs it, and it is called exactly once at
 // module scope — NOT from createMainWindow (a second ipcMain.handle THROWS on darwin when `activate` re-creates the window). The host's own channels (the registrar calls)
 // stay here until the transport (#457) carries them.
-function registerFrontend(): void {
-  // The embedded browser panel attaches its per-workspace WebContentsView to the
-  // main window's content view; give it the same live accessor.
-  initBrowserPanels(
-    () => mainWindow,
-    createBrowserTabsStore({
-      file: () => path.join(platform.getUserDataDir(), 'orchestra', 'browser-tabs.json'),
-      warn: (m, e) => log.warn(m, e),
-    }),
-  );
-
-  // Profils navigateur (#400, ADR 0010): the panel's identity resolver + the HUMAN-ONLY profile channels (create / rename /
-  // delete / attach). Module scope, ONCE (a second ipcMain.handle THROWS on darwin); the main-window id is read lazily.
-  initBrowserProfiles(() => mainWindow?.webContents.id ?? null);
-
-  // Voice dictation (composer mic). Registers its own ipcMain handlers; the
-  // feature self-gates on the local STT models existing (voiceAvailable).
-  initVoice();
-
+/** #457: the host's ipcMain channels (the METHOD_IPC_CHANNELS table + every host registrar + the two inline bus writes). The app role registers them for its renderer; the daemon role registers the SAME ones with ipcMain captured, then serves them over the attach socket. */
+function registerHostChannels(): void {
   // ---------- IPC ----------
   //
   // Every request/response handler lives in the shared table
@@ -538,14 +635,6 @@ function registerFrontend(): void {
   registerVagueMarksIpc(); // #429 — the Vague endormie marks' pull + Relancer (ONCE, module scope)
   registerAppUpdateIpc(); // « Nouvelle version installée »: pull + relaunch (ONCE, module scope)
   registerClaudeCodeUpdateIpc(); // « Mise à jour disponible » (Claude Code): pull + run + acknowledge (ONCE, module scope)
-  // Bloc HTML navigation (#416): the confirmation is pushed to the app window; only a confirmed id reaches openUrlExternally (the path a link in a reply takes).
-  const blocNavGate = createBlocNavigationGate({
-    showConfirmation: (req) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(BLOC_NAV_PUSH_CHANNEL, req); },
-    clearConfirmation: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(BLOC_NAV_PUSH_CHANNEL, null); },
-    open: (req) => void openUrlExternally(req.url, 'bloc-confirm'),
-  });
-  installBlocNavigationGate(blocNavGate);
-  registerBlocNavigationIpc(ipcMain, blocNavGate);
   registerWatchersIpc(); // #330 — the directory-watcher health pull channel (ONCE, module scope)
   // The switch WRITE, deliberately NOT through registerBusPaneIpc(): that registrar
   // refuses write handlers, so the read-only boundary (T118.4) stays enforced and a
@@ -565,6 +654,38 @@ function registerFrontend(): void {
   handle('bus:resolveHumanGate', async (_e, gateId: number, resolution: string) =>
     resolveHumanGate(Number(gateId), String(resolution ?? '')),
   );
+}
+
+if (ROLE === 'hostd') registerHostChannels();
+
+function registerFrontend(): void {
+  // The embedded browser panel attaches its per-workspace WebContentsView to the
+  // main window's content view; give it the same live accessor.
+  initBrowserPanels(
+    () => mainWindow,
+    createBrowserTabsStore({
+      file: () => path.join(platform.getUserDataDir(), 'orchestra', 'browser-tabs.json'),
+      warn: (m, e) => log.warn(m, e),
+    }),
+  );
+
+  // Profils navigateur (#400, ADR 0010): the panel's identity resolver + the HUMAN-ONLY profile channels (create / rename /
+  // delete / attach). Module scope, ONCE (a second ipcMain.handle THROWS on darwin); the main-window id is read lazily.
+  initBrowserProfiles(() => mainWindow?.webContents.id ?? null);
+
+  // Voice dictation (composer mic). Registers its own ipcMain handlers; the
+  // feature self-gates on the local STT models existing (voiceAvailable).
+  initVoice();
+
+  registerHostChannels();
+  // Bloc HTML navigation (#416): the confirmation is pushed to the app window; only a confirmed id reaches openUrlExternally (the path a link in a reply takes).
+  const blocNavGate = createBlocNavigationGate({
+    showConfirmation: (req) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(BLOC_NAV_PUSH_CHANNEL, req); },
+    clearConfirmation: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(BLOC_NAV_PUSH_CHANNEL, null); },
+    open: (req) => void openUrlExternally(req.url, 'bloc-confirm'),
+  });
+  installBlocNavigationGate(blocNavGate);
+  registerBlocNavigationIpc(ipcMain, blocNavGate);
 
   // Frontend-local by design: the native directory picker needs a host window,
   // so it is NOT part of the shared table.
@@ -621,6 +742,7 @@ function shutdownFrontend(): void {
 
 function shutdownSubsystems(): void {
   shutdownFrontend();
+  void stopHostdAttachServer();
   stopHostServices();
 }
 
@@ -677,8 +799,10 @@ if (!ORCHESTRA_CLI_MODE) {
         const r = acquireHostRole('app', lockDeps);
         decideRoleAtStart(undefined, r.role); // #456: fleetHost + the lock verdict, logged (the app steps aside for a live daemon, hosts itself otherwise)
         if (r.role === 'client') {
-          // A live host that is not this window (a daemon) — the attach transport is #457; until then an app cannot be its client.
-          exitBeforeReady(`a host is already running (pid ${r.holder?.pid ?? '?'}) — this app cannot attach to it yet (#457); exiting`);
+          // A live host that is not this window (a daemon): this app is its CLIENT (#457) — it attaches in whenReady and hosts nothing.
+          attachAsClient = true;
+          store.setReadOnly('this app is attached to the daemon, which owns store.json'); // #457: before anything can save the never-loaded DEFAULT over the fleet
+          log.info(`a host is already running (pid ${r.holder?.pid ?? '?'}) — this app attaches to it as a client`);
         } else if (r.role === 'exit') {
           exitBeforeReady('the host lock refused this app — exiting');
         }
@@ -736,6 +860,22 @@ if (!ORCHESTRA_CLI_MODE) {
     }
     try {
       // Dependency probing spawns subshells; don't make the user wait at a blank screen for it. Frontend only (it pops a native dialog).
+      if (ROLE === 'app' && attachAsClient) {
+        // #457: attach to the daemon; refused / unreachable → this app can be neither client nor host (the lock is the daemon's): say so and leave.
+        try {
+          hostdLink = await attachHostdClient({ appVersion: app.getVersion(), ...clientHandshake(app.getVersion()), onUnknownFrame: reverseClientSeam() }); // #846: hello first, nothing forwarded unless the daemon's reply is ok
+        } catch (e) {
+          const msg = e instanceof HostdLinkError ? e.message : `the daemon does not answer (${e instanceof Error ? e.message : String(e)})`;
+          log.warn(`attach to the daemon failed: ${msg}`);
+          dialog.showErrorBox('Orchestra', msg);
+          releaseClientLock(lockDeps);
+          app.exit(0);
+          return;
+        }
+        await createClientWindow(hostdLink);
+        log.info('main window ready (client of the daemon)');
+        return;
+      }
       if (ROLE === 'app') void checkDependencies().catch((e) => log.warn('checkDependencies failed', e));
       // The host's pre-window steps (CLI shim, keeper runtime): an early agent session must find them in place.
       hostPreBoot();
@@ -753,7 +893,7 @@ if (!ORCHESTRA_CLI_MODE) {
   app.on('window-all-closed', () => {
     log.info('window-all-closed — shutting down');
     setAppQuitting(); // keeper bridges: treat everything from here as detach
-    shutdownSubsystems();
+    if (!hostdLink) shutdownSubsystems(); // a client never started the host: its quit touches nothing host-side (its link closes at before-quit)
     if (process.platform !== 'darwin') app.quit();
   });
 
@@ -764,10 +904,13 @@ if (!ORCHESTRA_CLI_MODE) {
     // their detached keepers (keeper-client.ts). Deliberately NO sdkStop here —
     // surviving quit is the feature; shutdownSubsystems stays SDK-free.
     setAppQuitting();
-    shutdownSubsystems();
+    if (hostdLink) {
+      hostdLink.close();
+      shutdownFrontend();
+    } else shutdownSubsystems();
   });
 
   app.on('activate', () => {
-    if (ROLE === 'app' && BrowserWindow.getAllWindows().length === 0) createMainWindow();
+    if (ROLE === 'app' && BrowserWindow.getAllWindows().length === 0) void (hostdLink ? createClientWindow(hostdLink) : createMainWindow());
   });
 }
