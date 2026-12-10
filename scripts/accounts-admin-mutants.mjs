@@ -44,7 +44,7 @@ const MUTANTS = [
   ['ref: an ambiguous label is guessed', A, "if (byLabel.length > 1) return adminRefusal('ambiguous-account'", "if (byLabel.length > 1 && false) return adminRefusal('ambiguous-account'"],
   ['exit code of an env-file mode refusal is wrong', A, "'env-file-mode': 3,", "'env-file-mode': 2,"],
   // --- live / UI
-  ['login: asked with no app window attached', 'src/main/accounts-admin.ts', "if (!platform.hasAttachedUi()) return reject(adminRefusal('no-ui', 'no app window is attached — open Orchestra, then run this again'));", ''],
+  ['login: asked with no app window attached', 'src/main/accounts-admin.ts', "if (noClient) return reject(adminRefusal('no-ui', noClient));", ''],
   ['the dialog no longer shares the CLI save path', 'src/main/api-handlers.ts', 'return commitAccounts(store.accounts, accounts);', 'return store.setAccounts(accounts);'],
 ];
 

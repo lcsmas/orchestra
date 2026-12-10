@@ -129,7 +129,6 @@ async function rig(): Promise<Rig> {
     broadcast() {},
     broadcastPtyData: () => false,
     canBroadcast: () => true,
-    hasAttachedUi: () => true,
     getUserDataDir: () => dir,
     ...hf.hostdFocusPlatform,
   });
@@ -356,12 +355,12 @@ test('4. the focus-driven repo sync runs once per focus', async () => {
 test('wiring: the daemon platform, the attach server and the app window are bound to this module (the entry points index.ts / hostd-host.ts cannot load under node --test)', () => {
   const code = (f: string): string => readFileSync(path.join(repoRoot, 'src/main', f), 'utf8');
   const index = code('index.ts');
-  assert.match(index, /ROLE === 'hostd' \? \{ \.\.\.createElectronPlatform\(\(\) => null\), hasAttachedUi: \(\) => true, \.\.\.hostdFocusPlatform \}/, 'the daemon platform takes isFocused + notify from the attached client');
+  assert.match(index, /ROLE === 'hostd' \? \{ \.\.\.createElectronPlatform\(\(\) => null\), \.\.\.hostdFocusPlatform \}/, 'the daemon platform takes isFocused + notify from the attached client');
   assert.match(index, /bindHostdFocusClient\(\s*link,/, 'the app window reports its focus to the daemon and shows its notifications');
   assert.match(index, /ipcMain\.handle\(METHOD_IPC_CHANNELS\.setActiveWorkspace, [^)]*\) => \{\s*focusBinding\.noteActive\(id\);\s*return link\.call\('setActiveWorkspace', \[id\]\)/, 'the renderer\'s open workspace reaches the daemon and the binding');
   const host = code('hostd-host.ts');
   assert.match(host, /\.\.\.focusHostMethods\(\)/, 'setFocus / notificationClick / notificationsReady are served');
-  assert.match(host, /\.\.\.withFocusSeams\(\{ \.\.\.reverseServerSeams\(\) \}\)/, 'the client\'s attach / detach open / close its focus state');
+  assert.match(host, /\.\.\.withFocusSeams\(\{\s*\.\.\.reverse,/, 'the client\'s attach / detach open / close its focus state');
 });
 
 test('2b. a notification raised after the socket is attached but before the app listens is shown, not lost', async () => {

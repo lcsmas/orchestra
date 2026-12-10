@@ -88,6 +88,8 @@ test('browser* stay frontend-only (never forwarded as host methods)', () => {
 
 test('wired: the daemon\'s attach server takes reverseServerSeams, the app\'s client takes reverseClientSeam', () => {
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
-  assert.match(fs.readFileSync(path.join(root, 'src/main/hostd-host.ts'), 'utf8'), /\.\.\.reverseServerSeams\(\)/);
+  const host = fs.readFileSync(path.join(root, 'src/main/hostd-host.ts'), 'utf8');
+  assert.match(host, /reverseServerSeams\(\)/);
+  assert.match(host, /\.\.\.reverse,/);
   assert.match(fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8'), /onUnknownFrame: reverseClientSeam\(\)/);
 });

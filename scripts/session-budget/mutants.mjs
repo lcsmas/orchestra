@@ -27,6 +27,33 @@ export const MUTANTS = {
     find: /      if \(gone\) settled\.set\(/g,
     replace: '      if (false) settled.set(',
   },
+  // #458 (no-client rig): each must turn the named clause of scripts/session-budget/no-client.mjs RED.
+  'nc-no-reraise': {
+    file: '/src/main/host-clients.ts',
+    find: /  for \(const k of now\) if \(!lastConnected\.has\(k\)\) reraiseParkedRequests\(k\);\n/g,
+    replace: '',
+  },
+  'nc-parked-always': {
+    file: '/src/main/host-clients.ts',
+    find: /  if \(connectedClientKinds\(\)\.length > 0\) return \[\];\n/g,
+    replace: '',
+  },
+  'nc-no-record': {
+    file: '/src/main/host-clients.ts',
+    find: /  \(m\.get\(wsId\) \?\? m\.set\(wsId, new Set\(\)\)\.get\(wsId\)!\)\.add\(requestId\);\n  writeRecord\(m\);\n/g,
+    replace: '',
+  },
+  'nc-slack-perm-ignored': {
+    file: '/src/main/slack-question.ts',
+    find: /    if \(event\.type === 'permission-request' && event\.name !== ASK_USER_QUESTION && ports\.answerPermission\) \{/g,
+    replace: "    if (false) {",
+  },
+  // #458 (no-client spool arm): the OLD gate — the spool drains only while a UI is attached (`globalThis.__ncUi`, the rig's stand-in for `platform.hasAttachedUi()`).
+  'nc-spool-old-gate': {
+    file: '/src/main/events-spool.ts',
+    find: /  if \(!started\) return;\n/g,
+    replace: '  if (!started || !globalThis.__ncUi?.()) return;\n',
+  },
   // #466 (handoff-cache rig): the handoff is accepted and the summary delivered, but the context is never ended → the cache-read total must NOT drop.
   'handoff-noop-clear': {
     file: '/src/main/handoff-host.ts',

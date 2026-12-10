@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { platform } from './platform';
+import { requireDesktopClient } from './host-clients';
 import { store } from './store';
 import { accountApiKeyIds, accountBaseUrlIds, pruneAccountApiKeys } from './secrets';
 import { refreshAccountsNow } from './account-usage';
@@ -195,7 +196,8 @@ export async function dispatchAccountsAdmin(msg: Record<string, unknown>): Promi
         const found = resolveAccount(before, str(msg.account));
         if (!found.ok) return reject(found);
         // The login is interactive (`claude /login` + the account's isolated OAuth window): it runs in the app window, which this asks to open it.
-        if (!platform.hasAttachedUi()) return reject(adminRefusal('no-ui', 'no app window is attached — open Orchestra, then run this again'));
+        const noClient = requireDesktopClient();
+        if (noClient) return reject(adminRefusal('no-ui', noClient));
         platform.broadcast('accounts:loginRequest', found.item.id);
         return { ok: true, account: found.item.id, label: found.item.label, requested: true, notes: ['the login terminal is open in the app window; finish the sign-in there'] };
       }
