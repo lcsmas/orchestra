@@ -65,7 +65,7 @@ const deps = (o: Partial<Parameters<typeof ensureHostd>[0]> & { answers?: boolea
       probe: async () => answers[Math.min(i++, answers.length - 1)],
       unit: () => 'none' as const,
       startUnit: () => { calls.push('unit'); return { ok: true }; },
-      fleetHost: () => 'app' as const,
+      hostProcessAlive: () => false,
       startForeground: () => { calls.push('foreground'); return { ok: true }; },
       sleep: async () => {},
       waitMs: 50,
@@ -75,20 +75,40 @@ const deps = (o: Partial<Parameters<typeof ensureHostd>[0]> & { answers?: boolea
   };
 };
 
-test('ensureHostd: a host that answers is left alone; unit first; foreground only when the daemon hosts the fleet; never behind an app host', async () => {
+test('ensureHostd: a host that answers is left alone; a live host PROCESS is waited for, never joined; else the unit, else the foreground mode', async () => {
   let x = deps({ answers: [true] });
   assert.equal(await ensureHostd(x.d), 'answering');
   assert.deepEqual(x.calls, []);
   x = deps({ answers: [false, false, true], unit: () => 'ours' });
   assert.equal(await ensureHostd(x.d), 'unit');
   assert.deepEqual(x.calls, ['unit']);
-  x = deps({ answers: [false, true], fleetHost: () => 'daemon' });
-  assert.equal(await ensureHostd(x.d), 'foreground');
+  x = deps({ answers: [false, true] });
+  assert.equal(await ensureHostd(x.d), 'foreground', 'no unit installed: the foreground mode, whatever the fleetHost setting');
   assert.deepEqual(x.calls, ['foreground']);
-  x = deps({ answers: [false] });
-  assert.equal(await ensureHostd(x.d), 'none');
-  assert.deepEqual(x.calls, [], 'fleetHost = app and no unit: nothing is started');
-  assert.equal(decideHostdStart({ unit: () => 'ours', fleetHost: () => 'app' }), 'unit');
+  // an app booting / relaunching (or a daemon starting) holds the single-instance lock: nothing is started behind it
+  x = deps({ answers: [false, false, true], unit: () => 'ours', hostProcessAlive: () => true });
+  assert.equal(await ensureHostd(x.d), 'waited');
+  assert.deepEqual(x.calls, [], 'the unit is NOT started while another host process is alive');
+  await assert.rejects(ensureHostd(deps({ answers: [false], hostProcessAlive: () => true }).d), /waited for the Orchestra host but nothing answered/);
+  assert.equal(decideHostdStart({ unit: () => 'ours', hostProcessAlive: () => false }), 'unit');
+});
+
+test('hostProcessAlive: a SingletonLock symlink to a live pid is a host process; a dead pid or no lock is not', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { hostProcessAlive } = await import('../cli/ensure-hostd.ts');
+  const home = fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), 'hpa-'));
+  try {
+    const ud = path.join(home, 'userData');
+    fs.mkdirSync(path.join(ud, 'orchestra'), { recursive: true });
+    assert.equal(hostProcessAlive({ ORCHESTRA_HOME: home }), false);
+    fs.symlinkSync(`host-${process.pid}`, path.join(ud, 'SingletonLock'));
+    assert.equal(hostProcessAlive({ ORCHESTRA_HOME: home }), true);
+    fs.rmSync(path.join(ud, 'SingletonLock'));
+    fs.symlinkSync('host-999999999', path.join(ud, 'SingletonLock'));
+    assert.equal(hostProcessAlive({ ORCHESTRA_HOME: home }), false);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
 test('ensureHostd: a start that never answers throws (the verb says so); a failing start throws; ORCHESTRA_NO_AUTOSTART=1 starts nothing', async () => {

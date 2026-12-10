@@ -1,6 +1,6 @@
 // #460 / ADR 0013 — `ensureHostd`: when no host answers the socket, start one BEFORE the CLI verb fails. Order: the systemd user unit if OUR unit is installed; else
-// the foreground mode (a detached `ORCHESTRA_ROLE=hostd` process) when the setting says the fleet is hosted by the daemon; else nothing — the verb fails as it always did
-// (`fleetHost = app`: the app is the host, a second host must never be started behind it). Map: docs/codebase-map/hostd.md.
+// the foreground mode (a detached `ORCHESTRA_ROLE=hostd` process) — never while another host process holds the single-instance lock.
+// (a host PROCESS that is alive but not yet answering — an app booting / relaunching, a daemon starting — is WAITED for, never joined by a second one). Map: docs/codebase-map/hostd.md.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -17,7 +17,7 @@ import {
   startHostdUnit,
 } from '../main/hostd-unit.ts';
 
-export type HostdStartKind = 'answering' | 'unit' | 'foreground' | 'none';
+export type HostdStartKind = 'answering' | 'waited' | 'unit' | 'foreground' | 'none';
 
 export interface EnsureHostdDeps {
   env: NodeJS.ProcessEnv;
@@ -26,7 +26,8 @@ export interface EnsureHostdDeps {
   /** 'ours' = the unit file Orchestra wrote is there AND a systemd user manager exists. */
   unit: () => 'ours' | 'none';
   startUnit: () => { ok: boolean; error?: string };
-  fleetHost: () => 'app' | 'daemon';
+  /** Is an Orchestra process (the app OR the daemon) alive on this home — it holds Chromium's SingletonLock — though nothing answers yet? */
+  hostProcessAlive: () => boolean;
   /** Start the foreground host detached; returns false when nothing can host (no binary). */
   startForeground: () => { ok: boolean; error?: string };
   sleep: (ms: number) => Promise<void>;
@@ -56,6 +57,18 @@ export function probeHostSocket(env: NodeJS.ProcessEnv = process.env, timeoutMs 
   });
 }
 
+/** Chromium's `<userData>/SingletonLock` is a symlink `<host>-<pid>`: alive pid ⇒ an app or a daemon owns this home (booting, relaunching or hung). Same rule for both roles, so a second host is never started behind one. */
+export function hostProcessAlive(env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    const userData = path.dirname(path.dirname(appStoreFile(env)));
+    const target = fs.readlinkSync(path.join(userData, 'SingletonLock'));
+    const pid = Number(/-(\d+)$/.exec(target)?.[1]);
+    return Number.isInteger(pid) && pid > 0 && fs.existsSync(`/proc/${pid}`);
+  } catch {
+    return false;
+  }
+}
+
 /** `fleetHost` as the store records it (top-level key of store.json, default 'app'); unreadable ⇒ 'app' — never start a host on a guess. */
 export function readFleetHost(env: NodeJS.ProcessEnv = process.env): 'app' | 'daemon' {
   try {
@@ -72,7 +85,7 @@ function defaultDeps(env: NodeJS.ProcessEnv): EnsureHostdDeps {
     probe: () => probeHostSocket(env),
     unit: () => (hostdUnitInstalled(env) === 'ours' && (hostdUnitHome(env) ?? '') === (env.ORCHESTRA_HOME?.trim() ?? '') && hasUserSystemd() ? 'ours' : 'none'),
     startUnit: () => startHostdUnit({ envRead: env }),
-    fleetHost: () => readFleetHost(env),
+    hostProcessAlive: () => hostProcessAlive(env),
     startForeground: () => startForegroundHost(env),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     waitMs: Number(env.ORCHESTRA_HOSTD_WAIT_MS) > 0 ? Number(env.ORCHESTRA_HOSTD_WAIT_MS) : 60_000,
@@ -113,9 +126,9 @@ export function startForegroundHost(env: NodeJS.ProcessEnv): { ok: boolean; erro
 }
 
 /** What would be started (no side effect) — the decision table, for `orchestra hostd status` and the tests. */
-export function decideHostdStart(d: Pick<EnsureHostdDeps, 'unit' | 'fleetHost'>): HostdStartKind {
-  if (d.unit() === 'ours') return 'unit';
-  return d.fleetHost() === 'daemon' ? 'foreground' : 'none';
+export function decideHostdStart(d: Pick<EnsureHostdDeps, 'unit' | 'hostProcessAlive'>): HostdStartKind {
+  if (d.hostProcessAlive()) return 'waited';
+  return d.unit() === 'ours' ? 'unit' : 'foreground';
 }
 
 /** Start a host when none answers; resolves when one does, or when there is nothing to start (the caller's request then fails with its own message).
@@ -125,14 +138,16 @@ export async function ensureHostd(over: Partial<EnsureHostdDeps> = {}): Promise<
   if (d.env.ORCHESTRA_NO_AUTOSTART === '1') return 'none'; // a rig / dev instance that must never start a host behind its back
   if (await d.probe()) return 'answering';
   const kind = decideHostdStart(d);
-  if (kind === 'none') return 'none';
-  d.log(`orchestra: no host answers — starting it (${kind === 'unit' ? 'systemd user unit' : 'foreground mode'})`);
-  const r = kind === 'unit' ? d.startUnit() : d.startForeground();
-  if (!r.ok) throw new Error(`could not start the Orchestra host (${kind}): ${r.error ?? 'unknown error'}`);
+  if (kind === 'waited') d.log('orchestra: an Orchestra process is starting — waiting for its socket');
+  else {
+    d.log(`orchestra: no host answers — starting it (${kind === 'unit' ? 'systemd user unit' : 'foreground mode'})`);
+    const r = kind === 'unit' ? d.startUnit() : d.startForeground();
+    if (!r.ok) throw new Error(`could not start the Orchestra host (${kind}): ${r.error ?? 'unknown error'}`);
+  }
   const deadline = Date.now() + d.waitMs;
   while (Date.now() < deadline) {
     if (await d.probe()) return kind;
     await d.sleep(250);
   }
-  throw new Error(`started the Orchestra host (${kind}) but nothing answered within ${Math.round(d.waitMs / 1000)} s — see \`journalctl --user -u orchestra-hostd\` or ${path.join(d.env.ORCHESTRA_HOME?.trim() || path.join(os.homedir(), '.orchestra'), 'hostd.log')}`);
+  throw new Error(`${kind === 'waited' ? 'waited for the Orchestra host' : `started the Orchestra host (${kind})`} but nothing answered within ${Math.round(d.waitMs / 1000)} s — see \`journalctl --user -u orchestra-hostd\` or ${path.join(d.env.ORCHESTRA_HOME?.trim() || path.join(os.homedir(), '.orchestra'), 'hostd.log')}`);
 }

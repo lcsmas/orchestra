@@ -203,8 +203,8 @@ describe('hostd unit (real systemctl --user)', { skip }, () => {
 });
 
 // ── 6 + 7: the CLI starts the daemon; the foreground mode ───────────────────────────────────────────────
-function cli(args: string[], env: NodeJS.ProcessEnv, input = ''): { code: number; stdout: string; stderr: string } {
-  const r = spawnSync(process.execPath, [CLI, ...args], { env: { ...env, ORCHESTRA_HOSTD_WAIT_MS: '45000' }, input, encoding: 'utf8', timeout: 90_000 });
+function cli(args: string[], env: NodeJS.ProcessEnv, input = '', waitMs = '45000'): { code: number; stdout: string; stderr: string } {
+  const r = spawnSync(process.execPath, [CLI, ...args], { env: { ...env, ORCHESTRA_HOSTD_WAIT_MS: waitMs }, input, encoding: 'utf8', timeout: 90_000 });
   return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
 }
 function cliEnv(h: { home: string; unit?: string }, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -258,20 +258,24 @@ describe('the CLI starts the daemon (real systemctl --user + the built CLI)', { 
     assert.match(bad.stderr, /could not vouch|superseded/);
   });
 
-  it('6b. with no unit installed it falls back to the foreground mode (fleetHost = daemon); with fleetHost = app it starts nothing', async () => {
+  it('6b. with no unit installed it falls back to the foreground mode; with another host process alive (an app booting) it starts nothing and waits', async () => {
     const u = newUnit();
-    const storeDir = path.join(u.home, 'userData', 'orchestra');
-    fs.mkdirSync(storeDir, { recursive: true });
-    const extra = { ORCHESTRA_HOSTD_BIN: process.execPath, ORCHESTRA_HOSTD_ARGS: JSON.stringify(['--experimental-strip-types', '--no-warnings', STANDIN]), STANDIN_NO_KEEPERS: '1', HOME: u.rigHome, SHELL: '/bin/bash' };
-    // fleetHost = app (the default): nothing is started, the verb fails as before
-    fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ workspaces: [], fleetHost: 'app' }));
-    const none = cli(['peers'], { ...cliEnv(u), ...extra, HOME: REAL_HOME });
-    assert.notEqual(none.code, 0);
-    assert.ok(!fs.existsSync(path.join(u.home, 'sock')), 'no host was started behind the app');
-    // fleetHost = daemon, no unit: the foreground host
-    fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ workspaces: [], fleetHost: 'daemon' }));
+    const ud = path.join(u.home, 'userData');
+    fs.mkdirSync(path.join(ud, 'orchestra'), { recursive: true });
+    const extra = { ORCHESTRA_HOSTD_BIN: process.execPath, ORCHESTRA_HOSTD_ARGS: JSON.stringify(['--experimental-strip-types', '--no-warnings', STANDIN]), STANDIN_NO_KEEPERS: '1', SHELL: '/bin/bash' };
+    // the unit IS installed but an app process holds the single-instance lock (booting, no socket yet): nothing is started behind it
+    assert.equal(installHostdUnit(optsFor(u), { envRead: u.env, linger: false, start: false }).ok, true);
+    fs.symlinkSync(`rig-${process.pid}`, path.join(ud, 'SingletonLock'));
+    const waited = cli(['peers'], { ...cliEnv(u), ...extra }, '', '2000');
+    assert.notEqual(waited.code, 0);
+    assert.match(waited.stderr, /waited for the Orchestra host/);
+    assert.equal(unitState(u.unit), 'inactive', 'the unit was NOT started behind the booting app');
+    assert.ok(!fs.existsSync(path.join(u.home, 'sock')));
+    fs.rmSync(path.join(ud, 'SingletonLock'));
+    uninstallHostdUnit({ envRead: u.env });
+    // no unit, no host process: the foreground host
     assert.equal(fs.existsSync(path.join(hostdUnitDir(), u.unit)), false, 'precondition: no unit installed');
-    const r = cli(['peers'], { ...cliEnv(u), ...extra, HOME: REAL_HOME });
+    const r = cli(['peers'], { ...cliEnv(u), ...extra });
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /No peer workspaces/);
     const f = await waitFor('foreground host facts', factsOf(u.home));
