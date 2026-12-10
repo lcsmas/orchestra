@@ -2410,7 +2410,7 @@ async function main(argv: string[]): Promise<void> {
       }
       // #458: attached clients + the requests parked with none of them (an agent waits, nobody can answer). Absent from an older app → no line.
       if (Array.isArray(res.clients)) {
-        process.stdout.write(`${formatClientsLine(res.clients as string[], Array.isArray(res.parked) ? (res.parked as ParkedRequestView[]) : [])}\n`);
+        process.stdout.write(`${formatClientsLine(res.clients as string[], Array.isArray(res.parked) ? (res.parked as ParkedRequestView[]) : [], Array.isArray(res.slackUnreachable) ? (res.slackUnreachable as ParkedRequestView[]) : [])}\n`);
       }
       // #844: the opt-in sidecars the host runs (Slack bot, phone, Claude Code update) — a « jetons Slack manquants » (locked keyring) shows here. Absent from an older host → no block.
       if (res.sidecars && typeof res.sidecars === 'object' && (res.sidecars as HostSidecarsView).slack) {

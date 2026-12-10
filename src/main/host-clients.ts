@@ -100,15 +100,21 @@ export interface ParkedView {
 }
 
 /** What a `bus-status` / sidebar reader sees: the requests the agents wait on with NO client connected to answer them.
- *  Empty while any client is attached — the request then « goes to it » and is only `waiting`. */
+ *  Empty while ANY client (desktop, phone, Slack) is connected — the request then « goes to it » and is only `waiting` (criterion 2).
+ *  A request Slack cannot reach is not hidden by that: see `slackUnreachable`. */
 export function parkedRequests(): ParkedView[] {
-  const kinds = connectedClientKinds();
-  if (kinds.includes('desktop') || kinds.includes('phone')) return [];
-  // Slack alone answers only the requests of a fil lié workspace: a request elsewhere is still parked
-  const live = P().liveParked().filter((r) => r.requests > 0 && !(kinds.includes('slack') && P().slackReaches(r.wsId)));
+  if (connectedClientKinds().length > 0) return [];
   // a request that outlived the host (the CLI still waits on it) is parked too, until a client reattaches and it is re-raised
-  const across = kinds.includes('slack') ? [] : parkedAcrossRestart().filter((ws) => !live.some((r) => r.wsId === ws)).map((wsId) => ({ wsId, requests: 1 }));
+  const live = P().liveParked().filter((r) => r.requests > 0);
+  const across = parkedAcrossRestart().filter((ws) => !live.some((r) => r.wsId === ws)).map((wsId) => ({ wsId, requests: 1 }));
   return [...live, ...across];
+}
+
+/** Slack is the ONLY client and a request waits in a workspace with no fil lié: connected, but Slack cannot show it — a separate fact from « parked ». */
+export function slackUnreachable(): ParkedView[] {
+  const kinds = connectedClientKinds();
+  if (kinds.length !== 1 || kinds[0] !== 'slack') return [];
+  return P().liveParked().filter((r) => r.requests > 0 && !P().slackReaches(r.wsId));
 }
 
 // ── The record that survives a daemon restart ───────────────────────────────

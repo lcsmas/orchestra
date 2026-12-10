@@ -55,7 +55,7 @@ import {
 } from './linear-tickets';
 import { classifyMessageRoute } from '../shared/broadcast-targets.ts';
 import { dispatchLoginUrlRequest } from './login-url';
-import { connectedClientKinds, parkedRequests } from './host-clients';
+import { connectedClientKinds, parkedRequests, slackUnreachable } from './host-clients';
 import { dispatchAccountsAdmin } from './accounts-admin';
 import { collectHostDown } from './host-down';
 import { dispatchReloadSkillsRequest } from './agent-sdk';
@@ -505,6 +505,7 @@ export async function startHooksServer(): Promise<void> {
               // #458: which clients are attached (desktop / phone / slack) and the requests parked with NONE of them — the CLI prints the `clients:` line.
               clients: connectedClientKinds(),
               parked: parkedRequests().map((r) => ({ ...r, label: heldStartLabel(store.getWorkspace(r.wsId), r.wsId) })),
+              slackUnreachable: slackUnreachable().map((r) => ({ ...r, label: heldStartLabel(store.getWorkspace(r.wsId), r.wsId) })),
               // #844: the opt-in sidecars the host runs (Slack bot, phone, Claude Code update) — the CLI prints the `sidecars:` block.
               sidecars: hostSidecarsView(),
               ...(down ? { down } : {}),

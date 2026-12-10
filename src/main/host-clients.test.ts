@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { initPlatform } from './platform/index.ts';
 import {
   configureHostClients, connectedClientKinds, noteClientsChanged, noteParked, noteSettled, NO_CLIENT_MESSAGE, openOnClient,
-  parkedAcrossRestart, parkedRequests, reraiseParkedRequestsAsync, requireDesktopClient, bindDaemonLink, toWireOpen,
+  parkedAcrossRestart, parkedRequests, reraiseParkedRequestsAsync, requireDesktopClient, bindDaemonLink, toWireOpen, slackUnreachable,
 } from './host-clients.ts';
 import { createAttachServer, type AttachServer } from './hostd-server.ts';
 import { attachHostdClient } from './hostd-client.ts';
@@ -177,13 +177,18 @@ test('criterion 3 (live keeper, failed reattach): the record is KEPT and retried
   assert.deepEqual(parkedAcrossRestart(), ['w2']);
 });
 
-test('criterion 2 (Slack scope): Slack connected un-parks only the requests of a workspace Slack can reach (a fil lié)', () => {
+test('criterion 2 (Slack scope): with Slack connected NO request is « parked »; one in a workspace Slack cannot reach is reported separately, never hidden', () => {
   live = [{ wsId: 'filie', requests: 1 }, { wsId: 'other', requests: 1 }];
   slack = true;
   configureHostClients({ slackReaches: (ws) => ws === 'filie' });
-  assert.deepEqual(parkedRequests().map((p) => p.wsId), ['other']);
+  assert.deepEqual(parkedRequests(), [], 'Slack connected ⇒ not parked (the criterion as written)');
+  assert.deepEqual(slackUnreachable().map((p) => p.wsId), ['other'], 'but Slack cannot show the workspace with no fil lié');
+  assert.match(formatClientsLine(connectedClientKinds(), parkedRequests(), slackUnreachable()), /Slack cannot reach: other \(1\)/);
   phone = true;
-  assert.deepEqual(parkedRequests(), [], 'the phone reaches every workspace');
+  assert.deepEqual(slackUnreachable(), [], 'the phone reaches every workspace');
+  slack = false;
+  phone = false;
+  assert.deepEqual(parkedRequests().map((p) => p.wsId).sort(), ['filie', 'other'], 'no client ⇒ both parked');
 });
 
 // ── 4. the grep gate classifies every UI call ────────────────────────────────────────────────────────────────────────────────────
