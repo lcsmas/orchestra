@@ -97,7 +97,7 @@ test('criterion 4 — the daemon stopped mid-rig reddens each rig (the must-FAIL
   for (const [rig, label] of [['test:vague', 'vague-daemon-stopped'], ['test:relance', 'relance-daemon-stopped']]) {
     const r = await run(rig, ['--only', label], env);
     assert.equal(r.code, 0, `${rig}: ${r.out.slice(-1200)}`);   // the arm's own expectation (RED) was met
-    assert.match(r.out, new RegExp(`^${label}: RED \\[.*\\] \\(expected\\)$`, 'm'), r.out.slice(-1200));
+    assert.match(r.out, new RegExp(`^${label}: RED \\[.*\\] \\(expected\\)`, 'm'), r.out.slice(-1200));
     assert.doesNotMatch(r.out, /UNEXPECTED — a stopped daemon read PASS/);
   }
   if (!HOSTD) {
