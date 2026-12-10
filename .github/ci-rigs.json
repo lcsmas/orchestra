@@ -3918,6 +3918,13 @@
    "group": 19
   },
   {
+   "id": "test:fanout-hostd",
+   "command": "pnpm run test:fanout-hostd",
+   "class": "RUNS_IN_CI",
+   "wallSec": 150,
+   "paths": []
+  },
+  {
    "id": "test:git-identity-mutants",
    "command": "pnpm run test:git-identity-mutants",
    "class": "LOCAL_ONLY",
