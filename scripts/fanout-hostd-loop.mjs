@@ -34,7 +34,7 @@ for (;;) {
     const job = JSON.parse(fs.readFileSync(path.join(JOBS, f), 'utf8'));
     let out;
     if (job.argv) {
-      const r = spawnSync(process.execPath, [CLI, ...job.argv], { encoding: 'utf8', timeout: 120000, env: { ...process.env } });
+      const r = spawnSync(process.execPath, [CLI, ...job.argv], { encoding: 'utf8', timeout: job.timeoutMs ?? 120000, killSignal: 'SIGKILL', env: { ...process.env, ...(job.env ?? {}) } });
       out = { code: r.status, stdout: r.stdout, stderr: r.stderr };
     } else {
       const body = job.route === '/fanoutAcceptance' ? { ...job.body, from: process.env.ORCHESTRA_WS_ID, key: process.env.ORCHESTRA_SESSION_KEY } : job.body;

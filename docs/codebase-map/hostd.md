@@ -23,12 +23,12 @@ Node-hosted WINDOWLESS host (`scripts/fanout-hostd-host.mjs`: real hooks-server 
 
 | Arm | Criterion | must-FAIL |
 |---|---|---|
-| `c1_pass_with_host` | order → member's prompt, vouched `fanout choice` accepted, journal advances | host killed: op `unreachable`, nothing delivered, record refused, journal still |
+| `c1_pass_with_host` | the REAL `orchestra fanout run` (live ports, `gh` stubbed) is vouched and takes pass 1; order → member's prompt; vouched `fanout choice` accepted; journal advances | host killed: real loop `refusing to run`, op `unreachable`, nothing delivered, record refused, journal still |
 | `c2_start_restart` | `/noagent/start`, `orchestra restart`, idempotent, vouched | no host: restart fails, nothing started |
 | `c3_pause_reprise` | Pause → Bilan per member → Reprise → ONE resume turn each, once | host down at the resume: 0 turns until a (cold) host runs |
 | `c4_reaper` | killed loop (beat 11 min) ended at host start; a beating loop is not | no host: stays unended |
 | `c5_cold_restart` | SIGKILL + cold start: same command reused + vouched, loop op + member verb succeed | `session-keys.json` lost: both refused |
-| `c6_existing_rigs` | `test:fanout-run` + the no-agent / resume-turn suites green beside the host | — |
+| `c6_existing_rigs` | PARTIAL: `test:fanout-run` (in-memory dummy: never opens the host socket) + the no-agent / resume-turn node suites stay green — a regression guard, not host-dependent | — |
 
 **NOT covered (needs #456's binary + #847's harness):** the same arms against the packaged app with `ORCHESTRA_ROLE=hostd`, and the packaged no-agent rig (`scripts/e2e-no-agent-workspace.sh`, drives a window by CDP) with the daemon as host.
 
@@ -39,7 +39,7 @@ All in `scripts/e2e-fanout-hostd.mjs` (`pnpm run test:fanout-hostd`, 56 checks, 
 1. `scripts/e2e-fanout-hostd.mjs::c1_pass_with_host` — an order reaches the member as its prompt, its vouched record is accepted, the journal advances; the same pass with no host fails.
 2. `scripts/e2e-fanout-hostd.mjs::c2_start_restart` — `/noagent/start` and `orchestra restart` start the loop's command with no app; no host ⇒ nothing starts.
 3. `scripts/e2e-fanout-hostd.mjs::c3_pause_reprise` — a host Pause + its Reprise: each interrupted member gets ONE resume turn; no host ⇒ none until a host runs.
-4. `scripts/e2e-fanout-hostd.mjs::c4_reaper` — a killed loop is ended by the host's reaper; a beating loop and a hostless dir are not.
+4. `scripts/e2e-fanout-hostd.mjs::c4_reaper` — a killed loop is ended by the host's reaper; a beating loop is not; with no host it stays unended.
 5. `scripts/e2e-fanout-hostd.mjs::c5_cold_restart` — SIGKILL + cold start: the same command is reused and vouched, the loop's next call and a member's vouched verb succeed; session keys lost ⇒ refused.
-6. `scripts/e2e-fanout-hostd.mjs::c6_existing_rigs` — `test:fanout-run` and the no-agent / resume-turn suites green beside the host. NOT covered: the packaged-app no-agent rig with the daemon binary (needs #456 + #847).
+6. `scripts/e2e-fanout-hostd.mjs::c6_existing_rigs` — PARTIAL: `test:fanout-run` (in-memory dummy fleet, host-independent) and the no-agent / resume-turn suites stay green; the real loop on a host is c1. NOT covered: the packaged-app no-agent rig with the daemon binary (needs #456 + #847).
 Plus `src/main/fanout-hostd-wiring.test.ts` W1–W4 (no window in the loop's host side; reaper idempotent).

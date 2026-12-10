@@ -2,12 +2,12 @@
 // (scripts/fanout-hostd-host.mjs: the real hooks-server + store + bus + the fanout host services, `hasAttachedUi` false, its own process the rig can SIGKILL and start COLD — what `ORCHESTRA_ROLE=hostd` runs, #456).
 // Real: the BUILT CLI, the host, the store, the bus, git worktrees, the detached command of a no-agent workspace, the Pause trap + Reprise sweep, the reaper. The ONLY fake: the agents (the SDK delivery seam records each turn;
 // the Pause finds the members mid-turn — HOSTD_FORGE_MIDTURN). Each arm is the executable test of ONE acceptance criterion of #845, with its must-FAIL arm (the same step with NO host fails / does nothing).
-//   c1_pass_with_host      criterion 1  an order reaches the member as its PROMPT, its `fanout choice` is accepted (vouched by the host), the journal advances — and with no host the same pass fails
+//   c1_pass_with_host      criterion 1  the REAL `orchestra fanout run` (live ports, `gh` stubbed to fail) is vouched and takes pass 1; an order reaches the member as its PROMPT; its `fanout choice` is accepted (vouched); the journal advances — and with no host the same pass fails (`refusing to run`, `unreachable`, record refused)
 //   c2_start_restart       criterion 2  `/noagent/start` + `orchestra restart` start / restart the loop's command, no app anywhere — and with no host nothing starts
 //   c3_pause_reprise       criterion 3  a host Pause then its Reprise: each interrupted member gets ONE resume turn — and with no host the Reprise gives none (until a host runs)
 //   c4_reaper              criterion 4  a killed loop (its beat 11 min old) is ended by the host's reaper at its start: run ended, members archived — a live loop is not; with no host nothing ends
 //   c5_cold_restart        criterion 5  the host killed and started COLD mid-run: the same command is vouched again, the loop's next call and a member's vouched verb succeed — with the keys lost they do not
-//   c6_existing_rigs       criterion 6  `test:fanout-run` and the no-agent suites run green beside the host (the packaged-app no-agent rig needs the daemon binary: NOT covered here)
+//   c6_existing_rigs       criterion 6  PARTIAL: `test:fanout-run` (in-memory dummy fleet: it never opens the host socket, so it is a regression guard, not host-dependent) + the no-agent / resume-turn node suites stay green with the host's changes; the real loop on a host is c1. The packaged-app no-agent rig with the daemon binary: NOT covered (#456 + #847)
 // Run: pnpm run test:fanout-hostd   (builds dist-electron/cli.js first)  or  node --experimental-strip-types --import ./scripts/.r2-register.mjs scripts/e2e-fanout-hostd.mjs [--only c3_pause_reprise]
 // Last lines: per-arm `PASS|FAIL <arm> — why`, then `FANOUT HOSTD: ALL PASS|RED …`; exit 0 only when every arm passed.
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -164,6 +164,12 @@ async function job(j, ms = 60_000) {
 }
 const hostOp = (op, extra = {}) => job({ route: '/fanoutAcceptance', body: { op, run: RUN, ...extra } });
 const killCommand = async () => { const r = rec(); if (r) { try { process.kill(-r.pid, 'SIGKILL'); } catch { /* gone */ } await waitFor(() => !cmdAlive(), 8000, 'the command to die'); } };
+/** every arm but c2 starts from "a host up, the loop's command alive and vouched" — so `--only <arm>` works */
+async function ensureUp(o) {
+  if (!host) await boot(o);
+  if (!cmdAlive()) await post('/noagent/start', { id: RUN });
+  await waitFor(async () => (await job({ route: '/identity', body: {} })).ok, 30_000, 'the loop vouched');
+}
 const turns = () => jsonl(TURNS);
 const events = () => readEvents(eventsFile(OHOME, RUN)).events;
 const busRows = async (sql, ...p) => { const { DatabaseSync } = await import('node:sqlite'); const db = new DatabaseSync(path.join(OHOME, 'bus.sqlite'), { readOnly: true }); try { return db.prepare(sql).all(...p); } finally { db.close(); } };
@@ -210,6 +216,7 @@ await arm('c2_start_restart', async () => {
 });
 
 await arm('c1_pass_with_host', async () => {
+  await ensureUp();
   const ident = await waitFor(async () => { const r = await job({ route: '/identity', body: {} }); return r.ok ? r : null; }, 20_000, 'the loop vouched');
   check('the_loop_is_vouched_by_the_windowless_host', [ident.ok, ident.runId], [true, RUN]);
   const ev0 = events().length, turns0 = turns().length;
@@ -226,6 +233,14 @@ await arm('c1_pass_with_host', async () => {
   check('the_journal_advanced_with_the_record', [ev1.length > ev0, ev1.some((e) => e.kind === 'choice' && e.ticket === 'T1')], [true, true]);
   const st = readLoopState(OHOME, RUN);
   check('the_record_is_in_the_runs_state', JSON.stringify(st).includes('the reversible one'), true);
+  // the REAL `orchestra fanout run` (the loop itself, live ports, a `gh` that always fails) started as the no-agent command's own child: the host vouches it, it takes its passes and journals them
+  const stub = path.join(tmpHome, 'stubbin'); fs.mkdirSync(stub, { recursive: true }); fs.writeFileSync(path.join(stub, 'gh'), '#!/bin/sh\necho "stub gh: $*" >&2\nexit 1\n', { mode: 0o755 });
+  const runArgv = ['fanout', 'run', '--run', RUN, '--repo', 'rig/rig', '--watch-min', '0'];
+  const evBeforeLoop = events().length;
+  const realLoop = await job({ argv: runArgv, timeoutMs: 30_000, env: { PATH: `${stub}:${process.env.PATH}` } }, 120_000);
+  check('the_real_fanout_run_was_vouched_by_the_host_(no_refusal)', /refusing to run/.test(`${realLoop.stdout}${realLoop.stderr}`), false);
+  check('the_real_loop_took_a_pass_and_journaled_it', events().slice(evBeforeLoop).some((e) => e.kind === 'pass' && e.pass === 1), true);
+  check('the_real_loops_own_log_names_the_pass_on_the_hosts_ports', /pass 1 start/.test(realLoop.stderr) && /pass 1 state — T1 started@none waits implementing ws-m1/.test(realLoop.stderr), true);
   // MUST-FAIL: no host → the SAME pass fails: the loop's op is unreachable, the member's record is refused, nothing is delivered, the journal does not move
   await stopHost();
   const evN = events().length, turnsN = turns().length;
@@ -236,13 +251,16 @@ await arm('c1_pass_with_host', async () => {
   const deadCh = orch(['fanout', 'choice', 'T1', '--question', 'which?', '--taken', 'again', '--run', RUN], { ws: M1, key: KEYS[M1] });
   check('no_host_the_members_record_is_refused_and_says_so', [deadCh.code !== 0, /host could not vouch|could not reach|not running/i.test(deadCh.out)], [true, true]);
   check('no_host_the_journal_did_not_move', events().length, evN);
+  const deadLoop = await job({ argv: runArgv, timeoutMs: 30_000, env: { PATH: `${stub}:${process.env.PATH}` } }, 120_000);
+  check('no_host_the_real_fanout_run_refuses_to_run', [deadLoop.code !== 0, /refusing to run|could not reach|not running/i.test(`${deadLoop.stdout}${deadLoop.stderr}`)], [true, true]);
+  check('no_host_the_real_loop_journaled_nothing', events().length, evN);
   await boot();
 });
 
 await arm('c3_pause_reprise', async () => {
   await stopHost();
   await boot({ midturn: true }); // the members are mid-turn when the Pause lands (the only forged fact)
-  if (!cmdAlive()) await post('/noagent/start', { id: RUN });
+  await ensureUp();
   const turns0 = turns().length;
   const p = orch(['run', 'pause', '--hard', '--run', RUN], { ws: RUN });
   check('the_pause_is_taken_rc0', p.code, 0);
@@ -279,8 +297,7 @@ await arm('c3_pause_reprise', async () => {
 });
 
 await arm('c5_cold_restart', async () => {
-  if (!cmdAlive()) await post('/noagent/start', { id: RUN });
-  await waitFor(async () => (await job({ route: '/identity', body: {} })).ok, 20_000, 'the loop vouched before the host dies');
+  await ensureUp();
   const pid = rec().pid;
   await stopHost('SIGKILL');
   check('the_command_survives_the_host_kill', cmdAlive(), true);
@@ -310,7 +327,7 @@ await arm('c5_cold_restart', async () => {
 });
 
 await arm('c4_reaper', async () => {
-  if (!cmdAlive()) await post('/noagent/start', { id: RUN });
+  await ensureUp();
   // control: a LIVE loop (fresh beat) is not reaped when the host starts
   writeBeat(OHOME, RUN, new Date().toISOString());
   await stopHost(); await boot(); await sleep(2500);
@@ -334,7 +351,7 @@ await arm('c4_reaper', async () => {
 await arm('c6_existing_rigs', async () => {
   if (!host) await boot();
   const fr = spawnSync(process.execPath, [path.join(HERE, 'e2e-fanout-run.mjs')], { encoding: 'utf8', timeout: 480_000, cwd: REPO, env: { PATH: process.env.PATH, HOME: tmpHome, TMPDIR: tmpHome } });
-  check('test_fanout_run_exit_0_with_the_host_up', [fr.status, /FAIL/.test(fr.stdout.split('\n').filter((l) => /^(PASS|FAIL)/.test(l)).join('\n'))], [0, false]);
+  check('test_fanout_run_exit_0_(dummy_in_memory:_host_independent,_a_regression_guard)', [fr.status, /FAIL/.test(fr.stdout.split('\n').filter((l) => /^(PASS|FAIL)/.test(l)).join('\n'))], [0, false]);
   const nt = spawnSync(process.execPath, ['--test', '--experimental-strip-types', 'src/main/noagent-runner.test.ts', 'src/main/noagent-restart.test.ts', 'src/main/noagent-liveness.test.ts', 'src/main/pause-resume-turn.test.ts'], { encoding: 'utf8', timeout: 240_000, cwd: REPO, env: { PATH: process.env.PATH, HOME: tmpHome } });
   const tail = nt.stdout.split('\n').filter((l) => /^# (pass|fail|skipped)/.test(l));
   check('the_no_agent_suites_are_green_0_fail_0_skipped', [nt.status, tail.includes('# fail 0'), tail.includes('# skipped 0')], [0, true, true]);
