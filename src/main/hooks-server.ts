@@ -61,7 +61,8 @@ import { dispatchIdentityRequest } from './session-identity-host.ts';
 import { dispatchSlackReadRequest } from './slack-read-host.ts';
 import { dispatchNoAgentStart } from './noagent.ts';
 import { dispatchHandoffRequest } from './handoff-host.ts';
-import { dispatchBrowserRequest } from './browser-cdp-host.ts';
+import { dispatchBrowserRequest, panelsAreLocal } from './browser-cdp-host.ts';
+import { followBrowserTabSource } from './browser-tab-source-remote.ts';
 import { log } from './logger';
 import { orchestraHome } from './platform';
 
@@ -77,6 +78,8 @@ import { orchestraHome } from './platform';
 
 let server: http.Server | null = null;
 let socketPath: string | null = null;
+/** #843: the daemon reads the attached app's browser tabs for billing; inert in the app-host (it owns its panels). */
+let tabFollower: { stop(): void } | null = null;
 
 function defaultSocketPath(): string {
   // STABLE per-ORCHESTRA_HOME name (hash of the home path), NOT per-PID. The
@@ -663,12 +666,15 @@ export async function startHooksServer(): Promise<void> {
         }
       }
       writePointerFile(target);
+      tabFollower ??= followBrowserTabSource({ enabled: () => !panelsAreLocal(), warn: (m, e) => log.warn(m, e) });
       resolve();
     });
   });
 }
 
 export function stopHooksServer(): void {
+  tabFollower?.stop();
+  tabFollower = null;
   if (server) {
     try {
       server.close();
