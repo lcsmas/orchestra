@@ -954,6 +954,37 @@ input:focus, textarea:focus, select:focus {
   align-items: center;
   gap: 6px;
 }
+/* Per-person spend: a wider right column for « $131 », the bar cut by model family. */
+.usage-pool-line-cost {
+  grid-template-columns: 64px 1fr 36px;
+}
+.usage-bar-stack {
+  display: flex;
+}
+.usage-model-seg {
+  height: 100%;
+  flex: none;
+}
+.model-opus { background: #5b9bd5; }
+.model-sonnet { background: #8e6bd8; }
+.model-fable { background: #e0773a; }
+.model-haiku { background: #3fae6a; }
+.model-other { background: var(--text-dim); }
+.usage-model-legend {
+  display: flex;
+  gap: 9px;
+  margin-top: 3px;
+  font-size: 9px;
+  color: var(--text-dim);
+}
+.usage-model-legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  margin-right: 3px;
+  vertical-align: -1px;
+}
 .usage-pool-name {
   font-size: 10px;
   color: var(--text-dim);

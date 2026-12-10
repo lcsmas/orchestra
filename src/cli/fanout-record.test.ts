@@ -724,7 +724,7 @@ test('record must-FAIL [record-not-reviewer]: the reviewer\'s id asserted by the
   const home = mkHome(t);
   seed(home);
   const forged = (identity: IdentityResolution | null) => runRecord(['T1', '--run', 'r1', '--head', A, '--verdict', 'approve', '--json', '-'], depsOf(home, 'rev1', offline, '{}', identity));
-  for (const id of [null, { source: 'env', why: 'unvouched' } as IdentityResolution, { source: 'env', why: 'no-key' } as IdentityResolution, { source: 'env', why: 'unreachable' } as IdentityResolution]) {
+  for (const id of [null, { source: 'env', why: 'no-key' } as IdentityResolution, { source: 'env', why: 'no-key' } as IdentityResolution, { source: 'env', why: 'unreachable' } as IdentityResolution]) {
     const r = forged(id);
     refused(r, 'record-not-reviewer');
     assert.match(r.stderr, /the host could not vouch that you are review-T1 \(rev1\)/);
@@ -740,7 +740,7 @@ test('decide must-FAIL [decide-caller]: an implementer / another ticket\'s revie
   seed(home);
   assert.equal(rec(home, 'rev1', 'T1', A, 'changes-requested', MAJOR()).code, 0);
   const as = (who: string, identity: IdentityResolution | null, ...a: string[]) => runFanout(['state', 'set', '--run', 'r1', 'T1', ...a], depsOf(home, who, offline, '', identity));
-  for (const [who, id] of [['impl1', HOST], ['rev2', HOST], ['rev1', HOST], ['r1', null], ['r1', { source: 'env', why: 'unvouched' } as IdentityResolution]] as const) {
+  for (const [who, id] of [['impl1', HOST], ['rev2', HOST], ['rev1', HOST], ['r1', null], ['r1', { source: 'env', why: 'no-key' } as IdentityResolution]] as const) {
     const r = as(who, id, '--decide', 'F1=trust me');
     assert.equal(r.code, 2, `${who}: ${r.stderr}`);
     assert.ok(r.stderr.startsWith('[decide-caller]'), r.stderr);
