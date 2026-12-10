@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createSessionKeyRegistry } from './session-identity.ts';
 import { routeBrowserRequest, serveForwardedBrowserCall, type BrowserPanelCall, type BrowserReply, type BrowserRouteDeps } from './browser-request-route.ts';
-import { answerHostRequest, attachClientLink, clientAttached, type ClientLinkHandle, type HostRequestHandlers } from './hostd-reverse-call.ts';
+import { answerHostRequest, attachClientLink, clientAttached, onClientLinkChange, requestClient, type ClientLinkHandle, type HostRequestHandlers } from './hostd-reverse-call.ts';
 import { BROWSER_TAB_SOURCE_METHOD, followBrowserTabSource, snapshotBrowserTabSource } from './browser-tab-source-remote.ts';
 import { currentBrowserTabMemory, setBrowserTabSource, type BrowserTabSource } from './browser-tab-memory.ts';
 import type { ProcSample } from '../shared/resources.ts';
@@ -72,6 +72,7 @@ async function attachApp(handlers: HostRequestHandlers): Promise<App> {
   sock.on('error', () => {});
   // the host's accept can lag the client's connect by a tick
   for (let n = 0; !clientAttached() && n < 100; n++) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 30)); // the attach edge (deferred, #843) has fired and its own refresh settled
   const app: App = {
     sock,
     asked: [],
@@ -285,6 +286,17 @@ test('C4f the follower withdraws only its own source: a source registered by som
   app.sock.destroy();
   for (let n = 0; clientAttached() && n < 100; n++) await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(currentBrowserTabMemory(undefined, undefined, table)?.byWorkspace.map((w) => w.wsId), ['wsOther']);
+});
+
+test('C2d a listener of the attach edge asking the app at once never writes ahead of the transport\'s hello reply', async () => {
+  const lines: string[] = [];
+  const off = onClientLinkChange((a) => { if (a) void requestClient('browser.tabSource', {}, { timeoutMs: 50 }).catch(() => {}); });
+  cleanups.push(off);
+  const link = attachClientLink((f) => lines.push(`rq:${f.method}`));
+  lines.push('hello-reply'); // what hostd-server writes right after onAttach, on the same tick
+  await new Promise((r) => setTimeout(r, 30));
+  link.detach();
+  assert.deepEqual(lines, ['hello-reply', 'rq:browser.tabSource'], 'the hello reply is the first line the app reads');
 });
 
 // ── 4 ── tab memory: live panel from the attached app, « no panel » with none ───────────────────────────────

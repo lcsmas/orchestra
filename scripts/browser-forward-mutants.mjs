@@ -25,6 +25,7 @@ const MUTANTS = [
   ['the no-app message no longer names « open Orchestra »', C, 'export const OPEN_ORCHESTRA_MESSAGE = \'no Orchestra app is attached to the host — open Orchestra (the app window), then retry\';', 'export const OPEN_ORCHESTRA_MESSAGE = \'no Orchestra app is attached to the host\';'],
   ['no app attached: the call waits forever', C, "if (!link) return Promise.reject(new ClientCallError('no-client', OPEN_ORCHESTRA_MESSAGE));", 'if (!link) return new Promise(() => {});'],
   ['a second attach does not replace the first (the newest app is never asked)', C, '  current = link;\n  if (old)', '  current = old ?? link;\n  if (old)'],
+  ['an attach edge listener runs before the transport writes its hello reply (the first line the app reads is a request)', C, '  setImmediate(() => {\n    if (current) fire(true);', '  ((f: () => void) => f())(() => {\n    if (current) fire(true);'],
   // --- claim 3: timeout + detach
   ['the timeout never fires', C, '}, opts.timeoutMs);', '}, 2_147_483_647);'],
   ['a detach leaves the call in flight', C, "failAll(link, 'the Orchestra app detached before it answered — open Orchestra and retry');", 'void 0;'],
