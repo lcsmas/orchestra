@@ -11,8 +11,9 @@ import { scoped } from './logger';
 import { createWatcher } from './watchers';
 import { createAppUpdateMonitor, type AppUpdateMonitor } from './app-update';
 import { createRelauncher } from './app-relaunch';
+import { createAppStrip } from './app-strip';
 import { bindDaemonBuild } from './hostd-handshake-wiring';
-import { appUpdateStateKey, decideStrip, type AppUpdateState, type RelaunchRole } from '../shared/app-update';
+import type { AppUpdateState, RelaunchRole } from '../shared/app-update';
 
 const log = scoped('app-update');
 export const APP_UPDATE_PULL_CHANNEL = 'appUpdate:state';
@@ -48,27 +49,14 @@ function readOf(p: string): string | null {
   }
 }
 
-/** The version the attached DAEMON runs (from the attach handshake, #846); null = no daemon (the in-app host, or this IS the daemon). */
-let daemonBuild: string | null = null;
 let hostdRestart: (() => Promise<{ ok: boolean; error?: string }>) | null = null;
-let lastKey = 'none';
 
-/** The strip: this process vs the installed file; in the app role, the installed file vs the RUNNING daemon (`getAppVersion` answers the app's). */
-export function appUpdateState(): AppUpdateState {
-  return decideStrip({ boot: monitor?.current() ?? { kind: 'none' }, installed: monitor?.installed() ?? null, daemonBuild });
-}
-function publish(): void {
-  const s = appUpdateState();
-  const k = appUpdateStateKey(s);
-  if (k === lastKey) return;
-  lastKey = k;
-  platform.broadcast(APP_UPDATE_PUSH_CHANNEL, s);
-}
+/** The strip: this process vs the installed file; in the app role, the installed file vs the RUNNING daemon's build (`getAppVersion` answers the app's). */
+const strip = createAppStrip({ monitor: () => monitor, push: (s) => platform.broadcast(APP_UPDATE_PUSH_CHANNEL, s) });
+export const appUpdateState = strip.state;
+const publish = strip.publish;
 /** Called by the attach client (#457) once the handshake said ok — and with null when the daemon goes away. */
-export function setDaemonBuild(build: string | null): void {
-  daemonBuild = build;
-  publish();
-}
+export const setDaemonBuild = strip.setDaemonBuild;
 bindDaemonBuild(setDaemonBuild); // #457's attach client reports the daemon's build after an ok hello, null on disconnect
 
 /** Wire #460 `restartHostdUnit` — the daemon role's relaunch. */
@@ -76,7 +64,7 @@ export function setHostdUnitRestart(fn: (() => Promise<{ ok: boolean; error?: st
   hostdRestart = fn;
 }
 function relaunchRole(): RelaunchRole {
-  return daemonBuild ? 'app' : BOOT_HOSTD ? 'hostd' : 'host';
+  return strip.hasDaemon() ? 'app' : BOOT_HOSTD ? 'hostd' : 'host';
 }
 
 export function startAppUpdate(): void {

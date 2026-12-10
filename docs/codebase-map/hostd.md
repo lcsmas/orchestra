@@ -159,3 +159,6 @@ Only the version-skew slice is here; the daemon itself (#456), the attach client
 
 ### Tests
 `hostd-handshake.test.ts` (real unix socket, both directions + must-FAIL arms), `app-relaunch.test.ts` (decision), `hostd-relaunch-rig.test.ts` (real processes: a supervisor playing systemd `Restart=`/`restart`/`KillMode=process` around `test-fixtures/hostd-relaunch-fixture.mjs`; arm `ignore-systemd` = today's sh form ⇒ two daemons).
+
+### Attached app (#846 corrections)
+`appUpdateState` + `relaunchInstalled` are HOST members but an attached app answers them ITSELF: `index.ts createClientWindow` passes `{...terminals, ...appLocal}` to `installForwarders` (else « Relancer » would run in the daemon = a unit restart, the app untouched) and starts its own monitor (`startAppUpdate`); the daemon's `appUpdate:update` push is dropped (`DAEMON_PUSH_DROPPED`, `hostd-methods.ts`). The strip state lives in `src/main/app-strip.ts` (`createAppStrip`, Electron-free), fed by `bindDaemonBuild(setDaemonBuild)`. Test: `hostd-app-update-attached.test.ts` (forwarded channel + daemon-role relauncher, hello → strip chain, must-FAIL arms).
