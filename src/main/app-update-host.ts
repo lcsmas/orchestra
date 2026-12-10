@@ -10,7 +10,8 @@ import { platform } from './platform';
 import { scoped } from './logger';
 import { createWatcher } from './watchers';
 import { createAppUpdateMonitor, type AppUpdateMonitor } from './app-update';
-import { relaunchArgv, relaunchRefusal, type AppUpdateState } from '../shared/app-update';
+import { createRelauncher } from './app-relaunch';
+import { appUpdateStateKey, decideStrip, type AppUpdateState, type RelaunchRole } from '../shared/app-update';
 
 const log = scoped('app-update');
 export const APP_UPDATE_PULL_CHANNEL = 'appUpdate:state';
@@ -21,6 +22,10 @@ const POLL_MS = 60_000;
 /** The installed app to watch: the AppImage this process runs from. ORCHESTRA_INSTALLED_APP overrides it for the e2e rig (an
  *  unpackaged app has no AppImage); captured at module load like APPIMAGE_PATH, before the env is stripped. */
 const INSTALLED_APP = process.env.ORCHESTRA_INSTALLED_APP || APPIMAGE_PATH;
+
+/** Captured at module load, like INSTALLED_APP: ORCHESTRA_ROLE=hostd (the windowless daemon) and INVOCATION_ID (set by systemd for a unit's process). */
+const BOOT_HOSTD = process.env.ORCHESTRA_ROLE === 'hostd';
+const BOOT_SYSTEMD = !!process.env.INVOCATION_ID;
 
 let monitor: AppUpdateMonitor | null = null;
 let stopWatch: (() => void) | null = null;
@@ -41,8 +46,33 @@ function readOf(p: string): string | null {
   }
 }
 
+/** The version the attached DAEMON runs (from the attach handshake, #846); null = no daemon (the in-app host, or this IS the daemon). */
+let daemonBuild: string | null = null;
+let hostdRestart: (() => Promise<{ ok: boolean; error?: string }>) | null = null;
+let lastKey = 'none';
+
+/** The strip: this process vs the installed file; in the app role, the installed file vs the RUNNING daemon (`getAppVersion` answers the app's). */
 export function appUpdateState(): AppUpdateState {
-  return monitor?.current() ?? { kind: 'none' };
+  return decideStrip({ boot: monitor?.current() ?? { kind: 'none' }, installed: monitor?.installed() ?? null, daemonBuild });
+}
+function publish(): void {
+  const s = appUpdateState();
+  const k = appUpdateStateKey(s);
+  if (k === lastKey) return;
+  lastKey = k;
+  platform.broadcast(APP_UPDATE_PUSH_CHANNEL, s);
+}
+/** Called by the attach client (#457) once the handshake said ok — and with null when the daemon goes away. */
+export function setDaemonBuild(build: string | null): void {
+  daemonBuild = build;
+  publish();
+}
+/** Wire #460 `restartHostdUnit` — the daemon role's relaunch. */
+export function setHostdUnitRestart(fn: (() => Promise<{ ok: boolean; error?: string }>) | null): void {
+  hostdRestart = fn;
+}
+function relaunchRole(): RelaunchRole {
+  return daemonBuild !== null ? 'app' : BOOT_HOSTD ? 'hostd' : 'host';
 }
 
 export function startAppUpdate(): void {
@@ -51,7 +81,7 @@ export function startAppUpdate(): void {
     path: INSTALLED_APP,
     stat: statOf,
     read: readOf,
-    push: (s) => platform.broadcast(APP_UPDATE_PUSH_CHANNEL, s),
+    push: () => publish(),
     info: (m) => log.info(m),
   });
   const base = path.basename(INSTALLED_APP);
@@ -95,27 +125,29 @@ function isExecutableFile(p: string): boolean {
   }
 }
 
-let relaunchingAt = 0;
-/** Quit, then the installed app starts once this process is gone. Every refusal is decided BEFORE anything quits. A second request
- *  while one is under way answers ok without a second relaunch script. `quitDelayMs`: the phone's answer must leave before the quit. */
-export function relaunchApp(o: { requireUpdate: boolean; quitDelayMs: number; by: string }): { ok: boolean; code?: string; error?: string } {
-  const refusal = relaunchRefusal({ target: INSTALLED_APP, requireUpdate: o.requireUpdate, update: appUpdateState(), executable: !!INSTALLED_APP && isExecutableFile(INSTALLED_APP) });
-  if (refusal) {
-    log.info(`relaunch refused (${o.by}): ${refusal.code}`);
-    return refusal;
-  }
-  if (relaunchingAt && Date.now() - relaunchingAt < 60_000) return { ok: true };
-  try {
-    spawn('/bin/sh', relaunchArgv(process.pid, INSTALLED_APP), { detached: true, stdio: 'ignore', env: process.env }).unref();
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
-  relaunchingAt = Date.now();
-  log.info(`relaunching into ${INSTALLED_APP} (${o.by})`);
-  if (o.quitDelayMs > 0) setTimeout(() => app.quit(), o.quitDelayMs);
-  else setImmediate(() => app.quit());
-  return { ok: true };
-}
+/** Quit, then the installed app starts once this process is gone (the app role and the in-app host: the client only). A daemon under
+ *  systemd is restarted through its unit instead — a detached `sh` would escape the unit and `Restart=` would start a second daemon.
+ *  Every refusal is decided BEFORE anything quits; a second request within 60 s answers ok without a second relaunch.
+ *  `quitDelayMs`: the phone's answer must leave before the quit. */
+export const relaunchApp = createRelauncher({
+  target: INSTALLED_APP,
+  pid: process.pid,
+  update: appUpdateState,
+  executable: (p) => isExecutableFile(p),
+  role: relaunchRole,
+  systemdManaged: () => BOOT_SYSTEMD,
+  restartUnit: () => hostdRestart,
+  spawnExec: (argv) => {
+    spawn('/bin/sh', argv, { detached: true, stdio: 'ignore', env: process.env }).unref();
+  },
+  quit: () => app.quit(),
+  after: (fn, ms) => {
+    if (ms > 0) setTimeout(fn, ms);
+    else setImmediate(fn);
+  },
+  now: () => Date.now(),
+  log: (m) => log.info(m),
+});
 
 /** The desktop banner's « Relancer »: only when a newer app is installed. */
 export function relaunchInstalled(): { ok: boolean; error?: string } {

@@ -20,7 +20,10 @@ test('« Nouvelle version installée » wiring: channels in lockstep, started + 
   assert.match(app, /\{loaded && !active && <AppUpdateBanner \/>\}/);
   assert.match(app, /<MemoryBanner \/>\s*<AppUpdateBanner \/>/);
   // the relaunch execs the INSTALLED file after this process is gone — never app.relaunch() (it would re-exec the old mounted binary)
-  assert.match(host, /spawn\('\/bin\/sh', relaunchArgv\(process\.pid, INSTALLED_APP\)/);
+  // (#846: the decision moved to app-relaunch.ts; the host binds the detached sh ↔ relaunchArgv(process.pid, INSTALLED_APP) there)
+  assert.match(host, /spawn\('\/bin\/sh', argv, \{ detached: true/);
+  assert.match(read('src/main/app-relaunch.ts'), /d\.spawnExec\(relaunchArgv\(d\.pid, d\.target\)\)/);
+  assert.match(host, /target: INSTALLED_APP,\s+pid: process\.pid/);
   assert.doesNotMatch(host, /^(?!\s*\/\/)[^\n]*\bapp\.relaunch\(/m, 'no code line calls app.relaunch()');
   assert.match(read('src/main/acces-mobile-routes.ts'), /appUpdate: \{ version: update\.version \}/, 'the phone is told');
 });

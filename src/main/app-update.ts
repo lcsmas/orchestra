@@ -1,6 +1,6 @@
 // « Nouvelle version installée » — the MONITOR (Electron-free): re-reads the installed file's identity + its version sidecar on every
 // directory event (and a slow poll) and pushes the state only when it changes. Host binding: app-update-host.ts.
-import { appUpdateStateKey, decideAppUpdate, APP_UPDATE_NONE, type AppUpdateState, type InstalledIdentity } from '../shared/app-update.ts';
+import { appUpdateStateKey, decideAppUpdate, identityKey, parseVersionSidecar, APP_UPDATE_NONE, type AppUpdateState, type InstalledIdentity } from '../shared/app-update.ts';
 
 export interface AppUpdateMonitorDeps {
   /** The installed app this process came from ('' = not an AppImage: never shows anything). */
@@ -14,6 +14,8 @@ export interface AppUpdateMonitorDeps {
 export interface AppUpdateMonitor {
   check(): void;
   current(): AppUpdateState;
+  /** The file on disk NOW (version from its sidecar) — whatever this process booted from. null: missing, or not an AppImage. */
+  installed(): { version: string | null; key: string } | null;
 }
 
 export function createAppUpdateMonitor(deps: AppUpdateMonitorDeps): AppUpdateMonitor {
@@ -31,5 +33,9 @@ export function createAppUpdateMonitor(deps: AppUpdateMonitorDeps): AppUpdateMon
       deps.push(state);
     },
     current: () => state,
+    installed() {
+      const now = deps.path ? deps.stat(deps.path) : null;
+      return now ? { version: parseVersionSidecar(deps.read(`${deps.path}.version`), now), key: identityKey(now) } : null;
+    },
   };
 }
