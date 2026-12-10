@@ -105,6 +105,9 @@ Focus / notifications (#842), the browser through the host (#843), parked-reques
 
 NOT verified: no packaged-app / headless-sway drive (the app role's `createClientWindow`, `did-finish-load` replay and window reload are pinned by hostd-wiring.test.ts source checks only); the terminals' PTYs were driven with fakes only (no real node-pty / `claude /login`), the account login skips the inheritance sync + `pauseAutoOnLogin` (host-side), a legacy workspace with no port gets no `ORCHESTRA_PORT`; #846 / #843 / #458 modules are bound through seams (not on any branch yet).
 
+Tests: `src/main/host-sidecars.test.ts`, `src/slack-bot/host-sidecars-slack.test.ts`, `src/acces-mobile/host-sidecars-phone.test.ts`, `src/cli/bus-status-sidecars.test.ts`
+(each « criterion N » test names the ticket's acceptance line). The `hostd` boot itself is #456's rig.
+
 ---
 
 # #460 — the systemd unit, the CLI that starts it, the ADR 0008 fallback removed
@@ -173,5 +176,3 @@ Three opt-in sidecars used to die with the app window (`shutdownSubsystems`). No
 
 **Rig `pnpm run test:sidecars-hostd`** (`scripts/sidecars-hostd-rig/run.mjs`, criterion 6): the PACKAGED app as `ORCHESTRA_ROLE=hostd` + `fleetHost: daemon`, no app, no window, in the contained sway, real slack-bot / acces-mobile processes + `claude` against a fake Slack and a fake API. Arms `slack` (a demande starts a workspace, answered in the thread) · `phone` (`/api/workspaces` + `/api/send` as the human) · `update` (`bus-status` reads « available ») · `off` (settings off ⇒ no process, nothing connects) · `stopstart` (daemon stopped ⇒ the SAME slack + phone steps FAIL, started ⇒ they answer) · `locked` (undecryptable tokens ⇒ « jetons Slack manquants »). Tokens are seeded as plaintext (`enc:false`) or garbage (`enc:true`); no real gnome-keyring lock is simulated. `test:slack-bot` / `test:acces-mobile` stay CDP-driven on the app host.
 
-Tests: `src/main/host-sidecars.test.ts`, `src/slack-bot/host-sidecars-slack.test.ts`, `src/acces-mobile/host-sidecars-phone.test.ts`, `src/cli/bus-status-sidecars.test.ts`
-(each « criterion N » test names the ticket's acceptance line). The `hostd` boot itself is #456's rig.

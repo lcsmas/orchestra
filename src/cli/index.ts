@@ -64,12 +64,12 @@ import { formatReliquatsLine, formatRoomLine, type MemberMemoryReport } from '..
 import { formatBrowserTabsLine, type BrowserTabMemoryView } from '../shared/browser-tab-memory.ts';
 import { peersExColumn } from '../shared/former-branch.ts';
 import { formatWatchersLines, type WatchersStatus } from '../shared/watcher-status.ts';
+import { formatSidecarsLines, type HostSidecarsView } from '../shared/host-sidecars.ts';
 import { getSocketPath } from './host-socket.ts';
 import { appStoreFile } from './store-file.ts';
 import { ensureHostd } from './ensure-hostd.ts';
 import { runHostdCmd } from './hostd-cmd.ts';
 import { formatDownLines, type DownItem } from '../shared/host-down.ts';
-import { formatSidecarsLines, type HostSidecarsView } from '../shared/host-sidecars.ts';
 import { formatHeldStartsLine, formatRestartHeldReply, type HeldStartView } from '../shared/admission.ts';
 import { formatDockerHoldsLine, type DockerHoldView } from '../shared/docker-hold.ts';
 import type { BusDb } from '../main/bus.ts';
@@ -2407,13 +2407,13 @@ async function main(argv: string[]): Promise<void> {
       if (res.watchers && typeof res.watchers === 'object' && Array.isArray((res.watchers as WatchersStatus).watchers)) {
         process.stdout.write(`${formatWatchersLines(res.watchers as WatchersStatus, Date.now()).join('\n')}\n`);
       }
-      // #460: what the host cannot do (Slack, accounts with a stored secret / `${VAR}`) after a boot with nobody logged in, and why. Absent from an older host → no line.
-      if (Array.isArray(res.down)) {
-        process.stdout.write(`${formatDownLines(res.down as DownItem[]).join('\n')}\n`);
-      }
       // #844: the opt-in sidecars the host runs (Slack bot, phone, Claude Code update) — a « jetons Slack manquants » (locked keyring) shows here. Absent from an older host → no block.
       if (res.sidecars && typeof res.sidecars === 'object' && (res.sidecars as HostSidecarsView).slack) {
         process.stdout.write(`${formatSidecarsLines(res.sidecars as HostSidecarsView).join('\n')}\n`);
+      }
+      // #460: what the host cannot do (Slack, accounts with a stored secret / `${VAR}`) after a boot with nobody logged in, and why. Absent from an older host → no line.
+      if (Array.isArray(res.down)) {
+        process.stdout.write(`${formatDownLines(res.down as DownItem[]).join('\n')}\n`);
       }
       // #286: starts HELD for low memory (the OPS must not mistake them for a stall). No line when nothing is held — output unchanged.
       if (Array.isArray(res.heldStarts)) {

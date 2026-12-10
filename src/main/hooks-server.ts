@@ -501,9 +501,9 @@ export async function startHooksServer(): Promise<void> {
               ...(browserTabsView ? { browserTabs: browserTabsView, browserTabLabels: Object.fromEntries(browserTabsView.byWorkspace.map((w) => [w.wsId, heldStartLabel(store.getWorkspace(w.wsId), w.wsId)])) } : {}),
               // #330: the directory watchers' health (every armed watcher; a degraded one has its since / last error / fallback) — the CLI prints the `watchers:` block.
               watchers: watchersStatus(),
-              ...(down ? { down } : {}),
               // #844: the opt-in sidecars the host runs (Slack bot, phone, Claude Code update) — the CLI prints the `sidecars:` block.
               sidecars: hostSidecarsView(),
+              ...(down ? { down } : {}),
               // #428: the vagues asleep right now (an open episode: since when, what remains, was the coordinator told); empty = none — the CLI prints no line.
               asleepVagues: asleepVagues(),
               // #321: container create/start HELD at a member's Docker relay for low memory; the CLI prints the `docker holds:` line (absent when none).
