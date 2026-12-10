@@ -151,4 +151,4 @@ The windowless daemon has no window: « seen » is what its ATTACHED CLIENT (the
 - **Open workspace across attach**: the daemon forgets `active` (and hibernation's mirror) on attach/detach; the client re-sends it with every focus report (`noteActive(id)` — the app's forwarder of the renderer's `setActiveWorkspace` must call it), so a reconnect restores it with the `hostd:focus-sync`.
 
 ## Tests
-`src/main/hostd-focus.test.ts` — one test per acceptance criterion through the real `activity.ts` + `api-handlers.ts` (esbuild bundle, electron stubbed, `repo-sync` counted). `pnpm run test:hostd-focus-mutants` (`scripts/hostd-focus-mutants.mjs`): 20 mutants, each must turn that file red.
+`src/main/hostd-focus.test.ts` — one test per acceptance criterion through the real `activity.ts` + `api-handlers.ts` (esbuild bundle, electron stubbed, `repo-sync` counted). `pnpm run test:hostd-focus-mutants` (`scripts/hostd-focus-mutants.mjs`): 27 mutants, each must turn that file red.
