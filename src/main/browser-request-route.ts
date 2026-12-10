@@ -14,6 +14,8 @@ export interface BrowserPanelCall {
   wsId: string;
   op?: 'tabs';
   shotDir?: string;
+  /** Host clock (same machine) after which the host has stopped waiting: the app refuses a call it only reaches later (a frozen app must not resurrect an archived workspace's panel). */
+  expiresAt?: number;
 }
 
 /** The method the app answers (browser-cdp-host.ts `browserHostRequestHandlers`). */
@@ -75,7 +77,7 @@ export async function routeBrowserRequest(msg: Record<string, unknown>, deps: Br
   if (deps.panelsHere()) return deps.servePanel(call);
   try {
     const timeoutMs = envTimeout() ?? deps.timeoutMs?.(call) ?? (call.op === 'tabs' ? BROWSER_FORWARD_TABS_TIMEOUT_MS : BROWSER_FORWARD_TIMEOUT_MS);
-    const reply = await (deps.request ?? requestClient)(BROWSER_CALL_METHOD, call, { timeoutMs });
+    const reply = await (deps.request ?? requestClient)(BROWSER_CALL_METHOD, { ...call, expiresAt: Date.now() + timeoutMs }, { timeoutMs });
     return isReply(reply) ? reply : unavailable('the Orchestra app answered the browser call with something that is not a browser reply — update the app');
   } catch (e) {
     if (e instanceof ClientCallError) return unavailable(e.code === 'client-error' ? `the Orchestra app could not serve the browser call: ${e.message}` : e.message);
@@ -88,9 +90,12 @@ export function serveForwardedBrowserCall(payload: unknown, servePanel: (call: B
   const p = (payload ?? {}) as Record<string, unknown>;
   const wsId = typeof p.wsId === 'string' ? p.wsId.trim() : '';
   if (!wsId) return Promise.resolve(unavailable('the host sent a browser call without a workspace'));
+  const expiresAt = typeof p.expiresAt === 'number' ? p.expiresAt : undefined;
+  if (expiresAt !== undefined && Date.now() > expiresAt) return Promise.resolve(unavailable('the host stopped waiting for this browser call before the app reached it'));
   return servePanel({
     wsId,
     ...(p.op === 'tabs' ? { op: 'tabs' as const } : {}),
     ...(typeof p.shotDir === 'string' ? { shotDir: p.shotDir } : {}),
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
   });
 }

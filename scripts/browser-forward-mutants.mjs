@@ -28,7 +28,11 @@ const MUTANTS = [
   ['the timeout never fires', C, '}, opts.timeoutMs);', '}, 2_147_483_647);'],
   ['a detach leaves the call in flight', C, "failAll(link, 'the Orchestra app detached before it answered — open Orchestra and retry');", 'void 0;'],
   ['a handler error is answered as a success', C, "(e: unknown) => write({ rp: f.rq, error: e instanceof Error ? e.message : String(e) }),", "(e: unknown) => write({ rp: f.rq, result: { ok: true, binary: '/x', wsUrl: 'ws://x', env: {} } }),"],
+  ['the host does not stamp a deadline on the forwarded call', R, '{ ...call, expiresAt: Date.now() + timeoutMs }', 'call'],
+  ['the app serves a call whose deadline has passed', R, 'if (expiresAt !== undefined && Date.now() > expiresAt) return', 'if (false) return'],
   // --- claim 4: tab memory
+  ['a replaced app\'s copy stays installed under its successor', S, '    uninstall(); // a replaced', '    if (!isAttached) uninstall(); // a replaced'],
+  ['the follower withdraws a source that is not its own', S, 'if (current() === source) set(null);', 'set(null);'],
   ['a detached app leaves its tab source (and its last copy) installed', S, '    snap = null;\n    if (installed) {\n      installed = false;\n      set(null);\n    }\n', ''],
   ['a detached app reads as an empty panel (0 MB), not « no panel »', S, '      installed = false;\n      set(null);', '      installed = false;\n      set({ tabs: () => [], nonTabPids: () => [] });'],
   ['a copy the app stopped refreshing is trusted forever', S, 'if (!snap || now() - snap.at > maxAgeMs)', 'if (!snap)'],

@@ -245,6 +245,48 @@ test('C3c an app whose handler throws fails the call with the app\'s reason (no 
   assert.match((r as { error: string }).error, /boom in the panel/);
 });
 
+test('C3d a call the host already gave up on is refused by the app when it finally reaches it (a frozen app must not rebuild an archived workspace\'s panel)', async () => {
+  const asked: string[] = [];
+  const serve = panelOf(asked);
+  const late = await serveForwardedBrowserCall({ wsId: 'wsA', expiresAt: Date.now() - 1 }, serve);
+  assert.equal(late.ok, false);
+  assert.deepEqual(asked, [], 'the panel was never touched');
+  const live = await serveForwardedBrowserCall({ wsId: 'wsA', expiresAt: Date.now() + 5000 }, serve);
+  assert.equal(live.ok, true);
+  assert.deepEqual(asked, ['wsA']);
+});
+
+test('C3e the host stamps the deadline it waits until on every forwarded call', async () => {
+  const seen: Array<Record<string, unknown>> = [];
+  const reg = registryWith({ wsA: 'key-a' });
+  const deps = hostDeps(reg, { wsA: 'live' }, { request: async (_m, payload) => { seen.push(payload as Record<string, unknown>); return { ok: true, binary: '/b', wsUrl: 'ws://x', env: {} }; }, timeoutMs: () => 5000 });
+  const t0 = Date.now();
+  await routeBrowserRequest({ id: 'wsA', key: 'key-a' }, deps);
+  assert.deepEqual(Object.keys(seen[0]).sort(), ['expiresAt', 'wsId'], 'wsId + deadline only — never the key');
+  assert.ok((seen[0].expiresAt as number) >= t0 + 5000 - 50 && (seen[0].expiresAt as number) <= Date.now() + 5000);
+});
+
+test('C4e a replaced app\'s copy is never billed under its successor (no panel until the new app answers)', async () => {
+  const follower = followBrowserTabSource({ enabled: () => true, intervalMs: 3_600_000 });
+  cleanups.push(() => follower.stop());
+  await attachApp(tabHandlers(appSource([['wsA', 't1', 120]])));
+  assert.equal(await follower.refreshNow(), true);
+  await attachApp({ [BROWSER_TAB_SOURCE_METHOD]: () => snapshotBrowserTabSource(null) }); // successor with no panel module
+  assert.equal(currentBrowserTabMemory(undefined, undefined, table), undefined);
+});
+
+test('C4f the follower withdraws only its own source: a source registered by someone else survives a detach', async () => {
+  const follower = followBrowserTabSource({ enabled: () => true, intervalMs: 3_600_000 });
+  cleanups.push(() => follower.stop());
+  const app = await attachApp(tabHandlers(appSource([['wsA', 't1', 120]])));
+  assert.equal(await follower.refreshNow(), true);
+  const other = appSource([['wsOther', 't1', 7]]);
+  setBrowserTabSource(other);
+  app.sock.destroy();
+  for (let n = 0; clientAttached() && n < 100; n++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(currentBrowserTabMemory(undefined, undefined, table)?.byWorkspace.map((w) => w.wsId), ['wsOther']);
+});
+
 // ── 4 ── tab memory: live panel from the attached app, « no panel » with none ───────────────────────────────
 
 const row = (pid: number, memBytes: number): ProcSample => ({ pid, ppid: 1, comm: 'chrome', cpuTicks: 0, cpuPct: null, memBytes });
@@ -325,7 +367,7 @@ test('W1 the real dispatchBrowserRequest verifies on the host, serves locally on
   assert.match(host, /export function dispatchBrowserRequest[\s\S]*routeBrowserRequest\(msg, \{[\s\S]*verify: \(id, key\) => sessionKeys\(\)\.verify\(id, key\)/);
   assert.match(host, /panelsHere: panelsAreLocal/);
   assert.match(host, /panelsAreLocal = \(\): boolean => bp\.hasPanelHost\(\)/);
-  assert.match(host, /export const browserHostRequestHandlers[\s\S]*\[BROWSER_CALL_METHOD\]: \(payload\) => serveForwardedBrowserCall\(payload, \(call\) => servePanelCall\(call, \(\) => true\)\)/);
+  assert.match(host, /export const browserHostRequestHandlers[\s\S]*\[BROWSER_CALL_METHOD\]: \(payload\) => serveForwardedBrowserCall\(payload, \(call\) => servePanelCall\(call, \(\) => call\.expiresAt === undefined/);
   assert.match(host, /\[BROWSER_TAB_SOURCE_METHOD\]: \(\) => snapshotBrowserTabSource\(getBrowserTabSource\(\)\)/);
   const hooks = fs.readFileSync(new URL('./hooks-server.ts', import.meta.url), 'utf8');
   assert.match(hooks, /followBrowserTabSource\(\{ enabled: \(\) => !panelsAreLocal\(\)/);

@@ -325,7 +325,7 @@ export const panelsAreLocal = (): boolean => bp.hasPanelHost();
 /**
  * The panel half: ensure the workspace's proxy + agent-browser daemon and describe the endpoint. `stillOpen` re-checks the workspace after
  * the proxy came up (it may have been archived meanwhile): the host reads its store, the app (no store) trusts the panel teardown that
- * disposes the endpoint (`endpoints.get(id) !== pending`).
+ * disposes the endpoint (`endpoints.get(id) !== pending`) and the call's `expiresAt` (the host gave up: nobody reads the answer).
  */
 export async function servePanelCall(call: BrowserPanelCall, stillOpen: (id: string) => boolean): Promise<BrowserReply> {
   const id = call.wsId;
@@ -360,6 +360,6 @@ export async function servePanelCall(call: BrowserPanelCall, stillOpen: (id: str
  * pids the daemon bills (`browser-tab-source-remote.ts`). The app's hostd client passes this table to `answerHostRequest`.
  */
 export const browserHostRequestHandlers: HostRequestHandlers = {
-  [BROWSER_CALL_METHOD]: (payload) => serveForwardedBrowserCall(payload, (call) => servePanelCall(call, () => true)),
+  [BROWSER_CALL_METHOD]: (payload) => serveForwardedBrowserCall(payload, (call) => servePanelCall(call, () => call.expiresAt === undefined || Date.now() <= call.expiresAt)),
   [BROWSER_TAB_SOURCE_METHOD]: () => snapshotBrowserTabSource(getBrowserTabSource()),
 };

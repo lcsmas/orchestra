@@ -3,7 +3,7 @@
 // This keeps a cached copy of the app's tab/pid list fresh over the host→client call and installs it only while an app is attached:
 // no app (or a copy too old to trust) = no source = « no panel » (`undefined`), never a measured 0 MB. Electron-free.
 import { onClientLinkChange, requestClient, clientAttached } from './hostd-reverse-call.ts';
-import { setBrowserTabSource, type BrowserTabSource } from './browser-tab-memory.ts';
+import { getBrowserTabSource, setBrowserTabSource, type BrowserTabSource } from './browser-tab-memory.ts';
 import type { BrowserTabProc } from '../shared/browser-tab-memory.ts';
 
 /** The method the app answers (browser-cdp-host.ts `browserHostRequestHandlers`). */
@@ -30,6 +30,8 @@ export interface FollowDeps {
   onChange?: typeof onClientLinkChange;
   attached?: () => boolean;
   set?: (s: BrowserTabSource | null) => void;
+  /** The source currently registered: the follower only withdraws its OWN. */
+  current?: () => BrowserTabSource | null;
   /** False in a process that owns its panels (app-host): the follower then never touches the source. */
   enabled?: () => boolean;
   intervalMs?: number;
@@ -46,6 +48,7 @@ export function followBrowserTabSource(deps: FollowDeps = {}): { stop(): void; r
   const onChange = deps.onChange ?? onClientLinkChange;
   const attached = deps.attached ?? clientAttached;
   const set = deps.set ?? setBrowserTabSource;
+  const current = deps.current ?? getBrowserTabSource;
   const enabled = deps.enabled ?? (() => true);
   const intervalMs = deps.intervalMs ?? 3_000;
   const maxAgeMs = deps.maxAgeMs ?? 10_000;
@@ -54,6 +57,7 @@ export function followBrowserTabSource(deps: FollowDeps = {}): { stop(): void; r
   let snap: { at: number; v: TabSourceSnapshot } | null = null;
   let installed = false;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let warnedEpoch = -1;
   let epoch = 0; // a reply that lands after a detach (or a newer attach) is dropped
 
   const source: BrowserTabSource = {
@@ -68,7 +72,7 @@ export function followBrowserTabSource(deps: FollowDeps = {}): { stop(): void; r
     snap = null;
     if (installed) {
       installed = false;
-      set(null);
+      if (current() === source) set(null);
     }
   };
   const refreshNow = async (): Promise<boolean> => {
@@ -85,18 +89,18 @@ export function followBrowserTabSource(deps: FollowDeps = {}): { stop(): void; r
       }
       return true;
     } catch (e) {
-      deps.warn?.('browser tab source: the attached app did not report its tabs', e);
+      if (warnedEpoch !== my) {
+        warnedEpoch = my; // once per attach, not every tick: an app with no panel module fails each pull
+        deps.warn?.('browser tab source: the attached app did not report its tabs', e);
+      }
       return false;
     }
   };
   const unsubscribe = onChange((isAttached) => {
     epoch += 1;
     if (!enabled()) return;
-    if (!isAttached) {
-      uninstall();
-      return;
-    }
-    void refreshNow();
+    uninstall(); // a replaced app's copy is never billed under its successor: the new one re-installs on its first answer
+    if (isAttached) void refreshNow();
   });
   timer = setInterval(() => void refreshNow(), intervalMs);
   timer.unref?.();
