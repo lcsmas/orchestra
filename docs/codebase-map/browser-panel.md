@@ -654,6 +654,9 @@ in the archived subtree, so an orchestrator archives its children's panels too.
 
 ## Tab memory (#394)
 
+> With the daemon as host (#843) the source is a cached copy of the attached app's — `docs/codebase-map/hostd.md`.
+
+
 Each tab's renderer RSS is billed to its owning workspace on the Resources page, the 60 s monitor line and `bus-status` (design, shared-pid split, limits: `resources.md` § Browser tab memory). The panel's only part: `initBrowserPanels` registers a read-only **tab source** (`setBrowserTabSource`, `src/main/browser-tab-memory.ts`) — every live tab's `{ wsId, tabId, webContents.getOSProcessId() }` read from `panels` through `liveContents(tab)`, plus the main window's UI renderer pid as `nonTabPids` (never billed). It never reaps or publishes: the sampler must not change panel state. A new tab, a closed tab and a reaped dead tab need no extra wiring — the source is read per sample, so the figure follows the registry.
 
 ## Gotchas

@@ -357,7 +357,6 @@ async function createMainWindow() {
   // The host (#455): the bus, then every fleet mechanism — the SAME list the windowless role runs (src/main/host-services.ts). The window above already exists,
   // so a bus failure can still be shown (`bus:unavailable`) and a session started from it finds the hooks socket bound.
   await startHostServices();
-  initBrowserCliHost(); // #395: sweeps daemons of an earlier run, follows panel teardown (window-bound: the frontend's)
 
   // NOTE: these two handlers are independent and NOT deduped against each
   // other. A `target="_blank"` click normally routes only through the
@@ -888,6 +887,8 @@ if (!ORCHESTRA_CLI_MODE) {
       );
     }
     try {
+      // #395 / #843: the panels live in THIS app whichever host it has — it sweeps agent-browser daemons of an earlier run, owns the CDP seat and answers the daemon's browser calls (bindHostRequestHandlers)
+      if (ROLE === 'app') initBrowserCliHost();
       // Dependency probing spawns subshells; don't make the user wait at a blank screen for it. Frontend only (it pops a native dialog).
       if (ROLE === 'app' && attachAsClient) {
         // #457: attach to the daemon; refused / unreachable → this app can be neither client nor host (the lock is the daemon's): say so and leave.

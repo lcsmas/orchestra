@@ -25,10 +25,12 @@ test('the agent entry points ask the SAME pure policy as the human strip (tryOpe
 
 test('/browser answers {op:"tabs"} from describeAgentTabs (decideTabClose with the agent actor), after the session-key check and before revealing the panel', () => {
   const host = read('./browser-cdp-host.ts');
-  const verify = host.indexOf('sessionKeys().verify(id, key)');
-  const op = host.indexOf("msg.op === 'tabs'");
+  const route = read('./browser-request-route.ts');
+  // the key is verified on the HOST before anything is served or forwarded (#843: the daemon verifies, then forwards)
+  assert.ok(route.indexOf('deps.verify(id, key)') > 0 && route.indexOf('deps.verify(id, key)') < route.indexOf('deps.panelsHere()'), 'order: verify → serve / forward');
+  const op = host.indexOf("call.op === 'tabs'");
   const reveal = host.indexOf('bp.revealForAgent(id)');
-  assert.ok(verify > 0 && op > verify && reveal > op, 'order: verify → tabs op → reveal');
+  assert.ok(op > 0 && reveal > op, 'order: tabs op → reveal');
   assert.match(host, /describeAgentTabs\(bp\.listTabs\(id\), bp\.getActiveTab\(id\)\?\.id \?\? null, \(t\) => ep\.server\.core\.targetIdFor\(t\), AGENT_OPENER\)/);
 });
 

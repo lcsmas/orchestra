@@ -253,8 +253,9 @@ test('criterion 6: the agent browser and the account-login window refuse with «
   assert.match(r.stdout, /open Orchestra/);
   assert.match(r.stdout, /"openedOnDaemonDisplay":0/);
   // the CLI-side checks are source-pinned: the host gates BEFORE it builds an endpoint / broadcasts the login request
-  const browser = fs.readFileSync(path.join(ROOT, 'src/main/browser-cdp-host.ts'), 'utf8');
-  assert.ok(browser.indexOf('requireDesktopClient()') > 0 && browser.indexOf('requireDesktopClient()') < browser.indexOf('const pending = ensureEndpoint(id)'), 'browser: the no-client refusal precedes ensureEndpoint');
+  // the agent browser is #843's: the daemon forwards it to the attached app and, with none, refuses at once naming « open Orchestra » (browser-forward.test.ts C2)
+  const reverse = fs.readFileSync(path.join(ROOT, 'src/main/hostd-reverse-call.ts'), 'utf8');
+  assert.match(reverse, /no Orchestra app is attached to the host — open Orchestra/, 'browser: the no-client refusal names « open Orchestra »');
   const admin = fs.readFileSync(path.join(ROOT, 'src/main/accounts-admin.ts'), 'utf8');
   assert.ok(admin.indexOf('requireDesktopClient()') > 0 && admin.indexOf('requireDesktopClient()') < admin.indexOf("platform.broadcast('accounts:loginRequest'"), 'accounts login: the refusal precedes the loginRequest broadcast (rig arm login_no_ui drives the CLI)');
 });

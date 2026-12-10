@@ -25,9 +25,13 @@ import {
   type AbLayout,
 } from './agent-browser-daemon.ts';
 import { orchestraHome } from './platform/index.ts';
-import { requireDesktopClient } from './host-clients.ts';
 import { sessionKeys } from './session-identity-host.ts';
 import { store } from './store.ts';
+import { BROWSER_CALL_METHOD, routeBrowserRequest, serveForwardedBrowserCall, type BrowserPanelCall, type BrowserReply } from './browser-request-route.ts';
+import type { HostRequestHandlers } from './hostd-reverse-call.ts';
+import { bindHostRequestHandlers } from './hostd-reverse-wiring.ts';
+import { getBrowserTabSource } from './browser-tab-memory.ts';
+import { BROWSER_TAB_SOURCE_METHOD, snapshotBrowserTabSource } from './browser-tab-source-remote.ts';
 import { scoped } from './logger.ts';
 import { AGENT_BROWSER_VERSION, binaryCandidates } from '../shared/agent-browser-binary.ts';
 import { sendOnLease, type CdpPanelPort, type CdpTab, type CdpTabChannel } from '../shared/cdp-proxy-core.ts';
@@ -268,6 +272,7 @@ let started = false;
 export function initBrowserCliHost(): void {
   if (started) return;
   started = true;
+  bindHostRequestHandlers(browserHostRequestHandlers); // #843: the daemon's browser calls reach this app's panels (hostd-reverse-wiring.ts)
   bp.setCdpSeat(panelCdpSeat);
   bp.setTabTeardownHook((wc) => seatForceDetach(wc));
   if (process.env.ORCHESTRA_CDP_TRACE) setSeatTrace((line) => blog.info(line));
@@ -290,48 +295,52 @@ export function initBrowserCliHost(): void {
 
 // ── the /browser route ────────────────────────────────────────────────────────
 
-export type BrowserReply =
-  | { ok: true; binary: string; wsUrl: string; env: Record<string, string> }
-  | { ok: true; tabs: AgentTabView[] }
-  | { ok: false; code: 'superseded' | 'unregistered' | 'unknown-workspace' | 'unavailable' | 'no-client'; error: string };
+export type { BrowserReply } from './browser-request-route.ts';
 
 /**
  * `{id, key, shotDir?}` → this workspace's agent-browser endpoint. The host answers only the live
  * session of workspace `id` (hash of its session key, ADR 0008): no key, a stale key or a key of
  * another workspace is REFUSED — unlike the bus there is no env fallback, because a browser command
- * acts on a panel, not on a message queue.
+ * acts on a panel, not on a message queue. App-host: the panel is here. Daemon-host (#843): the key is
+ * verified HERE, then the call for that workspace alone is forwarded to the attached app
+ * (`hostd-reverse-call.ts`), or refused with « open Orchestra ».
  */
-export async function dispatchBrowserRequest(msg: Record<string, unknown>): Promise<BrowserReply> {
-  const id = typeof msg.id === 'string' ? msg.id.trim() : '';
-  const key = typeof msg.key === 'string' ? msg.key.trim() : '';
-  if (!id || !key) {
-    return { ok: false, code: 'unregistered', error: 'orchestra browser needs a live Orchestra session (no session key in this shell) — run it from the agent\'s own terminal' };
-  }
-  const verdict = sessionKeys().verify(id, key);
-  if (verdict === 'superseded') {
-    return { ok: false, code: 'superseded', error: 'this session was replaced by a newer one for the same workspace — it may not drive the browser panel' };
-  }
-  if (verdict === 'unregistered') {
-    return { ok: false, code: 'unregistered', error: 'the host cannot vouch for this session (it holds no session key for the workspace) — restart the workspace session' };
-  }
-  const ws = store.getWorkspace(id);
-  if (!ws) return { ok: false, code: 'unknown-workspace', error: `unknown workspace ${id}` };
-  // An archived workspace has no panel any more (destroyPanel): a late call from a leftover shell must not resurrect one.
-  if (ws.archived) return { ok: false, code: 'unknown-workspace', error: `workspace ${id} is archived` };
-  // #458: the browser panel is the desktop app's — with no client attached there is nothing to drive, and the agent is told so (never a hang).
-  const noClient = requireDesktopClient();
-  if (noClient) return { ok: false, code: 'no-client', error: noClient };
+export function dispatchBrowserRequest(msg: Record<string, unknown>): Promise<BrowserReply> {
+  return routeBrowserRequest(msg, {
+    verify: (id, key) => sessionKeys().verify(id, key),
+    workspaceState: (id) => {
+      const ws = store.getWorkspace(id);
+      return !ws ? 'unknown' : ws.archived ? 'archived' : 'live';
+    },
+    panelsHere: panelsAreLocal,
+    servePanel: (call) =>
+      servePanelCall(call, (id) => {
+        const again = store.getWorkspace(id);
+        return !!again && !again.archived;
+      }),
+  });
+}
+
+/** True when this process owns the browser panels (the app as host); false in the daemon, whose panels live in the attached app. */
+export const panelsAreLocal = (): boolean => bp.hasPanelHost();
+
+/**
+ * The panel half: ensure the workspace's proxy + agent-browser daemon and describe the endpoint. `stillOpen` re-checks the workspace after
+ * the proxy came up (it may have been archived meanwhile): the host reads its store, the app (no store) trusts the panel teardown that
+ * disposes the endpoint (`endpoints.get(id) !== pending`) and the call's `expiresAt` (the host gave up: nobody reads the answer).
+ */
+export async function servePanelCall(call: BrowserPanelCall, stillOpen: (id: string) => boolean): Promise<BrowserReply> {
+  const id = call.wsId;
   try {
     const pending = ensureEndpoint(id);
     const ep = await pending;
     // The workspace may have been archived / deleted while the proxy came up (destroyPanel disposes it): do not reveal, connect or resurrect.
-    const again = store.getWorkspace(id);
-    if (endpoints.get(id) !== pending || !again || again.archived) {
+    if (endpoints.get(id) !== pending || !stillOpen(id)) {
       return { ok: false, code: 'unknown-workspace', error: `workspace ${id} was closed while its browser endpoint was starting` };
     }
     // `{op:'tabs'}` (#397): who opened each tab and whether the agent may close it — the CLI refuses a forbidden close before agent-browser
     // sees it (agent-browser prints "closed" and drops the tab from its own list whatever the proxy answers). Read-only; own workspace only.
-    if (msg.op === 'tabs') {
+    if (call.op === 'tabs') {
       return { ok: true, tabs: describeAgentTabs(bp.listTabs(id), bp.getActiveTab(id)?.id ?? null, (t) => ep.server.core.targetIdFor(t), AGENT_OPENER) };
     }
     ep.daemon = true; // before ensureDaemon below: a connect that fails after spawning its daemon must still be closed at dispose
@@ -340,10 +349,19 @@ export async function dispatchBrowserRequest(msg: Record<string, unknown>): Prom
     prepareLayout(l); // idempotent mkdir: a socket dir that vanished (runtime dir cleaned, a rig's teardown) must not fail every call until restart
     const binary = agentBrowserBinary();
     await ensureDaemon(binary, l, ep.session, ep.server.wsUrl);
-    const shot = typeof msg.shotDir === 'string' && path.isAbsolute(msg.shotDir) ? msg.shotDir : undefined;
+    const shot = typeof call.shotDir === 'string' && path.isAbsolute(call.shotDir) ? call.shotDir : undefined;
     // the URL travels in the client's ENVIRONMENT (AGENT_BROWSER_CDP), not its argv: cmdline is world-readable on this host, environ is not
     return { ok: true, binary, wsUrl: ep.server.wsUrl, env: { ...abEnv(l, ep.session, shot), AGENT_BROWSER_CDP: ep.server.wsUrl } };
   } catch (e) {
     return { ok: false, code: 'unavailable', error: e instanceof Error ? e.message : String(e) };
   }
 }
+
+/**
+ * What the app answers when the daemon asks (#843): the browser call for a workspace the host already verified, and the tabs' renderer
+ * pids the daemon bills (`browser-tab-source-remote.ts`). The app's hostd client passes this table to `answerHostRequest`.
+ */
+export const browserHostRequestHandlers: HostRequestHandlers = {
+  [BROWSER_CALL_METHOD]: (payload) => serveForwardedBrowserCall(payload, (call) => servePanelCall(call, () => call.expiresAt === undefined || Date.now() <= call.expiresAt)),
+  [BROWSER_TAB_SOURCE_METHOD]: () => snapshotBrowserTabSource(getBrowserTabSource()),
+};
