@@ -25,7 +25,8 @@ const INSTALLED_APP = process.env.ORCHESTRA_INSTALLED_APP || APPIMAGE_PATH;
 
 /** Captured at module load, like INSTALLED_APP: ORCHESTRA_ROLE=hostd (the windowless daemon) and INVOCATION_ID (set by systemd for a unit's process). */
 const BOOT_HOSTD = process.env.ORCHESTRA_ROLE === 'hostd';
-const BOOT_SYSTEMD = !!process.env.INVOCATION_ID;
+// INVOCATION_ID alone is inherited by every child of a unit (a hand-run hostd in a unit's shell): the unit itself names ORCHESTRA_HOSTD_UNIT (#460).
+const BOOT_SYSTEMD = !!process.env.INVOCATION_ID && !!process.env.ORCHESTRA_HOSTD_UNIT;
 
 let monitor: AppUpdateMonitor | null = null;
 let stopWatch: (() => void) | null = null;
@@ -72,7 +73,7 @@ export function setHostdUnitRestart(fn: (() => Promise<{ ok: boolean; error?: st
   hostdRestart = fn;
 }
 function relaunchRole(): RelaunchRole {
-  return daemonBuild !== null ? 'app' : BOOT_HOSTD ? 'hostd' : 'host';
+  return daemonBuild ? 'app' : BOOT_HOSTD ? 'hostd' : 'host';
 }
 
 export function startAppUpdate(): void {
@@ -97,6 +98,7 @@ export function startAppUpdate(): void {
     onRecover: () => m.check(),
   });
   watcher.start();
+  publish(); // a daemon build that arrived before the monitor existed
   const poll = setInterval(() => m.check(), POLL_MS);
   poll.unref?.();
   stopWatch = () => {

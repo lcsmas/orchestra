@@ -57,7 +57,7 @@ class Rig {
     }
   }
   private env() {
-    return { ...process.env, ORCHESTRA_ROLE: 'hostd', INVOCATION_ID: 'rig-unit', FIX_DIR: this.dir, FIX_INSTALLED: this.installed, FIX_TARGET: this.installed, FIX_SOCK: this.daemonSock, FIX_SUP_SOCK: this.supSock, FIX_BUILD: DAEMON_BUILD, FIX_MUTANT: this.mutant };
+    return { ...process.env, ORCHESTRA_ROLE: 'hostd', INVOCATION_ID: 'rig-unit', ORCHESTRA_HOSTD_UNIT: 'orchestra-hostd.service', FIX_DIR: this.dir, FIX_INSTALLED: this.installed, FIX_TARGET: this.installed, FIX_SOCK: this.daemonSock, FIX_SUP_SOCK: this.supSock, FIX_BUILD: DAEMON_BUILD, FIX_MUTANT: this.mutant };
   }
   private startMain() {
     const p = spawn(process.execPath, [...NODE_ARGS, FIXTURE], { env: this.env(), stdio: 'ignore' });

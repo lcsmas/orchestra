@@ -31,7 +31,7 @@ const relaunchApp = createRelauncher({
   target, pid: process.pid, update, executable: (p) => { try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; } },
   role: () => 'hostd',
   // the must-FAIL arm: a daemon that does not know it runs in a unit (today's behavior) takes the detached-sh form
-  systemdManaged: () => !!E.INVOCATION_ID && E.FIX_MUTANT !== 'ignore-systemd',
+  systemdManaged: () => !!E.INVOCATION_ID && !!E.ORCHESTRA_HOSTD_UNIT && E.FIX_MUTANT !== 'ignore-systemd',
   restartUnit: () => restartUnit,
   spawnExec: (argv) => { spawn('/bin/sh', argv, { detached: true, stdio: 'ignore', env: process.env }).unref(); },
   quit: () => process.exit(0),
