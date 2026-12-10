@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { loginColor } from './AccountBadge';
 import { gatewayText } from '../../shared/usage-gateway';
-import type { PoolUsage, UsageErrorKind, UsageWindowDetail } from '../../shared/types';
+import type { PoolUsage, PoolUser, UsageErrorKind, UsageWindowDetail } from '../../shared/types';
 
 // Slim progress bars showing the active workspace's account rolling usage
 // limits: the 5-hour session window, the 7-day weekly window, and — when the
@@ -146,6 +146,15 @@ function MiniBar({
   );
 }
 
+// `claude-sonnet-5-5` → `sonnet-5-5`, `claude-haiku-4-5-20251001` → `haiku-4-5`, as dario's own dashboard names them.
+const shortModel = (m: string): string => m.replace(/^claude-/, '').replace(/-\d{8}$/, '');
+
+function userTitle(u: PoolUser): string {
+  const head = `${u.user} — ${u.requests.toLocaleString()} requests · $${Math.round(u.cost)} API-equivalent`;
+  const models = (u.models ?? []).map((m) => `${shortModel(m.model)}: ${m.requests.toLocaleString()} calls · $${m.cost.toFixed(2)}`);
+  return [head, ...models].join('\n');
+}
+
 // Behind a Dario gateway: every seat's 7-day window, then each person's share of the gateway's recent spend (#766 follow-up).
 function PoolBreakdown({ pool }: { pool: PoolUsage }) {
   const users = pool.users ?? [];
@@ -168,9 +177,11 @@ function PoolBreakdown({ pool }: { pool: PoolUsage }) {
       })}
       {users.length > 0 && (
         <>
-          <div className="usage-pool-sub">users · last {requests.toLocaleString()} requests</div>
+          <div className="usage-pool-sub">
+            {pool.usersDays ? `users · last ${pool.usersDays} days · $${Math.round(total)}` : `users · last ${requests.toLocaleString()} requests`}
+          </div>
           {users.map((u) => (
-            <div key={u.user} className="usage-pool-line" title={`${u.user} — ${u.requests.toLocaleString()} requests · $${Math.round(u.cost)} API-equivalent`}>
+            <div key={u.user} className="usage-pool-line" title={userTitle(u)}>
               <span className="usage-pool-name">{u.user.replace(/@.*$/, '')}</span>
               <div className="usage-bar-track">
                 <div className="usage-bar-fill" style={{ width: `${top > 0 ? (u.cost / top) * 100 : 0}%`, background: 'var(--text-dim)' }} />
