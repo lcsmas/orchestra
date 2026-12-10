@@ -277,6 +277,7 @@ The keyring is locked until the first login: Slack (« jetons Slack manquants »
 - `src/shared/fleet-host.ts` — `FleetHost = 'app' | 'daemon'`, `normalizeFleetHost` (absent / malformed ⇒ the default).
 - `src/shared/fleet-host-default.ts` — `DEFAULT_FLEET_HOST`, **one code line in its own file**: the flip is one commit touching only this file (criterion 4, pinned by `host-switch-evidence.test.ts`). Revert that commit = back to the app as default.
 - Readers: `store.getFleetHost()` / `readFleetHostSync()` (#456) → `normalizeFleetHost` → `DEFAULT_FLEET_HOST`; an explicit value in `store.json` always wins over the default. `orchestra hostd status` reads it through the same `readFleetHostFromFile` (test 4b).
+- **Evidence on record** (`docs/evidence/461-host-switch.jsonl`, recorded by the implementer on tree `637fdfb0`+): `test:composed-night`, `test:vague`, `test:relance` × `app|hostd` = 6 green `HOST-ROLE` lines. STILL missing: `canary:pause` × 2 (packaged app + headless sway), the real wave, the rollback drill → judge PENDING.
 - **The flip is NOT on this head** (default `'app'`; the flip commit is reverted until the evidence exists). Test 4 FAILS if `DEFAULT_FLEET_HOST` is `'daemon'` while `host-switch-evidence.mjs judge` on `docs/evidence/461-host-switch.jsonl` is not GO: after the human records the evidence, re-apply the one line (`git revert` of the revert) in its own commit.
 
 ## The go / no-go (evidence before the flip)

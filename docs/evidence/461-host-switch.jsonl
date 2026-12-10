@@ -1,0 +1,6 @@
+{"kind":"rig","rig":"test:composed-night","role":"app","ok":true,"line":"HOST-ROLE rig=test:composed-night role=app client=n/a verdict=PASS why=13/13 arms"}
+{"kind":"rig","rig":"test:composed-night","role":"hostd","ok":true,"line":"HOST-ROLE rig=test:composed-night role=hostd client=none verdict=PASS why=13/13 arms"}
+{"kind":"rig","rig":"test:vague","role":"app","ok":true,"line":"HOST-ROLE rig=test:vague role=app client=n/a verdict=PASS why=proof run, every arm as expected"}
+{"kind":"rig","rig":"test:vague","role":"hostd","ok":true,"line":"HOST-ROLE rig=test:vague role=hostd client=none verdict=PASS why=proof run, every arm as expected"}
+{"kind":"rig","rig":"test:relance","role":"app","ok":true,"line":"HOST-ROLE rig=test:relance role=app client=n/a verdict=PASS why=proof run, every arm as expected"}
+{"kind":"rig","rig":"test:relance","role":"hostd","ok":true,"line":"HOST-ROLE rig=test:relance role=hostd client=none verdict=PASS why=proof run, every arm as expected"}
