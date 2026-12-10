@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Drive a built Orchestra instance end-to-end to verify a UI change — isolated ORCHESTRA_HOME, CDP over a debug port, and a headless sway compositor so frames render without touching the user's desktop. Verification is ALWAYS both halves — state assertions AND a captured screenshot.
+description: Drive a built Orchestra instance end-to-end to verify a change to what is DISPLAYED (src/renderer/, CSS; a src/main/ change only when it alters what the window shows) — never for a backend, CLI or test-only change. How: isolated ORCHESTRA_HOME, CDP over a debug port, and a headless sway compositor so frames render without touching the user's desktop. Verification is ALWAYS both halves — state assertions AND a captured screenshot.
 ---
 
 # Verify an Orchestra UI change by driving the real app

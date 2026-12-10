@@ -121,6 +121,9 @@ function seedRun(home: string, runId: string): void {
 function freshHome(t: { after: (fn: () => void) => void }): string {
   const home = mkdtempSync(path.join(os.tmpdir(), 'orch-155-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
+  // #459: the CLI never creates/migrates the bus — the app (lock holder) already booted it.
+  const db = bus.openBus(path.join(home, 'bus.sqlite'), {});
+  db.close();
   return home;
 }
 

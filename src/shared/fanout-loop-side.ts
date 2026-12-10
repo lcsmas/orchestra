@@ -48,6 +48,8 @@ export interface LoopSide {
   freed?: Record<string, { wait: string; since: string; held: number; asks: number; askedAt?: string; lastAskAt?: string; stillAt?: string; freedAt?: string }>;
   /** #775 — ticket → the head with ZERO Actions runs: since when the loop has seen it so (the clock restarts at an external pause's lift), the re-deliveries tried (`lastAt` = the last, BEFORE the call), whether `detected` / `unrecovered` was journaled. Absent = every head has runs. */
   ciMissing?: Record<string, { head: string; since: string; attempts: number; lastAt?: string; detected?: true; unrecovered?: true }>;
+  /** #856 — ticket → the head its open PR was read CONFLICTING on and the readings in a row (2 = the SYNC order is owed; a MERGEABLE / closed read clears it, UNKNOWN leaves it). */
+  conflicting?: Record<string, { head: string; n: number }>;
   /** #823 — ticket → what the ladder last read of the CI of its head: the checks' signature (name = status:job), the checks RED now, when. A new signature is the CI's sign of life; a red makes the turn the implementer's (`ci-red`). */
   ciRead?: Record<string, { head: string; sig: string; red: string[]; at: string }>;
   /** #823 — ticket → a CI that FROZE on `head` (no job started or finished for the deadline): the re-deliveries made (#775's close + reopen, ≤ `CI_REDELIVER_MAX`), and whether the ONE human escalation went out. A frozen CI never parks the ticket. */

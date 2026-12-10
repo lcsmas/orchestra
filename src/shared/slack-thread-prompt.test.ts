@@ -1,3 +1,4 @@
+import { REPLY_COMMAND_NOTE } from './slack-fil-lie-instruction.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -182,4 +183,20 @@ test('review: a message with no usable ts is dropped, never a crash', () => {
   assert.match(p, /fine/);
   assert.doesNotMatch(p, /no ts|junk/);
   assert.equal(readThreadWindow({ messages: bad, ownerId: OWNER }).items.length, 1);
+});
+
+test('#850 every demande prompt (first and later) carries the owner-approved rule about `orchestra slack reply`: order = intro, rule, thread, Request last', () => {
+  const msg = { ts: '1733740800.000100', user: 'UCOL', text: 'an earlier thread message' };
+  for (const lastReplyTs of [undefined, '1733740700.000100']) {
+    const p = buildDemandePrompt({ request: 'do it', requestTs: '1733741000.000100', ownerId: 'UOWNER', messages: [msg], ...(lastReplyTs ? { lastReplyTs } : {}) });
+    assert.ok(p.includes(REPLY_COMMAND_NOTE), 'the approved text, verbatim');
+    assert.match(REPLY_COMMAND_NOTE, /^\*\*How Slack sees you:\*\* your answer to this request is posted in the thread automatically\. After that, nothing you write reaches Slack unless you run `orchestra slack reply "<text>"`\./);
+    assert.match(REPLY_COMMAND_NOTE, /What the owner tells you inside Orchestra stays private unless the owner asks you to post something in the thread — then post it with `orchestra slack reply`\.$/);
+    const at = (needle: string): number => { const i = p.indexOf(needle); assert.ok(i >= 0, needle); return i; };
+    const intro = at('This request comes from Slack.');
+    const rule = at('**How Slack sees you:**');
+    const thread = at('an earlier thread message');
+    const request = at('## Request (from the owner');
+    assert.ok(intro < rule && rule < thread && thread < request, 'intro, rule, thread, Request last');
+  }
 });
