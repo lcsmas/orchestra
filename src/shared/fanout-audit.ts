@@ -9,7 +9,7 @@ export interface PauseSpan { by: string; from: string; to: string | null; ms: nu
 export interface AuditSummary {
   events: number; repeats: number; badLines: number; passes: number; from: string | null; to: string | null; exit: number | null; endReason: string | null;
   tickets: { total: number; merged: number; parked: number; other: number };
-  orders: { total: number; byType: Record<string, number> };
+  orders: { total: number; byType: Record<string, number>; /** #856 — the SYNC orders the loop sent on ITS OWN reading of a CONFLICTING PR (reason `conflicting`); absent = none (a delivery's `merge-conflict` order is in `byType.sync` only) */ conflicting?: number };
   wakes: { total: number; byRole: Record<string, number> };
   idle: { total: number; byAction: Record<string, number> };
   /** #731 — what each wake / order PRODUCED (no-turn | running | ended-without-action), and the decisions taken on it: the one explicit re-order, the escalation (its last rung) */
@@ -106,7 +106,7 @@ export function summarize(i: AuditInput): AuditSummary {
   for (const e of evs) {
     if (typeof e.pass === 'number') s.passes = Math.max(s.passes, e.pass);
     switch (e.kind) {
-      case 'order': s.orders.total++; inc(s.orders.byType, str(e.order) || '?'); break;
+      case 'order': s.orders.total++; inc(s.orders.byType, str(e.order) || '?'); if (e.order === 'sync' && e.reason === 'conflicting') s.orders.conflicting = (s.orders.conflicting ?? 0) + 1; break;
       case 'wake': s.wakes.total++; inc(s.wakes.byRole, str(e.role) || '?'); break;
       case 'wake-outcome': s.wakeOutcomes.total++; inc(s.wakeOutcomes.byOutcome, str(e.outcome) || '?'); break;
       case 'reorder': s.reorders.total++; inc(s.reorders.byRole, str(e.role) || '?'); if (e.order) inc(s.reorders.byOrder, str(e.order)); break;
@@ -296,6 +296,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  merges        ${s.merges}   reopened PRs ${s.reopens}   adopted ${s.adopts}`);
   L.push(`  starts        first ${s.starts.first}, respawn after a release ${s.starts.respawn}`);
   L.push(`  orders        ${s.orders.total}: ${fmtCounts(s.orders.byType)}`);
+  if (s.orders.conflicting) L.push(`  conflicting   ${s.orders.conflicting} SYNC order(s) sent for a PR the forge read CONFLICTING (two readings)`);
   L.push(`  wakes         ${s.wakes.total}: ${fmtCounts(s.wakes.byRole)}   (idle readings ${s.idle.total}: ${fmtCounts(s.idle.byAction)})`);
   L.push(`  wake outcomes ${s.wakeOutcomes.total}: ${fmtCounts(s.wakeOutcomes.byOutcome)}   re-orders ${s.reorders.total}: ${fmtCounts(s.reorders.byRole)}   escalations ${s.escalations.total}: ${fmtCounts(s.escalations.byRole)}`);
   if (s.ladder.total > 0) L.push(`  deadline ladder ${s.ladder.total}: ${fmtCounts(s.ladder.byStep)}   by state: ${fmtCounts(s.ladder.byState)}   by actor: ${fmtCounts(s.ladder.byActor)}`);

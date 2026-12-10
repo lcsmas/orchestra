@@ -722,8 +722,8 @@ async function openBusForVerb(): Promise<{
       const alive = new Set(records.filter((w) => w.archived !== true).map((w) => w.id));
       return { get: (id) => nodes.get(id), ids: () => [...nodes.keys()].filter((id) => alive.has(id)) };
     });
-    // The CONSTRUCT + migrate. Anything ABI-shaped throws here, not above.
-    const db = bus.openBus(file, { busyTimeoutMs });
+    // The CONSTRUCT, never a migrate (#459: only the lock holder migrates). Anything ABI-shaped throws here, not above.
+    const db = bus.openBusNoMigrate(file, { busyTimeoutMs });
     // The verb slice injected into busCtx: the base bus.ts verbs, #128 fencing
     // (fencedWrite), #129 capability (mint/verify), and #130 receipts
     // (withReceipt) + the frozen-flag reader busSwitch. withReceipt lives in the
@@ -1993,7 +1993,25 @@ async function main(argv: string[]): Promise<void> {
     case 'slack': {
       // #815: `orchestra slack read` — more of THIS workspace's fil lié thread. No argument names a channel or thread: the host resolves
       // the workspace from {id, session key} and reads the thread its fil lié table links (shared/slack-thread-prompt.ts, main/slack-read-host.ts).
-      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>]');
+      if (args[0] === 'reply') {
+        // #850: `orchestra slack reply "<text>"` — ONE message in THIS workspace's own thread. Same identity rule as `read`: the host resolves the thread
+        // from {id, session key}; no argument names a channel, and a workspace that is not a fil lié is refused host-side (slack-reply-host.ts).
+        const rySplit = splitAtSeparator(args.slice(1));
+        const ryBf = takeFlag(rySplit.flagArgs, '--body-file');
+        const text = bodyOrFail('slack reply', rySplit.flagArgs, ryBf.rest, rySplit.tail, ['--body-file'], ryBf.value).trim();
+        if (!text) fail('orchestra slack reply: nothing to post — usage: orchestra slack reply "<text>"');
+        const ryId = selfWorkspaceId();
+        if (!ryId) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
+        const ryRes = await request('/slackReply', { id: ryId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', text }, { timeoutMs: 45_000 });
+        if (!ryRes.ok) fail(`orchestra slack reply: ${ryRes.error ?? 'this Orchestra app does not serve the Slack bot (an older build answers unknown routes with an empty reply) — update the app'}`);
+        process.stdout.write(
+          ryRes.ts
+            ? `posted ${String(ryRes.ts)}\n`
+            : 'queued — Slack has not confirmed yet; it will be posted (do NOT run the command again)\n',
+        );
+        return;
+      }
+      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>] | orchestra slack reply "<text>"');
       const parsed = parseSlackReadArgs(args.slice(1));
       if (!parsed.ok) fail(`orchestra slack read: ${parsed.error}`);
       const id = selfWorkspaceId();

@@ -15,6 +15,7 @@
 // nothing for any agent.
 
 import { createHash, randomBytes } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { loadDatabaseCtor } from './bus-binding.ts';
@@ -572,6 +573,11 @@ export function schemaVersion(db: BusDb): number {
   return Number(row) || 0;
 }
 
+/** The refusal for a file written by a NEWER build (shared by `migrate` and `openBusNoMigrate`). */
+function newerSchemaMessage(current: number): string {
+  return `bus: database schema v${current} is newer than this build supports (v${SCHEMA_VERSION}) — upgrade Orchestra`;
+}
+
 /**
  * Apply every migration above the DB's current version. Returns the version the
  * DB is at afterwards. Idempotent, and safe to call from N processes at once —
@@ -582,9 +588,7 @@ export function migrate(db: BusDb): number {
   if (current > SCHEMA_VERSION) {
     // A newer Orchestra wrote this file. Refuse rather than run an older
     // schema's expectations against it.
-    throw new Error(
-      `bus: database schema v${current} is newer than this build supports (v${SCHEMA_VERSION}) — upgrade Orchestra`,
-    );
+    throw new Error(newerSchemaMessage(current));
   }
   for (let v = current + 1; v <= SCHEMA_VERSION; v++) {
     const sql = MIGRATIONS[v];
@@ -611,7 +615,43 @@ export function migrate(db: BusDb): number {
   return schemaVersion(db);
 }
 
-/** open() + migrate() — the single call the app boot and every rig uses. */
+/**
+ * #459 — the CLI's open: NEVER migrates. Only the lock holder's boot (`initBus` → `openBus`) migrates the bus (grep gate
+ * scripts/check-bus-single-migrator.mjs). The schema is read through a READONLY handle first, so a refusal changes nothing:
+ * a NEWER file → the same refusal `migrate` gives; an OLDER (or empty / absent) file → asks to start Orchestra, never touched.
+ */
+export function openBusNoMigrate(file: string = busPath(), opts: OpenOptions = {}): BusDb {
+  const Ctor = loadDatabaseCtor();
+  let current: number;
+  try {
+    const probe = new Ctor(file, { readonly: true, fileMustExist: true }) as BusDb;
+    try {
+      probe.pragma(`busy_timeout = ${opts.busyTimeoutMs ?? 5000}`);
+      current = schemaVersion(probe);
+    } finally {
+      probe.close();
+    }
+  } catch (e) {
+    if (fs.existsSync(file)) throw e;
+    throw new Error(`bus: no database at ${file} — start Orchestra (it creates and migrates the bus), then retry`);
+  }
+  if (current > SCHEMA_VERSION) throw new Error(newerSchemaMessage(current));
+  if (current < SCHEMA_VERSION) {
+    throw new Error(
+      `bus: database schema v${current} is older than this build's v${SCHEMA_VERSION} — start Orchestra (only the running app migrates the bus), then retry`,
+    );
+  }
+  const db = open(file, opts);
+  // The app may have upgraded the file between the probe and this open: re-check on the live handle.
+  const now = schemaVersion(db);
+  if (now !== SCHEMA_VERSION) {
+    db.close();
+    throw new Error(now > SCHEMA_VERSION ? newerSchemaMessage(now) : `bus: database schema v${now} is older than this build's v${SCHEMA_VERSION} — start Orchestra, then retry`);
+  }
+  return db;
+}
+
+/** open() + migrate() — the call of the lock holder's boot (`initBus`) and of every rig; the CLI uses `openBusNoMigrate`. */
 export function openBus(file: string = busPath(), opts: OpenOptions = {}): BusDb {
   const db = open(file, opts);
   migrate(db);

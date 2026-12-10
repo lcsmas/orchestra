@@ -18,11 +18,23 @@ export interface PendingDemande {
   at: number;
 }
 
+/** #850: a message the fil lié agent asked to post (`orchestra slack reply`) and Slack has not confirmed — persisted so an app restart still delivers it (until `/slack/replied`). */
+export interface StoredAgentPost {
+  id: number;
+  key: string;
+  channel: string;
+  threadTs?: string;
+  text: string;
+  at: number;
+}
+
 interface FilLieFile {
   version: 1;
   entries: Record<string, FilLie>;
   /** workspace id → its demandes still owed a reply, oldest first — persisted so a turn that outlives an app restart still posts (#813 f2). */
   pending?: Record<string, PendingDemande[]>;
+  /** #850: agent posts not yet confirmed by Slack, oldest first. */
+  agentPosts?: StoredAgentPost[];
 }
 
 /** A demande older than this is dropped on load: its turn will never end (workspace gone) — never answer a day-old mention. */
@@ -36,12 +48,14 @@ export function filLieKey(p: { team: string; channel: string; threadTs?: string 
 let file: string | null = null;
 let table: Map<string, FilLie> | null = null;
 let pendingTable: Map<string, PendingDemande[]> = new Map();
+let agentPostList: StoredAgentPost[] = [];
 
 /** Point the table at its file (main: `$ORCHESTRA_HOME/slack/fil-lie.json`). Drops the in-memory copy. */
 export function configureFilLie(filePath: string | null): void {
   file = filePath;
   table = null;
   pendingTable = new Map();
+  agentPostList = [];
 }
 
 function load(): Map<string, FilLie> {
@@ -65,6 +79,11 @@ function load(): Map<string, FilLie> {
           if (ok.length) pendingTable.set(ws, ok.map((d) => ({ ts: d.ts, at: d.at })));
         }
       }
+      if (Array.isArray(parsed?.agentPosts)) {
+        agentPostList = parsed.agentPosts.filter(
+          (x): x is StoredAgentPost => !!x && typeof x.id === 'number' && typeof x.key === 'string' && typeof x.channel === 'string' && typeof x.text === 'string' && typeof x.at === 'number' && Date.now() - x.at < PENDING_MAX_AGE_MS,
+        );
+      }
     } catch {
       /* missing or torn file ⇒ an empty table: the next demande of a thread simply starts a new workspace */
     }
@@ -77,7 +96,7 @@ function save(): void {
   if (!file || !table) return;
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const body: FilLieFile = { version: 1, entries: Object.fromEntries(table), pending: Object.fromEntries(pendingTable) };
+  const body: FilLieFile = { version: 1, entries: Object.fromEntries(table), pending: Object.fromEntries(pendingTable), agentPosts: agentPostList };
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(body), { mode: 0o600 });
@@ -134,5 +153,18 @@ export function setPendingDemandes(workspaceId: string, list: PendingDemande[]):
   load();
   if (list.length) pendingTable.set(workspaceId, list.map((d) => ({ ...d })));
   else pendingTable.delete(workspaceId);
+  save();
+}
+
+/** #850: the agent posts Slack has not confirmed yet (replayed to the Slack process, also after an app restart). */
+export function storedAgentPosts(): StoredAgentPost[] {
+  load();
+  return agentPostList.map((p) => ({ ...p }));
+}
+
+/** Replace the unconfirmed agent posts and persist them beside the table. */
+export function setStoredAgentPosts(list: StoredAgentPost[]): void {
+  load();
+  agentPostList = list.map((p) => ({ ...p }));
   save();
 }
