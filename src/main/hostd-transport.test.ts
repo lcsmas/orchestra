@@ -10,7 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createAttachServer, type AttachServer } from './hostd-server.ts';
 import { attachHostdClient, HostdLinkError, type HostdClient, type HostLinkState } from './hostd-client.ts';
-import { buildHostMethods, captureIpcHandle, installForwarders, missingHostMethods, TERMINAL_STUBS } from './hostd-methods.ts';
+import { buildHostMethods, captureIpcHandle, installForwarders, missingHostMethods, runHostOpen, TERMINAL_STUBS } from './hostd-methods.ts';
 import { HOST_API_METHODS, HOST_REGISTRAR_CHANNELS } from '../shared/host-api-split.ts';
 import { HOSTD_LINE_MAX } from '../shared/hostd-protocol.ts';
 
@@ -502,4 +502,25 @@ test('#457 (open point #843) — unknown client frames reach onClientFrame, unkn
   raw.write(`${JSON.stringify({ t: 'hello', protocol: 1, pid: process.pid + 1, appVersion: '', hostPid: null })}\n`);
   await until(() => got.join('').includes('client-attached'), 3000, 'refusal of another app');
   raw.destroy();
+});
+
+test('#457 (open point #458) — a `host:open` push from the daemon is run on the CLIENT\'s display (url / path / login), never forwarded to the renderer; an unknown frame opens nothing', async () => {
+  const opened: string[] = [];
+  const deps = { openUrl: (u: string) => void opened.push(`url:${u}`), openPath: (p: string) => void opened.push(`path:${p}`), openLogin: (id: string, u: string, l?: string) => void opened.push(`login:${id}:${u}:${l}`) };
+  const server = track(await createAttachServer({ socketPath: path.join(tmp, 'open.sock'), methods: new Map(), hostVersion: 'x', subscribe: () => () => {} }));
+  const c = track(await attachHostdClient({ socketPath: server.socketPath }));
+  const forwarded: string[] = [];
+  c.onPush((ch, args) => {
+    if (ch === 'host:open') runHostOpen(args, deps);
+    else forwarded.push(ch);
+  });
+  server.push('host:open', [{ kind: 'url', url: 'https://x.test' }]);
+  server.push('host:open', [{ kind: 'path', path: '/srv/f' }]);
+  server.push('host:open', [{ kind: 'login', accountId: 'a1', url: 'https://l.test', label: 'L' }]);
+  server.push('host:open', [{ kind: 'bogus' }]);
+  await until(() => opened.length === 3, 3000, 'three opens');
+  assert.deepEqual(opened, ['url:https://x.test', 'path:/srv/f', 'login:a1:https://l.test:L']);
+  assert.deepEqual(forwarded, []);
+  assert.equal(runHostOpen([{ kind: 'bogus' }], deps), false);
+  assert.equal(opened.length, 3, 'an unknown frame opens nothing');
 });

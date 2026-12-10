@@ -285,7 +285,7 @@ import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handl
 import { probeDependencies } from './deps';
 import { initLogger, log, isLevelEnabled } from './logger';
 import { attachHostdClient, defaultAttachSocketPath, hostdSocketPresent, HostdLinkError, type HostdClient } from './hostd-client';
-import { captureIpcHandle, installForwarders, HOST_LINK_CHANNEL } from './hostd-methods';
+import { captureIpcHandle, installForwarders, runHostOpen, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
 import { startHostdAttachServer, stopHostdAttachServer } from './hostd-host';
 import { onBlocNavigationAttempt, createBlocNavigationGate, installBlocNavigationGate, blocFrameInfo, registerBlocNavigationIpc, BLOC_NAV_PUSH_CHANNEL } from './bloc-html-guard';
 
@@ -910,7 +910,14 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   const send = (channel: string, ...args: unknown[]) => {
     if (!win.isDestroyed()) win.webContents.send(channel, ...args);
   };
-  link.onPush((channel, args) => send(channel, ...args));
+  link.onPush((channel, args) => {
+    // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
+    if (channel === HOST_OPEN_CHANNEL) {
+      runHostOpen(args, { openUrl: (u) => openUrlExternally(u, 'host-open'), openPath: (p) => platform.openPath(p), openLogin: (id, u, l) => platform.openAccountLoginUrl(id, u, l) });
+      return;
+    }
+    send(channel, ...args);
+  });
   let wasDown = false;
   link.onLink((state) => {
     send(HOST_LINK_CHANNEL, state);

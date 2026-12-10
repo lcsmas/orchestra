@@ -24,7 +24,7 @@ test('#457 — an app with a daemon behind its socket is a CLIENT: no single-ins
   assert.match(index, /if \(hostdLink\) hostdLink\.close\(\);\n\s*else shutdownSubsystems\(\);/g);
   const fn = index.slice(index.indexOf('async function createClientWindow'), index.indexOf('function getMainWindow'));
   assert.match(fn, /installForwarders\(ipcMain, link, METHOD_IPC_CHANNELS\)/);
-  assert.match(fn, /link\.onPush\(\(channel, args\) => send\(channel, \.\.\.args\)\)/);
+  assert.match(fn, /link\.onPush\(\(channel, args\) => \{[\s\S]{0,500}runHostOpen\([\s\S]{0,400}send\(channel, \.\.\.args\);/);
   assert.match(fn, /webContents\.reload\(\)/, 'a reattach reloads the window so every slice is re-pulled');
   assert.doesNotMatch(fn, /store\.|startHooksServer|initBus/);
 });
