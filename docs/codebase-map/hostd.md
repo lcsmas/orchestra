@@ -162,3 +162,30 @@ The keyring is locked until the first login: Slack (« jetons Slack manquants »
 
 ## Rigs
 `pnpm run test:hostd-unit` — `scripts/hostd-unit/hostd-unit.rig.test.ts`: REAL `systemctl --user`, unique unit names + a stale-unit sweep. Criteria 1 (KillMode, with the `control-group` must-FAIL arm), 2, 3, 4, 6, 7. The host the unit runs is `scripts/hostd-unit/host-standin.mjs` (the real `applyLoginEnv` + the real session-key registry, kept honest by its header) for the unit-text arms; the `REAL Electron daemon` arms run the built bundle (`vite build` + `node_modules/electron`, `HOSTD_TEST_NO_ELECTRON=1` skips them explicitly) under the product's unit and under `hostd run`: unit active after 10 s with `MainPID` = the `host.lock` holder, restart replaces the host pid, stop ends it, 0 pages over CDP, `hostd run` blocks (must-FAIL: drop the hint → red). `/proc/<pid>/environ` of an Electron process is overwritten by Chromium — read the env from `systemctl show`. `ORCHESTRA_HOSTD_BIN` points the rig at the packaged app. #846 point: `runHostd` calls `wireHostdUnitRestartFrom(appUpdateHost)` once the socket is bound — `restartHostdUnit` becomes the daemon-role relaunch (a no-op `false` on a build without #846's `setHostdUnitRestart`). LOCAL_ONLY in `.github/ci-rigs.json` (no user manager on a hosted runner). Criterion 5: `src/cli/host-down.test.ts`; criterion 8: `src/cli/no-bus-run-stale.test.ts`; unit text + decisions: `src/main/hostd-unit.test.ts`.
+
+
+## Daemon ↔ app skew: handshake, strip, relaunch (#846, B10 of #448)
+
+Only the version-skew slice is here; the daemon itself (#456), the attach client (#457) and the systemd unit (#460) add their own sections.
+
+### Attach handshake — `src/shared/hostd-handshake.ts` (pure)
+- `HOSTD_PROTOCOL` (integer, bump on an incompatible app↔daemon wire change); a side = `{build, protocol}`.
+- `decideAttach({client, daemon})`: same protocol ⇒ `{ok:true}` (builds may differ); client newer ⇒ `{ok:false, restart:'daemon'}`; client older ⇒ `restart:'app'`; a non-integer protocol is refused. The message (French) names both builds + both protocols + the side (« relancez le daemon / l’app »).
+- Wire: the client's FIRST line is `helloLine(client)`; the daemon answers it with `answerHello(line, daemon)` (reply + `attach`; closes when refused); the client re-checks with `checkHelloReply` (a daemon with no `hello` = protocol 0 ⇒ refused). The client forwards NOTHING before an ok. The reply's `daemon.build` is what `setDaemonBuild` (below) gets.
+- Hooked (#457 CONNECT): `hostd-handshake-wiring.ts` `clientHandshake`/`serverHandshake` carry the hello on every (re)connect; `app-update-host.ts` does `bindDaemonBuild(setDaemonBuild)` (build on an ok reply, null on disconnect). `HOSTD_PROTOCOL` lives in `hostd-protocol.ts` (re-exported by the handshake module).
+
+### Strip — `shared/app-update.ts` `decideStrip`, `app-update-host.ts`
+- `appUpdateState()` = `decideStrip({boot, installed, daemonBuild})`: with an attached daemon the installed file (sidecar version, `monitor.installed()`) is compared with the RUNNING daemon's build (`compareVersions`), never `getAppVersion`. State gains `daemon` (« … — le daemon tourne encore en vX »); `appUpdateStateKey` includes it. Without a daemon (in-app host, or the daemon itself — its `boot` already is its image) = today's behaviour.
+- `publish()` pushes the combined state when its key changes (monitor change or `setDaemonBuild`).
+
+### Relaunch — `src/main/app-relaunch.ts` (Electron-free) bound in `app-update-host.ts`
+- `createRelauncher(deps)` → `relaunchApp({requireUpdate, quitDelayMs, by})`. `decideRelaunchMode({role, systemdManaged})`: only `role==='hostd'` inside a unit (`INVOCATION_ID` AND `ORCHESTRA_HOSTD_UNIT` — the unit sets the latter; `INVOCATION_ID` alone is inherited by a unit's children — captured at module load) takes `unit-restart` = `restartUnit()` (#460 `restartHostdUnit`, wired with `setHostdUnitRestart`), after `quitDelayMs`; no `sh`, no `app.quit()` — a detached sh escapes the unit and `Restart=` starts a second daemon. Everything else (app role, in-app host, a daemon in the foreground) = the old detached `sh` exec + quit.
+- Role: `daemonBuild !== null` ⇒ `app`; `ORCHESTRA_ROLE=hostd` ⇒ `hostd`; else `host`.
+- The 60 s guard covers both forms (a failed unit restart re-arms it). An unwired unit refuses (`no-unit-control`) before anything happens. The phone route (`/mobile/relaunch`) calls the same function, so it gets the daemon form in the daemon.
+- « Relancer » on the desktop banner = `relaunchInstalled` = the app only.
+
+### Tests
+`hostd-handshake.test.ts` (real unix socket, both directions + must-FAIL arms), `app-relaunch.test.ts` (decision), `hostd-relaunch-rig.test.ts` (real processes: a supervisor playing systemd `Restart=`/`restart`/`KillMode=process` around `test-fixtures/hostd-relaunch-fixture.mjs`; arm `ignore-systemd` = today's sh form ⇒ two daemons).
+
+### Attached app (#846 corrections)
+`appUpdateState` + `relaunchInstalled` are HOST members but an attached app answers them ITSELF: `index.ts createClientWindow` passes `{...terminals, ...appLocal}` to `installForwarders` (else « Relancer » would run in the daemon = a unit restart, the app untouched) and starts its own monitor (`startAppUpdate`); the daemon's `appUpdate:update` push is dropped (`DAEMON_PUSH_DROPPED`, `hostd-methods.ts`). The strip state lives in `src/main/app-strip.ts` (`createAppStrip`, Electron-free), fed by `bindDaemonBuild(setDaemonBuild)`. Test: `hostd-app-update-attached.test.ts` (forwarded channel + daemon-role relauncher, hello → strip chain, must-FAIL arms).
