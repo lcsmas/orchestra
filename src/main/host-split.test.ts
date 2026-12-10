@@ -65,9 +65,7 @@ test('1. each call lives where its class says: host → host-services.ts only, f
     }
     const inIndex = callsOf(INDEX).filter((n) => n === name).length;
     const inHost = callsOf(HOST).filter((n) => n === name).length;
-    // #846: the attached app's OWN update strip (this app's build vs the daemon's) starts in the client window path too, once
-    const clientToo = name === 'startAppUpdate' ? 1 : 0;
-    if (where === 'host') assert.deepEqual([inHost >= 1, inIndex], [true, clientToo], `${name}() belongs to the host list, not the window path`);
+    if (where === 'host') assert.deepEqual([inHost >= 1, inIndex], [true, 0], `${name}() belongs to the host list, not the window path`);
     else assert.deepEqual([inIndex >= 1, inHost], [true, 0], `${name}() is ${where}: index.ts only`);
     if (where !== 'host') assert.equal(inIndex, 1, `${name}() once`);
   }
