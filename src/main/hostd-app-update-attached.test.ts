@@ -97,7 +97,7 @@ test('index.ts wires it: app-local members override the forwarders, the monitor 
   const index = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
   assert.match(index, /installForwarders\(ipcMain, link, METHOD_IPC_CHANNELS, \{ \.\.\.terminals, \.\.\.appLocal \}\)/);
   assert.match(index, /appLocal[^\n]*appUpdateState: \(\) => appUpdateState\(\), relaunchInstalled: \(\) => relaunchInstalled\(\)/);
-  assert.match(index, /startAppUpdate\(\);\n[^\n]*installForwarders/);
+  assert.match(index, /watchInstalledApp\(\);\n[^\n]*installForwarders/);
   assert.match(index, /if \(DAEMON_PUSH_DROPPED\.includes\(channel\)\) return;/);
   assert.match(index, /stopAppUpdate\(\);\n\s*hostdLink\.close\(\)/);
   assert.deepEqual(DAEMON_PUSH_DROPPED, ['appUpdate:update']);
