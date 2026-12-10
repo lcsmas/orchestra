@@ -306,7 +306,21 @@ export async function mobileHuman(rig, baseEnv) {
     const r = http.request({ socketPath: socket, path: p, method, headers: { 'Tailscale-User-Login': MOBILE_LOGIN, Authorization: `Bearer ${fs.readFileSync(tokenFile, 'utf8').trim()}`, ...(data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}) } }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, body: b })); });
     r.on('error', reject); r.setTimeout(60000, () => r.destroy(new Error('mobile send timeout'))); if (data) r.write(data); r.end();
   });
-  const send = async (id, text) => { const r = await call('POST', `/api/send?id=${encodeURIComponent(id)}`, { text }); if (r.status !== 200) throw new Error(`mobile send ${id}: HTTP ${r.status} ${r.body.slice(0, 200)}`); return r.body; };
+  // the phone server refuses writes beyond MAX_WRITES_IN_FLIGHT (4, src/acces-mobile/server.ts) with a 429: pace to 3 in flight, and retry a 429 (the canary fires one send per worker at once)
+  let inFlight = 0; const waiting = [];
+  const slot = async () => { while (inFlight >= 3) await new Promise((r) => waiting.push(r)); inFlight++; };
+  const free = () => { inFlight--; waiting.shift()?.(); };
+  const send = async (id, text) => {
+    await slot();
+    try {
+      for (let i = 0; ; i++) {
+        const r = await call('POST', `/api/send?id=${encodeURIComponent(id)}`, { text });
+        if (r.status === 200) return r.body;
+        if (r.status !== 429 || i >= 20) throw new Error(`mobile send ${id}: HTTP ${r.status} ${r.body.slice(0, 200)}`);
+        await sleep(1500);
+      }
+    } finally { free(); }
+  };
   return { socket, call, send };
 }
 

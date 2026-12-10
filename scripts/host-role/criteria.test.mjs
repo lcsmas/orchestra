@@ -2,7 +2,7 @@
 // Each test runs the rig's own entry point as a user does (`node scripts/...` with HOST_ROLE=…) and judges its exit code + its `HOST-ROLE` result line.
 // While the tree has no daemon (src/main/hostd.ts, #456) a hostd run must read VOID (exit 3) — never PASS; once it has one, the same tests demand the real PASS. The `+standin` runs prove the rigs' own plumbing
 // (role env, witness, stop arm) through scripts/host-role/standin-hostd.ts and are never the daemon's record.
-// HOST_ROLE_FULL_CANARY=1 also drives canary:pause on the packaged app (26 min, sway, the heavy-rig token).
+// canary:pause is driven on the packaged app by default (6 workers × 1 cycle, per client mode, ~10 min each, heavy rig); HOST_ROLE_SKIP_CANARY=1 skips those legs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -72,10 +72,10 @@ test('criterion 2 — the 4 rigs run with HOST_ROLE=hostd (PASS with the daemon 
       assert.equal(v.code, 3, v.out.slice(-600));
       assert.match(v.lines[0]?.why ?? '', /no daemon role/);
     }
-  } else if (process.env.HOST_ROLE_FULL_CANARY === '1') {
+  } else if (process.env.HOST_ROLE_SKIP_CANARY !== '1') {
     // the daemon is on the tree: the packaged canary RUNS under it — the window an attached client (#457), or no window (prompts through Accès mobile) — and reads PASS
     for (const client of ['attached', 'none']) {
-      const c = await run('canary:pause', ['--exercise', 'dure', '--cycles', '1', '--members', '2'], { HOST_ROLE: 'hostd', HOST_CLIENT: client });
+      const c = await run('canary:pause', ['--exercise', 'dure', '--cycles', '1', '--members', '6'], { HOST_ROLE: 'hostd', HOST_CLIENT: client });
       assert.equal(c.code, 4, `${client}: ${c.out.slice(-1500)}`);   // 4 = green but PARTIAL (1 cycle, not the full shape)
       assert.ok(c.lines.some((l) => l.rig === 'canary:pause' && l.role === 'hostd' && l.client === client && l.verdict !== 'VOID'), `${client}: no non-VOID hostd line`);
     }
@@ -109,9 +109,9 @@ test('criterion 4 — the daemon stopped mid-rig reddens each rig (the must-FAIL
   if (!HOSTD_FILE_EXISTS) {
     const c = await run('canary:pause', ['--inject', 'daemon-stop'], { HOST_ROLE: 'hostd', HOST_CLIENT: 'attached' });
     assert.equal(c.code, 3);
-  } else if (process.env.HOST_ROLE_FULL_CANARY === '1') {
+  } else if (process.env.HOST_ROLE_SKIP_CANARY !== '1') {
     for (const client of ['attached', 'none']) {
-      const c = await run('canary:pause', ['--inject', 'daemon-stop', '--exercise', 'dure', '--cycles', '1', '--members', '2'], { HOST_ROLE: 'hostd', HOST_CLIENT: client });
+      const c = await run('canary:pause', ['--inject', 'daemon-stop', '--exercise', 'dure', '--cycles', '1', '--members', '6'], { HOST_ROLE: 'hostd', HOST_CLIENT: client });
       assert.notEqual(c.code, 0, `${client}: ${c.out.slice(-1500)}`);
       assert.match(c.out, /RED \[dure c1\] daemon_still_the_host_after_inject/, `${client}: ${c.out.slice(-1500)}`);
     }

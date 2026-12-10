@@ -184,7 +184,7 @@
     "test:handoff-cache": "node scripts/session-budget/handoff-cache.mjs --profile heavy --proof",
     "test:handoff-role": "node scripts/session-budget/handoff-role.mjs",
     "test:host-role": "node --test scripts/host-role/host-role.test.mjs",
-    "test:host-role-rigs": "pnpm run build:cli && node --test --test-concurrency=1 --test-timeout=2400000 scripts/host-role/criteria.test.mjs",
+    "test:host-role-rigs": "pnpm run build:cli && node --test --test-concurrency=1 --test-timeout=5400000 scripts/host-role/criteria.test.mjs",
     "test:vague": "node scripts/session-budget/vague-endormie.mjs --proof",
     "test:vague-human": "pnpm run build:bundles && pnpm run build:bus-abi && bash scripts/e2e-vague-human.sh \"$PWD\"",
     "test:inbox-redrive": "bash scripts/e2e-inbox-redrive.sh",
