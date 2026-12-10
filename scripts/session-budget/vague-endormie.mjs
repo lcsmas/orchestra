@@ -13,9 +13,14 @@
 //   node scripts/session-budget/vague-endormie.mjs [--proof] [--verbose]
 import path from 'node:path';
 import { runVagueArm, ensureBuilt } from './harness.mjs';
+import { roleFromEnv, emitRoleLine, voidExit } from '../lib/host-role.mjs';
 
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 const proof = process.argv.includes('--proof');
+// #847: HOST_ROLE=app|hostd (+ HOST_CLIENT=none|attached) — the same rig with the daemon as the host; the result line of the role is printed (and appended to $HOST_ROLE_RECORD)
+const { role, client } = roleFromEnv();
+const hostRole = { role, client };
+const RIG = 'test:vague';
 
 export function judgeVague(r) {
   const s = r.sample ?? {};
@@ -23,6 +28,8 @@ export function judgeVague(r) {
   return {
     // the fixture could have fired: the member of b / d / e had been quiet for longer than the delay when sampled, and b's script was really alive
     sampled: s.aTold === true && s.quietAgeMs?.b > r.quietMs && s.quietAgeMs?.d > r.quietMs && s.quietAgeMs?.e > r.quietMs && s.bScriptAlive === true && r.scriptAliveAtStart === true,
+    // hostd: the daemon (identity + socket) is still the host at the end — a daemon stopped mid-rig is RED here
+    ...(r.hostRole === 'hostd' ? { daemon: r.daemon?.ok === true } : {}),
     asleep: r.vagues?.a?.relances >= 1 && /TASK-a: finish the a fix and push/.test(t(r.aText)) && /asleep since \d\d:\d\d:\d\d UTC/.test(t(r.aText)) && /impl-a — .* last activity \d\d:\d\d:\d\d UTC/.test(t(r.aText)) && r.aCoordinatorSessionLive === true && r.aView?.nudgedAt != null && Array.isArray(r.aView?.unfinished) && r.aView.unfinished.length === 1 && typeof r.aView?.since === 'number',
     episode: r.aBeforeResume === 1 && r.aEpisodeStillOpen === true && r.aEpisodeEndedByResume === true && r.aSecondEpisodeTold === true && r.aFinal === 2,
     // the 10-minute delay (10 s here) on the REAL path: a coordinator is told only once its members have been quiet for the delay — a and c (c's quiet starts AFTER the mechanism runs)
@@ -64,8 +71,16 @@ let bad = 0;
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 async function arm(label, o, judge, wantFail) {
   if (only && label !== only) return;
-  const res = await runVagueArm({ repo, arm: label, timeoutMs: 280_000, ...o });
+  const res = await runVagueArm({ repo, arm: label, timeoutMs: 280_000, hostRole: o.hostRole ?? hostRole, ...o });
   const r = res.vague;
+  if (r?.hostVoid) voidExit(RIG, role, client, r.hostVoid);
+  if (wantFail === 'red') {
+    // the must-FAIL arm of the daemon role: the daemon stopped mid-rig must NEVER read PASS (no result line, an error, or a red clause all count)
+    const failed = !res.error && r && !r.error ? Object.entries(judge(r)).filter(([, ok]) => !ok).map(([k]) => k) : ['no-result'];
+    if (!failed.length) bad++;
+    console.log(`${label}: ${failed.length ? `RED [${failed.join(', ')}]` : 'PASS'} (${failed.length ? 'expected' : 'UNEXPECTED — a stopped daemon read PASS'})${failed.includes('no-result') ? ` — ${String(res.error ?? r?.error ?? 'no result').slice(0, 160)}` : ''}`);
+    return;
+  }
   if (res.void || res.error || !r || r.error) {
     bad++;
     console.log(`${label}: BROKEN ${res.error ?? r?.error ?? 'no result'}${res.root ? ` (root ${res.root})` : ''}`);
@@ -82,7 +97,11 @@ async function arm(label, o, judge, wantFail) {
 await arm('vague', {}, judgeVague, 'pass');
 if (proof) {
   await arm('vague-control-off', { vague: false }, judgeControl, 'pass');
-  for (const [m, want] of MUTANT_ARMS) await arm(m, { mutant: m }, judgeVague, want);
+  // the mutants edit the shipped sweep, whatever the host: they run under the app role only
+  if (role === 'app') for (const [m, want] of MUTANT_ARMS) await arm(m, { mutant: m }, judgeVague, want);
 }
+// the must-FAIL arm of the daemon role: SIGTERM to the daemon 20 s into the run (the scenario takes minutes) — the rig must read RED
+if (role === 'hostd' && (proof || process.argv.includes('--stop-daemon') || only === 'vague-daemon-stopped')) await arm('vague-daemon-stopped', { hostRole: { role, client, stopAtMs: 20_000 } }, judgeVague, 'red');
 console.log(bad ? `vague: DIRTY (${bad})` : 'vague: CLEAN');
+emitRoleLine({ rig: only ? `${RIG}#${only}` : RIG, role, client, verdict: bad ? 'FAIL' : 'PASS', why: `${proof ? 'proof' : 'plain'} run, ${bad ? `${bad} arm(s) unexpected` : 'every arm as expected'}` });
 process.exit(bad ? 1 : 0);

@@ -113,6 +113,9 @@ async function runContained(o, script, label, extraCfg, resultPrefix) {
   const env = {
     PATH: [path.dirname(claude), path.dirname(process.execPath), '/usr/local/bin', '/usr/bin', '/bin'].join(':'),
     HOME: path.join(root, 'home'), LANG: 'C.UTF-8', TERM: 'dumb', SB_CONFIG: JSON.stringify(cfg),
+    // #847: the host role this arm runs under (`hostd` = the runner process becomes the daemon, scripts/lib/host-role.mjs `enterHostdInProcess`); `stopAtMs` = the must-FAIL arm's daemon stop
+    ...(process.env.HOST_ROLE_ENTRY ? { HOST_ROLE_ENTRY: process.env.HOST_ROLE_ENTRY } : {}),
+    ...(o.hostRole ? { HOST_ROLE: o.hostRole.role, HOST_CLIENT: o.hostRole.client === 'n/a' ? '' : o.hostRole.client, ...(o.hostRole.stopAtMs ? { HOST_ROLE_STOP_AT_MS: String(o.hostRole.stopAtMs) } : {}) } : {}),
     // The APP process's own fetch()/http(s) traffic goes through the recording proxy too (review round 2 F2): a startup call
     // to a NEW host from main is counted, not lost to a DNS failure inside the netns. Loopback (the fake API) is exempt.
     NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: proxyUrl, HTTP_PROXY: proxyUrl, NO_PROXY: '127.0.0.1,localhost',

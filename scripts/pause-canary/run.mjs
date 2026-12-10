@@ -19,6 +19,7 @@ import { renderMemhogTable } from './memhog-bars.mjs';
 import { memhogAppEnvelope, heavyTokensWhy, CAP_ON_START_GB } from './memhog-app-facts.mjs';
 import { ownPlacementWhy } from './memhog-os.mjs';
 import { initBase } from './lib.mjs';
+import { roleFromEnv, emitRoleLine, voidExit } from '../lib/host-role.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
@@ -26,6 +27,13 @@ const REAL_HOME = os.userInfo().homedir;
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : d; };
 const flag = (k) => args.includes(`--${k}`);
+// #847: HOST_ROLE=app|hostd (+ HOST_CLIENT=none|attached): the daemon is the host, the window a client of it (or absent); the role line is printed at the end (and appended to $HOST_ROLE_RECORD)
+const { role: HOST_ROLE, client: HOST_CLIENT } = roleFromEnv();
+// the canary sends its human prompts (`SCN:work …`) through a window: the daemon run needs the app attached; and it needs the daemon on the tree — otherwise VOID BEFORE anything is built
+if (HOST_ROLE === 'hostd') {
+  if (HOST_CLIENT !== 'attached') voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the canary delivers its human prompts through a window (HOST_CLIENT=attached); the no-client run needs a window-less prompt channel (#458)');
+  if (!fs.existsSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), 'src', 'main', 'hostd.ts'))) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the tree has no daemon role (src/main/hostd.ts, #456)');
+}
 const PLAIN = opt('shape', 'fleet') === 'plain';   // #438: the SMALL run — ONE plain parent that owns its mission run + ONE child (douce / dure / reprise; `--members 1`, the contract shape is the three exercises × ≥ 3 cycles)
 // #324: the MEMORY-HOG exercise (real keepers in real 256 MiB scopes + the H1 stand-in CLI: no packaged app, no sway) has its own runner — `canary:pause -- --exercise memhog[,chain]` hands over to it (it exits by itself)
 if (/^(memhog|chain)(,(memhog|chain))*$/.test(opt('exercise', ''))) await import('./memhog-run.mjs');
@@ -182,7 +190,7 @@ async function drive({ appBin, appTree, exercise, cycles, members, label, pause,
   fs.mkdirSync(OUT, { recursive: true });
   const outJson = path.join(OUT, `${label}.json`);
   const logFile = path.join(OUT, `${label}.log`);
-  const driveArgs = ['--no-warnings', '--experimental-strip-types', path.join(HERE, 'drive.mjs'), '--base', BASE, '--repo', REPO, '--app', appBin, '--claude', claudeBin, '--exercise', exercise, '--cycles', String(cycles), '--members', String(members), '--label', label, '--out', outJson, '--min-avail-gb', String(MIN_AVAIL_GB), ...(appTree ? ['--app-tree', appTree] : []), ...(pause ? ['--pause', pause] : []), ...(dwell ? ['--dwell-s', String(dwell)] : []), ...extra];
+  const driveArgs = ['--no-warnings', '--experimental-strip-types', path.join(HERE, 'drive.mjs'), '--base', BASE, '--repo', REPO, '--app', appBin, '--claude', claudeBin, '--exercise', exercise, '--cycles', String(cycles), '--members', String(members), '--label', label, '--out', outJson, '--min-avail-gb', String(MIN_AVAIL_GB), '--host-role', HOST_ROLE, '--host-client', HOST_CLIENT, ...(opt('inject', null) === 'daemon-stop' ? ['--inject', 'daemon-stop'] : []), ...(appTree ? ['--app-tree', appTree] : []), ...(pause ? ['--pause', pause] : []), ...(dwell ? ['--dwell-s', String(dwell)] : []), ...extra];
   fs.mkdirSync(path.join(BASE, 'rigs'), { recursive: true });
   fs.mkdirSync(path.join(BASE, 'pin-cfg'), { recursive: true });
   const env = { PATH: process.env.PATH, HOME: REAL_HOME, E2E_RIG_BASE: path.join(BASE, 'rigs'), CLAUDE_CONFIG_DIR_PIN: path.join(BASE, 'pin-cfg') };
@@ -247,6 +255,7 @@ if (!flag('proof')) {
   // the contract shape is 4 exercises × ≥ 3 cycles: a green run of less is PARTIAL, never PASS (`--exercise dures` / `--cycles 0` can no longer print a PASS over an empty table)
   const word = r.verdict === 'PASS' && !full ? 'PARTIAL' : r.verdict;
   say(`PAUSE-CANARY${REHEARSAL ? ' DRY-REHEARSAL (plumbing, not the Q11 run)' : ''}: ${word}${PLAIN ? ' (PLAIN PAIR: one plain parent that owns its mission run + 1 child — the small run of #438, not the 10-worker contract)' : members < (MH_REPORT ? 6 : 10) ? ` (${members} workers — labelled, not the ${MH_REPORT ? 6 : 10} of the ticket)` : ''}`);
+  emitRoleLine({ rig: 'canary:pause', role: HOST_ROLE, client: HOST_CLIENT, verdict: word === 'PASS' || word === 'PARTIAL' ? 'PASS' : r.verdict === 'VOID' ? 'VOID' : 'FAIL', why: `${word}, ${r.cycles.length} cycles, ${r.checks.filter((c) => !c.ok).length} red checks` });
   process.exit(word === 'PASS' ? 0 : word === 'PARTIAL' ? 4 : r.verdict === 'VOID' ? 3 : 1);   // 4 = green but not the contract shape (4 exercises × ≥ 3 cycles): never an exit-0 PASS
 }
 

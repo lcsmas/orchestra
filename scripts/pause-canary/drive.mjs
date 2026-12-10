@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
+import { witness } from '../lib/host-role.mjs';
 import { initBase, preflight, liveSnapshot, hostNow, startApi, makeRig, seedRuns, startBusReader, launchApp, census, kindOf, memberOfCwd, rigMemory, teardown, git, gitSafe, gitShow, say, sleep, B_KEY, ACCT_B } from './lib.mjs';
 import { fleetSpec } from './ids.mjs';
 import { makeModel, markersOf } from './fleet.mjs';
@@ -58,6 +59,9 @@ const SABOTAGE = opt('sabotage', null);   // 'branch' (rewind a branch to master
 // proof-only process INJECTION during the hold window (dure only): 'orphan-tool' = a REAL command that came back in a member worktree (an orphan: must stay detected);
 // 'app-git' = a process whose ancestry is the APP's (a fake app helper running a child in the worktree: what the app's own `git ls-files --others` looks like: must NOT be flagged).
 const INJECT = opt('inject', null);
+// #847: the host role of the run (`--host-role app|hostd`, `--host-client attached` — set by run.mjs from HOST_ROLE / HOST_CLIENT). `--inject daemon-stop` = the must-FAIL arm: the daemon is stopped mid-work, the canary must read RED.
+const HOST_ROLE = opt('host-role', 'app');
+const HOST_CLIENT = opt('host-client', 'n/a');
 const WINDOW = opt('window', 'member');   // 'member' = per-member, opened at the member's Bilan for new turns (default) · 'confirm' = per-member from its confirmation (the previous design: the proof's Bilan-gap blind arm) · 'legacy' = the run-level hold window only (the H-1 blind arm)
 const TOOLPROCS = opt('toolprocs', 'fixed');   // 'legacy' = the pre-fix definition (any non-keeper/CLI/app process in a member worktree): the proof's must-FAIL arm for the app-git injection
 if (!BASE || !REPO || !APP || !CLAUDE) { console.error('usage: drive.mjs --base --repo --app --claude …'); process.exit(2); }
@@ -73,7 +77,8 @@ if (MH_APP) {
   if (why) { console.log(`PAUSE-CANARY-DRIVE VOID — memhog-app runs only inside the LEAD's Q11 envelope (ledger #329 D-Q11, for #324 ONLY; either switch): ${why}. Nothing was run.`); process.exit(3); }
 }
 if (!Number.isInteger(CYCLES) || CYCLES < 1 || !Number.isInteger(MEMBERS) || MEMBERS < 1 || MEMBERS > 10) { console.error(`--cycles must be ≥ 1 and --members 1..10 (got ${CYCLES}, ${MEMBERS})`); process.exit(2); }
-if (INJECT && (!['orphan-tool', 'app-git', 'late-request', 'gap-request'].includes(INJECT) || EXERCISES.join() !== 'dure')) { console.error('--inject orphan-tool|app-git|late-request|gap-request applies to `--exercise dure` only'); process.exit(2); }
+if (INJECT === 'daemon-stop' && HOST_ROLE !== 'hostd') { console.error('--inject daemon-stop applies to --host-role hostd only'); process.exit(2); }
+if (INJECT && INJECT !== 'daemon-stop' && (!['orphan-tool', 'app-git', 'late-request', 'gap-request'].includes(INJECT) || EXERCISES.join() !== 'dure')) { console.error('--inject orphan-tool|app-git|late-request|gap-request applies to `--exercise dure` only'); process.exit(2); }
 if (!['member', 'confirm', 'legacy'].includes(WINDOW)) { console.error('--window member|confirm|legacy'); process.exit(2); }
 if (!['fixed', 'legacy'].includes(TOOLPROCS)) { console.error('--toolprocs fixed|legacy'); process.exit(2); }
 if (SABOTAGE && (!['branch', 'ref', 'session'].includes(SABOTAGE) || EXERCISES.join() !== 'dure')) { console.error('--sabotage branch|ref|session applies to `--exercise dure` only (anywhere else it would be a silent no-op control)'); process.exit(2); }
@@ -162,7 +167,7 @@ async function runExercise(name) {
   let app, result = 'ABORT';
   const abort = (cyc, msg) => Object.assign(new Error(msg), { cyc });
   try {
-    app = await launchApp(rig, { extraEnv: name === 'memhog-app' ? { ORCHESTRA_MEMORY_SCOPE_PREFIX: MH_UNIT_PREFIX } : {} });
+    app = await launchApp(rig, { extraEnv: name === 'memhog-app' ? { ORCHESTRA_MEMORY_SCOPE_PREFIX: MH_UNIT_PREFIX } : {}, hostRole: { role: HOST_ROLE, client: HOST_CLIENT } });
     await sleep(3000);
     const who = await app.cli(spec.lead, ['whoami'], { run: spec.lead });
     check(null, 'cli_speaks_control', who.out.length > 0, `whoami rc=${who.code}`);
@@ -204,6 +209,10 @@ async function runExercise(name) {
       cyc.rigMemory = { totalMB: Math.round(rm.totalMB), by: Object.fromEntries(Object.entries(rm.by).map(([kk, v]) => [kk, { n: v.n, mb: Math.round(v.mb) }])) };
       check(cyc, 'workers_mid_work', !!midOk, `${spec.workers.length} workers mid-work after ${((Date.now() - workStart) / 1000).toFixed(0)} s (${spec.workers.map((w) => `${w.k}:${w.kind}`).join(' ')}); MemAvailable ${hn.availGB.toFixed(2)} GB load ${hn.load1.toFixed(1)}; rig PSS ${rm.totalMB.toFixed(0)} MB (${Object.entries(rm.by).map(([kk, v]) => `${kk}×${v.n}=${v.mb.toFixed(0)}`).join(' ')})`);
       if (!midOk) throw abort(cyc, 'fleet never reached mid-work');
+      // #847: the daemon is the host, and still is — read at the start and the end of every cycle; the must-FAIL arm stops it here, mid-work
+      const hostdWitness = async (when) => { if (!app.daemon) return; const w = await witness(app.daemon); check(cyc, `daemon_still_the_host_${when}`, w.ok, w.why); };
+      await hostdWitness('mid_work');
+      if (INJECT === 'daemon-stop' && c === 1 && app.daemon) { say(`   INJECT daemon-stop: SIGKILL to the daemon pid ${app.daemon.identity.pid} (mid-work, cycle 1)`); app.daemon.stop('SIGKILL'); await sleep(1500); }
       const idPre = identities();
       // positive control of the session-identity instrument: a member whose keeper/CLI could not be read would pass every "same pid+start" comparison vacuously
       check(cyc, 'identity_instrument_armed', spec.workers.every((w) => idPre[w.k]?.claude && idPre[w.k]?.keeper), `keeper+CLI identity read for ${spec.workers.filter((w) => idPre[w.k]?.claude && idPre[w.k]?.keeper).length}/${spec.workers.length} workers`);
@@ -217,6 +226,7 @@ async function runExercise(name) {
       else await doDure(cyc, c, pre, idPre, seq0, name === 'reprise');
       cyc.checks.push(...evaluateCycle(cyc).map((kk) => { emit('PC-CHECK', { exercise: name, cycle: c, ...kk }); say(`${kk.ok ? 'ok ' : 'RED'} [${name} c${c}] ${kk.id} — ${kk.detail}`); return { exercise: name, cycle: c, ...kk }; }));
       cyc.host = { minAvailGB: host.minAvailGB, maxLoad: host.maxLoad, maxRigRssMB: host.maxRigRssMB };
+      await hostdWitness('at_cycle_end');
       cycles.push(cyc);
       emit('PC-CYCLE', cyc);
       await sleep(2000);
