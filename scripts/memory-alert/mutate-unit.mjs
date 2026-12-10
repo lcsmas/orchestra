@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const ONLY_SET = ONLY ? new Set(ONLY.split(',')) : null;
-const POL = 'src/shared/memory-alert.ts', CORE = 'src/main/memory-alert.ts', HOST = 'src/main/memory-alert-host.ts', IDX = 'src/main/index.ts';
+const POL = 'src/shared/memory-alert.ts', CORE = 'src/main/memory-alert.ts', HOST = 'src/main/memory-alert-host.ts', IDX = 'src/main/host-services.ts'; // #455: the host start list
 const T = { pure: 'src/shared/memory-alert.test.ts', unit: 'src/main/memory-alert.test.ts', wiring: 'src/main/memory-alert-wiring.test.ts', pm: 'src/main/pause-memory.test.ts' };
 
 const M = [

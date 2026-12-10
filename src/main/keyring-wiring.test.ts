@@ -10,7 +10,7 @@ import path from 'node:path';
 const read = (p: string) => fs.readFileSync(path.join(import.meta.dirname, '../..', p), 'utf8');
 
 test('index.ts: selectLinuxPasswordStore runs at module scope BEFORE app.whenReady, and not in CLI mode', () => {
-  const index = read('src/main/index.ts');
+  const index = (read('src/main/index.ts') + '\n' + read('src/main/host-services.ts'));
   const sel = index.search(/selectLinuxPasswordStore\(\{/);
   const ready = index.search(/app\.whenReady\(\)\.then/);
   assert.ok(sel > 0 && ready > 0 && sel < ready, `selection @${sel} must precede whenReady @${ready}`);
@@ -20,21 +20,22 @@ test('index.ts: selectLinuxPasswordStore runs at module scope BEFORE app.whenRea
 });
 
 test('index.ts hands the selection reason to the secrets state (Settings says an isolated instance skipped the keyring on purpose)', () => {
-  const index = read('src/main/index.ts');
+  const index = (read('src/main/index.ts') + '\n' + read('src/main/host-services.ts'));
   assert.match(index, /setKeyringSelectionReason\(keyringDecision\?\.reason \?\? null\);/);
   assert.ok(index.search(/const keyringDecision = /) < index.search(/setKeyringSelectionReason\(/), 'set after the decision exists');
   assert.match(read('src/main/secrets.ts'), /selectionReason,\n  \};/, 'getSecretsState returns it');
 });
 
 test('index.ts: the decision is logged after initLogger; startup re-encryption runs after the window and ONLY after our own unlocked-probe libsecret selection', () => {
-  const index = read('src/main/index.ts');
+  const index = (read('src/main/index.ts') + '\n' + read('src/main/host-services.ts'));
   const ready = index.slice(index.search(/app\.whenReady\(\)\.then/));
   const init = ready.indexOf('initLogger();');
   const logLine = ready.indexOf('[secrets] password-store:');
   const win = ready.indexOf('await createMainWindow();');
-  const reenc = ready.indexOf("reencryptInBackground('startup')");
+  const reenc = ready.indexOf("hostPostBoot(keyringDecision?.store === 'gnome-libsecret')");
   assert.ok(init >= 0 && init < logLine && logLine < win && win < reenc, JSON.stringify({ init, logLine, win, reenc }));
-  assert.match(ready, /if \(keyringDecision\?\.store === 'gnome-libsecret'\) reencryptInBackground\('startup'\);/, 'a locked/recognised keyring is never touched at startup');
+  assert.match(index, /if \(sealSecrets\) reencryptInBackground\('startup'\);/, 'the host post-boot seals only when told our own unlocked probe selected libsecret (#455: moved to host-services.ts)');
+  assert.match(ready, /hostPostBoot\(keyringDecision\?\.store === 'gnome-libsecret'\)/, 'a locked/recognised keyring is never touched at startup');
   assert.doesNotMatch(index, /reencryptPlaintextSecrets\(\)/, 'index.ts never calls the unguarded re-encryption directly');
 });
 

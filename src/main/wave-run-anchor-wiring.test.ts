@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (p: string) => fs.readFileSync(path.join(repoRoot, p), 'utf8');
 const workspacesSrc = read('src/main/workspaces.ts');
-const indexSrc = read('src/main/index.ts');
+const indexSrc = (read('src/main/index.ts') + '\n' + read('src/main/host-services.ts'));
 const hooksSrc = read('src/main/hooks-server.ts');
 const agentSdkSrc = read('src/main/agent-sdk.ts');
 const restartSrc = read('src/main/restart-workspace.ts');

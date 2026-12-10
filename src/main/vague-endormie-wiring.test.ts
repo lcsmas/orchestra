@@ -11,9 +11,9 @@ const read = (f: string): string => fs.readFileSync(path.join(here, f), 'utf8');
 const live = (src: string, needle: string): boolean => src.split('\n').some((l) => l.includes(needle) && !l.trimStart().startsWith('//') && !l.trimStart().startsWith('*'));
 
 test('the app starts the asleep-vague sweep after the Relance and stops it before the bus closes', () => {
-  const index = read('index.ts');
-  assert.ok(live(index, "import { registerVagueMarksIpc, startVagueEndormieHost, stopVagueEndormie } from './vague-endormie-host';"));
-  assert.ok(live(index, '  startVagueEndormieHost({ heldStart: livenessSilencedByAdmission });'), 'Admission\'s held-start predicate is injected from index.ts (the only importer of Admission here)');
+  const index = (read('index.ts') + '\n' + read('host-services.ts'));
+  assert.ok(live(index, "import { registerVagueMarksIpc } from './vague-endormie-host';") && live(index, "import { startVagueEndormieHost, stopVagueEndormie } from './vague-endormie-host';"));
+  assert.ok(live(index, '  startVagueEndormieHost({ heldStart: livenessSilencedByAdmission });'), 'Admission\'s held-start predicate is injected from host-services.ts (the only importer of Admission here)');
   assert.ok(index.indexOf('  startRelanceHost();') < index.indexOf('  startVagueEndormieHost({'));
   assert.ok(index.indexOf('  stopVagueEndormie();') < index.indexOf('  closeBus();'), 'stopped before closeBus()');
 });
@@ -86,8 +86,8 @@ test('#429 the delays are LIVE settings read at every pass (never cached), a wri
 });
 
 test('#429 the IPC: pull + Relancer registered ONCE at module scope; the Relancer goes through relanceVagueNow (which refuses a coordinator without a parent); the channels are the ones the preload speaks', () => {
-  const index = read('index.ts');
-  assert.ok(live(index, 'registerVagueMarksIpc(); // #429'), 'registered at module scope');
+  const index = (read('index.ts') + '\n' + read('host-services.ts'));
+  assert.ok(live(index, '  registerVagueMarksIpc(); // #429') && /^if \(ROLE === 'app'\) registerFrontend\(\);$/m.test(index), 'registered at module scope (inside registerFrontend(), called once)');
   const host = read('vague-endormie-host.ts');
   assert.match(host, /ipcMain\.handle\(VAGUE_RELANCE_CHANNEL, async \(_e, runId: unknown\): Promise<RelanceNowResult> => \(typeof runId === 'string' \? relanceVagueNow\(productionVagueDeps, runId\) : 'not-asleep'\)\)/);
   assert.match(host, /ipcMain\.handle\(VAGUE_MARKS_PULL_CHANNEL, \(\): VagueMarks => stamped\(\)\)/);
