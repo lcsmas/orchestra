@@ -12,6 +12,7 @@ import path from 'node:path';
 import { HOSTD_ATTACH_TOKEN_NAME } from '../shared/hostd-protocol';
 import { createAttachServer, type AttachServer } from './hostd-server';
 import { buildHostMethods, missingHostMethods } from './hostd-methods';
+import { serverHandshake } from './hostd-handshake-wiring';
 
 const hlog = scoped('hostd');
 let server: AttachServer | null = null;
@@ -40,6 +41,7 @@ export async function startHostdAttachServer(captured: ReadonlyMap<string, (even
     socketPath: defaultAttachSocketPath(orchestraHome()),
     methods: buildHostMethods(captured, METHOD_IPC_CHANNELS),
     hostVersion: platform.getAppVersion(),
+    answerHello: serverHandshake(platform.getAppVersion()), // #846: build + protocol judged on the first line
     parked: parkedPushes,
     subscribe: onBroadcast,
     log: (m) => hlog.info(m),
