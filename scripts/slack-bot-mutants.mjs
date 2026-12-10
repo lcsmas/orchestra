@@ -19,8 +19,14 @@ const MUTANTS = [
   ['M6-double-reply', 'src/main/slack-routes.ts', [["if (lastTurn.get(workspaceId) === stamp) return;", '']], 'the same turn end posts twice'],
   ['M11-reply-without-demande', 'src/main/slack-routes.ts', [["if (!target) return;", 'if (false) return;']], 'a turn typed in Orchestra (or an interrupt twin) posts a reply'],
   ['M7-off-connects', 'src/main/slack-routes.ts', [["if (!s.enabled) return { ok: false, error: 'bot slack is off' };\n          const t", "const t"]], 'feature off still hands the tokens out ⇒ the process connects'],
-  ['M8-no-clip', 'src/shared/slack-core.ts', [["else if (raw.length <= SLACK_REPLY_CLIP) body = escapeSlackText(raw);", "else if (true) body = escapeSlackText(raw);"]], 'a long result is not clipped'],
+  ['M8-no-clip', 'src/shared/slack-core.ts', [["body = m.length <= SLACK_REPLY_CLIP ? m : clipMrkdwn(m);", "body = true ? m : clipMrkdwn(m);"]], 'a long result is not clipped'],
   ['M9-no-escape', 'src/shared/slack-core.ts', [["return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');", 'return text;']], 'an agent text can mention @channel'],
+  ['M18-bold-not-converted', 'src/shared/slack-core.ts', [["const bold = c !== '~' && n >= 2;", "const bold = false;"]], 'the agent\'s **bold** is not converted to Slack *bold* (the 2026-12-10 raw-Markdown reply)'],
+  ['M19-link-not-converted', 'src/shared/slack-core.ts', [["if (url) out +=", "if (false) out +="]], 'a [text](https://…) is not converted to <url|text> (« t (u) » stays)'],
+  ['M20-escape-skipped-outside-links', 'src/shared/slack-core.ts', [["const text = (t: string): string => ctx.esc(t);", "const text = (t: string): string => t;"]], 'the converter emits the agent\'s text unescaped outside the links it builds ⇒ <!channel> mentions'],
+  ['M21-clip-fence-open', 'src/shared/slack-core.ts', [["if ((cut.match(/^```$/gm) ?? []).length % 2)", "if (false)"]], 'the clip cuts inside a code fence and leaves it open'],
+  ['M22-clip-inside-link', 'src/shared/slack-core.ts', [["if (cut.lastIndexOf('<') > cut.lastIndexOf('>'))", "if (false)"]], 'the clip cuts inside a <url|text> link'],
+  ['M23-clip-half-entity', 'src/shared/slack-core.ts', [["cut = cut.replace(/&[a-z]{0,3}$/, '')", "cut = cut.replace(/&[a-z]{0,3}$/, '&')"]], 'the clip leaves half an entity (&am…) at the cut'],
   ['M10-unregistered-repo', 'src/main/slack-routes.ts', [["if (!repoCheck.ok) return repoCheck;", '']], 'main creates a workspace in a repo that is not registered'],
   ['M16-repo-no-compte', 'src/shared/slack-repo.ts', [["if (!r.hasAccount) return { ok: false, code: 'no-account'", "if (false) return { ok: false, code: 'no-account'"]], 'main starts a workspace in a repo with no default Compte (#816)'],
   ['M17-repo-step-skipped', 'src/slack-bot/bot.ts', [['text: decision.prompt },', "text: 'x' },"]], 'the process ignores the repo a mention names (#816)'],
@@ -53,6 +59,6 @@ for (const [id, file, edits, what] of MUTANTS) {
     if (r.status === 0) { console.log(`${id}: SURVIVED — ${what}`); escaped++; } else console.log(`${id}: killed (${red.length ? red[0].slice(0, 90) : 'suite failed'}) — ${what}`);
   } finally { restore(); }
 }
-if (fs.readFileSync(path.join(root, 'src/shared/slack-core.ts'), 'utf8').includes('else if (true)')) { console.error('RESTORE FAILED'); process.exit(3); }
+if (fs.readFileSync(path.join(root, 'src/shared/slack-core.ts'), 'utf8').includes('body = true ? m')) { console.error('RESTORE FAILED'); process.exit(3); }
 console.log(escaped ? `${escaped} mutant(s) NOT killed` : 'all mutants killed');
 process.exit(escaped ? 1 : 0);

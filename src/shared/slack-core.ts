@@ -162,20 +162,270 @@ export function mobileLink(mobileBase: string | null | undefined, workspaceId: s
   return `${base}/#w=${workspaceId}`;
 }
 
-/** The ONE reply of a turn end: the result (clipped near {@link SLACK_REPLY_CLIP}), the duration, the link; plus the reaction that
+// ---------- CommonMark → Slack mrkdwn ----------
+// The agent writes CommonMark; Slack's mrkdwn is a different dialect (`*bold*`, `<url|text>`, no headings / tables). SAFETY: every character
+// of the agent's text goes through `escapeSlackText`; the ONLY raw `<…>` in the output are the `<url|text>` links built here (http / https /
+// mailto, url re-encoded) — so an agent text can never produce `<!channel>`, `<@U…>`, or a link Slack resolves to anything else.
+
+interface InlineCtx {
+  /** The style is already on (an enclosing span / heading): a nested span of the same style adds no marker. */
+  bold: boolean;
+  italic: boolean;
+  strike: boolean;
+  /** No markers at all: link labels, table cells. */
+  plain: boolean;
+  /** Escapes a literal chunk: `escapeSlackText`, or the identity when the caller escapes the whole result. */
+  esc: (s: string) => string;
+}
+
+const INLINE: InlineCtx = { bold: false, italic: false, strike: false, plain: false, esc: escapeSlackText };
+const isAlnum = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+const isSpace = (c: string | undefined): boolean => c === undefined || /\s/.test(c);
+
+/** The index of the closing backtick run of exactly `n` backticks at or after `from`, or -1. */
+function closeBackticks(s: string, from: number, n: number): number {
+  for (let j = from; j < s.length; ) {
+    if (s[j] !== '`') { j++; continue; }
+    let m = 1;
+    while (s[j + m] === '`') m++;
+    if (m === n) return j;
+    j += m;
+  }
+  return -1;
+}
+
+/** `[label](dest "title")` starting at `s[start] === '['`; null when it is not a complete inline link. */
+function parseLink(s: string, start: number): { label: string; url: string; end: number } | null {
+  let depth = 0;
+  let j = start;
+  for (; j < s.length; j++) {
+    const ch = s[j];
+    if (ch === '\\') { j++; continue; }
+    if (ch === '`') {
+      let n = 1;
+      while (s[j + n] === '`') n++;
+      const c = closeBackticks(s, j + n, n);
+      j = c >= 0 ? c + n - 1 : j + n - 1;
+      continue;
+    }
+    if (ch === '[') depth++;
+    else if (ch === ']' && --depth === 0) break;
+  }
+  if (j >= s.length || s[j + 1] !== '(') return null;
+  let k = j + 2;
+  while (s[k] === ' ' || s[k] === '\t') k++;
+  let url: string;
+  if (s[k] === '<') {
+    const e = s.indexOf('>', k);
+    if (e < 0) return null;
+    url = s.slice(k + 1, e);
+    k = e + 1;
+  } else {
+    const b = k;
+    let d = 0;
+    for (; k < s.length; k++) {
+      const ch = s[k];
+      if (ch === '\\') { k++; continue; }
+      if (/\s/.test(ch)) break;
+      if (ch === '(') d++;
+      else if (ch === ')') { if (d === 0) break; d--; }
+    }
+    url = s.slice(b, k);
+  }
+  while (isSpace(s[k]) && k < s.length) k++;
+  const t = s[k];
+  if (t === '"' || t === "'" || t === '(') {
+    const e = s.indexOf(t === '(' ? ')' : t, k + 1);
+    if (e < 0) return null;
+    k = e + 1;
+    while (isSpace(s[k]) && k < s.length) k++;
+  }
+  if (s[k] !== ')') return null;
+  return { label: s.slice(start + 1, j), url, end: k + 1 };
+}
+
+/** The destination as a Slack-safe link target, or null when its scheme is not http / https / mailto. */
+function slackLinkUrl(url: string): string | null {
+  const u = url.trim();
+  if (!/^(?:https?:\/\/[^\s]|mailto:[^\s])/i.test(u)) return null;
+  return u.replace(/[\s<>|\u0000-\u001f\u007f]/g, (ch) => encodeURIComponent(ch)); // `<` `>` `|` and blanks would end the Slack link early
+}
+
+/** The closer of an emphasis span opened by a run of `n` × `c` that ends at `from`: a run of exactly `n`, not after a blank, not before a letter. */
+function closeEmphasis(s: string, from: number, c: string, n: number): number {
+  for (let k = from; k < s.length; ) {
+    const ch = s[k];
+    if (ch === '\\') { k += 2; continue; }
+    if (ch === '`') {
+      let m = 1;
+      while (s[k + m] === '`') m++;
+      const e = closeBackticks(s, k + m, m);
+      k = e >= 0 ? e + m : k + m;
+      continue;
+    }
+    if (ch !== c) { k++; continue; }
+    let m = 1;
+    while (s[k + m] === c) m++;
+    if (m === n && k > from && !isSpace(s[k - 1]) && !isAlnum(s[k + n])) return k;
+    k += m;
+  }
+  return -1;
+}
+
+/** One line of inline CommonMark → mrkdwn. A span that does not close, or an intra-word `_` / `*`, stays literal text. */
+function inlineToMrkdwn(s: string, ctx: InlineCtx): string {
+  const text = (t: string): string => ctx.esc(t);
+  let out = '';
+  let lit = '';
+  const flush = (): void => { if (lit) { out += text(lit); lit = ''; } };
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === '\\' && i + 1 < s.length && /[!-/:-@[-`{-~]/.test(s[i + 1])) { lit += s[i + 1]; i += 2; continue; } // `\*` → `*`: a backslash is never shown
+    if (c === '`') {
+      let n = 1;
+      while (s[i + n] === '`') n++;
+      const close = closeBackticks(s, i + n, n);
+      const code = close < 0 ? '' : s.slice(i + n, close).replace(/`/g, 'ˋ');
+      if (close < 0 || !code.trim()) { lit += s.slice(i, i + n); i += n; continue; }
+      flush();
+      out += ctx.plain ? text(code) : `\`${text(code)}\``; // verbatim: nothing inside is converted
+      i = close + n;
+      continue;
+    }
+    if (c === '[' || (c === '!' && s[i + 1] === '[')) {
+      const link = parseLink(s, c === '!' ? i + 1 : i);
+      if (link) {
+        flush();
+        const label = inlineToMrkdwn(link.label, { ...ctx, plain: true, esc: (t) => t }).trim();
+        const url = ctx.plain ? null : slackLinkUrl(link.url);
+        if (url) out += !label || label === link.url.trim() ? `<${escapeSlackText(url)}>` : `<${escapeSlackText(url)}|${text(label)}>`;
+        else out += text(label && label !== link.url ? `${label} (${link.url})` : link.url); // not http(s) / mailto, or a plain context: « t (u) », never a link
+        i = link.end;
+        continue;
+      }
+    }
+    if (c === '<') {
+      const auto = /^<((?:https?:\/\/|mailto:)[^\s<>]+)>/i.exec(s.slice(i)); // `<https://x>` autolink: the bare URL, Slack links it itself
+      if (auto) { lit += auto[1]; i += auto[0].length; continue; }
+    }
+    if ((c === 'h' || c === 'H') && !isAlnum(s[i - 1])) {
+      const m = /^https?:\/\/[^\s<>]+/i.exec(s.slice(i)); // a raw URL stays plain — and its `_` / `*` are not emphasis
+      if (m) {
+        let u = m[0];
+        while (/[*_~`.,;:!?'"\]]$/.test(u) || (u.endsWith(')') && u.split(')').length > u.split('(').length)) u = u.slice(0, -1);
+        lit += u;
+        i += u.length;
+        continue;
+      }
+    }
+    if (c === '*' || c === '_' || c === '~') {
+      let n = 1;
+      while (s[i + n] === c) n++;
+      const ok = (c === '~' ? n === 2 : n <= 3) && !isAlnum(s[i - 1]) && !isSpace(s[i + n]);
+      const close = ok ? closeEmphasis(s, i + n, c, n) : -1;
+      if (close >= 0) {
+        flush();
+        const bold = c !== '~' && n >= 2;
+        const italic = c !== '~' && n !== 2;
+        const strike = c === '~';
+        const inner = inlineToMrkdwn(s.slice(i + n, close), { ...ctx, bold: ctx.bold || bold, italic: ctx.italic || italic, strike: ctx.strike || strike });
+        const marks = ctx.plain ? [] : [...(bold && !ctx.bold ? ['*'] : []), ...(italic && !ctx.italic ? ['_'] : []), ...(strike && !ctx.strike ? ['~'] : [])];
+        out += marks.join('') + inner + marks.reverse().join('');
+        i = close + n;
+        continue;
+      }
+      lit += s.slice(i, i + n);
+      i += n;
+      continue;
+    }
+    lit += c;
+    i++;
+  }
+  flush();
+  return out;
+}
+
+/** Lines → a Slack code block; a stray ``` inside would end it early. */
+function codeBlock(lines: string[]): string[] {
+  return ['```', ...lines.map((l) => escapeSlackText(l).replace(/```/g, '`​``')), '```'];
+}
+
+const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+const tableCells = (line: string): string[] => line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+
+/** A GFM table → an aligned monospace block (Slack has no tables). */
+function tableBlock(rows: string[][]): string[] {
+  const text = rows.map((r) => r.map((c) => inlineToMrkdwn(c, { ...INLINE, plain: true, esc: (t) => t })));
+  const cols = Math.max(...text.map((r) => r.length));
+  const width = Array.from({ length: cols }, (_, k) => Math.max(...text.map((r) => [...(r[k] ?? '')].length)));
+  const line = (r: string[]): string => width.map((w, k) => (r[k] ?? '') + ' '.repeat(w - [...(r[k] ?? '')].length)).join(' | ').trimEnd();
+  return codeBlock([line(text[0]), width.map((w) => '-'.repeat(w)).join('-+-'), ...text.slice(1).map(line)]);
+}
+
+/** One non-fence, non-table line: heading, rule, bullet, quote, or plain text with inline conversion. */
+function blockLine(line: string): string {
+  const heading = /^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
+  if (heading) return `*${inlineToMrkdwn(heading[1], { ...INLINE, bold: true })}*`;
+  if (/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) return '———';
+  const bullet = /^(\s*)[-*+][ \t]+(.*)$/.exec(line);
+  if (bullet) return `${bullet[1]}• ${inlineToMrkdwn(bullet[2], INLINE)}`;
+  const quote = /^ {0,3}(?:>[ \t]?)+(.*)$/.exec(line);
+  if (quote) return `> ${blockLine(quote[1])}`; // the one raw `>`: the marker we build, never the agent's
+  return inlineToMrkdwn(line, INLINE);
+}
+
+/** The agent's CommonMark as Slack mrkdwn (see the safety note above). Pure; never throws. */
+export function slackMrkdwnFrom(md: string): string {
+  const lines = md.replace(/\r\n?/g, '\n').split('\n');
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; ) {
+    const line = lines[i];
+    const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence && !(fence[1][0] === '`' && fence[2].includes('`'))) {
+      const closer = new RegExp(`^ {0,3}${fence[1][0]}{${fence[1].length},}\\s*$`);
+      const body: string[] = [];
+      for (i++; i < lines.length && !closer.test(lines[i]); i++) body.push(lines[i]);
+      i++; // the closing line; an unclosed fence runs to the end of the text
+      out.push(...codeBlock(body));
+      continue;
+    }
+    if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && TABLE_SEP.test(lines[i + 1])) {
+      const rows = [tableCells(line)];
+      for (i += 2; i < lines.length && lines[i].trim() && lines[i].includes('|'); i++) rows.push(tableCells(lines[i]));
+      out.push(...tableBlock(rows));
+      continue;
+    }
+    out.push(blockLine(line));
+    i++;
+  }
+  return out.join('\n');
+}
+
+/** Cut already-converted mrkdwn near {@link SLACK_REPLY_CLIP}, never inside a `<url|text>` link or an entity, and CLOSE a code fence / code span the cut leaves open. */
+function clipMrkdwn(m: string): string {
+  let cut = m.slice(0, SLACK_REPLY_CLIP);
+  // Cut on a whitespace boundary when one is close, never inside a surrogate pair.
+  const lastSpace = cut.search(/\s\S*$/);
+  if (lastSpace > SLACK_REPLY_CLIP - 200) cut = cut.slice(0, lastSpace);
+  if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+  // Every `<` left in converted text opens a link we built (an agent's `<` is `&lt;`): an open one goes, and so does a half entity.
+  if (cut.lastIndexOf('<') > cut.lastIndexOf('>')) cut = cut.slice(0, cut.lastIndexOf('<'));
+  cut = cut.replace(/&[a-z]{0,3}$/, '').replace(/\n`{1,2}$/, '').trimEnd();
+  if ((cut.match(/^```$/gm) ?? []).length % 2) return `${cut}\n\`\`\`\n… _${SLACK_CLIP_NOTE}_`;
+  const tail = cut.slice(cut.lastIndexOf('\n') + 1);
+  return `${cut}${(tail.match(/`/g) ?? []).length % 2 ? '`' : ''}… _${SLACK_CLIP_NOTE}_`;
+}
+
+/** The ONE reply of a turn end: the result (CommonMark → mrkdwn, clipped near {@link SLACK_REPLY_CLIP}), the duration, the link; plus the reaction that
  *  replaces 👀. */
 export function formatSlackReply(input: SlackReplyInput): SlackReply {
   const raw = (input.text ?? '').trim();
   let body: string;
   if (!raw) body = input.outcome === 'ok' ? '(aucun texte)' : '(le tour a échoué)';
-  else if (raw.length <= SLACK_REPLY_CLIP) body = escapeSlackText(raw);
   else {
-    // Cut on a whitespace boundary when one is close, never inside a surrogate pair.
-    let cut = raw.slice(0, SLACK_REPLY_CLIP);
-    const lastSpace = cut.search(/\s\S*$/);
-    if (lastSpace > SLACK_REPLY_CLIP - 200) cut = cut.slice(0, lastSpace);
-    if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
-    body = `${escapeSlackText(cut.trimEnd())}… _${SLACK_CLIP_NOTE}_`;
+    const m = slackMrkdwnFrom(raw);
+    body = m.length <= SLACK_REPLY_CLIP ? m : clipMrkdwn(m);
   }
   const link = mobileLink(input.mobileBase, input.workspaceId);
   const meta = [`${input.outcome === 'ok' ? '✅' : '❌ échec'} · ${formatDuration(input.durationMs)}`, ...(link ? [link] : [])].join(' · ');
