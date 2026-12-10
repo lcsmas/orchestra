@@ -284,6 +284,7 @@ import { sweepStaleSelfTuneRuns } from './self-tune';
 import { apiHandlers, METHOD_IPC_CHANNELS, openUrlExternally } from './api-handlers';
 import { probeDependencies } from './deps';
 import { initLogger, log, isLevelEnabled } from './logger';
+import { PARKED_METHOD } from '../shared/hostd-protocol';
 import { attachHostdClient, defaultAttachSocketPath, hostdSocketPresent, HostdLinkError, type HostdClient } from './hostd-client';
 import { captureIpcHandle, installForwarders, runHostOpen, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
 import { startHostdAttachServer, stopHostdAttachServer } from './hostd-host';
@@ -929,7 +930,19 @@ async function createClientWindow(link: HostdClient): Promise<void> {
       if (!win.isDestroyed()) win.webContents.reload();
     }
   });
-  win.webContents.on('did-finish-load', () => send(HOST_LINK_CHANNEL, link.link()));
+  // The window is loaded: re-send what is parked in the host (permission / AskUserQuestion) — the attach-time replay lands before any window listens, and a reload wipes it. The renderer de-dupes by requestId.
+  const replayParked = () =>
+    void link.call(PARKED_METHOD, []).then(
+      (list) => {
+        for (const p of list as Array<{ ch: string; args: unknown[] }>) send(p.ch, ...p.args);
+      },
+      () => {},
+    );
+  win.webContents.on('did-finish-load', () => {
+    send(HOST_LINK_CHANNEL, link.link());
+    replayParked();
+    setTimeout(replayParked, 1500); // the renderer's store subscribes at module load; a slow first paint gets a second chance
+  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     void openUrlExternally(url, 'window-open');
     return { action: 'deny' };
@@ -1288,8 +1301,7 @@ if (!ORCHESTRA_CLI_MODE) {
   app.on('window-all-closed', () => {
     log.info('window-all-closed — shutting down');
     setAppQuitting(); // keeper bridges: treat everything from here as detach
-    if (hostdLink) hostdLink.close();
-    else shutdownSubsystems(); // a client never started the host: its quit touches nothing host-side (it would unlink the DAEMON's hooks socket)
+    if (!hostdLink) shutdownSubsystems(); // (the client's link closes at before-quit: macOS `activate` reopens a window on it) a client never started the host: its quit touches nothing host-side (it would unlink the DAEMON's hooks socket)
     if (process.platform !== 'darwin') app.quit();
   });
 

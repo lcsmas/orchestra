@@ -1,5 +1,6 @@
 // #457 (B2a, ADR 0013) — the daemon's side of the transport: one NDJSON Unix socket, ONE attached client at a time (decision 2 — a second attach is refused with a message naming the holder).
 // Pure node (no electron / platform import): src/main/hostd-host.ts wires it to the real handler table + `platform.broadcast`.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import {
@@ -11,6 +12,7 @@ import {
   reqIdOfPrefix,
   type ClientMsg,
   type HostMsg,
+  PARKED_METHOD,
 } from '../shared/hostd-protocol.ts';
 
 /** What a host method answers with: a registrar handler `(event, ...args)` captured off ipcMain, or an api-handlers entry wrapped the same way. */
@@ -29,6 +31,8 @@ export interface AttachServerOpts {
   log?: (m: string) => void;
   lineMax?: number;
   /** #846 handshake seam: answer the FIRST line of a connection (the reply line is written as is; `ok:false` ends the connection). Default: the built-in hello / helloAck. */
+  /** The attach token (see HOSTD_ATTACH_TOKEN_NAME): every hello must carry it, or the connection is refused before anything is served. */
+  token?: string;
   answerHello?: (line: string) => { ok: boolean; reply: string; pid?: number };
   /** #843 reverse-call seam: any client line that is not a `req` (e.g. `{rp}` replies) goes here with a writer to that client. */
   onClientFrame?: (frame: unknown, write: (frame: unknown) => void) => void;
@@ -81,13 +85,24 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
     }
   }
 
+  const tokenOk = (t: unknown): boolean => {
+    if (typeof t !== 'string' || !opts.token || t.length !== opts.token.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(opts.token));
+  };
   let attached: { sock: net.Socket; pid: number } | null = null;
   const write = (sock: net.Socket, m: HostMsg): void => {
     if (sock.destroyed) return;
     try {
       sock.write(encodeLine(m));
-    } catch {
-      /* the client went away */
+    } catch (e) {
+      // an unserializable result (circular, BigInt) must settle the request, not leave it hanging
+      if (m.t === 'res') {
+        try {
+          sock.write(encodeLine({ t: 'res', id: m.id, ok: false, error: `result not serializable: ${e instanceof Error ? e.message : String(e)}` }));
+        } catch {
+          /* the client went away */
+        }
+      }
     }
     // a client that stopped reading must not grow the daemon without bound
     if (sock.writableLength > 4 * lineMax) sock.destroy();
@@ -120,6 +135,15 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
     });
 
     const handleReq = (m: Extract<ClientMsg, { t: 'req' }>): void => {
+      if (!mine || attached?.sock !== sock) {
+        write(sock, { t: 'res', id: m.id, ok: false, error: 'not the attached client' });
+        return;
+      }
+      if (m.m === PARKED_METHOD) {
+        // the app asks again once its window has loaded: what is parked in the host RIGHT NOW (the attach-time replay lands before any window listens)
+        write(sock, { t: 'res', id: m.id, ok: true, result: opts.parked?.() ?? [] });
+        return;
+      }
       const h = opts.methods.get(m.m);
       if (!h) {
         write(sock, { t: 'res', id: m.id, ok: false, error: `no host method: ${m.m}` });
@@ -142,9 +166,22 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
       },
       onLine: (line) => {
         if (!helloDone && opts.answerHello) {
-          const r = opts.answerHello(line);
           helloDone = true;
           clearTimeout(helloTimer);
+          if (opts.token) {
+            let tok: unknown;
+            try {
+              tok = (JSON.parse(line) as { token?: unknown }).token;
+            } catch {
+              tok = undefined;
+            }
+            if (!tokenOk(tok)) {
+              write(sock, { t: 'refused', reason: 'auth', message: 'the attach token is missing or wrong — only the daemon\'s owner can attach' });
+              sock.end();
+              return;
+            }
+          }
+          const r = opts.answerHello(line);
           if (!r.ok) {
             sock.write(`${r.reply}\n`);
             sock.end();
@@ -186,6 +223,11 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
           }
           helloDone = true;
           clearTimeout(helloTimer);
+          if (opts.token && !tokenOk(m.token)) {
+            write(sock, { t: 'refused', reason: 'auth', message: 'the attach token is missing or wrong — only the daemon\'s owner can attach' });
+            sock.end();
+            return;
+          }
           if (m.protocol !== HOSTD_PROTOCOL) {
             write(sock, { t: 'refused', reason: 'protocol', message: `daemon speaks protocol ${HOSTD_PROTOCOL}, this app ${m.protocol} — update the older of the two` });
             sock.end();
@@ -224,9 +266,15 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
   });
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
+    // created under umask 077: the socket is never world-reachable, not even for the instant before the chmod
+    const oldMask = process.umask(0o077);
+    server.once('error', (e) => {
+      process.umask(oldMask);
+      reject(e);
+    });
     server.listen(opts.socketPath, () => {
-      server.off('error', reject);
+      process.umask(oldMask);
+      server.removeAllListeners('error');
       try {
         fs.chmodSync(opts.socketPath, 0o600);
       } catch {

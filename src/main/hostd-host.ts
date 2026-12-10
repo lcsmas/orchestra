@@ -6,6 +6,10 @@ import { store } from './store';
 import { sdkLiveAnswerables } from './agent-sdk';
 import { METHOD_IPC_CHANNELS } from './api-handlers';
 import { defaultAttachSocketPath } from './hostd-client';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { HOSTD_ATTACH_TOKEN_NAME } from '../shared/hostd-protocol';
 import { createAttachServer, type AttachServer } from './hostd-server';
 import { buildHostMethods, missingHostMethods } from './hostd-methods';
 
@@ -25,7 +29,14 @@ export async function startHostdAttachServer(captured: ReadonlyMap<string, (even
   if (server) return server;
   const missing = missingHostMethods(captured, METHOD_IPC_CHANNELS);
   if (missing.length) hlog.warn(`hostd: ${missing.length} host method(s) have no registered handler: ${missing.join(', ')}`);
+  // a fresh token per daemon start in a 0600 file: the socket accepts nobody who cannot read it (Node has no peer-credential read on a unix socket)
+  const tokenFile = path.join(orchestraHome(), HOSTD_ATTACH_TOKEN_NAME);
+  const token = crypto.randomBytes(32).toString('hex');
+  fs.mkdirSync(orchestraHome(), { recursive: true });
+  fs.writeFileSync(tokenFile, token, { mode: 0o600 });
+  fs.chmodSync(tokenFile, 0o600);
   server = await createAttachServer({
+    token,
     socketPath: defaultAttachSocketPath(orchestraHome()),
     methods: buildHostMethods(captured, METHOD_IPC_CHANNELS),
     hostVersion: platform.getAppVersion(),
@@ -40,4 +51,9 @@ export async function stopHostdAttachServer(): Promise<void> {
   const s = server;
   server = null;
   await s?.close();
+  try {
+    fs.unlinkSync(path.join(orchestraHome(), HOSTD_ATTACH_TOKEN_NAME));
+  } catch {
+    /* gone */
+  }
 }

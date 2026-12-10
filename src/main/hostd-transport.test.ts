@@ -12,7 +12,7 @@ import { createAttachServer, type AttachServer } from './hostd-server.ts';
 import { attachHostdClient, HostdLinkError, type HostdClient, type HostLinkState } from './hostd-client.ts';
 import { buildHostMethods, captureIpcHandle, installForwarders, missingHostMethods, runHostOpen, TERMINAL_STUBS } from './hostd-methods.ts';
 import { HOST_API_METHODS, HOST_REGISTRAR_CHANNELS } from '../shared/host-api-split.ts';
-import { HOSTD_LINE_MAX } from '../shared/hostd-protocol.ts';
+import { HOSTD_LINE_MAX, PARKED_METHOD } from '../shared/hostd-protocol.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 const req = createRequire(path.join(repoRoot, 'package.json'));
@@ -523,4 +523,70 @@ test('#457 (open point #458) — a `host:open` push from the daemon is run on th
   assert.deepEqual(forwarded, []);
   assert.equal(runHostOpen([{ kind: 'bogus' }], deps), false);
   assert.equal(opened.length, 3, 'an unknown frame opens nothing');
+});
+
+// ── pre-review fixes ─────────────────────────────────────────────────────────────────────────────────────
+test('#457 (pre-review) — the app can PULL what is parked after its window loaded (`hostd.parked`); a refused socket cannot run host calls; an unserializable result settles the request', async () => {
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  const server = track(
+    await createAttachServer({
+      socketPath: path.join(tmp, 'pr.sock'),
+      methods: new Map([['listWorkspaces', () => circular]]),
+      hostVersion: 'x',
+      parked: () => [{ ch: 'agent:event', args: ['w', { type: 'permission-request', requestId: 'p9' }] }],
+      subscribe: () => () => {},
+    }),
+  );
+  const c = track(await attachHostdClient({ socketPath: server.socketPath }));
+  assert.deepEqual(await c.call(PARKED_METHOD, []), [{ ch: 'agent:event', args: ['w', { type: 'permission-request', requestId: 'p9' }] }], 'a later pull sees the parked request (the attach-time replay landed before any window)');
+  await assert.rejects(c.call('listWorkspaces', []), /not serializable/, 'a circular result is an error, not a hang');
+  // a second app sends a req in the SAME chunk as its hello: refused, nothing runs
+  let ran = false;
+  const s2 = track(await createAttachServer({ socketPath: path.join(tmp, 'pr2.sock'), methods: new Map([['x', () => (ran = true)]]), hostVersion: 'x', subscribe: () => () => {} }));
+  const holder = track(await attachHostdClient({ socketPath: s2.socketPath }));
+  const raw = net.createConnection(s2.socketPath);
+  const got: string[] = [];
+  raw.on('data', (b) => got.push(b.toString()));
+  raw.on('error', () => {});
+  await new Promise((r) => raw.once('connect', r));
+  raw.write(`${JSON.stringify({ t: 'hello', protocol: 1, pid: process.pid + 1, appVersion: '', hostPid: null })}\n${JSON.stringify({ t: 'req', id: 5, m: 'x', args: [] })}\n`);
+  await until(() => got.join('').includes('client-attached'), 3000, 'refusal');
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(ran, false, 'the refused app ran nothing');
+  raw.destroy();
+  assert.ok(holder.link().state === 'attached');
+});
+
+// ── open point #843: the attach socket is owner-only AND authenticated ────────────────────────────────────────
+test('#457 (open point #843) — the attach socket is 0600 and a hello without the right token is refused before anything is served; the client reads the token from the owner-only file', async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'auth-'));
+  const token = 'a'.repeat(64);
+  fs.writeFileSync(path.join(dir, 'hostd-attach.token'), token, { mode: 0o600 });
+  let ran = false;
+  const server = track(await createAttachServer({ socketPath: path.join(dir, 'hostd-attach.sock'), token, methods: new Map([['x', () => (ran = true)]]), hostVersion: 'x', subscribe: () => () => {} }));
+  assert.equal(fs.statSync(server.socketPath).mode & 0o777, 0o600, 'the socket is owner-only');
+  // no token (the file is not read: explicit empty override)
+  const none = await attachHostdClient({ socketPath: server.socketPath, token: '' }).catch((e) => e);
+  assert.ok(none instanceof HostdLinkError && none.reason === 'refused' && /token/.test(none.message), String(none));
+  const wrong = await attachHostdClient({ socketPath: server.socketPath, token: 'b'.repeat(64) }).catch((e) => e);
+  assert.ok(wrong instanceof HostdLinkError && /token/.test(wrong.message));
+  // a raw peer that sends a request first never runs anything
+  const raw = net.createConnection(server.socketPath);
+  raw.on('error', () => {});
+  await new Promise((r) => raw.once('connect', r));
+  raw.write(`${JSON.stringify({ t: 'req', id: 1, m: 'x', args: [] })}\n`);
+  await new Promise((r) => setTimeout(r, 100));
+  raw.destroy();
+  assert.equal(ran, false);
+  assert.equal(server.clientCount(), 0);
+  // the owner (token from the file next to the socket) attaches
+  const c = track(await attachHostdClient({ socketPath: server.socketPath }));
+  assert.equal(c.link().state, 'attached');
+  assert.equal(await c.call('x', []), true);
+  // an injected #846 hello gets the token merged in and is checked too
+  const s2 = track(await createAttachServer({ socketPath: path.join(dir, 'h2.sock'), token, methods: new Map(), hostVersion: 'x', subscribe: () => () => {}, answerHello: () => ({ ok: true, reply: '{"ok":true}' }) }));
+  const bad = await attachHostdClient({ socketPath: s2.socketPath, token: 'c'.repeat(64), helloLine: () => '{"hello":true}', checkReply: () => ({ ok: true }) }).catch((e) => e);
+  assert.ok(bad instanceof HostdLinkError && /token/.test(bad.message), 'a wrong token on the injected hello is refused');
+  assert.equal(s2.clientCount(), 0);
 });

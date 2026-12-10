@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import {
   HOSTD_ATTACH_SOCKET_NAME,
+  HOSTD_ATTACH_TOKEN_NAME,
   HOSTD_LINE_MAX,
   HOSTD_PROTOCOL,
   createLineReader,
@@ -44,6 +45,8 @@ export interface AttachOpts {
   attachTimeoutMs?: number;
   /** The app's pid as the lock sees it (default process.pid): the same pid reconnecting replaces its stale socket, another pid is refused. Overridable for tests. */
   pid?: number;
+  /** The attach token (default: read from `<home>/hostd-attach.token`). */
+  token?: string;
   /** #846 build/protocol handshake seam: the FIRST line of every (re)connect (default: the built-in hello). */
   helloLine?: () => string;
   /** Judge the daemon's reply to the first line. `ok:false` = no host call is ever forwarded; `message` is surfaced to the window. */
@@ -52,6 +55,15 @@ export interface AttachOpts {
   onDaemonBuild?: (build: string | null) => void;
   /** #843 reverse-call seam: a daemon frame this client does not know (`{rq,method,payload}`) goes here with a writer back to the daemon (→ `answerHostRequest`). */
   onUnknownFrame?: (frame: unknown, write: (frame: unknown) => void) => void;
+}
+
+/** The daemon's attach token, read from its 0600 file (null when absent/unreadable → the daemon is then refusing us or is not there). */
+export function readAttachToken(home: string): string | null {
+  try {
+    return fs.readFileSync(path.join(home, HOSTD_ATTACH_TOKEN_NAME), 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 export function defaultAttachSocketPath(home: string): string {
@@ -71,6 +83,7 @@ export function hostdSocketPresent(socketPath: string): boolean {
  *  or with the connect error when no daemon answers (the caller then runs as the host itself). After that the client reconnects alone, forever, until `close()`. */
 export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdClient> {
   const socketPath = opts.socketPath ?? defaultAttachSocketPath(process.env.ORCHESTRA_HOME || path.join(process.env.HOME ?? '.', '.orchestra'));
+  const tokenOf = (): string | undefined => opts.token ?? readAttachToken(path.dirname(socketPath)) ?? undefined;
   const retryMin = opts.retryMinMs ?? 250;
   const retryMax = opts.retryMaxMs ?? 2000;
   const lineMax = opts.lineMax ?? HOSTD_LINE_MAX;
@@ -112,10 +125,26 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
       }, attachTimeout);
       const reader = createLineReader({
         max: lineMax,
-        onOverflow: () => {},
+        onOverflow: (prefix) => {
+          // an over-cap reply: settle its request by id instead of leaving it hanging
+          const id = /^\{"t":"res","id":(\d+),/.exec(prefix)?.[1];
+          const p = id ? pending.get(Number(id)) : undefined;
+          if (p) {
+            pending.delete(Number(id));
+            p.reject(new HostdLinkError('the daemon reply is too large for the daemon link', 'too-large'));
+          }
+        },
         onLine: (line) => {
           if (!acked && opts.checkReply) {
-            const d = opts.checkReply(line);
+            // a transport-level refusal (client lock, token, protocol) is honoured whatever the injected checker thinks of the line
+            let refusal: string | null = null;
+            try {
+              const f = JSON.parse(line) as { t?: string; message?: string };
+              if (f.t === 'refused') refusal = f.message ?? 'refused by the daemon';
+            } catch {
+              /* not JSON: the injected checker judges it */
+            }
+            const d = refusal !== null ? ({ ok: false, message: refusal } as const) : opts.checkReply(line);
             clearTimeout(timer);
             if (!d.ok) {
               s.destroy();
@@ -170,7 +199,19 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
       });
       s.on('data', (c) => reader.push(c));
       s.once('connect', () => {
-        s.write(opts.helloLine ? `${opts.helloLine()}\n` : encodeLine({ t: 'hello', protocol: HOSTD_PROTOCOL, pid: opts.pid ?? process.pid, appVersion: opts.appVersion ?? '', hostPid: lastHostPid }));
+        const token = tokenOf();
+        if (opts.helloLine) {
+          // the injected hello (#846) gets the token merged in: the daemon checks it on the first line whatever the line is
+          let line = opts.helloLine();
+          try {
+            if (token) line = JSON.stringify({ ...(JSON.parse(line) as object), token });
+          } catch {
+            /* not JSON: sent as is */
+          }
+          s.write(`${line}\n`);
+        } else {
+          s.write(encodeLine({ t: 'hello', protocol: HOSTD_PROTOCOL, pid: opts.pid ?? process.pid, appVersion: opts.appVersion ?? '', hostPid: lastHostPid, ...(token ? { token } : {}) }));
+        }
       });
       s.on('error', (e) => {
         clearTimeout(timer);

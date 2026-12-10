@@ -11,6 +11,8 @@ Verify `file:line` against live source — anchors drift.
 
 - #843 seam: `createAttachServer({onAttach(write), onClientFrame, onDetach})` and `attachHostdClient({onUnknownFrame})` carry the reverse-call frames (`{rq}` daemon → app, `{rp}` app → daemon). The lock: a hello from the SAME pid replaces its own stale socket (a reconnecting app is never refused), another pid is refused.
 
+- Security (#843 point): the socket is created under umask 077 + chmod 0600, and every hello must carry the daemon's token (`hostd-attach.token`, 0600, fresh random per daemon start, written by `hostd-host.ts`); a missing/wrong token is `refused: auth` before anything is served (also checked on an injected #846 hello). A refused socket can run no request. `hostd.parked` (`PARKED_METHOD`): the app pulls what is parked after each `did-finish-load` (the attach-time replay lands before a window listens).
+
 ## Split (`src/shared/host-api-split.ts`)
 `HOST_API_METHODS` (forwarded) / `FRONTEND_ONLY_API_METHODS` (ptyWrite/ptyResize, 17 `browser*`, voice, bloc guard, dialogs, openExternal, revealLogs, getAppVersion, openSelfTuneReport, terminal starts) + push lists. `HOST_REGISTRAR_CHANNELS` = the 20 members whose channel is owned by a registrar (bus-pane, pause-ui-host, memory-banner, vague-endormie, app-update, claude-code-update, watchers, `bus:setSwitches`, `bus:resolveHumanGate`). Pinned by `host-api-split.test.ts` (a new `OrchestraAPI` member in neither list fails).
 

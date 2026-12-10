@@ -7,14 +7,18 @@
 //   daemon → app   {"t":"push","ch":"<channel>","args":[…]}                        every `platform.broadcast` of the host, same channel names as ever
 
 export const HOSTD_PROTOCOL = 1;
+/** Transport-level request (not an OrchestraAPI member): the requests parked in the host right now, as `{ch, args}` pushes. */
+export const PARKED_METHOD = 'hostd.parked';
 export const HOSTD_ATTACH_SOCKET_NAME = 'hostd-attach.sock';
+/** The 0600 file next to the socket holding the daemon's attach token (a fresh random value per daemon start): whoever can read it is the owner. */
+export const HOSTD_ATTACH_TOKEN_NAME = 'hostd-attach.token';
 export const HOSTD_HELLO_TIMEOUT_MS = 5000;
 /** A composer send carries a base64 PDF/image (a 32 MB PDF is ~43 MB of base64): one line may be this long, never more — an over-cap line is REFUSED by id, never buffered without bound. */
 export const HOSTD_LINE_MAX = 96 * 1_048_576;
 
-export interface HelloMsg { t: 'hello'; protocol: number; pid: number; appVersion: string; hostPid: number | null }
+export interface HelloMsg { t: 'hello'; protocol: number; pid: number; appVersion: string; hostPid: number | null; token?: string }
 export interface HelloAckMsg { t: 'helloAck'; protocol: number; hostPid: number; hostVersion: string }
-export interface RefusedMsg { t: 'refused'; reason: 'client-attached' | 'protocol' | 'not-hello'; message: string; holderPid?: number }
+export interface RefusedMsg { t: 'refused'; reason: 'client-attached' | 'protocol' | 'not-hello' | 'auth'; message: string; holderPid?: number }
 export interface ReqMsg { t: 'req'; id: number; m: string; args: unknown[] }
 export interface ResOk { t: 'res'; id: number; ok: true; result: unknown }
 export interface ResErr { t: 'res'; id: number; ok: false; error: string }
