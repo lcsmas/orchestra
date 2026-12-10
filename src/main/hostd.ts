@@ -10,6 +10,7 @@ import { log } from './logger';
 import { getHookSocketPath, hostSocketPath } from './hooks-server';
 import { currentHostLockDeps, releaseHostLock } from './host-lock';
 import { setAppQuitting } from './keeper-client';
+import { hostBootSweeps, loadHostState, startHostServices, startRepoSync } from './host-services';
 
 /** Exit codes of a daemon that did not become the host: 0 = another host holds the lock (benign, a unit must not restart-loop on it); 78 = fleetHost is 'app'; 3 = the socket bind was refused. */
 export const HOSTD_EXIT = { lockHeld: 0, fleetHostApp: 78, socketRefused: 3 } as const;
@@ -67,4 +68,14 @@ export async function hostdSocketBound(): Promise<boolean> {
   releaseHostLock(currentHostLockDeps());
   app.exit(HOSTD_EXIT.socketRefused);
   return false;
+}
+
+/** The frozen entry (#456): the windowless role's whole boot after the lock is ours — the host list and nothing else. Needs the Electron main (host-services imports it). */
+export async function runHostd(): Promise<void> {
+  if (!(await hostdPreflight())) return;
+  await loadHostState();
+  await startHostServices();
+  if (!(await hostdSocketBound())) return;
+  await hostBootSweeps();
+  startRepoSync();
 }

@@ -33,7 +33,7 @@ export async function stepCiMissing(ctx: LoopCtx): Promise<void> {
     const rec = s.loop.ciMissing?.[id];
     if (!t || t.pr === null || t.head === null || !OPEN_STATUSES.has(t.status) || t.parked) { if (rec) set(id, null); return; }
     const pr = await forge.prState(t.pr);
-    if (pr.state !== 'open' || pr.mergeable === 'CONFLICTING') { if (rec) set(id, null); return; } // CONFLICTING: no merge ref, so no run can start — the delivery's SYNC order is the move, not a re-delivery
+    if (pr.state !== 'open' || pr.mergeable === 'CONFLICTING') { if (rec) set(id, null); return; } // CONFLICTING: no merge ref, so no run can start — the SYNC order is the move (#856: the loop's own `orderConflicting`, approved or not), not a re-delivery
     if (pr.mergeable === 'UNKNOWN') return; // GitHub is still computing it: not a reading
     const runs = await forge.actionsRuns!(t.pr, pr.head);
     if (runs === null) return; // unknown is never « none »

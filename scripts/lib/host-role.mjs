@@ -121,7 +121,7 @@ export class HostdAbsent extends Error {}
  * IN-PROCESS daemon (the headless rigs): this process BECOMES the hostd of `home` — `ORCHESTRA_ROLE=hostd`, then `runHostd()` of the tree under test (takes the host lock, runs the start list with no window).
  * The caller seeds `fleetHost: 'daemon'` (`seedFleetHost`) BEFORE `store.load()` — the Settings value is read at start. Throws HostdAbsent when the tree has no daemon entry (#456 not on it): the caller says VOID.
  */
-export async function enterHostdInProcess({ repo, home }) {
+export async function enterHostdInProcess({ repo, home, handOver = false }) {
   const entry = process.env.HOST_ROLE_ENTRY ? path.resolve(process.env.HOST_ROLE_ENTRY) : path.join(repo, 'src', 'main', 'hostd.ts');   // HOST_ROLE_ENTRY: the tests' stand-in only
   if (!fs.existsSync(entry)) throw new HostdAbsent(`${entry} is absent — the tree has no daemon role (#456)`);
   process.env.ORCHESTRA_ROLE = 'hostd';
@@ -131,6 +131,8 @@ export async function enterHostdInProcess({ repo, home }) {
   const identity = identityOf(process.pid);
   const answers = await waitFor(async () => socketAnswers(pointerSocket(home)), 15_000);
   if (!answers) throw new Error(`runHostd() returned but the socket of ${home} does not answer`);
+  // handOver: the rig re-seats the services it MEASURES with instrumented ones (fake memory source, fake Docker, a recording delivery seam): the daemon's production copies are stopped (the lock stays ours), the rig starts its own
+  if (handOver) { const hs = await import(path.join(repo, 'src', 'main', 'host-services.ts')); hs.stopHostServices(); }
   return { identity, home, inProcess: true };
 }
 

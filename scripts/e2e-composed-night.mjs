@@ -143,7 +143,7 @@ await store.load?.();
 if (HOST_ROLE === 'hostd') {
   try {
     if (HOST_CLIENT === 'attached') throw new HostdAbsent('HOST_CLIENT=attached needs the app attach protocol (#457), which this tree does not have');
-    daemon = await enterHostdInProcess({ repo: REPO, home: process.env.ORCHESTRA_HOME });
+    daemon = await enterHostdInProcess({ repo: REPO, home: process.env.ORCHESTRA_HOME, handOver: true });
   } catch (e) {
     finished = true; // the exit guard below is for a night that ends with no verdict; a VOID / a failed start already printed its own line
     if (e instanceof HostdAbsent) voidExit(RIG_ID, HOST_ROLE, HOST_CLIENT, e.message);

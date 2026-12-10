@@ -47,7 +47,11 @@ const MUTANTS = [
   ['P3 the panel row drops the per-seat / per-user breakdown', 'src/renderer/components/UsageBars.tsx', "row.state.pool?.seatList ? (", "false ? ("],
   ['P3 the seat list is not sorted coolest first', D, '.sort((a, b) => a.sevenDay - b.sevenDay ||', '.sort((a, b) => b.sevenDay - a.sevenDay ||'],
   ['P3 two addresses of one person are not merged', D, "const user = typeof raw.user === 'string' && raw.user ? raw.user : addr;", 'const user = addr;'],
-  ['P3 the per-user list is not fetched', 'src/main/account-usage.ts', '{ ...pool, users: readDarioUsers(analytics) }', '{ ...pool, users: null }'],
+  ['P3 the /analytics fallback is not fetched', 'src/main/account-usage.ts', 'users: readDarioUsers(await fetchDarioJson(', 'users: null && (await fetchDarioJson('],
+  ['P4 the ledger per-person read is dropped', 'src/main/account-usage.ts', 'if (people) return {', 'if (false) return {'],
+  ['P4 the ledger range is not bounded to the last days', D, 'if (day < from || !isObj(logins)) continue;', 'if (!isObj(logins)) continue;'],
+  ['P4 the metered bucket is not counted', D, "for (const bucket of ['covered', 'metered']) {", "for (const bucket of ['covered']) {"],
+  ['P4 an empty range reads as « nobody » instead of falling back', D, 'if (byUser.size === 0) return null;', ''],
   ['R3 a direct 429 stops carrying its windows', G, 'return data ? { data, served, gateway: null, refusal: null } : null;', 'return null;'],
 ];
 

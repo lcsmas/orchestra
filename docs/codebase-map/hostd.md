@@ -32,7 +32,7 @@ Socket handover and the unlink-after-probe (#456), attach/forward/reconnect (#45
 
 | File | Role |
 |---|---|
-| `src/main/hostd.ts` | `decideRoleAtStart(envRole, lockVerdict)` (reads `fleetHost` sync before the store loads, then the pure `decideStartRole`, logs `hostd:` / `start-role:`), `hostdGate()` (fleetHost `app` ⇒ exit 78 before the lock is touched), `bootHostd()` = live-listener precheck on the socket → SIGTERM/SIGINT ⇒ `setAppQuitting` (keepers DETACH) + `app.quit()` → `loadHostState` → `startHostServices` → wait for the socket to bind (else release + exit 3) → sweeps → repo sync. `HOSTD_EXIT`: 0 another host holds the lock (a unit must not restart-loop), 78 fleetHost `app`, 3 socket held by a live listener |
+| `src/main/hostd.ts` | `decideRoleAtStart(envRole, lockVerdict)` (reads `fleetHost` sync before the store loads, then the pure `decideStartRole`, logs `hostd:` / `start-role:`), `hostdGate()` (fleetHost `app` ⇒ exit 78 before the lock is touched), `runHostd()` (frozen entry; `bootWindowless` calls it) = `hostdPreflight` (live-listener precheck on the socket → SIGTERM/SIGINT ⇒ `setAppQuitting` (keepers DETACH) + `app.quit()` → `loadHostState` → `startHostServices` → wait for the socket to bind (`hostdSocketBound`, else release + exit 3) → sweeps → repo sync. Not node-enterable: host-services imports Electron, so a rig drives it through the packaged app `HOSTD_EXIT`: 0 another host holds the lock (a unit must not restart-loop), 78 fleetHost `app`, 3 socket held by a live listener |
 | `src/shared/fleet-host.ts` (+ `fleet-host-file.ts`) | `FleetHost`, `normalizeFleetHost` (only the exact `daemon` selects it), pure `decideStartRole({envRole, fleetHost, hostVerdict})` → `host \| hostd \| client \| exit`; `readFleetHostFromFile` = the sync read of store.json (`store.readFleetHostSync`) |
 | `src/shared/socket-probe.ts` | `probeSocket` (`live` / `dead` = ECONNREFUSED·ENOENT only / `unknown`), `prepareSocketForBind`: a socket file is unlinked ONLY after the probe says dead; live/unknown throws `SocketInUseError`, file untouched |
 | `src/main/hooks-server.ts` | binds through `prepareSocketForBind`; a failed bind sets `server = null` so `stopHooksServer` never unlinks the live host's socket/pointer; `hostSocketPath()` = fixed per-home path (a keeper's frozen `ORCHESTRA_SOCK` stays valid) |
@@ -42,6 +42,24 @@ Socket handover and the unlink-after-probe (#456), attach/forward/reconnect (#45
 Sidecars (Slack, phone, update strip) are in `startHostServices`, so the daemon — the host — runs them once; #844 moves them behind its own pair.
 
 **Rig** `pnpm run test:hostd` (`scripts/hostd-rig/run.mjs`, mutants `mutants.mjs`): packaged app in a contained headless sway, scratch home, REAL keepers + `claude` against the fake API (zero tokens). Arms: `wake` (member woken by the daemon, no app; latency), `keeper` (same pid+start across daemon stop → next daemon), `secondhost` (second daemon + app exit; socket inode, pointer, lock unchanged), `liveprobe` (live squatter never unlinked, stale file is), `fleethost` (default `app`: exit 78, nobody woken). Must-FAIL arms: `mf-keeper-respawn`, `mf-secondhost-unguarded`, `mf-liveprobe-unguarded` (build-level mutants, PATTERN-GONE = void), `mf-fleethost-ignored`. Unit: `socket-probe.test.ts` (4), `fleet-host.test.ts` (5), `hostd-rig.test.ts` (6, 7).
+## Host role — who migrates the bus, and which keeper protocol is served (#459, parent #448, ADR 0013)
+
+Only the process that holds the host lock migrates the bus schema. The CLI never does. Contract c5 of the run; the host-lock side (`decideHostRole`, `startHostServices`) is ticket #455 and lives in `src/shared/host-role.ts` / `src/main/host-services.ts` once merged.
+
+## The bus: one migrator
+| Piece | Where | Rule |
+|---|---|---|
+| `openBus` = `open` + `migrate` | `src/main/bus.ts` | called only by `initBus` (the lock holder's boot: `startHostServices`, `src/main/host-services.ts`) and by rigs |
+| `openBusNoMigrate(file?, opts?)` | `src/main/bus.ts:623` | the CLI's open. Reads `user_version` through a READONLY handle first, so a refusal touches nothing: a NEWER file → the `migrate` refusal (« schema vN is newer than this build supports »), an OLDER / empty file → « start Orchestra (only the running app migrates the bus) », an ABSENT file → « no database … start Orchestra » and no file is created |
+| the CLI call | `src/cli/index.ts:726` (`openBusForVerb`) | `bus.openBusNoMigrate` — the only CLI path to the bus |
+| grep gate | `scripts/check-bus-single-migrator.mjs` (`--list`, `--self-test`) | lists the non-test callers of `openBus` / `migrate(` / `initBus` under `src/` (renderer excluded); anything outside `ALLOWED` is DIRTY; positive control (the boot's own calls must be seen) + injected-caller negative control |
+
+Tests: `src/main/bus-single-migrator.test.ts` (built CLI against a newer / older / absent bus, `user_version` + `sqlite_master` hash before/after; the gate; must-FAIL arms: a migrating open DOES change both reads, an injected caller turns the gate DIRTY). A CLI test that wants a bus on a fresh home seeds it with `bus.openBus` first (the app boot's role), e.g. `send-unknown-run.test.ts`.
+
+## The keeper: a protocol integer in `hello`
+- `KEEPER_PROTOCOL` (= 1), `KEEPER_SERVED_PROTOCOLS` (`[0, 1]`) and the pure `decideHelloProtocol(field)` (`src/shared/keeper-protocol.ts:28`). `hello` is a CLIENT → keeper frame: the client puts `protocol` in it (`keeper-client.ts`, both senders); the keeper judges it (`src/keeper/index.ts:719`).
+- no field (an older client) → served as protocol 0, logged ONCE per keeper process (`loggedLegacyHello`) — kept for one release so keepers/clients running across the upgrade are not cut; a served integer → served; anything else → `err` frame naming BOTH versions (the client's and the ones this keeper serves) + the socket closed, no `helloAck`.
+- Test: `src/main/keeper-hello-protocol.test.ts` — the real keeper daemon over its socket, plus the real `keeper-client.killKeeper` proving the client sends the field.
 
 ## Composed rigs under `HOST_ROLE=app|hostd` (#847)
 
@@ -55,7 +73,7 @@ The four composed rigs take the host role from the env and print ONE result line
 
 | Rig | Entry | hostd = | Daemon witness | Must-FAIL arm |
 |---|---|---|---|---|
-| `test:composed-night` | `scripts/e2e-composed-night.mjs` | the rig process is the daemon (hand wiring re-seats what it measures) | per arm (`daemon_still_the_host_at_the_end_of_the_arm`) | `HOST_ROLE_STOP_AT_MS=<ms>`: SIGTERM at +ms ⇒ `process.on('exit')` prints `FAIL … no verdict` + the FAIL line, exit 1 |
+| `test:composed-night` | `scripts/e2e-composed-night.mjs` | the rig process runs the real `runHostd()` (lock + socket + host list), then `stopHostServices()` hands the services it measures to the rig's instrumented copies (`handOver`) | per arm (`daemon_still_the_host_at_the_end_of_the_arm`) | `HOST_ROLE_STOP_AT_MS=<ms>`: SIGTERM at +ms ⇒ `process.on('exit')` prints `FAIL … no verdict` + the FAIL line, exit 1 |
 | `test:vague` | `scripts/session-budget/vague-endormie.mjs` → `-runner.mjs` | the runner is the daemon; the daemon's own production sweep is stopped and the rig's shortened one re-seated | judge clause `daemon` | `--only vague-daemon-stopped` (also in `--proof` under hostd): stop at +20 s, arm must read RED |
 | `test:relance` | `scripts/session-budget/relance.mjs` → `-runner.mjs` | the runner is the daemon (its start list starts the Relance; control arm = `ORCHESTRA_RELANCE=0`) | judge clause `daemon` | `--only relance-daemon-stopped`: stop at +25 s |
 | `canary:pause` | `scripts/pause-canary/run.mjs` → `drive.mjs` / `lib.mjs launchApp` | the packaged binary as a child daemon first, then the window = its client | `daemon_still_the_host_mid_work` / `_at_cycle_end` checks | `--inject daemon-stop` (cycle 1, SIGKILL) |
