@@ -98,6 +98,9 @@ export function startAppUpdate(): void {
   };
 }
 
+/** The ATTACHED app's own monitor (#846): same watcher as the host's, started from index.ts' client window. Named apart from `startAppUpdate`, which host-split.test.ts classes host-only (host-services.ts). */
+export const watchInstalledApp = startAppUpdate;
+
 export function stopAppUpdate(): void {
   stopWatch?.();
   stopWatch = null;
