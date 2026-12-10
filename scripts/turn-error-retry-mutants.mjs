@@ -14,7 +14,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
 const TESTS = ['src/shared/turn-error-retry.test.ts', 'src/main/turn-error-retry.test.ts'];
-const POL = 'src/shared/turn-error-retry.ts', HOST = 'src/shared/turn-error-host.ts', LIVE = 'src/shared/bus-liveness.ts', SDK = 'src/main/agent-sdk.ts', ROSTER = 'src/main/bus-liveness-roster.ts', SWEEP = 'src/main/bus-liveness.ts', MAIN = 'src/main/turn-error-retry.ts', IDX = 'src/main/index.ts';
+const POL = 'src/shared/turn-error-retry.ts', HOST = 'src/shared/turn-error-host.ts', LIVE = 'src/shared/bus-liveness.ts', SDK = 'src/main/agent-sdk.ts', ROSTER = 'src/main/bus-liveness-roster.ts', SWEEP = 'src/main/bus-liveness.ts', MAIN = 'src/main/turn-error-retry.ts', IDX = 'src/main/host-services.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [

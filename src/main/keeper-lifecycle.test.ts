@@ -171,9 +171,9 @@ for (const arm of ARMS) {
   });
 }
 
-test('boot reconcile reaps through the guarded pass and never kills on a bare store lookup (index.ts wiring)', () => {
-  const src = fs.readFileSync(path.join(REPO, 'src', 'main', 'index.ts'), 'utf8');
-  const fn = src.slice(src.indexOf('async function reconcileKeepersAtStartup'), src.indexOf('function shutdownSubsystems'));
+test('boot reconcile reaps through the guarded pass and never kills on a bare store lookup (host-services.ts wiring)', () => {
+  const src = fs.readFileSync(path.join(REPO, 'src', 'main', 'host-services.ts'), 'utf8');
+  const fn = src.slice(src.indexOf('async function reconcileKeepersAtStartup'), src.indexOf('export function stopHostServices'));
   assert.ok(fn.length > 200, 'reconcileKeepersAtStartup not found');
   assert.match(fn, /await reapKeepersNow\(\)/);
   assert.match(fn, /bootFallbackKills\(process\.platform/);

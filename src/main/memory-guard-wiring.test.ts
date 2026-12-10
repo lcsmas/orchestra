@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // src/main/memory-guard*.test.ts and scripts/e2e-memory-guard.mjs (real sampler → real /busStatus → real built CLI).
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
-const index = read('src/main/index.ts');
+const index = (read('src/main/index.ts') + '\n' + read('src/main/host-services.ts'));
 const hooks = read('src/main/hooks-server.ts');
 const handlers = read('src/main/api-handlers.ts');
 const preload = read('src/preload/index.ts');
@@ -27,9 +27,9 @@ test('index.ts reads the thresholds from the store (hot), starts the guard right
   const start = index.indexOf('startMemoryGuard();');
   assert.ok(hooksUp > 0 && reader > hooksUp && start > reader, 'hooks server, then the reader, then the start');
   assert.ok(start < index.indexOf('startEventsSpool();'), 'before the rest of the boot chain, so a later throw cannot keep it from starting');
-  const body = index.slice(index.indexOf('function shutdownSubsystems(): void {'));
+  const body = index.slice(index.indexOf('export function stopHostServices(): void {'));
   const shutdown = body.slice(0, body.indexOf('\n}\n'));
-  assert.match(shutdown, /stopMemoryGuard\(\);/, 'stopped INSIDE shutdownSubsystems');
+  assert.match(shutdown, /stopMemoryGuard\(\);/, 'stopped INSIDE stopHostServices');
 });
 
 test('/busStatus returns the guard snapshot and the CLI prints it through the shared formatter', () => {
@@ -63,5 +63,5 @@ test('only the guard\'s known consumers import it (#286 Admission joined: admiss
     .sort();
   // The only readers: index.ts (lifecycle), hooks-server.ts (bus-status). Not workspaces / agent-sdk / bus-wake / restart (hibernation.ts joined with #288).
   // Tripwire BY DESIGN: #286 (Admission), #288 (fast Veille), #289 (alert), #290 (memory Pause) each add their importer HERE.
-  assert.deepEqual(importers, ['admission.ts', 'docker-hold-host.ts', 'hibernation.ts', 'hooks-server.ts', 'index.ts', 'memory-alert-host.ts', 'memory-banner-host.ts', 'memory-guard-settings.ts', 'pause-auto-host.ts', 'pause-memory-host.ts']); // #290 (memory Pause) added its importers: the host + the usage-limit host's `memoryPauseHeld`; #288 (fast Veille): hibernation.ts; #289 (alert + banner): the two read-only hosts; #321 (Docker relay hold): docker-hold-host.ts publishes the EFFECTIVE hold for the keepers' relays
+  assert.deepEqual(importers, ['admission.ts', 'docker-hold-host.ts', 'hibernation.ts', 'hooks-server.ts', 'host-services.ts', 'memory-alert-host.ts', 'memory-banner-host.ts', 'memory-guard-settings.ts', 'pause-auto-host.ts', 'pause-memory-host.ts']); // #290 (memory Pause) added its importers: the host + the usage-limit host's `memoryPauseHeld`; #288 (fast Veille): hibernation.ts; #289 (alert + banner): the two read-only hosts; #321 (Docker relay hold): docker-hold-host.ts publishes the EFFECTIVE hold for the keepers' relays
 });
