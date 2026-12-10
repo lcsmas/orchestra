@@ -70,3 +70,14 @@ test('open point 5 (#844): the daemon starts/stops the sidecars through the ONE 
   const sites = (src: string) => (src.match(/startSlackBotHost\(\)/g) ?? []).length;
   assert.equal(sites(services) + sites(code('src/main/host-sidecars.ts')), 1, 'exactly one start site reachable from the daemon');
 });
+
+test('open point 6 (#845): the list the daemon runs starts the dead-loop reaper right after the bus opens, the hooks server (host ops, /noagent/start), and the Pause trap deps + trap (Reprise resume turn)', () => {
+  const code = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8').split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*')).join('\n');
+  const s = code('src/main/host-services.ts');
+  const at = (needle: string) => { const i = s.indexOf(needle); assert.ok(i > 0, `${needle} is in the host list`); return i; };
+  const bus = at('initBus()'), reaper = at('startFanoutLoopReaper()'), hooks = at('await startHooksServer()'), deps = at('buildPauseTrapDeps()'), trap = at('startPauseTrap(');
+  assert.ok(bus < reaper && reaper < hooks, 'bus → reaper → hooks server');
+  assert.ok(deps < trap, 'trap deps registered before the trap starts');
+  assert.ok(bus < trap, 'the trap starts after the bus opens');
+  assert.match(code('src/main/hostd.ts'), /startHostServices\(\)/, 'the daemon runs that list');
+});
