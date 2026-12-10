@@ -14,6 +14,7 @@ import { createAttachServer, type AttachServer } from './hostd-server';
 import { buildHostMethods, missingHostMethods } from './hostd-methods';
 import { serverHandshake } from './hostd-handshake-wiring';
 import { reverseServerSeams } from './hostd-reverse-wiring';
+import { focusHostMethods, withFocusSeams } from './hostd-focus';
 
 const hlog = scoped('hostd');
 let server: AttachServer | null = null;
@@ -40,10 +41,10 @@ export async function startHostdAttachServer(captured: ReadonlyMap<string, (even
   server = await createAttachServer({
     token,
     socketPath: defaultAttachSocketPath(orchestraHome()),
-    methods: buildHostMethods(captured, METHOD_IPC_CHANNELS),
+    methods: new Map([...buildHostMethods(captured, METHOD_IPC_CHANNELS), ...focusHostMethods()]), // #842: setFocus / notificationClick are daemon-only calls (no OrchestraAPI member)
     hostVersion: platform.getAppVersion(),
     answerHello: serverHandshake(platform.getAppVersion()), // #846: build + protocol judged on the first line
-    ...reverseServerSeams(), // #843: host → app requests (the browser panel) ride the attach socket
+    ...withFocusSeams(reverseServerSeams()), // #843: host → app requests (the browser panel) ride the attach socket; #842: the client's focus + the notification replay ride attach / detach
     parked: parkedPushes,
     subscribe: onBroadcast,
     log: (m) => hlog.info(m),
