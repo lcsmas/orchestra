@@ -1,4 +1,4 @@
-// #456 criterion 5 — `fleetHost` exists as a Settings value (default 'app') and decides the role at start in BOTH roles.
+// #456 criterion 5 — `fleetHost` exists as a Settings value (default in fleet-host-default.ts, #461) and decides the role at start in BOTH roles.
 // Flow: a real store.json on disk → the sync start-time reader → the pure start decision of each role. The must-FAIL arms break one link each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,27 +17,29 @@ function storeWith(content: string | null): string {
 }
 const VERDICTS: HostRole[] = ['host', 'client', 'exit'];
 
-test('5a. default is "app": absent file, absent field, garbage and unknown values all read "app"; only the exact "daemon" selects the daemon', () => {
-  assert.equal(DEFAULT_FLEET_HOST, 'app');
-  assert.equal(readFleetHostFromFile(storeWith(null)), 'app');
-  assert.equal(readFleetHostFromFile(storeWith('{"repos":[]}')), 'app');
-  assert.equal(readFleetHostFromFile(storeWith('not json')), 'app');
-  assert.equal(readFleetHostFromFile(storeWith('{"fleetHost":"Daemon"}')), 'app');
+test('5a. the default (fleet-host-default.ts, #461): absent file, absent field, garbage and unknown values all read it; an explicit value wins', () => {
+  const D = DEFAULT_FLEET_HOST;
+  assert.equal(readFleetHostFromFile(storeWith(null)), D);
+  assert.equal(readFleetHostFromFile(storeWith('{"repos":[]}')), D);
+  assert.equal(readFleetHostFromFile(storeWith('not json')), D);
+  assert.equal(readFleetHostFromFile(storeWith('{"fleetHost":"Daemon"}')), D);
   assert.equal(readFleetHostFromFile(storeWith('{"fleetHost":"daemon"}')), 'daemon');
-  assert.equal(normalizeFleetHost(undefined), 'app');
+  assert.equal(readFleetHostFromFile(storeWith('{"fleetHost":"app"}')), 'app');
+  assert.equal(normalizeFleetHost(undefined), D);
 });
 
 test('5b. the value written in store.json decides the role of the DAEMON at start: daemon runs only with fleetHost=daemon and a free lock', () => {
   const asDaemon = (file: string, hostVerdict: HostRole) => decideStartRole({ envRole: 'hostd', fleetHost: readFleetHostFromFile(file), hostVerdict });
   assert.equal(asDaemon(storeWith('{"fleetHost":"daemon"}'), 'host').role, 'hostd');
-  assert.equal(asDaemon(storeWith('{}'), 'host').role, 'exit', "fleetHost 'app' (default): the daemon does not run");
-  assert.match(asDaemon(storeWith('{}'), 'host').reason, /fleetHost is 'app'/);
+  assert.equal(asDaemon(storeWith('{"fleetHost":"app"}'), 'host').role, 'exit', "fleetHost 'app': the daemon does not run");
+  assert.match(asDaemon(storeWith('{"fleetHost":"app"}'), 'host').reason, /fleetHost is 'app'/);
+  assert.equal(asDaemon(storeWith('{}'), 'host').role, DEFAULT_FLEET_HOST === 'daemon' ? 'hostd' : 'exit', 'no value: the default decides');
   for (const v of ['client', 'exit'] as const) assert.equal(asDaemon(storeWith('{"fleetHost":"daemon"}'), v).role, 'exit', `a second host (lock verdict ${v}) never runs`);
 });
 
 test('5c. the same value decides the role of the APP at start: it hosts by default; with a live daemon it is never the host', () => {
   const asApp = (file: string, hostVerdict: HostRole) => decideStartRole({ envRole: undefined, fleetHost: readFleetHostFromFile(file), hostVerdict });
-  assert.equal(asApp(storeWith('{}'), 'host').role, 'host', 'today: the app is the host');
+  assert.equal(asApp(storeWith('{}'), 'host').role, 'host', 'no daemon holds the lock: the app hosts, whichever the default');
   assert.equal(asApp(storeWith('{"fleetHost":"app"}'), 'client').role, 'client', 'a live daemon holds the lock: the app steps aside');
   assert.equal(asApp(storeWith('{"fleetHost":"daemon"}'), 'client').role, 'client');
   const noDaemon = asApp(storeWith('{"fleetHost":"daemon"}'), 'host');

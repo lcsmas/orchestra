@@ -7,9 +7,11 @@ export type FleetHost = 'app' | 'daemon';
 /** The ONE line #461 flips lives in fleet-host-default.ts (its own file, its own commit). */
 export const DEFAULT_FLEET_HOST: FleetHost = DEFAULT;
 
-/** Anything but the exact string 'daemon' reads as the default — a hand-edited / absent / future value never selects the daemon by accident. */
+export const FLEET_HOSTS: readonly FleetHost[] = ['app', 'daemon'];
+
+/** An explicit 'app' | 'daemon' always wins (the rollback is writing 'app'); anything else — absent, hand-edited, future — reads the default. */
 export function normalizeFleetHost(raw: unknown): FleetHost {
-  return raw === 'daemon' ? 'daemon' : DEFAULT_FLEET_HOST;
+  return raw === 'daemon' || raw === 'app' ? raw : DEFAULT_FLEET_HOST;
 }
 
 /** What this process does after the start decision. `hostd` = the windowless daemon (runs the host services, no window). */
