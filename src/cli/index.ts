@@ -65,6 +65,11 @@ import { formatBrowserTabsLine, type BrowserTabMemoryView } from '../shared/brow
 import { peersExColumn } from '../shared/former-branch.ts';
 import { formatWatchersLines, type WatchersStatus } from '../shared/watcher-status.ts';
 import { formatSidecarsLines, type HostSidecarsView } from '../shared/host-sidecars.ts';
+import { getSocketPath } from './host-socket.ts';
+import { appStoreFile } from './store-file.ts';
+import { ensureHostd } from './ensure-hostd.ts';
+import { runHostdCmd } from './hostd-cmd.ts';
+import { formatDownLines, type DownItem } from '../shared/host-down.ts';
 import { formatHeldStartsLine, formatRestartHeldReply, type HeldStartView } from '../shared/admission.ts';
 import { formatDockerHoldsLine, type DockerHoldView } from '../shared/docker-hold.ts';
 import type { BusDb } from '../main/bus.ts';
@@ -77,14 +82,12 @@ import {
   unknownCommandMessage,
   wantsCommandHelp,
 } from './help.ts';
-import { staleRunRefusalMessage } from '../shared/reparent-run.ts';
 import {
   identityEnv,
   resolveHostIdentity,
   SESSION_KEY_ENV,
   SessionSupersededError,
-  staleMarkerBlocksSend,
-  staleMarkerPaths,
+  HostCannotVouchError,
   supersededRefusalMessage,
   type IdentityResolution,
 } from '../shared/session-identity.ts';
@@ -169,42 +172,43 @@ interface PeerInfo {
   diff?: { files: number; insertions: number; deletions: number } | null;
 }
 
-/**
- * Resolve the Orchestra Unix socket path with this exact precedence:
- *   1. the ORCHESTRA_SOCK environment variable, if set;
- *   2. else the contents of the well-known pointer file at
- *      `~/.orchestra/sock`, whose body is the absolute socket path (trimmed);
- *   3. else throw — Orchestra does not appear to be running.
- */
-function getSocketPath(): string {
-  // (1) Explicit override always wins.
-  const fromEnv = process.env.ORCHESTRA_SOCK;
-  if (fromEnv && fromEnv.trim()) {
-    return fromEnv.trim();
-  }
-  // (2) Well-known pointer file: its *contents* are the socket path. Honor
-  // ORCHESTRA_HOME so a dev terminal reaches the dev app — same override the
-  // app's hooks-server applies when writing this file.
-  const pointer = process.env.ORCHESTRA_HOME
-    ? path.join(process.env.ORCHESTRA_HOME, 'sock')
-    : path.join(os.homedir(), '.orchestra', 'sock');
-  try {
-    const contents = fs.readFileSync(pointer, 'utf8').trim();
-    if (contents) return contents;
-  } catch {
-    /* missing pointer file falls through to the not-running error */
-  }
-  // (3) Neither source available.
-  throw new Error('Orchestra does not appear to be running (no socket found)');
-}
-
-/** POST `body` as JSON to `route` over the Unix socket and parse the JSON reply. */
-function request(
+/** POST `body` as JSON to `route` over the Unix socket and parse the JSON reply. When NO host answers (nothing listens), start one first — the systemd unit or the
+ *  foreground mode (#460, ensureHostd) — then ask once more; a refusal to start leaves the original « not reachable » error. */
+async function request(
   route: string,
   body: Record<string, unknown>,
   opts: { timeoutMs?: number } = {},
 ): Promise<OrchestraResponse> {
-  const socketPath = getSocketPath();
+  try {
+    return await requestOnce(route, body, opts);
+  } catch (e) {
+    if (!(e instanceof Error) || !(e as Error & { hostUnreachable?: boolean }).hostUnreachable) throw e;
+    let started: string;
+    try {
+      started = await ensureHostd();
+    } catch (startErr) {
+      throw new Error(`${e.message}\n${startErr instanceof Error ? startErr.message : String(startErr)}`);
+    }
+    if (started === 'none') throw e;
+    return requestOnce(route, body, opts);
+  }
+}
+
+function unreachable(message: string): Error {
+  return Object.assign(new Error(message), { hostUnreachable: true });
+}
+
+function requestOnce(
+  route: string,
+  body: Record<string, unknown>,
+  opts: { timeoutMs?: number } = {},
+): Promise<OrchestraResponse> {
+  let socketPath: string;
+  try {
+    socketPath = getSocketPath();
+  } catch (e) {
+    return Promise.reject(unreachable(e instanceof Error ? e.message : String(e)));
+  }
   const payload = JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -242,7 +246,9 @@ function request(
       },
     );
     req.on('error', (err) => {
-      reject(new Error(`could not reach Orchestra socket at ${socketPath}: ${err.message}`));
+      const msg = `could not reach Orchestra socket at ${socketPath}: ${err.message}`;
+      const code = (err as NodeJS.ErrnoException).code;
+      reject(code === 'ECONNREFUSED' || code === 'ENOENT' ? unreachable(msg) : new Error(msg));
     });
     // A hung host must not hang a bus verb (#379: the identity lookup falls back to env after this).
     if (opts.timeoutMs) req.setTimeout(opts.timeoutMs, () => req.destroy(new Error(`no answer within ${opts.timeoutMs} ms`)));
@@ -338,30 +344,9 @@ function reparentSuffix(res: Record<string, unknown>): string {
     out += `\n  restarted to pick up the new run: ${restarted.join(', ')}`;
   if (stale.length)
     out +=
-      `\n  STALE RUN (bus sends refused until restart): ${stale.join(', ')}` +
+      `\n  STALE RUN (live session still on the old run): ${stale.join(', ')}` +
       `\n  run \`orchestra restart <id>\` on each to activate the new run`;
   return out + '\n';
-}
-
-/** #379 — the marker is looked up from the worktree root (env), then cwd + ancestors: never cwd alone (a `cd src/deep` session would slip past the guard). */
-function readStaleMarker(): string | null {
-  for (const file of staleMarkerPaths(process.env, process.cwd())) {
-    try {
-      return fs.readFileSync(file, 'utf8');
-    } catch {
-      /* try the next candidate */
-    }
-  }
-  return null;
-}
-
-/** #142 — refuse a `send` while the marker says the session still holds the OLD run. Since #379 this is the FALLBACK's guard (the host's answer
- *  is the current run); a marker naming the run the env already carries does not block. Never reads the store (the CLI is store-less). */
-function refuseIfStaleRun(envRunId: string | undefined): void {
-  const body = readStaleMarker();
-  if (body === null) return; // no marker → not stale → proceed
-  const firstLine = staleMarkerBlocksSend(body, envRunId);
-  if (firstLine) fail(staleRunRefusalMessage(firstLine, { hostDidNotAnswer: hostIdentity?.source === 'env' && hostIdentity.why === 'unreachable' }));
 }
 
 /** #379 — the host's answer for THIS invocation (null until settled, and for verbs that never read the run). */
@@ -381,6 +366,7 @@ async function settleHostIdentity(): Promise<void> {
     );
   } catch (e) {
     if (e instanceof SessionSupersededError) fail(supersededRefusalMessage(e.message));
+    if (e instanceof HostCannotVouchError) fail(`refused: ${e.message}`);
     throw e;
   }
 }
@@ -765,23 +751,7 @@ async function openBusForVerb(): Promise<{
   }
 }
 
-/** Where the RUNNING APP keeps `store.json` — the app's own rule (src/main/index.ts:167): `$ORCHESTRA_HOME/userData/orchestra/` ONLY when
- *  ORCHESTRA_HOME is set, else Electron's default userData (`$XDG_CONFIG_HOME|~/.config` + `/orchestra`) + `/orchestra/`. NOT `~/.orchestra/userData`
- *  when unset — that is an abandoned, stale path in a default install (pre-review: the packaged app has no ORCHESTRA_HOME). */
-export function appStoreFile(
-  env: NodeJS.ProcessEnv = process.env,
-  home: string = os.homedir(),
-  platform: NodeJS.Platform = process.platform,
-): string {
-  if (env.ORCHESTRA_HOME) return path.join(env.ORCHESTRA_HOME, 'userData', 'orchestra', 'store.json');
-  const userData =
-    platform === 'darwin'
-      ? path.join(home, 'Library', 'Application Support', 'orchestra')
-      : platform === 'win32'
-        ? path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'orchestra')
-        : path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'orchestra');
-  return path.join(userData, 'orchestra', 'store.json');
-}
+export { appStoreFile };
 
 interface OfflineRecord {
   id?: unknown;
@@ -1789,19 +1759,6 @@ async function main(argv: string[]): Promise<void> {
     // the app — the ONLY verbs in this file that do. See openBusForVerb().
 
     case 'send': {
-      // #142 — REFUSE a send from a workspace re-parented with `--no-restart`:
-      // its live session still holds the OLD run's $ORCHESTRA_RUN_ID, so the
-      // send would land in the STALE run. The store-less CLI cannot read the
-      // Workspace record, so it keys on the `.orchestra/bus-run-stale` marker the
-      // admin path wrote alongside the flag (see src/shared/reparent-run.ts). The
-      // marker is cleared by `orchestra restart`, which re-derives the run.
-      // Deliberately BEFORE busIdentityOrFail/openBusForVerb — no bus is opened
-      // for a refused send. This is a NEW pre-send gate, NOT the recipient
-      // predicate (#144 owns verbSend/readPendingReaders). check/ack stay ALLOWED
-      // under stale (reading old mail is never blocked; only new sends are —
-      // ledger #146 D1 condition 3). If #144 later moves `send` into a shared
-      // module, this gate moves with it (ledger #146 D1).
-      if (hostIdentity?.source !== 'host') refuseIfStaleRun(liveEnv().ORCHESTRA_RUN_ID); // #379: the fallback's guard — the host's answer IS the current run
       const sendSplit = splitAtSeparator(args);
       const t = takeFlag(sendSplit.flagArgs, '--type');
       const to = takeFlag(t.rest, '--to');
@@ -2454,6 +2411,10 @@ async function main(argv: string[]): Promise<void> {
       if (res.sidecars && typeof res.sidecars === 'object' && (res.sidecars as HostSidecarsView).slack) {
         process.stdout.write(`${formatSidecarsLines(res.sidecars as HostSidecarsView).join('\n')}\n`);
       }
+      // #460: what the host cannot do (Slack, accounts with a stored secret / `${VAR}`) after a boot with nobody logged in, and why. Absent from an older host → no line.
+      if (Array.isArray(res.down)) {
+        process.stdout.write(`${formatDownLines(res.down as DownItem[]).join('\n')}\n`);
+      }
       // #286: starts HELD for low memory (the OPS must not mistake them for a stall). No line when nothing is held — output unchanged.
       if (Array.isArray(res.heldStarts)) {
         const held = formatHeldStartsLine(res.heldStarts as HeldStartView[]);
@@ -2847,6 +2808,15 @@ async function main(argv: string[]): Promise<void> {
       if (printed.stdout) process.stdout.write(`${printed.stdout}\n`);
       if (printed.stderr) process.stderr.write(`${printed.stderr}\n`);
       if (printed.exit !== 0) throw new CliExit(printed.exit);
+      return;
+    }
+
+    case 'hostd': {
+      // #460: the daemon's lifecycle — never a request to the host (it may not be running: that is what `install` / `start` / `run` are for).
+      const r = await runHostdCmd(args);
+      if (r.stdout) process.stdout.write(`${r.stdout}\n`);
+      if (r.stderr) process.stderr.write(`${r.stderr}\n`);
+      if (r.exit !== 0) throw new CliExit(r.exit);
       return;
     }
 

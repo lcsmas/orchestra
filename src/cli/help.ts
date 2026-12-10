@@ -8,6 +8,7 @@ import { FANOUT_USAGE } from './fanout-state.ts';
 import { ACCEPTANCE_USAGE } from './fanout-acceptance.ts';
 import { CLOSEOUT_USAGE } from './fanout-closeout.ts';
 import { CHECK_USAGE } from './fanout-check.ts';
+import { HOSTD_USAGE } from './hostd-cmd.ts';
 
 export interface CommandHelp {
   name: string;
@@ -603,6 +604,12 @@ Migrate a workspace to another account, or back to the default login.`,
   },
 
   // ── Internal ──────────────────────────────────────────────────────────
+  {
+    name: 'hostd',
+    group: 'Internal',
+    summary: 'The fleet host as a windowless daemon: install its systemd user unit, start / stop / restart it, run it in the foreground',
+    detail: HOSTD_USAGE,
+  },
   {
     name: 'login-url',
     group: 'Internal',

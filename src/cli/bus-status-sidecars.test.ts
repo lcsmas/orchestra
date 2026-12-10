@@ -58,7 +58,7 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(sock, r));
 
-const env = { ...process.env, ORCHESTRA_SOCK: sock };
+const env = { ...process.env, ORCHESTRA_SOCK: sock, ORCHESTRA_HOME: dir, ORCHESTRA_NO_AUTOSTART: '1' }; // #460: no autostart of a host, no identity vouch (a stub host cannot vouch)
 if (wsId) env.ORCHESTRA_WS_ID = wsId;
 else { delete env.ORCHESTRA_WS_ID; delete env.ORCHESTRA_WS_ID_IDENTITY; }
 if (runIdEnv) env.ORCHESTRA_RUN_ID = runIdEnv;
@@ -93,7 +93,7 @@ function driveCli(
       CLI,
       JSON.stringify(args),
       replySrc,
-      opts.wsId ?? 'caller-1',
+      opts.wsId ?? '',
       opts.runIdEnv ?? '',
     ],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 },
