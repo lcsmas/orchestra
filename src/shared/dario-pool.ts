@@ -78,6 +78,54 @@ export function readDarioUsers(body: unknown): PoolUser[] | null {
   return [...byUser.values()].sort((a, b) => b.cost - a.cost || b.requests - a.requests || a.user.localeCompare(b.user));
 }
 
+/** Days the per-person card covers: the ledger's `users` split, today and the 6 UTC days before it. */
+export const LEDGER_USER_DAYS = 7;
+
+/** Per-person spend from a `GET /analytics/ledger` body (dario ≥ 6.27, mobile-club/dario#313): `users` = day → Tailscale login → model → bucket cells, `priced.users` the same as USD. Over the last `days` UTC days, most expensive first. Null = no `users` split or nothing in the range (the caller falls back to `/analytics`). */
+export function readDarioLedgerUsers(body: unknown, now: number, days: number = LEDGER_USER_DAYS): PoolUser[] | null {
+  if (!isObj(body) || !isObj(body.users)) return null;
+  const priced = isObj(body.priced) && isObj(body.priced.users) ? body.priced.users : {};
+  const from = new Date(now - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const byUser = new Map<string, { requests: number; cost: number; models: Map<string, { requests: number; cost: number }> }>();
+  for (const [day, logins] of Object.entries(body.users)) {
+    if (day < from || !isObj(logins)) continue;
+    const dayCost = isObj(priced[day]) ? (priced[day] as Record<string, unknown>) : {};
+    for (const [login, models] of Object.entries(logins)) {
+      if (!isObj(models)) continue;
+      const costs = isObj(dayCost[login]) ? (dayCost[login] as Record<string, unknown>) : {};
+      const u = byUser.get(login) ?? { requests: 0, cost: 0, models: new Map() };
+      for (const [model, row] of Object.entries(models)) {
+        if (!isObj(row)) continue;
+        const priceRow = isObj(costs[model]) ? (costs[model] as Record<string, unknown>) : {};
+        let requests = 0;
+        let cost = 0;
+        for (const bucket of ['covered', 'metered']) {
+          const cell = row[bucket];
+          if (isObj(cell)) requests += num(cell.requests);
+          cost += num(priceRow[bucket]);
+        }
+        const m = u.models.get(model) ?? { requests: 0, cost: 0 };
+        m.requests += requests;
+        m.cost += cost;
+        u.models.set(model, m);
+        u.requests += requests;
+        u.cost += cost;
+      }
+      byUser.set(login, u);
+    }
+  }
+  if (byUser.size === 0) return null;
+  return [...byUser.entries()]
+    .map(([user, u]): PoolUser => ({
+      user,
+      requests: u.requests,
+      cost: u.cost,
+      models: [...u.models.entries()].map(([model, m]) => ({ model, ...m })).sort((a, b) => b.cost - a.cost || b.requests - a.requests || a.model.localeCompare(b.model)),
+    }))
+    .sort((a, b) => b.cost - a.cost || b.requests - a.requests || a.user.localeCompare(b.user));
+}
+
 /** One line for the UI. The paid state leads and says it is billed. */
 export function poolText(p: PoolUsage): string {
   const seats = `${p.serviceable}/${p.seats} seats serviceable`;

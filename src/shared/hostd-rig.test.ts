@@ -74,6 +74,6 @@ test('open point 6 (#845): the list the daemon runs starts the dead-loop reaper 
   assert.ok(bus < reaper && reaper < hooks, 'bus → reaper → hooks server');
   assert.ok(deps < trap, 'trap deps registered before the trap starts');
   assert.ok(bus < trap, 'the trap starts after the bus opens');
-  const idx = code('src/main/index.ts');
-  assert.ok(idx.slice(idx.indexOf('async function bootWindowless')).includes('await startHostServices()'), 'the daemon runs that list');
+  const hd = code('src/main/hostd.ts');
+  assert.ok(hd.slice(hd.indexOf('export async function runHostd')).includes('await startHostServices()'), 'the daemon runs that list');
 });

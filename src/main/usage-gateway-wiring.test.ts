@@ -35,8 +35,9 @@ test('the three bar surfaces branch on `gateway` before reading data', () => {
 test('#766 pt 2: the pool is read from GET /accounts with the account key, only for a gateway reading, and attached to the status', () => {
   const src = code('src/main/account-usage.ts');
   assert.match(src, /fetchDarioJson\(apiKey, baseUrl, '\/accounts', signal\)/);
-  assert.match(src, /fetchDarioJson\(apiKey, baseUrl, '\/analytics', signal\)/);
-  assert.match(src, /\{ \.\.\.pool, users: readDarioUsers\(analytics\) \}/);
+  assert.match(src, /fetchDarioJson\(apiKey, baseUrl, '\/analytics\/ledger', signal\)/);
+  assert.match(src, /if \(people\) return \{ \.\.\.pool, users: people, usersDays: LEDGER_USER_DAYS \};/);
+  assert.match(src, /users: readDarioUsers\(await fetchDarioJson\(apiKey, baseUrl, '\/analytics', signal\)\)/);
   assert.match(src, /headers: \{ 'x-api-key': apiKey/);
   assert.match(src, /reading\.gateway \? await fetchDarioPool\(apiKey, baseUrl, reading\.gateway\.routing, ctrl\.signal\) : null/);
   assert.match(src, /return pool \? \{ \.\.\.status, pool \} : status;/);

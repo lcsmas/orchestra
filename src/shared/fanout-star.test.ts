@@ -185,11 +185,12 @@ import { removeVerifiedFanoutSkill } from '../main/verified-fanout-install.ts';
 import { BROWSER_SKILL } from './browser-skill.ts';
 import { VERIFIED_FANOUT_SKILL_NAME } from './verified-fanout-skill.ts';
 import { blocHtmlInstructionScript } from './bloc-html-instruction.ts';
+import { slackFilLieInstructionScript } from './slack-fil-lie-instruction.ts';
 import { HOME_ROOT_GUARD_SCRIPT } from './home-root-guard.ts';
 import { ROLE_GUARD_SCRIPT } from './role-guard.ts';
 import { TMP_GUARD_SCRIPT } from './tmp-guard.ts';
 import { SUBAGENT_MODEL_GUARD_SCRIPT } from './subagent-model-guard.ts';
-const IMPORTED_SCRIPTS: Record<string, string> = { HOME_ROOT_GUARD_SCRIPT, ROLE_GUARD_SCRIPT, TMP_GUARD_SCRIPT, SUBAGENT_MODEL_GUARD_SCRIPT, BLOC_HTML_INSTRUCTION_SCRIPT: blocHtmlInstructionScript() };
+const IMPORTED_SCRIPTS: Record<string, string> = { HOME_ROOT_GUARD_SCRIPT, ROLE_GUARD_SCRIPT, TMP_GUARD_SCRIPT, SUBAGENT_MODEL_GUARD_SCRIPT, BLOC_HTML_INSTRUCTION_SCRIPT: blocHtmlInstructionScript(), SLACK_FIL_LIE_INSTRUCTION_SCRIPT: slackFilLieInstructionScript() };
 
 const wsSource = fs.readFileSync(new URL('../main/workspaces.ts', import.meta.url), 'utf8');
 const constText = (name: string): string => { if (IMPORTED_SCRIPTS[name]) return IMPORTED_SCRIPTS[name]; const i = wsSource.indexOf(`const ${name} = `); assert.ok(i >= 0, `${name} is in workspaces.ts`); return wsSource.slice(i, wsSource.indexOf('`;', i)); };
