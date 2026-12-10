@@ -1106,6 +1106,8 @@ if (!ORCHESTRA_CLI_MODE) {
     const startRole = await resolveAppStartRole();
     if (startRole.role !== 'host') {
       log.info(`start-role: not hosting (${startRole.role}) — ${startRole.reason}; exiting`);
+      // Never a silent no-op: the human clicked the icon (the attach client that would show the daemon's fleet is a later ticket).
+      if (startRole.role === 'client') dialog.showErrorBox('Orchestra', `The fleet host is already running (${startRole.reason}). Stop it (or set fleetHost back to 'app' and restart it) to open the app.`);
       app.exit(0);
       return;
     }
