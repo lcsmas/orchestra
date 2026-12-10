@@ -501,7 +501,13 @@ test('baseline is clean; every #475 mutant reddens the fixture/probes', () => {
     ['ssh remote command is never scanned', 'if (code != "") run_code(code)', ''],
     ['TMPDIR from the hook env is not the role\'s scratch', 'if (TMPD != "" && under(p, TMPD)) return 1', ''],
   ];
-  for (const [name, from, to] of mutants) {
+  // #820: split in RG_VF2_PARTS slices (env RG_MUTANT_PART=i/4; package.json test:role-guard-matrix-vf2[-2..-4]) — one test of 80 mutants was 12 min on a runner.
+  const RG_VF2_PARTS = 4;
+  const pm = /^(\d+)\/(\d+)$/.exec(process.env.RG_MUTANT_PART ?? `1/${RG_VF2_PARTS}`);
+  assert.ok(pm && Number(pm[2]) === RG_VF2_PARTS && Number(pm[1]) >= 1 && Number(pm[1]) <= RG_VF2_PARTS, `RG_MUTANT_PART wants i/${RG_VF2_PARTS}, got ${process.env.RG_MUTANT_PART}`);
+  const mine = mutants.filter((_, i) => Math.floor((i * RG_VF2_PARTS) / mutants.length) === Number(pm![1]) - 1);
+  assert.ok(mine.length > 0 && mine.length <= 22, `${mine.length} mutants in this part`);
+  for (const [name, from, to] of mine) {
     assert.ok(ROLE_GUARD_SCRIPT.includes(from), `mutant "${name}": anchor not found in the live script`);
     const m = ROLE_GUARD_SCRIPT.replace(from, to);
     assert.notEqual(m, ROLE_GUARD_SCRIPT);

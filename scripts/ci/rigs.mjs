@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assignGroups, isMutantRig, judgeShards, readRigFile, requiredRigIds, suiteShardsOf, validateRigs } from '../../src/shared/ci-rigs.ts';
+import { assignGroups, isMutantRig, judgeShards, readRigFile, requiredRigIds, rigWeight, suiteShardsOf, validateRigs } from '../../src/shared/ci-rigs.ts';
 import { repoTree, repoTreeWithUntracked } from '../../src/shared/ci-closure.ts';
 import { currentSelection, pathSelectionOn } from './selection.mjs';
 import { generatePaths, prepushProblems, renderSelection, selectRigs, toWire } from '../../src/shared/ci-paths.ts';
@@ -43,8 +43,10 @@ if (cmd === 'select') {
   const file = readRigFile(root);
   // #623: two phases — the non-mutant rigs balanced over the first `prGroups` groups, then the mutant rigs (skipped on a pull_request) onto the lightest of all `groups`.
   const N = file.groups ?? 4, K = Math.min(file.prGroups ?? N, N);
-  const w = (r) => r.wallSec ?? 300;
-  const load = Array(N).fill(0);
+  const w = (r) => rigWeight(file, r);
+  // #820: the last `lateGroups` groups start when typecheck (~1 min) / the suite shards (~7 min) free a runner: they begin with that much load.
+  const late = file.lateGroups ?? 0;
+  const load = Array.from({ length: N }, (_, g) => (g >= N - late ? (g === N - late ? 60 : 420) : 0));
   for (const r of file.rigs) delete r.group;
   const ci = file.rigs.filter((r) => r.class === 'RUNS_IN_CI');
   const place = (rs, upTo) => { for (const r of rs.sort((a, b) => w(b) - w(a) || a.id.localeCompare(b.id))) { const g = load.indexOf(Math.min(...load.slice(0, upTo))); r.group = g + 1; load[g] += w(r); } };
@@ -53,7 +55,7 @@ if (cmd === 'select') {
   const groups = assignGroups(file);
   file.groups = N;
   fs.writeFileSync(path.join(root, '.github', 'ci-rigs.json'), JSON.stringify(file, null, 1) + '\n');
-  console.log(groups.map((ids, i) => `group ${i + 1}: ${ids.length} rigs, ${Math.round(ids.reduce((n, id) => n + (file.rigs.find((r) => r.id === id).wallSec ?? 300), 0) / 60)} min`).join('\n'));
+  console.log(groups.map((ids, i) => `group ${i + 1}: ${ids.length} rigs, ${Math.round(ids.reduce((n, id) => n + rigWeight(file, file.rigs.find((r) => r.id === id)), 0) / 60)} min`).join('\n'));
 } else if (cmd === 'draft') {
   const { ids, commands } = requiredRigIds(root);
   const rigs = ids.map((id) => ({ id, command: commands[id] !== undefined ? `pnpm run ${id}` : `${id.endsWith('.sh') ? 'bash' : 'node'} ${id}`, class: 'RUNS_IN_CI', reason: 'UNMEASURED (discovery draft)' }));

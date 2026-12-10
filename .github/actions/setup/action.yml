@@ -36,12 +36,41 @@ runs:
         [ -f ~/.claude.json ] || echo '{}' > ~/.claude.json
         # Ubuntu 24.04 runners forbid unprivileged user namespaces (bwrap / unshare rigs report VOID otherwise).
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null || echo "::warning::could not relax apparmor_restrict_unprivileged_userns"
+    # #820: the .debs come from a cache (the Azure mirror stalled for 4-7 min on 3 of 17 jobs of run 47921938697); the mirror is still asked with short timeouts + retries on a cold cache.
+    - name: Desktop stack — cache key of the .debs
+      if: inputs.desktop != ''
+      id: aptkey
+      shell: bash
+      run: echo "key=apt-${ImageOS:-x}-${ImageVersion:-x}-$(uname -m)-${{ hashFiles('.github/actions/setup/action.yml') }}" >> "$GITHUB_OUTPUT"
+    - name: Desktop stack — restore the .debs
+      if: inputs.desktop != ''
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/apt-archives
+        key: ${{ steps.aptkey.outputs.key }}
     - name: Desktop stack (sway, bwrap, nvim, xwayland, keyring, Electron libs)
       if: inputs.desktop != ''
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends sway grim bubblewrap xvfb dbus-x11 neovim xwayland gnome-keyring libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxtst6 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0
+        mkdir -p "$RUNNER_TEMP/apt-archives/partial"
+        APT="-o Dir::Cache::archives=$RUNNER_TEMP/apt-archives -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+        # #820: runner image 20261207.23.1 (ubuntu-26.04) ships NO Ubuntu apt source: `apt-get update` fetches only packages.microsoft.com (exit 0) and the install fails with "Unable to locate package sway" (runs 48418521736 g33, 48422418705 g17).
+        # When the index has no candidate, add the archive ourselves (the same suites the good image uses), then retry the whole thing up to 3 times.
+        for i in 1 2 3; do
+          sudo apt-get $APT update
+          cand=$(apt-cache policy sway | sed -n 's/^ *Candidate: //p')
+          if [ -z "$cand" ] || [ "$cand" = "(none)" ]; then
+            echo "::warning::no Ubuntu apt index on this runner image (attempt $i): $(ls /etc/apt/sources.list.d | tr '\n' ' ')"
+            cn=$(. /etc/os-release; echo "$VERSION_CODENAME")
+            kr=/usr/share/keyrings/ubuntu-archive-keyring.gpg; [ -f "$kr" ] && sig="Signed-By: $kr" || sig="Trusted: yes" # a throwaway runner: no keyring in the image = trust the mirror rather than fail the job
+            printf 'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu\nSuites: %s %s-updates %s-security\nComponents: main universe\n%s\n' "$cn" "$cn" "$cn" "$sig" | sudo tee /etc/apt/sources.list.d/orchestra-ci-ubuntu.sources >/dev/null
+            sudo apt-get $APT update
+          fi
+          sudo apt-get $APT install -y --no-install-recommends sway grim bubblewrap xvfb dbus-x11 neovim xwayland gnome-keyring libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxtst6 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0 && break
+          [ "$i" = 3 ] && exit 1
+          sleep 20
+        done
+        sudo chmod -R a+rX "$RUNNER_TEMP/apt-archives"
     - name: claude CLI + pinned agent-browser
       if: inputs.desktop != ''
       shell: bash

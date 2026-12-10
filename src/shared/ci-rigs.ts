@@ -23,8 +23,12 @@ export interface RigEntry {
   failPattern?: string;
   /** RUNS_IN_CI: the group (1..groups) this rig runs in; absent ⇒ placed by `assignGroups` (longest-first onto the lightest group). */
   group?: number;
-  /** Measured wall time of the first successful runner run, seconds (informational). */
+  /** Measured wall time of the first successful runner run, seconds (informational; the balance weight, divided by `rigConcurrency` for a `parallel` rig). */
   wallSec?: number;
+  /** #820: the rig works ONLY in its own scratch copy (own mkdtemp, nothing written in the repo, no build, no fixed port, no compositor/Electron/Docker): its group runs `rigConcurrency` of them at a time. Guard: ci-rigs.test.ts. */
+  parallel?: boolean;
+  /** #820: how many of the group's `rigConcurrency` pool slots a `parallel` rig holds while it runs (default 1; a heavy one — several children on the 4 vCPUs — holds 3, so two run at once). */
+  slots?: number;
   /** #595: repo-root-relative globs this rig covers (src/shared/ci-paths.ts: `**`, `*`, `?`, a leading `!` negates, the last match wins). A PR runs the rig when it touches one; absent ⇒ runs always. LOCAL_ONLY rigs declare them too (the summary names the ones a change touches). */
   paths?: string[];
   /** #595: hand-owned `paths` entries the closure walk cannot see (a path built at run time); `rigs.mjs paths --write` appends them to the generated list. */
@@ -33,6 +37,14 @@ export interface RigEntry {
 export interface RigFile {
   /** #623: the non-mutant rigs fill the first `prGroups` groups (balanced); the mutant rigs (skipped on a pull_request) then go onto the lightest of ALL groups — a PR's wall time is its `prGroups` non-mutant groups. Used by `rigs.mjs assign`. */
   prGroups?: number;
+  /** #820: how many of the LAST rig groups start late (they wait for the runners typecheck + the suite shards release: ~1 min, then ~7 min); `assign` gives them a lighter load. */
+  lateGroups?: number;
+  /** #820: how many `parallel` rigs one group runs at once (a hosted runner has 4 vCPUs; a mutant sweep sits at ~1.4 of them, waiting on timers). Default 1 = strictly sequential. */
+  rigConcurrency?: number;
+  /** #820: what pooling really buys on a 4-vCPU runner — the mutant rigs are CPU-bound, so 6 wide runs ~1.8× faster than one at a time (measured, run 48414922255), not 6×. Caps the divisor of `rigWeight`. */
+  poolSpeedup?: number;
+  /** #820: pool slots that already run pooled rigs while the alone rigs run (default 0 = after them); `run-group.mjs` snapshots the tree first. The alone rigs weigh `1 - 0.85/poolSpeedup` of their time in `rigWeight`. */
+  rigOverlap?: number;
   /** How many jobs the RUNS_IN_CI rigs are spread over (D5, ledger #569). Each job installs once and runs its rigs in sequence. */
   groups?: number;
   /** #594: how many jobs the suite (`node --test --test-shard=i/n`) is split over; the check named `suite` is red unless ALL of them reported (`judgeShards`). */
@@ -109,6 +121,7 @@ export function validateRigs(file: RigFile, required: string[]): string[] {
   for (const r of file.rigs) ids.set(r.id, (ids.get(r.id) ?? 0) + 1);
   for (const [id, n] of ids) if (n > 1) problems.push(`duplicate entry: ${id} (${n}x)`);
   for (const id of required) if (!ids.has(id)) problems.push(`rig not classified: ${id} — add it to .github/ci-rigs.json as RUNS_IN_CI, or LOCAL_ONLY with a reason`);
+  for (const r of file.rigs) if (r.slots !== undefined && (!r.parallel || !Number.isInteger(r.slots) || r.slots < 1 || r.slots > (file.rigConcurrency ?? 1))) problems.push(`${r.id}: slots ${r.slots} needs parallel and an integer in 1..rigConcurrency`);
   for (const r of file.rigs) {
     if (!required.includes(r.id)) problems.push(`stale entry (no such script/file): ${r.id}`);
     if (r.class !== 'RUNS_IN_CI' && r.class !== 'LOCAL_ONLY') problems.push(`${r.id}: class must be RUNS_IN_CI or LOCAL_ONLY, got ${JSON.stringify(r.class)}`);
@@ -139,20 +152,25 @@ export function validateRigs(file: RigFile, required: string[]): string[] {
 
 export const DEFAULT_GROUPS = 4;
 export const DEFAULT_SUITE_SHARDS = 1;
-/** GitHub's free-account concurrent-job limit: the jobs of ONE pull request must fit in it (#594). */
-export const MAX_JOBS = 20;
+/** GitHub's concurrent-job limit (Pro since 2026-12-09: 40; was 20 on the free plan): the jobs of ONE pull request must fit in it (#594). */
+export const MAX_JOBS = 40;
 export const groupsOf = (file: Pick<RigFile, 'groups'>): number => file.groups ?? DEFAULT_GROUPS;
 export const suiteShardsOf = (file: Pick<RigFile, 'suiteShards'>): number => file.suiteShards ?? DEFAULT_SUITE_SHARDS;
 /** The jobs of one PR run that can run AT THE SAME TIME: `typecheck` + the suite shards + the rig groups (no inventory job: the matrices are static, pinned by ci-rigs.test.ts). The `suite` verdict job `needs` all of them, so it never overlaps them (#623: it does not count against the limit). */
-export const jobCount = (file: Pick<RigFile, 'groups' | 'suiteShards'>): number => 1 + suiteShardsOf(file) + groupsOf(file);
+/** #820: `lateGroups` rig groups are meant to QUEUE behind the first jobs (typecheck ~1 min, the suite shards ~7 min free their runners): they are not counted as simultaneous. */
+export const jobCount = (file: Pick<RigFile, 'groups' | 'suiteShards' | 'lateGroups'>): number => 1 + suiteShardsOf(file) + groupsOf(file) - (file.lateGroups ?? 0);
 const DEFAULT_WEIGHT_SEC = 300;
+/** The balance weight of a rig (seconds of its group's wall): `wallSec`, divided by `rigConcurrency` when the rig runs pooled (#820). */
+export const rigWeight = (file: Pick<RigFile, 'rigConcurrency' | 'poolSpeedup' | 'rigOverlap'>, r: Pick<RigEntry, 'wallSec' | 'parallel' | 'slots'> & { id?: string }): number => { const c = Math.max(1, file.rigConcurrency ?? 1); const wide = c / Math.min(c, Math.max(1, r.slots ?? 1)); const w = r.wallSec ?? DEFAULT_WEIGHT_SEC; if (!r.parallel) return (file.rigOverlap ?? 0) > 0 && file.poolSpeedup && !(r.id && isMutantRig(r.id)) ? w * (1 - OVERLAP_EFF / file.poolSpeedup) : w; return w / Math.max(1, Math.min(wide, file.poolSpeedup ?? wide)); };
+/** #820: an alone MUTANT rig (CPU-bound itself: e2e-browser-tabs-mutants took 1098 s instead of 554 s with a mutant rig beside it) is never overlapped: it runs first, before the pool opens. The share of one pool slot a pooled rig really gets while an alone rig runs beside it (measured 0.85 of a sequential run: the alone rigs leave ~80% of the vCPUs idle). */
+const OVERLAP_EFF = 0.85;
 
 /** RUNS_IN_CI rig ids per group (1-based, index 0 = group 1): an explicit `group` is honoured, the rest go longest-first (by `wallSec`) onto the lightest group. Deterministic. */
 export function assignGroups(file: RigFile): string[][] {
   const n = file.groups ?? DEFAULT_GROUPS;
   const groups: string[][] = Array.from({ length: n }, () => []);
   const load = Array<number>(n).fill(0);
-  const weight = (r: RigEntry): number => r.wallSec ?? DEFAULT_WEIGHT_SEC;
+  const weight = (r: RigEntry): number => rigWeight(file, r);
   const ci = file.rigs.filter((r) => r.class === 'RUNS_IN_CI');
   for (const r of ci) if (Number.isInteger(r.group) && (r.group as number) >= 1 && (r.group as number) <= n) { groups[(r.group as number) - 1].push(r.id); load[(r.group as number) - 1] += weight(r); }
   for (const r of ci.filter((x) => !(Number.isInteger(x.group) && (x.group as number) >= 1 && (x.group as number) <= n)).sort((a, b) => weight(b) - weight(a) || a.id.localeCompare(b.id))) {
@@ -282,7 +300,7 @@ export const isMutantRig = (id: string): boolean => /mutants/.test(id) || /^test
 export function mutantParts(file: RigFile, n: number): string[][] {
   const parts: string[][] = Array.from({ length: n }, () => []);
   const load = Array<number>(n).fill(0);
-  const w = (r: RigEntry): number => r.wallSec ?? DEFAULT_WEIGHT_SEC;
+  const w = (r: RigEntry): number => rigWeight(file, r);
   for (const r of file.rigs.filter((x) => x.class === 'RUNS_IN_CI' && isMutantRig(x.id)).sort((a, b) => w(b) - w(a) || a.id.localeCompare(b.id))) {
     const g = load.indexOf(Math.min(...load));
     parts[g].push(r.id); load[g] += w(r);
@@ -307,19 +325,22 @@ export function judgeTimeout(counts: Counts, log: string): { clean: boolean; why
 }
 
 /** The slice of a run-job result `mutantVerdict` reads. */
-export interface MutantResult { id: string; ok: boolean; why: string; timedOut?: boolean; timeoutClean?: boolean; counts: { run: number; pass: number; fail: number } }
+export interface MutantResult { id: string; ok: boolean; why: string; timedOut?: boolean; timeoutClean?: boolean; tail?: string; counts: { run: number; pass: number; fail: number } }
 
 /** The verdict of a Mutants run (scripts/ci/mutants-report.mjs): `red` = a rig with no result or red for any reason but a clean timeout (these mark a release a pre-release); `timeouts` = a rig
- *  that hit its cap with 0 failures and 0 surviving mutants (named as a TIMEOUT, never as red, no pre-release). `rc`: 1 any red, 3 only timeouts, 0 all green. */
-export function mutantVerdict(want: string[], results: MutantResult[]): { red: string[]; timeouts: string[]; rc: 0 | 1 | 3 } {
+ *  that hit its cap with 0 failures and 0 surviving mutants (named as a TIMEOUT, never as red, no pre-release). `rc`: 1 any red, 3 only timeouts, 4 only `incomplete` (#820: no verdict — cancelled / no result / run=0), 0 all green. */
+export function mutantVerdict(want: string[], results: MutantResult[]): { red: string[]; timeouts: string[]; incomplete: string[]; rc: 0 | 1 | 3 | 4 } {
   const byId = new Map(results.map((r) => [r.id, r]));
-  const red: string[] = []; const timeouts: string[] = [];
+  const red: string[] = []; const timeouts: string[] = []; const incomplete: string[] = [];
   for (const id of want) {
     const r = byId.get(id);
-    if (!r) red.push(`- \`${id}\` — NO RESULT (its job failed before reporting, or was cancelled)`);
+    // #820: no verdict ≠ a red verdict. A rig with no result (its job was cancelled / died before reporting) or that ran 0 arms with no mutant / anchor / control line in its tail never judged anything:
+    // `incomplete` (rc 4) — the run is not green (and a release is not vouched for), but it opens no issue; 243 of the 51 ci-mutants issues' lines were NO RESULT, 24 exit-2 run=0.
+    if (!r) incomplete.push(`- \`${id}\` — NO RESULT (its job failed before reporting, or was cancelled)`);
     else if (r.ok) continue;
     else if (r.timedOut === true && r.timeoutClean === true) timeouts.push(`- \`${id}\` — ${r.why}: ${r.counts.pass} arm(s) finished and passed, 0 failed, 0 surviving mutants; the rest did not run`);
+    else if (r.counts.run === 0 && r.timedOut !== true && !MUTANT_RED_LINE.test(r.tail ?? '')) incomplete.push(`- \`${id}\` — ${r.why} (run=0: no arm ran, no mutant verdict)`);
     else red.push(`- \`${id}\` — ${r.why} (run=${r.counts.run} pass=${r.counts.pass} fail=${r.counts.fail})`);
   }
-  return { red, timeouts, rc: red.length ? 1 : timeouts.length ? 3 : 0 };
+  return { red, timeouts, incomplete, rc: red.length ? 1 : timeouts.length ? 3 : incomplete.length ? 4 : 0 };
 }

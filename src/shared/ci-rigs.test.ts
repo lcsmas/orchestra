@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assignGroups, isMutantRig, judgeTimeout, mutantParts, mutantVerdict, groupsOf, jobCount, judgeArm, judgeShards, tapFails, tapFailBlocks, judge, MAX_JOBS, parseRigCounts, parseTapSummary, readRigFile, requiredRigIds, suiteShardsOf, tapSkips, validateRigs, type RigFile, type ShardResult } from './ci-rigs.ts';
+import { assignGroups, isMutantRig, rigWeight, judgeTimeout, mutantParts, mutantVerdict, groupsOf, jobCount, judgeArm, judgeShards, tapFails, tapFailBlocks, judge, MAX_JOBS, parseRigCounts, parseTapSummary, readRigFile, requiredRigIds, suiteShardsOf, tapSkips, validateRigs, type RigFile, type ShardResult } from './ci-rigs.ts';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 
@@ -149,7 +149,7 @@ test('#594 ci.yml: static matrices pinned to ci-rigs.json (no inventory job), th
   assert.deepEqual(list('tests', 'shard'), iota(suiteShardsOf(file)), 'ci.yml `tests` matrix shard list != suiteShards of .github/ci-rigs.json (change both)');
   assert.deepEqual(list('tests', 'shards'), [suiteShardsOf(file)], 'ci.yml `shards` != suiteShards of .github/ci-rigs.json');
   assert.deepEqual(list('rigs', 'group'), iota(groupsOf(file)), 'ci.yml `rigs` matrix group list != groups of .github/ci-rigs.json (change both)');
-  assert.equal(list('tests', 'shard').length + list('rigs', 'group').length + 1, jobCount(file));
+  assert.equal(list('tests', 'shard').length + list('rigs', 'group').length + 1 - (file.lateGroups ?? 0), jobCount(file));
   assert.ok(jobCount(file) <= MAX_JOBS, `${jobCount(file)} jobs per PR`);
   // the `suite` job: its id IS the check name (no `name:`), runs after everything even when a need failed, and needs ALL of them (a skipped/cancelled need is red in the summary)
   const suite = jobs.get('suite') as string;
@@ -166,12 +166,14 @@ test('#594 ci-rigs.json: suiteShards + groups fit the job limit, rigs are balanc
   assert.ok(Number.isInteger(file.suiteShards) && (file.suiteShards as number) >= 2, 'the suite is sharded (suiteShards >= 2)');
   assert.ok(jobCount(file) <= MAX_JOBS);
   const groups = assignGroups(file);
-  const w = (id: string): number => file.rigs.find((r) => r.id === id)?.wallSec ?? 300;
-  const loads = groups.map((g) => g.reduce((n, id) => n + w(id), 0));
+  const w = (id: string): number => rigWeight(file, file.rigs.find((r) => r.id === id)!); // #820: a `parallel` rig weighs wallSec / rigConcurrency
+  // #820: a late group starts when typecheck (60 s) / a suite shard (420 s) frees a runner — the same offsets `rigs.mjs assign` balances with
+  const late = file.lateGroups ?? 0;
+  const loads = groups.map((g, i) => g.reduce((n, id) => n + w(id), 0) + (i >= groups.length - late ? (i === groups.length - late ? 60 : 420) : 0));
   // #644: a pull_request skips the mutant rigs (#623), so ITS wall is the non-mutant load of each group: balanced within 8% (or one rig) and ≤ 610 s of rigs (acces-mobile alone) (+~50 s job overhead ≈ 9 min). The full run (mutants included) is bound by the 3 big mutant rigs: ≤ 25% over the mean.
-  const pr = groups.map((g) => g.filter((id) => !isMutantRig(id)).reduce((n, id) => n + w(id), 0));
+  const pr = groups.slice(0, file.prGroups ?? groups.length).map((g) => g.filter((id) => !isMutantRig(id)).reduce((n, id) => n + w(id), 0));
   const prMean = pr.reduce((a, b) => a + b, 0) / pr.length;
-  const heaviest = Math.max(...file.rigs.filter((r) => r.class === 'RUNS_IN_CI' && !isMutantRig(r.id)).map((r) => r.wallSec ?? 300));
+  const heaviest = Math.max(...file.rigs.filter((r) => r.class === 'RUNS_IN_CI' && !isMutantRig(r.id)).map((r) => rigWeight(file, r)));
   assert.ok(Math.max(...pr) <= Math.max(prMean * 1.08, heaviest) && Math.max(...pr) <= 610, `PR groups unbalanced: ${pr.join(', ')}`);
   const mean = loads.reduce((a, b) => a + b, 0) / loads.length;
   assert.ok(Math.max(...loads) <= mean * 1.25, `groups unbalanced: ${loads.join(', ')}`);
@@ -179,10 +181,10 @@ test('#594 ci-rigs.json: suiteShards + groups fit the job limit, rigs are balanc
 
 test('must-FAIL: more jobs than the account runs, a bad suiteShards / groups, an empty group are validation problems', () => {
   const r = (id: string, extra: object = {}) => ({ id, command: 'x', class: 'RUNS_IN_CI' as const, ...extra });
-  assert.deepEqual(validateRigs({ groups: 17, suiteShards: 2, rigs: [r('a', { group: 1 })].concat(Array.from({ length: 16 }, (_, i) => r(`g${i}`, { group: i + 2 }))) }, ['a', ...Array.from({ length: 16 }, (_, i) => `g${i}`)]), [], '20 concurrent jobs fit (the `suite` verdict runs after them, #623)');
+  assert.deepEqual(validateRigs({ groups: 37, suiteShards: 2, rigs: [r('a', { group: 1 })].concat(Array.from({ length: 36 }, (_, i) => r(`g${i}`, { group: i + 2 }))) }, ['a', ...Array.from({ length: 36 }, (_, i) => `g${i}`)]), [], '40 concurrent jobs fit (the `suite` verdict runs after them, #623)');
   const many = (g: number, shards: number) => validateRigs({ groups: g, suiteShards: shards, rigs: Array.from({ length: g }, (_, i) => r(`r${i}`, { group: i + 1 })) }, Array.from({ length: g }, (_, i) => `r${i}`));
-  assert.ok(many(17, 3).some((p) => /21 jobs/.test(p)), 'typecheck + 3 shards + 17 groups = 21');
-  assert.ok(many(18, 2).some((p) => /21 jobs/.test(p)));
+  assert.ok(many(37, 3).some((p) => /41 jobs/.test(p)), 'typecheck + 3 shards + 37 groups = 41');
+  assert.ok(many(38, 2).some((p) => /41 jobs/.test(p)));
   assert.ok(many(3, 0).some((p) => /suiteShards must be an integer >= 1/.test(p)));
   assert.ok(validateRigs({ groups: 2, suiteShards: 1.5, rigs: [r('a', { group: 1 }), r('b', { group: 2 })] }, ['a', 'b']).some((p) => /suiteShards must be/.test(p)));
   assert.ok(validateRigs({ groups: 3, suiteShards: 1, rigs: [r('a', { group: 1 }), r('b', { group: 1 })] }, ['a', 'b']).some((p) => /group\(s\) 3 hold no rig/.test(p)) === false, 'an unassigned group is filled by assignGroups when there are rigs to spare');
@@ -321,8 +323,10 @@ test('groups: every RUNS_IN_CI rig is in exactly one non-empty group, balanced b
   const ci = file.rigs.filter((r) => r.class === 'RUNS_IN_CI').map((r) => r.id).sort();
   assert.deepEqual(groups.flat().sort(), ci, 'each rig exactly once');
   assert.ok(groups.every((g) => g.length > 0), 'no empty group (a job that runs no rig is red)');
-  const w = (id: string): number => file.rigs.find((r) => r.id === id)?.wallSec ?? 300;
-  const loads = groups.map((g) => g.reduce((n, id) => n + w(id), 0));
+  const w = (id: string): number => rigWeight(file, file.rigs.find((r) => r.id === id)!); // #820: a `parallel` rig weighs wallSec / rigConcurrency
+  // #820: a late group starts when typecheck (60 s) / a suite shard (420 s) frees a runner — the same offsets `rigs.mjs assign` balances with
+  const late = file.lateGroups ?? 0;
+  const loads = groups.map((g, i) => g.reduce((n, id) => n + w(id), 0) + (i >= groups.length - late ? (i === groups.length - late ? 60 : 420) : 0));
   assert.ok(Math.max(...loads) <= Math.min(...loads) * 1.35, `unbalanced groups: ${loads.join(', ')}`);
   // new rig without a group: placed on the lightest group; must-FAIL: a group outside 1..N is a validation problem
   const mk = (id: string, extra: object = {}) => ({ id, command: 'x', class: 'RUNS_IN_CI' as const, ...extra });
@@ -366,7 +370,7 @@ test('#623 the committed file: every mutant rig is in exactly one mutants.yml pa
   assert.match(wf, new RegExp(`--part=\\$\\{\\{ matrix.part \\}\\}/${parts.length}`), 'the workflow passes the part count it has');
   assert.deepEqual(mutantParts(file, parts.length).flat().sort(), want, 'every mutant rig runs in exactly one part');
   assert.match(wf, /gh issue create[^\n]*--label ci-mutants/);
-  assert.match(wf, /branches: \[master\]/); assert.match(wf, /schedule:/);
+  assert.ok(!/branches: \[master\]/.test(wf) && /^  schedule:/m.test(wf), '#820: no push trigger, the nightly stays');
   const k = file.prGroups as number;
   assert.ok(Number.isInteger(k) && k >= 1 && k <= groupsOf(file));
   for (const r of file.rigs) if (r.class === 'RUNS_IN_CI' && !isMutantRig(r.id)) assert.ok((r.group as number) <= k, `${r.id} (group ${r.group}) must sit in the first ${k} groups: the others are skipped on a pull_request`);
@@ -429,7 +433,14 @@ test('#758 mutantVerdict: rc 0 all green, 1 any red (a release becomes a pre-rel
   const t = mutantVerdict(want, [ok('a'), to('b', true), ok('c')]);
   assert.equal(t.rc, 3); assert.equal(t.red.length, 0); assert.match(t.timeouts[0], /`b` — timed out after 45 min.*0 failed, 0 surviving mutants/);
   assert.equal(mutantVerdict(want, [ok('a'), to('b', false), ok('c')]).rc, 1, 'a timeout with a surviving mutant is red');
-  assert.equal(mutantVerdict(want, [ok('a'), ok('c')]).rc, 1, 'no result is red');
+  assert.equal(mutantVerdict(want, [ok('a'), ok('c')]).rc, 4, '#820: no result is NO VERDICT (rc 4), not red — a cancelled run opens no issue');
+  const r0 = (tail: string) => ({ id: 'b', ok: false, why: 'command exited 2', counts: { run: 0, pass: 0, fail: 0 }, tail });
+  assert.equal(mutantVerdict(want, [ok('a'), r0('Error: spawn ENOENT'), ok('c')]).rc, 4, '#820: exit 2 with run=0 and no mutant line = no verdict');
+  assert.equal(mutantVerdict(want, [ok('a'), r0('ANCHOR-BAD M01: x matches 0×'), ok('c')]).rc, 1, 'a stale anchor is a real verdict');
+  assert.equal(mutantVerdict(want, [ok('a'), r0('SURVIVED M02 foo'), ok('c')]).rc, 1, 'a surviving mutant is a real verdict');
+  assert.equal(mutantVerdict(want, [ok('a'), { ...r0(''), counts: { run: 3, pass: 2, fail: 1 } }, ok('c')]).rc, 1, 'a red with run>0 is red');
+  assert.equal(mutantVerdict(want, [to('a', true), ok('c')]).rc, 3, 'timeout beats incomplete');
+  assert.equal(mutantVerdict(want, [r0('x'), { id: 'a', ok: false, why: 'command exited 1', counts: { run: 9, pass: 8, fail: 1 } }, ok('c')]).rc, 1, 'red beats incomplete');
   assert.equal(mutantVerdict(want, [to('a', true), { id: 'b', ok: false, why: 'command exited 1', counts: { run: 9, pass: 8, fail: 0 } }, ok('c')]).rc, 1, 'red + timeout = red');
   assert.equal(mutantVerdict(want, [{ ...to('a', true), timedOut: false }, ok('b'), ok('c')]).rc, 1, 'timeoutClean without timedOut is not a timeout');
 });
@@ -450,4 +461,32 @@ test('#758 mutants-report.mjs: exit 0 / 1 / 3 on a result dir, and the body name
   assert.match(t.stdout, /TIMED OUT/); assert.match(t.stdout, /not a red mutant run/); assert.ok(!/mutant rig\(s\) red/.test(t.stdout), t.stdout);
   const r = run((id) => (id === 'test:fanout-audit-mutants-2' ? { ...timeout, timeoutClean: false } : green)); assert.equal(r.status, 1, r.stderr);
   assert.match(r.stdout, /1 of \d+ mutant rig\(s\) red/);
+});
+
+test('#820 ci.yml: every job\'s runs-on is the CI_RUNS_ON variable (default ubuntu-latest) and a pull_request from a fork never reaches it; mutants.yml has no push trigger (nightly + dispatch stay)', () => {
+  const wf = fs.readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const runsOn = wf.match(/^    runs-on: .*$/gm) ?? [];
+  assert.equal(runsOn.length, 4, 'typecheck, tests, rigs, suite');
+  for (const l of runsOn) {
+    assert.match(l, /github\.event\.pull_request\.head\.repo\.full_name != github\.repository\) && 'ubuntu-latest' \|\| fromJSON\(vars\.CI_RUNS_ON \|\| '"ubuntu-latest"'\)/, l);
+  }
+  const mu = fs.readFileSync(path.join(root, '.github', 'workflows', 'mutants.yml'), 'utf8');
+  assert.match(mu, /^on:\n  schedule:/m); assert.match(mu, /^  workflow_dispatch:/m);
+  assert.ok(!/^  push:/m.test(mu), 'no push trigger');
+  assert.match(mu, /max-parallel: 4\b/, '#820: the mutant matrix holds at most 4 runners');
+  assert.match(mu, /fromJSON\(inputs\.runs_on \|\| vars\.CI_RUNS_ON/);
+});
+
+test('#820 rigWeight: pooling is CPU-bound (poolSpeedup caps the divisor), a heavy rig holds slots, the alone rigs weigh less when pooled rigs overlap them; the committed file is consistent', () => {
+  const f = { rigConcurrency: 6 } as RigFile;
+  assert.equal(rigWeight(f, { wallSec: 600, parallel: true }), 100, 'no poolSpeedup: wallSec / rigConcurrency');
+  assert.equal(rigWeight({ ...f, poolSpeedup: 1.8 }, { wallSec: 360, parallel: true }), 200, 'poolSpeedup 1.8 caps 6 wide');
+  assert.equal(rigWeight(f, { wallSec: 600, parallel: true, slots: 3 }), 300, 'slots 3 of 6 = 2 wide');
+  assert.equal(rigWeight({ ...f, poolSpeedup: 1.8 }, { wallSec: 600 }), 600, 'an alone rig weighs its time when nothing overlaps it');
+  assert.ok(Math.abs(rigWeight({ ...f, poolSpeedup: 1.8, rigOverlap: 1 }, { wallSec: 600 }) - 600 * (1 - 0.85 / 1.8)) < 1e-9, 'overlapped alone rig');
+  assert.equal(rigWeight({ ...f, poolSpeedup: 1.8, rigOverlap: 1 }, { id: 'scripts/e2e-browser-tabs-mutants.mjs', wallSec: 600 }), 600, 'an alone MUTANT rig is never overlapped');
+  const file = readRigFile(root);
+  assert.ok((file.poolSpeedup ?? 0) >= 1 && (file.poolSpeedup ?? 99) <= (file.rigConcurrency ?? 1));
+  assert.deepEqual(validateRigs(file, requiredRigIds(root).ids), [], 'no rig problem (slots need parallel and 1..rigConcurrency)');
+  assert.ok(validateRigs({ ...file, rigs: file.rigs.map((r, i) => (i === 0 ? { ...r, slots: 2, parallel: false } : r)) }, []).some((p) => /slots 2 needs parallel/.test(p)));
 });

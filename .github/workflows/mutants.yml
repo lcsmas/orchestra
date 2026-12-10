@@ -1,14 +1,17 @@
-# #623: the mutant rigs (ids containing `mutants`, the role-guard matrices — `isMutantRig` in src/shared/ci-rigs.ts) never block a pull_request (ci.yml skips them). They run HERE: on every push to master,
-# nightly, and by hand. A red run opens a GitHub issue labelled `ci-mutants` naming the failing rigs and the merge commit; #758: a rig that only hit its time cap (0 failed, 0 surviving) is a TIMEOUT — named, still a red run, never a pre-release. The parts are `mutantParts(file, 8)` of .github/ci-rigs.json.
+# #623: the mutant rigs (ids containing `mutants`, the role-guard matrices — `isMutantRig` in src/shared/ci-rigs.ts) never block a pull_request (ci.yml skips them). They run HERE: nightly, by hand and after a release (#820: no longer on every push to master). A red run opens a GitHub issue labelled `ci-mutants` naming the failing rigs and the merge commit; #758: a rig that only hit its time cap (0 failed, 0 surviving) is a TIMEOUT — named, still a red run, never a pre-release. The parts are `mutantParts(file, 8)` of .github/ci-rigs.json.
 name: Mutants
 
+# #820: NO push trigger — a mutant run per master push (8 long jobs) competed with the PR CI for the 20-job account limit (jobs waited up to 53 min). It still runs every night, by hand and from release.sh
+# on the released tag (release_tag); `runs_on` moves it to the self-hosted pool.
 on:
-  push:
-    branches: [master]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
     inputs:
+      runs_on:
+        description: 'runs-on as JSON (e.g. "ubuntu-latest" or ["self-hosted","x64","ci"]); empty = the repo variable CI_RUNS_ON, else ubuntu-latest'
+        required: false
+        default: ''
       release_tag:
         description: 'a release whose gate reused a pull_request run (release.sh): red => that release becomes a pre-release + the issue names it'
         required: false
@@ -17,19 +20,22 @@ on:
 permissions:
   contents: read
 
+# #820: ONE run per ref, a newer push to master supersedes the older (it tests a superset of the same tree): 7 queued runs of 8 long parts starved PR CI / the release / the dispatch of the 20-job account limit for 1 h.
+# A tag dispatch (release_tag) and the nightly keep their own group (the event name is in it).
 concurrency:
-  group: mutants-${{ github.sha }}
-  cancel-in-progress: false
+  group: mutants-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   mutants:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      max-parallel: 4 # #820: a nightly / release run never holds more than 4 runners, the PR CI and the loops keep the rest
       matrix:
         part: [1, 2, 3, 4, 5, 6, 7, 8]
     name: mutants (part ${{ matrix.part }}/8)
@@ -56,8 +62,9 @@ jobs:
 
   report:
     needs: [mutants]
-    if: always()
-    runs-on: ubuntu-latest
+    # #820: a CANCELLED run (cancel-in-progress, a manual cancel) reports nothing and opens no issue
+    if: ${{ !cancelled() && needs.mutants.result != 'cancelled' }}
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     permissions:
       contents: write
@@ -80,10 +87,10 @@ jobs:
           rc=$?   # 0 green, 1 red, 3 = #758: only TIMEOUTs (no failure, no surviving mutant) — named as such, no pre-release
           cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
           # a failed part job the report did not see as red or timeout (no result at all is already red above) is red
-          if [ "${{ needs.mutants.result }}" != success ] && [ "$rc" = 0 ]; then rc=1; fi
+          if [ "${{ needs.mutants.result }}" != success ] && [ "$rc" = 0 ]; then rc=4; fi   # #820: a part job that failed without a rig verdict is NO VERDICT (rc 4), not a red mutant
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
       - name: Open a ci-mutants issue
-        if: steps.verdict.outputs.rc != '0'
+        if: steps.verdict.outputs.rc == '1' || steps.verdict.outputs.rc == '3'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -102,6 +109,15 @@ jobs:
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --label ci-mutants --title "ci-mutants: mutant rig(s) red at ${GITHUB_SHA::8} (${GITHUB_EVENT_NAME})" --body-file "$RUNNER_TEMP/body.md"
           fi
+      - name: A release with no verdict stays unvouched (pre-release, no issue)
+        if: steps.verdict.outputs.rc == '4' && github.event.inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 90); do
+            gh release edit "${{ github.event.inputs.release_tag }}" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false && break
+            sleep 20
+          done
       - name: Verdict
         if: steps.verdict.outputs.rc != '0'
         run: exit 1

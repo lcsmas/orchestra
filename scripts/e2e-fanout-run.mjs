@@ -308,7 +308,7 @@ const mutants = [
   ["#701: a state line at every pass (the period is ignored)", [[L, "if (every > 0 && passes % every === 0 && !ctx.finished)", "if (every > 0 && !ctx.finished)"]]],
 ];
 if (CHILD === undefined) {
-  const control = run(240_000);
+  const control = run(600_000); // #820: 240 s was missed under a pooled group (CPU 80%): NaN control, runs 48431237385 g9/g11/g16 — a green control is still required
   console.log(`control (unpatched copy): ${control.pass} pass / ${control.fail} fail / ${control.skipped} skipped`);
   if (control.fail !== 0 || control.skipped !== 0 || !(control.pass > 0)) { console.error('the unpatched copy is not green: refusing to mutate'); process.exit(1); }
   fs.rmSync(scratch, { recursive: true, force: true });

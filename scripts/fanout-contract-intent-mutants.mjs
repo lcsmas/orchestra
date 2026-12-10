@@ -2,13 +2,14 @@
 // #733 self-gate — IN-PLACE mutation sweep of "a contract the consumer meets in intent": `met-equivalent` only with checkable evidence (M01–M10), the CONTRACT point instead of a park (M11–M27), the parties an amendment reaches (M38–M44), the strict stored shape (M28–M37).
 // Each mutant removes ONE rule in the real source and must turn src/shared/fanout-contract-intent.test.ts (the dummy-fleet run-3 replays + the unit arms) red. Byte-exact backup + `cmp` restore after every mutant; run it on a COMMITTED tree.
 // CONTROL first: the test file GREEN, skipped 0. ONE rig at a time (each mutant is one node test process).
-// Run: node scripts/fanout-contract-intent-mutants.mjs [--only M01,M07] [--check-anchors]   (pnpm run test:fanout-contract-intent-mutants)
+// Split (#820): `--part i/4` runs a contiguous slice (the control and the anchor check always run). Run: node scripts/fanout-contract-intent-mutants.mjs [--part i/4] [--only M01,M07] [--check-anchors]   (pnpm run test:fanout-contract-intent-mutants)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parsePart, partProblem, sliceMutants } from './lib/mutant-part.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -79,8 +80,14 @@ function anchorsOk() {
   console.log(`ANCHORS: ${total - bad}/${total} resolve exactly once`);
   return bad === 0;
 }
-if (args.includes('--check-anchors')) process.exit(anchorsOk() ? 0 : 1);
+const PARTS = 4; // package.json: test:fanout-contract-intent-mutants (part 1/4), -2 … -4; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins all four)
+const budgetBad = partProblem(MUTANTS.length, PARTS);
+if (args.includes('--check-anchors')) { if (budgetBad) console.log(`BAD part budget: ${budgetBad}`); process.exit(anchorsOk() && !budgetBad ? 0 : 1); }
 if (!anchorsOk()) process.exit(2);
+if (budgetBad && !only) { console.log(`BAD part budget: ${budgetBad}`); process.exit(2); }
+const { part } = parsePart(args, PARTS);
+const MINE = only ? MUTANTS : sliceMutants(MUTANTS, part, PARTS); // --only wins over --part
+console.log(`PART ${only ? 'only' : `${part}/${PARTS}`}: ${MINE.length} of ${MUTANTS.length} mutants`);
 const touched = [...new Set(MUTANTS.flatMap((m) => m.edits.map(([f]) => f)))];
 if (spawnSync('git', ['-C', REPO, 'diff', '--quiet', '--', ...touched]).status !== 0) { console.error('ABORT: a file a mutant edits has uncommitted changes — commit first (the restore proof is `git diff` empty)'); process.exit(2); }
 
@@ -95,7 +102,7 @@ const failedNames = (out) => [...out.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((
 }
 
 const results = [];
-for (const m of MUTANTS) {
+for (const m of MINE) {
   if (only && !only.has(m.id)) continue;
   const files = [...new Set(m.edits.map(([f]) => f))];
   const before = Object.fromEntries(files.map((f) => [f, sha(f)]));
