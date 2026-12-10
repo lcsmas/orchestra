@@ -5,7 +5,7 @@
 
 import { appIdentity, appUpdateState, relaunchApp } from './app-update-host';
 import { store } from './store';
-import { sdkAnswerAskUserQuestion, sdkInterrupt, sdkListRepoSkills, sdkListSkills, sdkLiveAnswerables, sdkRewind, sdkRewindPreview, sdkSend, sdkSlashCommands, sdkStopMany } from './agent-sdk';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkInterrupt, sdkListRepoSkills, sdkListSkills, sdkLiveAnswerables, sdkRewind, sdkRewindPreview, sdkSend, sdkSlashCommands, sdkStopMany } from './agent-sdk';
 import { mergeSlashItems, PHONE_EXCLUDED } from '../shared/slash-menu';
 import { getMobileConversation, mobileFoldedMessages, noteMobileActivity, subscribeMobileFeed } from './acces-mobile-feed';
 import { markWorkspaceSeen } from './mark-seen';
@@ -15,6 +15,7 @@ import { log } from './logger';
 import { projectMobileWorkspaces, type MobileWorkspaceRow } from '../shared/acces-mobile';
 import { projectMobileRepos } from '../shared/acces-mobile-launch';
 import { MOBILE_SEND_MAX_CHARS, parseMobileAttachments, validWorkspaceId } from '../shared/acces-mobile-conversation';
+import { noteClientsChanged } from './host-clients';
 import { createMobileControls } from './acces-mobile-control';
 import { isBlocHtmlEnabled } from './bloc-html-setting';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc';
@@ -34,7 +35,8 @@ function previewOfLive(ws: { id: string }): MobileWorkspaceRow['preview'] | unde
     if (typeof q?.question === 'string') return { kind: 'question', text: q.question };
   }
   if (a.type === 'elicitation-request') return { kind: 'desktop', text: `${a.serverName} : ${a.message}` };
-  return { kind: 'desktop', text: a.type === 'permission-request' ? `Permission : ${a.title ?? a.name}` : 'Dialogue à traiter sur le bureau' };
+  if (a.type === 'permission-request') return { kind: 'desktop', text: `Permission : ${a.title ?? a.name}` };
+  return { kind: 'desktop', text: 'Dialogue à traiter sur le bureau' };
 }
 
 /** #375: the phone's launch = the desktop « + » click on a registered repo, the prompt as its first task: human defaults (workspace default
@@ -134,6 +136,14 @@ export const mobileRpcHandlers: RpcHandlers = {
           return { ok: false, error: 'answers must map each question to a list of labels' };
         return sdkAnswerAskUserQuestion(ws.id, msg.requestId, answers as Record<string, string[]>);
       }
+      case '/mobile/permission': {
+        // #458: allow / deny a parked PERMISSION request from the phone — the desktop dialog's own reply, first answer wins.
+        const ws = liveWorkspace(msg.id);
+        if (!ws) return { ok: false, error: 'unknown or archived workspace' };
+        if (typeof msg.requestId !== 'string' || !msg.requestId || msg.requestId.length > 200) return { ok: false, error: 'bad request id' };
+        if (msg.behavior !== 'allow' && msg.behavior !== 'deny') return { ok: false, error: 'behavior must be allow or deny' };
+        return sdkAnswerPermission(ws.id, msg.requestId, msg.behavior);
+      }
       case '/mobile/relaunch':
         // « Relancer Orchestra » from the phone: the desktop banner's quit + exec of the installed app, whatever its version. The quit
         // waits 500 ms so this answer reaches the phone first; the phone then waits for a NEW app (`app.startedAt`) to answer.
@@ -157,6 +167,7 @@ export const mobileRpcHandlers: RpcHandlers = {
     // Change announcements for the server to relay to the phone.
     if (route !== '/mobile/stream') return null;
     const off = subscribeMobileFeed(push);
+    noteClientsChanged(); // #458: a phone stream is a client — re-raise what was parked across a restart
     // An immediate ping: the phone treats a stream as healthy (backoff reset, catch-up refetch) only on a REAL message — without
     // it, a phone back from an outage waited for the 25 s keep-alive before refreshing (combined e2e, « rows back »).
     push({ t: 'ping' });

@@ -24,6 +24,7 @@ import type {
   UserDialogResult,
 } from '@anthropic-ai/claude-agent-sdk';
 import { platform } from './platform';
+import { openOnClient, noteParked, noteSettled } from './host-clients';
 import { isPackaged } from './native-pin.ts';
 import { store } from './store';
 import { getAccountApiCredentials } from './secrets';
@@ -990,10 +991,12 @@ function makeCanUseTool(session: Session) {
       const settle = (result: PermissionResult) => {
         session.pendingAsks.delete(requestId);
         session.liveAnswerables.delete(`permission:${requestId}`);
+        noteSettled(session.wsId, requestId);
         resumeRunning(session.wsId);
         resolve(result);
       };
       session.pending.set(requestId, settle);
+      noteParked(session.wsId, requestId); // #458: written down, so a request parked across a host restart is re-raised when a client attaches
       if (toolName === ASK_USER_QUESTION) session.pendingAsks.set(requestId, input);
       // If the turn is aborted (interrupt) the parked promise must not dangle:
       // deny on abort so the SDK unwinds.
@@ -3898,6 +3901,25 @@ export function sdkPermissionReply(
   return true;
 }
 
+/** #458: how many answerables each live session has parked right now (what `parkedRequests` counts when no client is attached). */
+export function sdkParkedByWorkspace(): Array<{ wsId: string; requests: number }> {
+  return [...sessions.values()].map((s) => ({ wsId: s.wsId, requests: s.liveAnswerables.size })).filter((r) => r.requests > 0);
+}
+
+/** #458: allow / deny a parked PERMISSION request (not an AskUserQuestion: that has `sdkAnswerAskUserQuestion`) from outside the
+ *  renderer — the phone's buttons and a Slack reply. The same `sdkPermissionReply` as the desktop dialog: first answer wins, a second is
+ *  refused, and `allow` runs the tool on its ORIGINAL input. */
+export function sdkAnswerPermission(wsId: string, requestId: string, behavior: 'allow' | 'deny'): { ok: true } | { ok: false; error: string } {
+  const live = sessions.get(wsId)?.liveAnswerables.get(`permission:${requestId}`);
+  if (!live || live.type !== 'permission-request' || !sessions.get(wsId)?.pending.has(requestId)) return { ok: false, error: 'already answered, or no longer pending' };
+  if (live.name === ASK_USER_QUESTION) return { ok: false, error: 'a question is answered with its options, not allow / deny' };
+  const applied =
+    behavior === 'allow'
+      ? sdkPermissionReply(wsId, requestId, { behavior: 'allow', updatedInput: live.input })
+      : sdkPermissionReply(wsId, requestId, { behavior: 'deny', message: 'Denied from the phone or Slack.' });
+  return applied ? { ok: true } : { ok: false, error: 'already answered, or no longer pending' };
+}
+
 /** #337 review: what the agent is waiting on RIGHT NOW (parked, unanswered), or null when the workspace has no live session. */
 /** The CLI's slash commands for `wsId`'s live session (last `session/init`); undefined without a session or before its init. */
 export function sdkSlashCommands(wsId: string): string[] | undefined {
@@ -5366,7 +5388,9 @@ async function runMcpAuthFlow(
       if (url && !opened) {
         opened = true;
         slog.info(`mcp auth ${serverName}: opening authorization URL`);
-        void platform.openExternal(url);
+        void openOnClient({ kind: 'external', url }).then((r) => {
+          if (!r.ok) slog.warn(`mcp auth ${serverName}: authorization URL not opened — ${r.error}`);
+        });
       }
     })
     .catch((err) => {

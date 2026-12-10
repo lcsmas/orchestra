@@ -44,10 +44,6 @@ export function createElectronPlatform(getWindow: () => BrowserWindow | null): O
       return !!win && !win.isDestroyed() && win.isFocused();
     },
 
-    hasAttachedUi() {
-      return canSend(getWindow());
-    },
-
     notify(n: UiNotification) {
       // Native Electron notification with click-to-focus — unchanged. Errors
       // are swallowed exactly as before (notifications unsupported).

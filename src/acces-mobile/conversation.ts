@@ -292,6 +292,7 @@ export const CONVERSATION_JS = `(function () {
     c.asks.forEach(function (a) {
       var box = el('div', a.kind === 'askUser' ? 'ask' : 'ask elic'); box.dataset.kind = a.kind;
       if (a.kind === 'askUser') renderAskUser(box, a);
+      else if (a.kind === 'permission') renderPermission(box, a);
       else {
         box.appendChild(el('div', 'elic-h', 'Demande d’un serveur MCP'));
         box.appendChild(el('p', 'ask-q', a.title));
@@ -316,6 +317,28 @@ export const CONVERSATION_JS = `(function () {
   // #339: answering an AskUserQuestion. The selection survives re-renders (every stream announcement redraws the screen).
   var picks = Object.create(null); // requestId -> question -> { labels: [], other: '' } — no prototype: a question may be named anything
   var status = Object.create(null); // requestId -> { text, sending }
+  function renderPermission(box, a) {
+    var ss = status[a.requestId] || (status[a.requestId] = { text: '', sending: false });
+    box.appendChild(el('div', 'ask-h', 'Permission'));
+    box.appendChild(el('p', 'ask-q', a.title));
+    var said = el('div', 'ask-status', ss.text); said.setAttribute('role', 'status');
+    var row = el('div', 'ask-opts'); var btns = [];
+    function send(behavior) {
+      ss.sending = true; btns.forEach(function (b) { b.disabled = true; }); said.textContent = 'Envoi…';
+      fetch('/api/permission?id=' + encodeURIComponent(current) + '&request=' + encodeURIComponent(a.requestId), { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth()), body: JSON.stringify({ behavior: behavior }) })
+        .then(function (r) { return r.ok ? r.json() : { ok: false, error: r.status === 401 ? 'Jeton refusé.' : r.status === 429 ? 'Trop d’envois en cours, réessaie.' : 'Orchestra injoignable : la réponse n’est peut-être pas partie.' }; })
+        .then(function (res) { ss.text = res && res.ok ? 'Réponse envoyée.' : ((res && res.error) || 'Échec.'); box.dataset.state = res && res.ok ? 'answered' : 'error'; said.textContent = ss.text; fetchConv(); })
+        .catch(function () { ss.text = 'Réseau coupé : la réponse n’est peut-être pas partie.'; said.textContent = ss.text; })
+        .then(function () { ss.sending = false; btns.forEach(function (b) { b.disabled = false; }); });
+    }
+    [['allow', 'Autoriser'], ['deny', 'Refuser']].forEach(function (p) {
+      var b = el('button', 'ask-submit btn perm-' + p[0], p[1]); b.type = 'button'; b.disabled = ss.sending;
+      b.addEventListener('click', function () { send(p[0]); });
+      btns.push(b); row.appendChild(b);
+    });
+    box.appendChild(row); box.appendChild(said);
+  }
+
   function renderAskUser(box, a) {
     var st = picks[a.requestId] || (picks[a.requestId] = Object.create(null));
     var ss = status[a.requestId] || (status[a.requestId] = { text: '', sending: false });

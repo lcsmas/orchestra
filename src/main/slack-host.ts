@@ -23,7 +23,8 @@ import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-que
 import { getSlackTokens, setSlackToken, slackTokensSet, type SlackTokenKind } from './secrets';
 import { dispatchSpawnRequest, unarchiveWorkspace } from './workspaces';
 import type { AgentEvent } from '../shared/types';
-import { sdkAnswerAskUserQuestion, sdkSend } from './agent-sdk';
+import { noteClientsChanged } from './host-clients';
+import { sdkAnswerAskUserQuestion, sdkAnswerPermission, sdkSend } from './agent-sdk';
 import {
   patchSlackBotSettings,
   redactSlackTokens,
@@ -107,6 +108,7 @@ function getQuestions(): SlackQuestionBridge {
       return s.enabled && !!s.slackUserId && op.user === s.slackUserId;
     },
     answer: sdkAnswerAskUserQuestion,
+    answerPermission: sdkAnswerPermission,
     now: Date.now,
     log: (l) => log.info(l),
   });
@@ -164,6 +166,7 @@ function getRoutes(): SlackRoutes {
     setHealth: (h) => {
       reported = h;
       if (h.state === 'disconnected' && h.reason) lastReason = h.reason;
+      noteClientsChanged(); // #458: Slack connected = a client that can answer a parked request
     },
     onDemande: (at) => demandeListener?.(at),
     answerFromSlack: (i) => (answerPort ? answerPort(i) : { handled: getQuestions().answerFromSlack(i).handled }),

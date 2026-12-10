@@ -25,6 +25,7 @@ import {
   type AbLayout,
 } from './agent-browser-daemon.ts';
 import { orchestraHome } from './platform/index.ts';
+import { requireDesktopClient } from './host-clients.ts';
 import { sessionKeys } from './session-identity-host.ts';
 import { store } from './store.ts';
 import { scoped } from './logger.ts';
@@ -292,7 +293,7 @@ export function initBrowserCliHost(): void {
 export type BrowserReply =
   | { ok: true; binary: string; wsUrl: string; env: Record<string, string> }
   | { ok: true; tabs: AgentTabView[] }
-  | { ok: false; code: 'superseded' | 'unregistered' | 'unknown-workspace' | 'unavailable'; error: string };
+  | { ok: false; code: 'superseded' | 'unregistered' | 'unknown-workspace' | 'unavailable' | 'no-client'; error: string };
 
 /**
  * `{id, key, shotDir?}` → this workspace's agent-browser endpoint. The host answers only the live
@@ -317,6 +318,9 @@ export async function dispatchBrowserRequest(msg: Record<string, unknown>): Prom
   if (!ws) return { ok: false, code: 'unknown-workspace', error: `unknown workspace ${id}` };
   // An archived workspace has no panel any more (destroyPanel): a late call from a leftover shell must not resurrect one.
   if (ws.archived) return { ok: false, code: 'unknown-workspace', error: `workspace ${id} is archived` };
+  // #458: the browser panel is the desktop app's — with no client attached there is nothing to drive, and the agent is told so (never a hang).
+  const noClient = requireDesktopClient();
+  if (noClient) return { ok: false, code: 'no-client', error: noClient };
   try {
     const pending = ensureEndpoint(id);
     const ep = await pending;

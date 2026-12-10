@@ -21,6 +21,8 @@ export type PhoneLine =
  *  with « à traiter sur le bureau ». */
 export type PhoneAsk =
   | { requestId: string; kind: 'askUser'; questions: { question: string; header?: string; multiSelect: boolean; options: { label: string; description?: string }[] }[] }
+  /** #458: a tool permission — allowed or denied from the phone (the desktop dialog's own reply). */
+  | { requestId: string; kind: 'permission'; title: string }
   | { requestId: string; kind: 'desktop'; title: string };
 
 export interface PhoneConversation {
@@ -127,8 +129,9 @@ function askOf(a: AgentAnswerableEvent): PhoneAsk {
         })),
     };
   }
+  if (a.type === 'permission-request') return { requestId: a.requestId, kind: 'permission', title: `Permission : ${a.title ?? a.name}` };
   const title =
-    a.type === 'elicitation-request' ? `${a.serverName} : ${oneLine(a.message, 200)}` : a.type === 'permission-request' ? `Permission : ${a.title ?? a.name}` : `Dialogue : ${a.dialogKind}`;
+    a.type === 'elicitation-request' ? `${a.serverName} : ${oneLine(a.message, 200)}` : `Dialogue : ${a.dialogKind}`;
   return { requestId: a.requestId, kind: 'desktop', title };
 }
 

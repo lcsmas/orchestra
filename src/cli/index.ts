@@ -64,6 +64,7 @@ import { formatReliquatsLine, formatRoomLine, type MemberMemoryReport } from '..
 import { formatBrowserTabsLine, type BrowserTabMemoryView } from '../shared/browser-tab-memory.ts';
 import { peersExColumn } from '../shared/former-branch.ts';
 import { formatWatchersLines, type WatchersStatus } from '../shared/watcher-status.ts';
+import { formatClientsLine, type ParkedRequestView } from '../shared/host-clients-status.ts';
 import { formatHeldStartsLine, formatRestartHeldReply, type HeldStartView } from '../shared/admission.ts';
 import { formatDockerHoldsLine, type DockerHoldView } from '../shared/docker-hold.ts';
 import type { BusDb } from '../main/bus.ts';
@@ -2430,6 +2431,10 @@ async function main(argv: string[]): Promise<void> {
       // #330: the app's directory watchers (one summary line + one line per DEGRADED watcher: since when, last error, what keeps working meanwhile). Absent from an older app → no line.
       if (res.watchers && typeof res.watchers === 'object' && Array.isArray((res.watchers as WatchersStatus).watchers)) {
         process.stdout.write(`${formatWatchersLines(res.watchers as WatchersStatus, Date.now()).join('\n')}\n`);
+      }
+      // #458: attached clients + the requests parked with none of them (an agent waits, nobody can answer). Absent from an older app → no line.
+      if (Array.isArray(res.clients)) {
+        process.stdout.write(`${formatClientsLine(res.clients as string[], Array.isArray(res.parked) ? (res.parked as ParkedRequestView[]) : [])}\n`);
       }
       // #286: starts HELD for low memory (the OPS must not mistake them for a stall). No line when nothing is held — output unchanged.
       if (Array.isArray(res.heldStarts)) {

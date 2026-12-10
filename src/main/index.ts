@@ -225,7 +225,9 @@ import {
 import { stopAll } from './pty';
 import { startHooksServer, stopHooksServer } from './hooks-server';
 import { startAccesMobileHost, stopAccesMobileHost } from './acces-mobile-host';
-import { startSlackBotHost, stopSlackBotHost } from './slack-host';
+import { startSlackBotHost, stopSlackBotHost, slackBotView } from './slack-host';
+import { configureHostClients, noteClientsChanged } from './host-clients';
+import { mobileFeedState } from './acces-mobile-feed';
 import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from './cli-shim';
 import {
   installKeeper,
@@ -241,7 +243,7 @@ import {
 } from './keeper-client';
 import { startMemoryNotices } from './memory-notice';
 import { sendGated } from './memory-notice-bus';
-import { sdkEmitMemNotice, sdkPatchWorkspace } from './agent-sdk';
+import { sdkAttachIfDetached, sdkEmitMemNotice, sdkHasSession, sdkParkedByWorkspace, sdkPatchWorkspace } from './agent-sdk';
 import { restoreRunningFromKeeper, setTurnStartObserver } from './activity';
 import { startPauseTrap, stopPauseTrap } from './pause-trap';
 import { buildPauseTrapDeps, makeTurnStartObserver } from './pause-trap-host';
@@ -436,6 +438,8 @@ async function createMainWindow() {
     },
   });
   mainWindow.setMenuBarVisibility(false);
+  // #458: the desktop client attached — re-raise what was parked across a restart. (A closed window is no longer a client: `canBroadcast` reads it live.)
+  mainWindow.webContents.once('did-finish-load', () => noteClientsChanged());
 
   // THE BUS OPENS *AFTER* THE WINDOW, AND ITS FAILURE NEVER BLOCKS BOOT.
   // The order is deliberate (LEAD ruling D1, ledger #122): an unread subsystem
@@ -512,6 +516,18 @@ async function createMainWindow() {
   // Hook server must be ready before any agent session starts: its claude inherits
   // ORCHESTRA_SOCK from buildSdkEnv (and the Run/nvim PTYs from their spawn env), and that value is
   // read from getHookSocketPath() which only returns non-null after listen().
+  // #458: who counts as an attached client (desktop window, phone stream, paired Slack), and what is parked with none of them.
+  configureHostClients({
+    phoneConnected: () => mobileFeedState().listeners > 0,
+    slackConnected: () => {
+      const v = slackBotView();
+      return v.health.state === 'connected' && !!v.settings.slackUserId;
+    },
+    liveParked: sdkParkedByWorkspace,
+    reattachSession: sdkAttachIfDetached,
+    hasSession: sdkHasSession,
+    log: (l) => log.info(l),
+  });
   await startHooksServer();
   // Accès mobile (#334, ADR 0006): starts the phone server process only if the human turned it on — needs the socket (just bound) + the store.
   startAccesMobileHost();

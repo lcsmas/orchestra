@@ -230,7 +230,7 @@ test('start() after stop() does not put a zombie back in the registry', () => {
 test('pushWatchersToRenderer is idempotent: a second call (darwin `activate` re-runs createMainWindow) never doubles the push', () => {
   const sent: Array<{ channel: string; n: number }> = [];
   initPlatform({
-    kind: 'headless-test', broadcast: (channel: string, ...args: unknown[]) => void sent.push({ channel, n: (args[0] as { watchers: unknown[] }).watchers.length }), broadcastPtyData: () => true, canBroadcast: () => true, isFocused: () => false, hasAttachedUi: () => true, notify: () => {},
+    kind: 'headless-test', broadcast: (channel: string, ...args: unknown[]) => void sent.push({ channel, n: (args[0] as { watchers: unknown[] }).watchers.length }), broadcastPtyData: () => true, canBroadcast: () => true, isFocused: () => false, notify: () => {},
     openExternal: () => {}, showItemInFolder: () => {}, openPath: () => {}, openAccountLoginUrl: () => {}, closeAccountLogin: () => {},
     getUserDataDir: () => os.tmpdir(), getLogsDir: () => os.tmpdir(), getAppVersion: () => '0', getAppMetrics: () => [],
     isEncryptionAvailable: () => false, encryptString: (s: string) => s, decryptString: (s: string) => s,

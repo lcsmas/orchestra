@@ -105,3 +105,17 @@ export function formatSlackAnswerHint(hint: string): string {
 
 /** The thread note when an owner reply meets a question already answered (Orchestra first, or a duplicate). */
 export const SLACK_ALREADY_ANSWERED_NOTE = ':information_source: Cette question a déjà reçu une réponse — ton message est ignoré. Renvoie-le si c’était une nouvelle demande.';
+
+/** #458: the thread post for a parked PERMISSION request (a tool the agent wants to run). */
+export function formatSlackPermission(title: string): string {
+  return `:lock: *L’agent demande une permission* — ${title.slice(0, 300)}\n_Réponds \`oui\` pour autoriser ou \`non\` pour refuser (ou décide dans Orchestra) : la première réponse compte._`;
+}
+
+/** The owner's reply to a permission post: allow, deny, or neither (`empty` = not addressed to the request). */
+export function parseSlackPermission(text: string): 'allow' | 'deny' | 'unclear' | 'empty' {
+  const body = typeof text === 'string' ? cleanSlackText(text).toLowerCase().replace(/[.!]+$/, '') : '';
+  if (!body) return 'empty';
+  if (/^(oui|yes|y|ok|allow|autoriser|autorise|go)$/.test(body)) return 'allow';
+  if (/^(non|no|n|deny|refuser|refuse|stop)$/.test(body)) return 'deny';
+  return 'unclear';
+}

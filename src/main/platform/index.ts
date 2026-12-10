@@ -55,9 +55,6 @@ export interface OrchestraPlatform {
    *  agentFinished/agentNeedsInput and the gate for notification
    *  suppression. */
   isFocused(): boolean;
-  /** Whether a UI is attached (the Electron window is alive). Gates the
-   *  events-spool drain: never consume events no UI can apply. */
-  hasAttachedUi(): boolean;
   /** Surface an agent finished/needs-input notification (see
    *  {@link UiNotification}). Caller has already applied focus suppression. */
   notify(n: UiNotification): void;
@@ -140,7 +137,6 @@ export const platform: OrchestraPlatform = {
   broadcastPtyData: (id, data) => current().broadcastPtyData(id, data),
   canBroadcast: () => current().canBroadcast(),
   isFocused: () => current().isFocused(),
-  hasAttachedUi: () => current().hasAttachedUi(),
   notify: (n) => current().notify({ ...n, title: summarizeReply(n.title), body: summarizeReply(n.body) }), // #420: a bloc toasts as its title
   openExternal: (url) => current().openExternal(url),
   showItemInFolder: (p) => current().showItemInFolder(p),
