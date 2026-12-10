@@ -19,6 +19,7 @@ import { renderMemhogTable } from './memhog-bars.mjs';
 import { memhogAppEnvelope, heavyTokensWhy, CAP_ON_START_GB } from './memhog-app-facts.mjs';
 import { ownPlacementWhy } from './memhog-os.mjs';
 import { initBase } from './lib.mjs';
+import { roleFromEnv, emitRoleLine, voidExit } from '../lib/host-role.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
@@ -26,6 +27,14 @@ const REAL_HOME = os.userInfo().homedir;
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : d; };
 const flag = (k) => args.includes(`--${k}`);
+// #847: HOST_ROLE=app|hostd (+ HOST_CLIENT=none|attached): the daemon is the host, the window a client of it (or absent); the role line is printed at the end (and appended to $HOST_ROLE_RECORD)
+const { role: HOST_ROLE, client: HOST_CLIENT } = roleFromEnv();
+// the daemon run needs the daemon on the tree — otherwise VOID BEFORE anything is built. HOST_CLIENT=attached: the window (a client, #457) sends the human prompts; =none: no window, they go through Accès mobile's `/api/send` (lib.mjs `mobileHuman`)
+if (HOST_ROLE === 'hostd') {
+  const hostdFile = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), 'src', 'main', 'hostd.ts');
+  if (args.some((a) => /memhog/.test(a))) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the memhog exercises run their own runner (no host role): HOST_ROLE=hostd does not apply to them');
+  if (!fs.existsSync(hostdFile) || !/hostdGate|runHostd/.test(fs.readFileSync(hostdFile, 'utf8'))) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, 'the tree has no daemon role (src/main/hostd.ts, #456)');
+}
 const PLAIN = opt('shape', 'fleet') === 'plain';   // #438: the SMALL run — ONE plain parent that owns its mission run + ONE child (douce / dure / reprise; `--members 1`, the contract shape is the three exercises × ≥ 3 cycles)
 // #324: the MEMORY-HOG exercise (real keepers in real 256 MiB scopes + the H1 stand-in CLI: no packaged app, no sway) has its own runner — `canary:pause -- --exercise memhog[,chain]` hands over to it (it exits by itself)
 if (/^(memhog|chain)(,(memhog|chain))*$/.test(opt('exercise', ''))) await import('./memhog-run.mjs');
@@ -182,7 +191,7 @@ async function drive({ appBin, appTree, exercise, cycles, members, label, pause,
   fs.mkdirSync(OUT, { recursive: true });
   const outJson = path.join(OUT, `${label}.json`);
   const logFile = path.join(OUT, `${label}.log`);
-  const driveArgs = ['--no-warnings', '--experimental-strip-types', path.join(HERE, 'drive.mjs'), '--base', BASE, '--repo', REPO, '--app', appBin, '--claude', claudeBin, '--exercise', exercise, '--cycles', String(cycles), '--members', String(members), '--label', label, '--out', outJson, '--min-avail-gb', String(MIN_AVAIL_GB), ...(appTree ? ['--app-tree', appTree] : []), ...(pause ? ['--pause', pause] : []), ...(dwell ? ['--dwell-s', String(dwell)] : []), ...extra];
+  const driveArgs = ['--no-warnings', '--experimental-strip-types', path.join(HERE, 'drive.mjs'), '--base', BASE, '--repo', REPO, '--app', appBin, '--claude', claudeBin, '--exercise', exercise, '--cycles', String(cycles), '--members', String(members), '--label', label, '--out', outJson, '--min-avail-gb', String(MIN_AVAIL_GB), '--host-role', HOST_ROLE, '--host-client', HOST_CLIENT, ...(opt('inject', null) === 'daemon-stop' ? ['--inject', 'daemon-stop'] : []), ...(appTree ? ['--app-tree', appTree] : []), ...(pause ? ['--pause', pause] : []), ...(dwell ? ['--dwell-s', String(dwell)] : []), ...extra];
   fs.mkdirSync(path.join(BASE, 'rigs'), { recursive: true });
   fs.mkdirSync(path.join(BASE, 'pin-cfg'), { recursive: true });
   const env = { PATH: process.env.PATH, HOME: REAL_HOME, E2E_RIG_BASE: path.join(BASE, 'rigs'), CLAUDE_CONFIG_DIR_PIN: path.join(BASE, 'pin-cfg') };
@@ -197,7 +206,7 @@ async function drive({ appBin, appTree, exercise, cycles, members, label, pause,
   const pc = (tag) => lines.filter((l) => l.startsWith(`${tag} `)).map((l) => { try { return JSON.parse(l.slice(tag.length + 1)); } catch { return null; } }).filter(Boolean);
   const verdictLine = lines.reverse().find((l) => l.startsWith('PAUSE-CANARY-DRIVE '));
   lines.reverse();
-  return { rc, label, logFile, outJson, exercises: pc('PC-EXERCISE'), cycles: pc('PC-CYCLE'), checks: pc('PC-CHECK'), host: pc('PC-HOST')[0] ?? null, verdict: verdictLine ? verdictLine.split(' ')[1] : 'NO-RESULT' };
+  return { rc, label, logFile, outJson, exercises: pc('PC-EXERCISE'), cycles: pc('PC-CYCLE'), checks: pc('PC-CHECK'), host: pc('PC-HOST')[0] ?? null, attachVoid: lines.find((l) => /VOID-HOSTD-(ATTACH|MOBILE)/.test(l)) ?? null, verdict: verdictLine ? verdictLine.split(' ')[1] : 'NO-RESULT' };
 }
 
 const gitInfo = () => ({ head: git('rev-parse', 'HEAD'), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), originMaster: sh('git', ['ls-remote', 'origin', 'refs/heads/master']).stdout.slice(0, 40) });
@@ -234,6 +243,7 @@ if (!flag('proof')) {
     }
     parts.push(p);
   }
+  if (HOST_ROLE === 'hostd' && parts.some((x) => x.attachVoid)) voidExit('canary:pause', HOST_ROLE, HOST_CLIENT, `the client could not be brought up under the daemon — nothing was driven: ${String(parts.find((x) => x.attachVoid).attachVoid).replace(/^.*VOID-HOSTD-/, '').slice(0, 160)}`);
   const r = { rc: parts.every((x) => x.rc === 0) ? 0 : 1, label: label0, logFile: parts.map((x) => x.logFile).filter(Boolean).join(' + '), exercises: parts.flatMap((x) => x.exercises), cycles: parts.flatMap((x) => x.cycles), checks: parts.flatMap((x) => x.checks), host: parts.map((x) => x.host).filter(Boolean).reduce((a, h) => (a ? { minAvailGB: Math.min(a.minAvailGB, h.minAvailGB), maxLoad: Math.max(a.maxLoad, h.maxLoad), samples: a.samples + h.samples } : h), null), verdict: parts.every((x) => x.verdict === 'PASS') ? 'PASS' : parts.some((x) => x.verdict === 'FAIL' || x.verdict === 'NO-RESULT') ? 'FAIL' : 'VOID' };
   const MH_REPORT = wantedEx.length === 1 && wantedEx[0] === 'memhog-app';   // its own report shape: the memory-hog table, the memory-hog bars
   const table = MH_REPORT ? renderMemhogTable(r.cycles) : renderTable(r.cycles);
@@ -247,6 +257,7 @@ if (!flag('proof')) {
   // the contract shape is 4 exercises × ≥ 3 cycles: a green run of less is PARTIAL, never PASS (`--exercise dures` / `--cycles 0` can no longer print a PASS over an empty table)
   const word = r.verdict === 'PASS' && !full ? 'PARTIAL' : r.verdict;
   say(`PAUSE-CANARY${REHEARSAL ? ' DRY-REHEARSAL (plumbing, not the Q11 run)' : ''}: ${word}${PLAIN ? ' (PLAIN PAIR: one plain parent that owns its mission run + 1 child — the small run of #438, not the 10-worker contract)' : members < (MH_REPORT ? 6 : 10) ? ` (${members} workers — labelled, not the ${MH_REPORT ? 6 : 10} of the ticket)` : ''}`);
+  emitRoleLine({ rig: 'canary:pause', role: HOST_ROLE, client: HOST_CLIENT, verdict: word === 'PASS' ? 'PASS' : r.verdict === 'VOID' ? 'VOID' : 'FAIL', why: `${word}, ${r.cycles.length} cycles, ${r.checks.filter((c) => !c.ok).length} red checks` });
   process.exit(word === 'PASS' ? 0 : word === 'PARTIAL' ? 4 : r.verdict === 'VOID' ? 3 : 1);   // 4 = green but not the contract shape (4 exercises × ≥ 3 cycles): never an exit-0 PASS
 }
 

@@ -949,7 +949,7 @@
     "scripts/disk-guard.cjs",
     "scripts/verify-disk-guard.mjs"
    ],
-   "group": 12
+   "group": 19
   },
   {
    "id": "test:wiring",
@@ -1366,7 +1366,7 @@
     "src/shared/workspace-name.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 5
+   "group": 19
   },
   {
    "id": "test:hung-cli",
@@ -1443,7 +1443,7 @@
     "src/main/session-debug-log-fs.ts",
     "src/main/store.ts"
    ],
-   "group": 20
+   "group": 6
   },
   {
    "id": "test:context-seed",
@@ -1473,6 +1473,7 @@
     "README.md",
     "scripts/.r2-register.mjs",
     "scripts/e2e-session-budget.sh",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -1484,6 +1485,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -1932,7 +1935,7 @@
     "src/shared/watcher-status.ts",
     "src/cli/fanout-record.test.ts"
    ],
-   "group": 17
+   "group": 13
   },
   {
    "id": "test:fanout-record-mutants",
@@ -2117,7 +2120,7 @@
     "src/shared/verified-fanout-skill.ts",
     "src/cli/fanout-seat-records.test.ts"
    ],
-   "group": 19
+   "group": 14
   },
   {
    "id": "test:fanout-start",
@@ -2196,7 +2199,7 @@
     "src/main/fanout-start-wiring.test.ts",
     "src/main/git-reuse-branch.test.ts"
    ],
-   "group": 11
+   "group": 5
   },
   {
    "id": "test:fanout-run",
@@ -2325,7 +2328,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 6
+   "group": 7
   },
   {
    "id": "test:fanout-run-mutants-4",
@@ -2457,7 +2460,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 10
+   "group": 16
   },
   {
    "id": "test:fanout-run-mutants-8",
@@ -2490,7 +2493,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:acceptance-forced",
@@ -2518,7 +2521,7 @@
    ],
    "parallel": true,
    "timeoutMin": 10,
-   "group": 16
+   "group": 18
   },
   {
    "id": "test:freeze-check",
@@ -2572,6 +2575,7 @@
     "README.md",
     "scripts/.r2-register.mjs",
     "scripts/build-bus-abi.mjs",
+    "scripts/lib/host-role.mjs",
     "scripts/session-identity/bus-probe.mjs",
     "scripts/session-identity/harness.mjs",
     "scripts/session-identity/hygiene.mjs",
@@ -2589,6 +2593,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/hooks-server.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/index.ts",
     "src/main/keeper-client.ts",
     "src/main/relance-host.ts",
@@ -2661,7 +2667,7 @@
     "src/shared/watcher-status.ts",
     "src/renderer/components/pause/**"
    ],
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:memcap-render",
@@ -2729,7 +2735,7 @@
     "src/shared/vague-human.ts",
     "src/shared/watcher-status.ts"
    ],
-   "group": 13
+   "group": 12
   },
   {
    "id": "test:memcap-shot",
@@ -2832,7 +2838,7 @@
     "src/shared/vague-human.ts",
     "src/shared/watcher-status.ts"
    ],
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:memory-cap-row-shot",
@@ -2910,7 +2916,7 @@
     "src/shared/vague-human.ts",
     "src/shared/watcher-status.ts"
    ],
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:pause-ui-mutants",
@@ -3090,7 +3096,7 @@
     "src/main/store.ts",
     "src/main/workspaces.ts"
    ],
-   "group": 10
+   "group": 16
   },
   {
    "id": "test:migrate-transcripts-mutants",
@@ -3127,6 +3133,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -3139,6 +3146,7 @@
     "src/main/hooks-server.ts",
     "src/main/host-page-size.ts",
     "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/memory-cap-switch.ts",
     "src/main/memory-guard.ts",
@@ -3214,6 +3222,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -3226,6 +3235,7 @@
     "src/main/hooks-server.ts",
     "src/main/host-page-size.ts",
     "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/memory-cap-switch.ts",
     "src/main/memory-guard.ts",
@@ -3489,6 +3499,7 @@
     "scripts/browser-reliquats/rig.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
@@ -3502,6 +3513,7 @@
     "src/main/hooks-server.ts",
     "src/main/host-page-size.ts",
     "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/memory-cap-switch.ts",
     "src/main/memory-guard.ts",
@@ -3639,6 +3651,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -3651,6 +3664,7 @@
     "src/main/hooks-server.ts",
     "src/main/host-page-size.ts",
     "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/memory-cap-switch.ts",
     "src/main/memory-guard.ts",
@@ -3727,6 +3741,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -3739,6 +3754,7 @@
     "src/main/hooks-server.ts",
     "src/main/host-page-size.ts",
     "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/memory-cap-switch.ts",
     "src/main/memory-guard.ts",
@@ -3815,6 +3831,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -3827,6 +3844,7 @@
     "src/main/hooks-server.ts",
     "src/main/host-page-size.ts",
     "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/memory-cap-switch.ts",
     "src/main/memory-guard.ts",
@@ -3902,6 +3920,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -3914,6 +3933,7 @@
     "src/main/hooks-server.ts",
     "src/main/host-page-size.ts",
     "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/memory-cap-switch.ts",
     "src/main/memory-guard.ts",
@@ -4617,6 +4637,7 @@
     "README.md",
     "scripts/.r2-register.mjs",
     "scripts/e2e-composed-night.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/admission-wake.ts",
     "src/main/admission.ts",
     "src/main/agent-sdk.ts",
@@ -4628,6 +4649,8 @@
     "src/main/hibernation-activity.ts",
     "src/main/hibernation.ts",
     "src/main/hooks-server.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/inbox-tray.ts",
     "src/main/memory-alert-host.ts",
     "src/main/memory-guard.ts",
@@ -4665,7 +4688,7 @@
     "src/shared/spawn-account.ts",
     "src/**"
    ],
-   "group": 9
+   "group": 11
   },
   {
    "id": "test:roles-position",
@@ -5251,6 +5274,7 @@
     "scripts/e2e-pause-containers.mjs",
     "scripts/fast-veille-mutants.mjs",
     "scripts/lib/docker-rig.mjs",
+    "scripts/lib/host-role.mjs",
     "scripts/rig-isolation.mjs",
     "src/keeper/fake-docker-daemon.ts",
     "src/main/activity.ts",
@@ -5273,6 +5297,7 @@
     "src/main/hibernation.ts",
     "src/main/hooks-server.ts",
     "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/idle-clock.ts",
     "src/main/inbox-tray.ts",
     "src/main/keeper-client.ts",
@@ -5368,6 +5393,7 @@
     "scripts/agent-browser-pins.json",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
     "scripts/pause-canary/bus-tool.mjs",
@@ -5430,6 +5456,7 @@
     "scripts/agent-browser-pins.json",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
     "scripts/pause-canary/bus-tool.mjs",
@@ -5529,7 +5556,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 12
+   "group": 13
   },
   {
    "id": "canary:memhog",
@@ -5544,6 +5571,7 @@
     "scripts/.r2-register.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
     "scripts/pause-canary/bus-tool.mjs",
@@ -5567,6 +5595,8 @@
     "src/main/bus.ts",
     "src/main/docker-api.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/logger.ts",
     "src/main/memory-cap-switch.ts",
@@ -5731,6 +5761,7 @@
     "scripts/.r2-register.mjs",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
     "scripts/pause-canary/bus-tool.mjs",
@@ -5754,6 +5785,8 @@
     "src/main/bus.ts",
     "src/main/docker-api.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/logger.ts",
     "src/main/memory-cap-switch.ts",
@@ -5958,7 +5991,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 4
+   "group": 20
   },
   {
    "id": "test:turn-boundary",
@@ -5971,6 +6004,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -5982,6 +6016,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -6016,6 +6052,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -6027,6 +6064,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -6091,6 +6130,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -6102,6 +6142,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -6139,6 +6181,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -6150,6 +6193,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -6186,6 +6231,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -6197,6 +6243,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -6234,6 +6282,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -6245,6 +6294,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -6280,6 +6331,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -6291,6 +6343,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -6391,7 +6445,7 @@
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts"
    ],
-   "group": 11
+   "group": 14
   },
   {
    "id": "test:pinned-node",
@@ -6586,7 +6640,7 @@
     "scripts/session-budget/scratch-guard.mjs",
     "src/shared/memory-scope.ts"
    ],
-   "group": 14
+   "group": 5
   },
   {
    "id": "test:memory-cap-mutants",
@@ -7062,7 +7116,7 @@
     "src/shared/context-breakdown.ts",
     "src/shared/context-usage.ts"
    ],
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:command-output-mutants",
@@ -7171,7 +7225,7 @@
     "scripts/verify-bus-contention.mjs",
     "src/main/bus.ts"
    ],
-   "group": 6
+   "group": 7
   },
   {
    "id": "test:bus-status",
@@ -7182,7 +7236,7 @@
     "@bundle:cli",
     "scripts/verify-bus-status-cli.mjs"
    ],
-   "group": 7
+   "group": 9
   },
   {
    "id": "test:bus-notice",
@@ -7599,7 +7653,7 @@
     "src/shared/workspace-name.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 18
+   "group": 20
   },
   {
    "id": "test:reparent-notice",
@@ -8016,7 +8070,7 @@
     "src/shared/workspace-name.ts",
     "src/shared/worktree-sizes.ts"
    ],
-   "group": 14
+   "group": 17
   },
   {
    "id": "test:session-key-keeper",
@@ -8055,7 +8109,7 @@
     "!src/main/fanout-*.ts",
     "!src/main/verified-fanout-*.ts"
    ],
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:rig-selftest",
@@ -8124,6 +8178,7 @@
     "scripts/e2e-admission-hold.mjs",
     "scripts/e2e-admission-wake.mjs",
     "scripts/e2e-session-budget.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/release-gate.sh",
     "scripts/release-preflight.sh",
     "scripts/release.sh",
@@ -8173,6 +8228,7 @@
     "scripts/e2e-admission-hold.mjs",
     "scripts/e2e-admission-wake.mjs",
     "scripts/e2e-session-budget.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/release-gate.sh",
     "scripts/release-preflight.sh",
     "scripts/release.sh",
@@ -8217,6 +8273,7 @@
     "scripts/e2e-admission-hold.mjs",
     "scripts/e2e-admission-wake.mjs",
     "scripts/e2e-session-budget.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/release-gate.sh",
     "scripts/rig-isolation.mjs",
     "scripts/verify-release-reuse-pr-ci.sh",
@@ -8233,6 +8290,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/hooks-server.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/inbox-tray.ts",
     "src/main/keeper-client.ts",
     "src/main/memory-guard.ts",
@@ -8295,6 +8354,7 @@
     "scripts/e2e-admission-hold.mjs",
     "scripts/e2e-admission-wake.mjs",
     "scripts/e2e-session-budget.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/release-gate.sh",
     "scripts/release-preflight.sh",
     "scripts/release.sh",
@@ -8345,6 +8405,7 @@
     "scripts/e2e-admission-hold.mjs",
     "scripts/e2e-admission-wake.mjs",
     "scripts/e2e-session-budget.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/release-gate.sh",
     "scripts/release-preflight.sh",
     "scripts/release.sh",
@@ -9003,7 +9064,7 @@
     "src/main/docker-api.ts",
     "src/main/resource-monitor.ts"
    ],
-   "group": 5
+   "group": 12
   },
   {
    "id": "scripts/e2e-cookie-fuse.sh",
@@ -9897,7 +9958,7 @@
     "src/shared/verified-fanout-files.ts",
     "src/shared/verified-fanout-skill.ts"
    ],
-   "group": 5
+   "group": 17
   },
   {
    "id": "scripts/e2e-browser-agent-tabs.sh",
@@ -10052,6 +10113,7 @@
     "scripts/e2e-composed-drive.mjs",
     "scripts/e2e-composed-drive.sh",
     "scripts/e2e-contained-rig.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
     "scripts/pause-canary/bus-tool.mjs",
@@ -10287,7 +10349,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 3
+   "group": 8
   },
   {
    "id": "test:artifact-env-mutants",
@@ -10304,7 +10366,7 @@
     "src/shared/artifact-env.test.ts"
    ],
    "parallel": true,
-   "group": 12
+   "group": 13
   },
   {
    "id": "test:hostd-focus-mutants",
@@ -10327,7 +10389,7 @@
     "src/main/hostd-focus.test.ts"
    ],
    "parallel": true,
-   "group": 6
+   "group": 7
   },
   {
    "id": "test:accounts-admin",
@@ -10773,7 +10835,7 @@
     "src/shared/hook-body-cap.test.ts"
    ],
    "parallel": true,
-   "group": 9
+   "group": 2
   },
   {
    "id": "test:fanout-empty-carrier-mutants",
@@ -10969,7 +11031,7 @@
     "src/shared/fanout-loop-reread.test.ts"
    ],
    "parallel": true,
-   "group": 11
+   "group": 9
   },
   {
    "id": "test:fanout-ci-missing-mutants",
@@ -11085,7 +11147,7 @@
     "src/shared/fanout-loop-ci-missing.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 11
   },
   {
    "id": "test:fanout-conflicting-mutants",
@@ -11183,7 +11245,7 @@
     "src/shared/fanout-loop-conflicting.test.ts"
    ],
    "parallel": true,
-   "group": 17
+   "group": 14
   },
   {
    "id": "test:fanout-run-end-mutants",
@@ -11857,7 +11919,7 @@
     "src/shared/fanout-ci-read.test.ts"
    ],
    "parallel": true,
-   "group": 13
+   "group": 11
   },
   {
    "id": "test:fanout-reprise-mutants",
@@ -12143,7 +12205,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 2
+   "group": 4
   },
   {
    "id": "test:fanout-ladder-mutants-2",
@@ -12345,7 +12407,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 9
+   "group": 2
   },
   {
    "id": "test:fanout-ladder-mutants-4",
@@ -12547,7 +12609,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 17
   },
   {
    "id": "test:fanout-ladder-mutants-6",
@@ -12648,7 +12710,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 3
+   "group": 8
   },
   {
    "id": "test:fanout-ladder-mutants-7",
@@ -12749,7 +12811,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 10
+   "group": 16
   },
   {
    "id": "test:fanout-ladder-mutants-8",
@@ -12957,7 +13019,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 10
   },
   {
    "id": "test:fanout-audit-mutants-2",
@@ -13064,7 +13126,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 17
+   "group": 14
   },
   {
    "id": "test:fanout-audit-mutants-3",
@@ -13171,7 +13233,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 8
+   "group": 10
   },
   {
    "id": "test:fanout-audit-mutants-4",
@@ -13277,7 +13339,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 20
+   "group": 6
   },
   {
    "id": "test:fanout-audit-mutants-5",
@@ -13383,7 +13445,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 16
+   "group": 15
   },
   {
    "id": "test:fanout-audit-mutants-6",
@@ -13489,7 +13551,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 15
+   "group": 3
   },
   {
    "id": "test:fanout-audit-mutants-7",
@@ -13595,7 +13657,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 16
+   "group": 3
   },
   {
    "id": "test:fanout-audit-mutants-8",
@@ -13807,7 +13869,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 20
+   "group": 6
   },
   {
    "id": "test:fanout-audit-mutants-10",
@@ -13913,7 +13975,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 14
+   "group": 12
   },
   {
    "id": "test:fanout-journal-mutants",
@@ -14249,7 +14311,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 5
+   "group": 17
   },
   {
    "id": "test:fanout-journal-mutants-4",
@@ -14361,7 +14423,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 11
+   "group": 9
   },
   {
    "id": "test:fanout-journal-mutants-5",
@@ -14472,7 +14534,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 2
+   "group": 4
   },
   {
    "id": "test:fanout-journal-mutants-6",
@@ -14916,7 +14978,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 19
+   "group": 5
   },
   {
    "id": "test:fanout-journal-mutants-10",
@@ -15249,7 +15311,7 @@
     "src/shared/mutant-part.test.ts"
    ],
    "parallel": true,
-   "group": 4
+   "group": 20
   },
   {
    "id": "test:fanout-run-mutants-9",
@@ -15381,7 +15443,7 @@
    ],
    "parallel": true,
    "slots": 2,
-   "group": 7
+   "group": 19
   },
   {
    "id": "test:fanout-run-mutants-13",
@@ -15526,6 +15588,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -15537,6 +15600,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -15606,7 +15671,7 @@
     "src/shared/types.ts",
     "src/main/browser-forward.test.ts"
    ],
-   "group": 19
+   "group": 5
   },
   {
    "id": "test:slack-context-mutants",
@@ -16055,7 +16120,7 @@
     "src/shared/home-scratch.ts",
     "scripts/role-guard/**"
    ],
-   "group": 14
+   "group": 12
   },
   {
    "id": "test:role-guard-matrix-vf2-3",
@@ -16200,7 +16265,7 @@
     "src/shared/fanout-loop-wake.test.ts"
    ],
    "parallel": true,
-   "group": 7
+   "group": 19
   },
   {
    "id": "test:hostd",
@@ -16220,6 +16285,7 @@
     "scripts/e2e-contained-rig.sh",
     "scripts/hostd-rig/mutants.mjs",
     "scripts/hostd-rig/run.mjs",
+    "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
     "scripts/pause-canary/bus-tool.mjs",
@@ -16254,6 +16320,7 @@
     "scripts/agent-browser-pins.json",
     "scripts/disk-guard.cjs",
     "scripts/e2e-contained-rig.sh",
+    "scripts/lib/host-role.mjs",
     "scripts/lib/rig-runtime.mjs",
     "scripts/pause-canary/bars.mjs",
     "scripts/pause-canary/bus-tool.mjs",
@@ -16361,6 +16428,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -16372,6 +16440,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -16408,6 +16478,7 @@
     "CLAUDE.md",
     "README.md",
     "scripts/.r2-register.mjs",
+    "scripts/lib/host-role.mjs",
     "src/main/acces-mobile-routes.ts",
     "src/main/activity.ts",
     "src/main/agent-sdk.ts",
@@ -16419,6 +16490,8 @@
     "src/main/handoff-host.ts",
     "src/main/hibernation-activity.ts",
     "src/main/host-clients.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
     "src/main/keeper-client.ts",
     "src/main/platform/index.ts",
     "src/main/relance-host.ts",
@@ -16442,6 +16515,103 @@
     "src/shared/session-budget.test.ts"
    ],
    "group": 36
+  },
+  {
+   "id": "test:host-role",
+   "command": "pnpm run test:host-role",
+   "class": "RUNS_IN_CI",
+   "wallSec": 5,
+   "paths": [
+    ".github/ci-rigs.json",
+    ".github/workflows/ci.yml",
+    "scripts/ci/rigs.mjs",
+    "scripts/ci/selection.mjs",
+    "scripts/lib/host-role.mjs",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
+    "src/shared/ci-closure.ts",
+    "src/shared/ci-paths.ts",
+    "src/shared/ci-rigs.ts",
+    "src/shared/fanout-deliver.ts",
+    "scripts/host-role/host-role.test.mjs",
+    "src/shared/ci-rigs.test.ts"
+   ],
+   "group": 10
+  },
+  {
+   "id": "test:host-role-rigs",
+   "command": "pnpm run test:host-role-rigs",
+   "class": "LOCAL_ONLY",
+   "reason": "runs the four composed rigs end to end under both host roles (real claude + bwrap; canary:pause needs the packaged app, sway and the heavy-rig token): ~90 min, over the per-PR budget — by hand, before the switch (#461).",
+   "paths": [
+    "@bundle:app",
+    "@bundle:cli",
+    "@bundle:keeper",
+    "scripts/memory-cap/**",
+    "scripts/session-budget/**",
+    "CLAUDE.md",
+    "README.md",
+    "pnpm-lock.yaml",
+    "scripts/.r2-register.mjs",
+    "scripts/after-pack-check.cjs",
+    "scripts/agent-browser-pins.json",
+    "scripts/disk-guard.cjs",
+    "scripts/e2e-composed-night.mjs",
+    "scripts/e2e-contained-rig.sh",
+    "scripts/host-role/standin-hostd.ts",
+    "scripts/lib/host-role.mjs",
+    "scripts/lib/rig-runtime.mjs",
+    "scripts/pause-canary/bars.mjs",
+    "scripts/pause-canary/bus-tool.mjs",
+    "scripts/pause-canary/drive.mjs",
+    "scripts/pause-canary/fleet.mjs",
+    "scripts/pause-canary/ids.mjs",
+    "scripts/pause-canary/lib.mjs",
+    "scripts/pause-canary/memhog-app-facts.mjs",
+    "scripts/pause-canary/memhog-arms.mjs",
+    "scripts/pause-canary/memhog-bars.mjs",
+    "scripts/pause-canary/memhog-os.mjs",
+    "scripts/pause-canary/memhog-run.mjs",
+    "scripts/pause-canary/memhog.mjs",
+    "scripts/pause-canary/mutants.mjs",
+    "scripts/pause-canary/run.mjs",
+    "scripts/pinned-node/lib.cjs",
+    "scripts/pinned-node/pack-check.cjs",
+    "scripts/pinned-node/pins.json",
+    "scripts/pinned-node/smoke.cjs",
+    "src/keeper/fake-docker-daemon.ts",
+    "src/keeper/test-teardown.ts",
+    "src/main/fake-docker.ts",
+    "src/shared/session-budget.ts",
+    "!**/*.test.ts",
+    "!**/*.test.tsx",
+    "!**/*.test.mjs",
+    "scripts/host-role/criteria.test.mjs",
+    "src/keeper/docker-hold-fleet.test.ts",
+    "src/keeper/docker-hold-wiring.test.ts",
+    "src/keeper/docker-hold.test.ts",
+    "src/keeper/docker-relay-hold.test.ts",
+    "src/keeper/docker-relay-limits.test.ts",
+    "src/keeper/docker-relay.test.ts",
+    "src/keeper/keeper-docker-relay.test.ts",
+    "src/keeper/keeper-memory-cap.test.ts",
+    "src/keeper/keeper.test.ts",
+    "src/keeper/kernel-oom-log.test.ts",
+    "src/keeper/member-leaves-binding.test.ts",
+    "src/keeper/member-leaves.test.ts",
+    "src/keeper/memory-watch.test.ts",
+    "src/keeper/release-lease.test.ts",
+    "src/shared/session-budget.test.ts",
+    "!src/shared/fanout-*.ts",
+    "!src/shared/verified-fanout-*.ts",
+    "!src/cli/fanout-*.ts",
+    "!src/main/fanout-*.ts",
+    "!src/main/verified-fanout-*.ts",
+    "scripts/host-role/standin-hostd.ts"
+   ],
+   "pathsExtra": [
+    "scripts/host-role/standin-hostd.ts"
+   ]
   }
  ],
  "lateGroups": 0,

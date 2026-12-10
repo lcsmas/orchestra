@@ -117,7 +117,7 @@ export const MUTANTS = {
   },
   'vague-parentless-told': {
     file: '/src/main/vague-roster.ts',
-    find: /    coordinatorHasParent: !!g\.coordinator\.parentId && !!d\.getWorkspace\(g\.coordinator\.parentId\) && !d\.getWorkspace\(g\.coordinator\.parentId\)\?\.archived,/g,
+    find: /    coordinatorHasParent: \(\(up\) => !!up && !up\.archived\)\(coordinatorOf\(g\.coordinator, d\.getWorkspace\)\),/g,
     replace: '    coordinatorHasParent: true,',
   },
   'vague-ignore-active': {
