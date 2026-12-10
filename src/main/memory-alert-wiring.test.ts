@@ -40,14 +40,14 @@ test('WIRING host: the real store / bus / guard snapshot, the Admission queue co
 });
 
 test('WIRING index.ts: the alert starts AFTER the memory Pause (store loaded, live tree registered) and stops BEFORE it at shutdown', () => {
-  const s = read('index.ts');
+  const s = (read('index.ts') + '\n' + read('host-services.ts'));
   const pause = s.indexOf('startMemoryPause();');
   const alert = s.indexOf('startMemoryAlert();');
   assert.ok(pause > 0 && alert > pause, 'start order: memory Pause, then the alert');
   assert.equal(s.split('startMemoryAlert();').length - 1, 1, 'started exactly once');
-  const shut = s.slice(s.indexOf('function shutdownSubsystems(): void {'));
+  const shut = s.slice(s.indexOf('export function stopHostServices(): void {'));
   const body = shut.slice(0, shut.indexOf('\n}\n'));
-  assert.ok(body.indexOf('stopMemoryAlert();') > 0 && body.indexOf('stopMemoryAlert();') < body.indexOf('stopMemoryPause();'), 'stopped inside shutdownSubsystems, before the memory Pause');
+  assert.ok(body.indexOf('stopMemoryAlert();') > 0 && body.indexOf('stopMemoryAlert();') < body.indexOf('stopMemoryPause();'), 'stopped inside stopHostServices, before the memory Pause');
   assert.match(s, /import \{ startMemoryAlert, stopMemoryAlert \} from '\.\/memory-alert-host';/);
 });
 

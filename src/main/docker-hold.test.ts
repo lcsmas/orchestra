@@ -156,7 +156,7 @@ test('wiring: host subscribes to the guard samples BEFORE it publishes, and the 
   assert.ok(host.indexOf('subscribeMemoryGuardSamples(') > 0 && host.indexOf('subscribeMemoryGuardSamples(') < host.indexOf('h.publish(getMemoryGuardSnapshot())'), 'subscribe first, then reconcile');
   assert.ok(live(host, '    h.publish(snap);') && live(host, '    h.tick();'));
   assert.ok(live(host, '  hold?.stop();') && live(host, '  unsubscribe?.();'), 'stopping the app removes the state file and the subscription');
-  const index = read('index.ts');
+  const index = (read('index.ts') + '\n' + read('host-services.ts'));
   assert.ok(live(index, '  startDockerHold();') && live(index, '  stopDockerHold();'));
   assert.ok(index.indexOf('startMemoryGuard();') < index.indexOf('startDockerHold();'), 'after the guard exists');
 });

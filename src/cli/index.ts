@@ -708,8 +708,8 @@ async function openBusForVerb(): Promise<{
       const alive = new Set(records.filter((w) => w.archived !== true).map((w) => w.id));
       return { get: (id) => nodes.get(id), ids: () => [...nodes.keys()].filter((id) => alive.has(id)) };
     });
-    // The CONSTRUCT + migrate. Anything ABI-shaped throws here, not above.
-    const db = bus.openBus(file, { busyTimeoutMs });
+    // The CONSTRUCT, never a migrate (#459: only the lock holder migrates). Anything ABI-shaped throws here, not above.
+    const db = bus.openBusNoMigrate(file, { busyTimeoutMs });
     // The verb slice injected into busCtx: the base bus.ts verbs, #128 fencing
     // (fencedWrite), #129 capability (mint/verify), and #130 receipts
     // (withReceipt) + the frozen-flag reader busSwitch. withReceipt lives in the

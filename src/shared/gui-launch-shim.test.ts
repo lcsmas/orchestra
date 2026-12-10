@@ -54,6 +54,6 @@ test('the shim never resolves to itself: with no real binary it fails loudly ins
 
 test('wiring: the shims are installed in the agent bin dir before the window, next to the orchestra shim', () => {
   const read = (p: string) => fs.readFileSync(path.join(import.meta.dirname, '../..', p), 'utf8');
-  assert.match(read('src/main/index.ts'), /installAgentCliShim\(\);\n\s+installAgentGuiLaunchShims\(\);/);
+  assert.match((read('src/main/index.ts') + '\n' + read('src/main/host-services.ts')), /installAgentCliShim\(\);\n\s+installAgentGuiLaunchShims\(\);/);
   assert.match(read('src/main/cli-shim.ts'), /for \(const name of GUI_LAUNCH_SHIM_NAMES\) fs\.writeFileSync\(path\.join\(dir, name\), guiLaunchShimBody\(name, dir, SHIM_MARKER\)/);
 });
