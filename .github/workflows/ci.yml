@@ -9,7 +9,7 @@ name: CI
 # without editing a job. A pull_request from a FORK always gets ubuntu-latest — an untrusted head never reaches a self-hosted label. (src/shared/ci-rigs.test.ts pins the expression.)
 
 # pull_request ONLY (#586): a `push` trigger ran a second copy per head on every PR branch and the two shared the concurrent-job limit; a push with no PR starts none.
-# workflow_dispatch (#595) = the FULL run: every rig, no path selection. scripts/release.sh refuses a tag whose tree has no green dispatch run.
+# workflow_dispatch (#595) = the FULL run: every rig, no path selection. a manual full run (release.sh no longer requires it).
 # #820 (Lucas, 2026-12-10): a dispatch runs every NON-mutant rig and NOT the mutant rigs (444 of 576 runner-min) — they run after the release (mutants.yml release_tag: red => pre-release + `ci-mutants` issue) and nightly.
 # `mutants: true` (or the `ci-full` label on a PR) still runs everything.
 on:

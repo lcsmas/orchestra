@@ -416,7 +416,7 @@ test('#623 a pull_request selection skips the mutant rigs (even on a shared-file
   assert.ok(run({ CI_PATH_SELECTION: '0' }).ids.some((id) => offIds.has(id)), 'a dispatch / local run keeps them');
 });
 
-test('#820 a dispatch WITHOUT `mutants` runs every non-mutant rig (nightly e2e rigs included) and no mutant rig; mutants=true / ci-full / a local run keep them; the release names it', () => {
+test('#820 a dispatch WITHOUT `mutants` runs every non-mutant rig (nightly e2e rigs included) and no mutant rig; mutants=true / ci-full / a local run keep them; the release runs them on the tag', () => {
   const run = (env: Record<string, string>) => {
     const f = path.join(os.tmpdir(), `sel-${process.pid}-${Math.random().toString(36).slice(2)}.txt`);
     fs.writeFileSync(f, 'pnpm-lock.yaml\n');
@@ -433,15 +433,13 @@ test('#820 a dispatch WITHOUT `mutants` runs every non-mutant rig (nightly e2e r
   assert.deepEqual(d.skipped.map((s) => s.id).sort(), ci.filter((r) => isMutantRig(r.id)).map((r) => r.id).sort(), 'exactly the mutant rigs are left out');
   assert.ok(d.skipped.every((s) => /mutants\.yml/.test(s.why)));
   assert.deepEqual([...run({ CI_PATH_SELECTION: '0', CI_SKIP_MUTANTS: '' }).ids].sort(), ci.map((r) => r.id).sort(), 'mutants=true (CI_SKIP_MUTANTS empty) / a local run: every rig');
-  // the workflow wires the input and the env, and a red non-mutant rig still refuses the release (rg_full_ci_check keeps dispatch|push, release.sh keys MUTANTS_AFTER on the proof line)
+  // the workflow wires the input and the env, and release.sh dispatches mutants.yml on the tag
   const wf = fs.readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(wf, /workflow_dispatch:\n\s+inputs:\n\s+mutants:\n[^\n]*\n\s+type: boolean\n\s+required: false\n\s+default: false/);
   assert.match(wf, /CI_SKIP_MUTANTS: \$\{\{ github\.event_name == 'workflow_dispatch' && !inputs\.mutants && '1' \|\| '' \}\}/);
-  const gate = fs.readFileSync(path.join(root, 'scripts', 'release-gate.sh'), 'utf8');
   const rel = fs.readFileSync(path.join(root, 'scripts', 'release.sh'), 'utf8');
-  const proof = /_RG_NO_MUTANTS="([^"]*)"/.exec(gate)?.[1] ?? '';
-  assert.ok(proof.includes('mutant rigs NOT in this run') && rel.includes('*"mutant rigs NOT in this run"*) MUTANTS_AFTER=1'), 'a dispatch proof makes release.sh run mutants.yml on the tag');
-  assert.equal((gate.match(/\$_RG_NO_MUTANTS/g) ?? []).length, 2, 'both dispatch proofs (found run, release-dispatched run) carry it');
+  assert.ok(rel.includes("gh workflow run mutants.yml --ref '$TAG' -f release_tag='$TAG'"), 'release.sh runs mutants.yml on the released tag (it verifies nothing itself)');
+  assert.ok(!fs.existsSync(path.join(root, 'scripts', 'release-gate.sh')) && !/release-gate|full-ci|rg_/.test(rel), 'release.sh carries no verification gate (PR CI is the gate)');
 });
 
 // ---- #758: a timeout reads as a timeout, never as a red mutant run ----------------------------------------------------------------------------------------

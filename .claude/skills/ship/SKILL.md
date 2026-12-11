@@ -9,8 +9,9 @@ Take the work on the current worktree branch all the way out: rebase it onto
 master, land it on master, cut a patch release, and swap the local launcher to
 the freshly built AppImage.
 
-Shipping does not verify the work: verification belongs to finishing it.
-`scripts/release.sh` re-runs the gates that the rebase can break. Its
+Shipping does not verify the work: verification belongs to PR CI (merge only
+green PRs). `scripts/release.sh` only releases — it runs no tsc, suite, rig or
+CI check, so ship only code that is already green. Its
 header documents every flag (`--to-master`, `--install`, `--notes-file`,
 `--dry-run`, `--ci-only`) — read it there.
 
@@ -47,15 +48,12 @@ header documents every flag (`--to-master`, `--install`, `--notes-file`,
    ```
 
    `patch` is the default; use `minor`/`major`/`X.Y.Z` when the user asks.
-   The script first runs `tsc`, the full suite (0 fail, **0 skipped**) and
-   `build:bus-abi` (#207, `scripts/release-gate.sh`); any refusal leaves the
-   repo untouched — fix and re-run. `--skip-release-gate "<reason>"` is never
-   a way past a red suite. If `bash scripts/release-gate.sh` already PASSED on
-   this exact tree (a vague's final gate; only `package.json`'s version line may
-   differ) release.sh prints `release-gate: SKIPPED — PASS receipt…` and does not
-   re-run the suite (#484); any other change re-runs it.
-   #595: it also refuses (`check 'full-ci'`) unless a `workflow_dispatch` run of `ci.yml` (EVERY rig — a PR run is path-selected and never counts)
-   is green on this tree: `gh workflow run ci.yml --ref master`, `gh run watch`, then re-run. A "not an ancestor" refusal usually means a sibling
+   The script verifies nothing (no `tsc`, suite or CI check — that is PR CI's
+   job); it refuses only release-safety preflights (dirty tree, not a
+   fast-forward to master, taken tag, mangled `package.json`) and leaves the repo
+   untouched when it does — fix and re-run. After publishing it dispatches
+   `mutants.yml` on the tag (red => the release becomes a pre-release + a
+   `ci-mutants` issue). A "not an ancestor" refusal usually means a sibling
    moved master: redo step 2, then this step.
 
 5. **Report back**: the new version/tag, and tell

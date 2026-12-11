@@ -13,7 +13,7 @@ on:
         required: false
         default: ''
       release_tag:
-        description: 'a release whose gate reused a pull_request run (release.sh): red => that release becomes a pre-release + the issue names it'
+        description: 'a release (release.sh dispatches it on the tag; the release verified nothing itself): red => that release becomes a pre-release + the issue names it'
         required: false
         default: ''
 
@@ -100,7 +100,7 @@ jobs:
             [ -z "$TAG" ] || printf '\n\nRelease `%s` is NOT marked a pre-release: no mutant failed or survived, the timed-out arms did not run.\n' "$TAG" >> "$RUNNER_TEMP/body.md"
             gh issue create --repo "$GITHUB_REPOSITORY" --label ci-mutants --title "ci-mutants: TIMEOUT at ${TAG:-${GITHUB_SHA::8}} (${GITHUB_EVENT_NAME}) — no mutant red" --body-file "$RUNNER_TEMP/body.md"
           elif [ -n "$TAG" ]; then
-            printf '\n\nRelease `%s` was gated on a pull_request run (no mutant rigs) and is marked a **pre-release** (not Latest) until this is fixed.\n' "$TAG" >> "$RUNNER_TEMP/body.md"
+            printf '\n\nRelease `%s` ran no mutant rig before it was cut and is marked a **pre-release** (not Latest) until this is fixed.\n' "$TAG" >> "$RUNNER_TEMP/body.md"
             gh issue create --repo "$GITHUB_REPOSITORY" --label ci-mutants --title "ci-mutants: release $TAG has red mutant rig(s) (pre-release)" --body-file "$RUNNER_TEMP/body.md"
             for i in $(seq 1 90); do   # --ci-only: the release is created by release.yml, maybe still building
               gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false && break

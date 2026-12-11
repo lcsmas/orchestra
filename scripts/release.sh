@@ -16,7 +16,6 @@
 #   pnpm run release patch --to-master # also land the release on master (see below)
 #   pnpm run release patch --install   # also install the local build to the launcher (see below)
 #   pnpm run release patch --notes-file NOTES.md  # use NOTES.md as the release description (see below)
-#   pnpm run release patch --skip-release-gate "why"  # bypass tsc + test gate, recorded in the notes
 #
 # --notes-file FILE: use FILE's contents as the GitHub release description (body)
 # instead of gh's auto-generated commit list. The release title stays the tag.
@@ -53,16 +52,9 @@
 #   2. Pushes tag (triggers GitHub Actions)
 #   3. GitHub Actions creates release with x64 and arm64 AppImages
 #
-# RELEASE GATE (#207/#208): before any tag/push the tree must pass `npx tsc --noEmit`, the full
-# suite, the session-budget suite and the Admission rigs (scripts/release-gate.sh), then `pnpm run build:bus-abi` for a local build. Escape hatch:
-# --skip-release-gate "<reason>" (mandatory, appended to the release notes; not with --ci-only).
-# #595 full rig run: the tag's tree needs a green ci.yml dispatch (or push + mutants.yml) run; none -> it dispatches one. #820: that dispatch runs every NON-mutant rig, NOT the mutant rigs (they gate the release's
-# status AFTER it: red => pre-release + `ci-mutants` issue); a red non-mutant rig still refuses the release. REUSE (reuse-pr-ci): a green pull_request run whose MERGE-REF tree is byte-identical to the
-# tag's tree (version line masked) also counts, with the mutant rigs absent from it: AFTER the release, mutants.yml is dispatched on the tag (release_tag input); if it ends red the GitHub release is marked
-# pre-release (not Latest, no install picks it) and a `ci-mutants` issue names the release. Different tree or red PR run -> dispatch as before.
-# #484: the gate is SKIPPED when scripts/release-gate.sh already PASSED on this exact tree (a receipt keyed by the git tree id, package.json's
-# version line masked; any other change, another gate version or an unclean tree runs it). The vague's final gate runs `bash scripts/release-gate.sh`.
-# #595 FULL RIG RUN: after the gate, the tree must also have a green `workflow_dispatch` run of ci.yml (every rig; pull-request runs are path-selected): `gh workflow run ci.yml --ref master`.
+# Release only — it does NOT verify (tsc, suite, rigs, CI run): verification belongs to PR CI, merge only green PRs.
+# After the release, mutants.yml is dispatched on the tag (release_tag input); if it ends red the GitHub release is
+# marked pre-release (not Latest, no install picks it) and a `ci-mutants` issue names the release.
 #
 # Requirements: a clean working tree on a non-detached branch, up to date with
 # its own remote, and an authenticated gh CLI.
@@ -76,17 +68,9 @@ TO_MASTER=0
 INSTALL=0
 NOTES_FILE=""
 expect_notes_file=0
-SKIP_GATE=0
-SKIP_GATE_REASON=""
-expect_skip_reason=0
 for arg in "$@"; do
   if [ "$expect_notes_file" = 1 ]; then
     NOTES_FILE="$arg"; expect_notes_file=0; continue
-  fi
-  if [ "$expect_skip_reason" = 1 ]; then
-    expect_skip_reason=0
-    # A flag-looking token is a missing reason, not the reason: fall through to parse it.
-    case "$arg" in --*) ;; *) SKIP_GATE_REASON="$arg"; continue ;; esac
   fi
   case "$arg" in
     patch|minor|major) BUMP="$arg" ;;
@@ -96,29 +80,11 @@ for arg in "$@"; do
     --install) INSTALL=1 ;;
     --notes-file) expect_notes_file=1 ;;
     --notes-file=*) NOTES_FILE="${arg#--notes-file=}" ;;
-    --skip-release-gate) SKIP_GATE=1; expect_skip_reason=1 ;;
-    --skip-release-gate=*) SKIP_GATE=1; SKIP_GATE_REASON="${arg#--skip-release-gate=}" ;;
     [0-9]*.[0-9]*.[0-9]*) BUMP="$arg" ;;
     *) echo "error: unknown argument '$arg'" >&2; exit 2 ;;
   esac
 done
 [ "$expect_notes_file" = 0 ] || { echo "error: --notes-file requires a path argument" >&2; exit 2; }
-
-if [ "$SKIP_GATE" = 1 ]; then
-  if [ -z "$(printf '%s' "$SKIP_GATE_REASON" | tr -d '[:space:]')" ]; then
-    echo "error: --skip-release-gate: a non-empty reason is required (it is recorded in the release notes)" >&2
-    exit 2
-  fi
-  _r="${SKIP_GATE_REASON#"${SKIP_GATE_REASON%%[![:space:]]*}"}"; _r="${_r%"${_r##*[![:space:]]}"}"
-  if [[ "$_r" =~ ^(patch|minor|major|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-    echo "error: --skip-release-gate '$_r' is a version bump, not a reason (give the reason first: --skip-release-gate \"why\" $_r)" >&2
-    exit 2
-  fi
-  if [ "$CI_ONLY" = 1 ]; then
-    echo "error: --skip-release-gate can't be combined with --ci-only (CI writes the release notes, so the bypass could not be recorded there)" >&2
-    exit 2
-  fi
-fi
 
 if [ "$INSTALL" = 1 ] && [ "$CI_ONLY" = 1 ]; then
   echo "error: --install needs the local build, so it can't be combined with --ci-only" >&2
@@ -139,9 +105,6 @@ cd "$(git rev-parse --show-toplevel)"
 # exercise them without driving a real release (issue #78, T78.1/T78.2).
 # shellcheck source=scripts/release-preflight.sh
 . "$(git rev-parse --show-toplevel)/scripts/release-preflight.sh"
-# The #207 release gate (typecheck + full suite + native-ABI prep) lives in a library too.
-# shellcheck source=scripts/release-gate.sh
-. "$(git rev-parse --show-toplevel)/scripts/release-gate.sh"
 
 say()  { printf '\n\033[1;36m▶ %s\033[0m\n' "$*"; }
 # In dry-run, mutating steps are printed instead of run.
@@ -396,39 +359,13 @@ rp_next_version_free "$TAG" || {
 
 say "Releasing $CURRENT → $NEW  (tag $TAG)"
 
-# ------------------------------------------------------ release gate (#207) ---
-# After every cheap refusal, BEFORE the first mutation; order tsc -> test -> build:bus-abi -> bump -> build.
-say "Release gate (#207/#208/#287): typecheck + full suite + session-budget suite + Admission rigs on this tree"
-if [ "$DRY_RUN" = 1 ]; then
-  if [ "$SKIP_GATE" != 1 ] && _rg_why="$(rg_receipt_check)"; then printf '  [dry-run] release gate: would be SKIPPED — %s\n' "$_rg_why"; fi
-  printf '  [dry-run] release gate: npx tsc --noEmit -> pnpm run test (0 fail, 0 skipped) -> pnpm run test:session-budget -> pnpm run test:admission-hold -> pnpm run test:admission-wake%s\n' \
-    "$([ "$SKIP_GATE" = 1 ] && printf ' — BYPASSED (--skip-release-gate: %s)' "$SKIP_GATE_REASON")"
-elif [ "$SKIP_GATE" = 1 ]; then
-  printf 'release-gate: BYPASSED (--skip-release-gate) — tsc, the full suite, the session-budget suite and the Admission rigs were NOT run. Reason: %s\n' "$SKIP_GATE_REASON" >&2
-  echo "  (this is recorded in the release notes)" >&2
-else
-  # #484: a PASS receipt for this tree (modulo package.json's version line) means the gate already ran on exactly this code.
-  if _rg_why="$(rg_receipt_check)"; then
-    echo "release-gate: SKIPPED — $_rg_why"
-  else
-    echo "  receipt: $_rg_why — running the gate"
-    rg_run_gate || exit 1
-  fi
-fi
-# #595: a pull request runs only the rigs its files select; the TAG's tree needs one green run of every rig (a ci.yml dispatch, or push + mutants.yml, on a commit with the same tree; none -> it dispatches one).
-say "Full rig run (#595/#820): a green workflow_dispatch run of ci.yml (every non-mutant rig; the mutant rigs run after the release) on this tree"
-if [ "$DRY_RUN" = 1 ]; then
-  printf '  [dry-run] full rig run: gh run list --workflow ci.yml --status success -> a dispatch (or push + mutants.yml) run on a commit with this tree (package.json version line masked); none -> dispatch one%s\n' \
-    "$([ "$SKIP_GATE" = 1 ] && printf ' — BYPASSED (--skip-release-gate: %s)' "$SKIP_GATE_REASON")"
-elif [ "$SKIP_GATE" = 1 ]; then
-  printf 'full-ci: NOT REQUIRED (--skip-release-gate) — the full rig run (ci.yml workflow_dispatch) was NOT required. Reason: %s\n' "$SKIP_GATE_REASON" >&2
-else
-  _rg_ci="$(rg_full_ci_check)" || exit 1
-  echo "  $_rg_ci"
-  case "$_rg_ci" in *"mutant rigs NOT in this run"*) MUTANTS_AFTER=1;; esac
-fi
+# ------------------------------------------------------- native ABI (build) ---
+# A prior `pnpm run test` leaves node_modules at node's ABI; the packaged build needs Electron's.
 if [ "$CI_ONLY" = 0 ]; then
-  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] pnpm run build:bus-abi\n'; else rg_prepare_native || exit 1; fi
+  say "Native ABI for the build (pnpm run build:bus-abi)"
+  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] pnpm run build:bus-abi\n'
+  else pnpm run build:bus-abi || { echo "error: 'pnpm run build:bus-abi' failed — nothing was changed" >&2; exit 1; }
+  fi
 fi
 
 # ------------------------------------------------- advance master (pre-bump) ---
@@ -442,10 +379,7 @@ fi
 
 # ------------------------------------------------------- bump + commit + tag ---
 say "Bump version, commit, tag"
-BUMP_MSG='chore: bump version to %s'
-# A bypass is stamped on the bump commit AND the tag (npm reuses --message), not only the release notes.
-[ "$SKIP_GATE" != 1 ] || BUMP_MSG="$BUMP_MSG [release gate bypassed: $(printf '%s' "$SKIP_GATE_REASON" | tr -s '[:space:]' ' ' | tr -d '%')]"
-run "pnpm version '$NEW' --message $(printf '%q' "$BUMP_MSG")"
+run "pnpm version '$NEW' --message 'chore: bump version to %s'"
 
 # The bump rewrites package.json — verify it survived before we build and ship
 # from it (issue #40). Aborting here costs a `git reset`; shipping stripped
@@ -522,13 +456,7 @@ if [ "$CI_ONLY" = 0 ]; then
   # electron-builder also emits the auto-update manifest; ship it if present.
   [ -f release/latest-linux.yml ] && ASSETS="$ASSETS release/latest-linux.yml"
   # Use a hand-written description if given, else fall back to gh's commit list.
-  # #207: a gate bypass is appended to a COPY of the notes (gh prepends a supplied body to generated ones).
-  if [ "$SKIP_GATE" = 1 ] && [ "$DRY_RUN" != 1 ]; then
-    GATE_NOTES="$(mktemp "${TMPDIR:-/tmp}/release-notes.XXXXXX")"
-    { [ -z "$NOTES_FILE" ] || cat "$NOTES_FILE"; rg_bypass_record "$SKIP_GATE_REASON"; } > "$GATE_NOTES"
-    if [ -n "$NOTES_FILE" ]; then NOTES_OPT="--notes-file '$GATE_NOTES'"
-    else NOTES_OPT="--generate-notes --notes-file '$GATE_NOTES'"; fi
-  elif [ -n "$NOTES_FILE" ]; then
+  if [ -n "$NOTES_FILE" ]; then
     NOTES_OPT="--notes-file '$NOTES_FILE'"
   else
     NOTES_OPT="--generate-notes"
@@ -541,11 +469,9 @@ else
   echo "  Monitor: https://github.com/lcsmas/orchestra/actions"
 fi
 
-# A gate whose run had no mutant rigs (a ci.yml dispatch since #820, or a reused pull_request run): run them on the released tag; red => pre-release + ci-mutants issue (mutants.yml, release_tag).
-if [ "${MUTANTS_AFTER:-0}" = 1 ]; then
-  say "Mutant rigs on $TAG (mutants.yml release_tag)"
-  run "gh workflow run mutants.yml --ref '$TAG' -f release_tag='$TAG'"
-fi
+# The mutant rigs never ran on this tree (PR CI skips them): run them on the released tag; red => pre-release + ci-mutants issue (mutants.yml, release_tag).
+say "Mutant rigs on $TAG (mutants.yml release_tag)"
+run "gh workflow run mutants.yml --ref '$TAG' -f release_tag='$TAG'"
 
 # ------------------------------------------------ package.json integrity (end) ---
 # Both #40 sightings were noticed only AFTER release.sh had exited, so this is

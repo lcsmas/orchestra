@@ -7,7 +7,7 @@
 //   rigs.mjs select [--changed-file F] [--base REV] [--full REASON]  (#595) → ONE JSON line: the path selection (which RUNS_IN_CI rigs run / are skipped and why) for the changed files of F
 //                                (one path per line; default `git diff REV HEAD`, REV = $CI_BASE or HEAD^1); an unreadable list, a shared or unclaimed file, or --full ⇒ every rig. run-group.mjs and `summary` compute the same selection.
 //   rigs.mjs paths [--write] [id…] → the declared `paths` each rig's own command needs (closure walk, src/shared/ci-closure.ts); --write regenerates them in .github/ci-rigs.json (keeps `pathsExtra`)
-//   rigs.mjs paths --check        → (#805, the pre-push hook + the release gate) exit 1 + the exact fix when a tracked/staged rig import is missing from a rig's `paths`, or a rig imports an untracked file
+//   rigs.mjs paths --check        → (#805, the pre-push hook) exit 1 + the exact fix when a tracked/staged rig import is missing from a rig's `paths`, or a rig imports an untracked file
 //   rigs.mjs summary <dir>     → the final table (per-job counts from <dir>/*.json + the needs verdicts in $NEEDS_JSON) + the LOCAL_ONLY list; exit 1 on any red/missing job.
 //                                This IS the check named `suite` (#594): red when any suite shard is red, missing, cancelled or ran 0 tests (`judgeShards`), or any other job is.
 import fs from 'node:fs';
