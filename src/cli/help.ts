@@ -93,9 +93,10 @@ work from a background workspace.`,
   {
     name: 'slack',
     group: 'Slack',
-    summary: "Read more of / post one message in the Slack thread THIS workspace is linked to",
+    summary: "Read more of / post one message in / edit a message of the Slack thread THIS workspace is linked to",
     detail: `usage: orchestra slack read [--limit N] [--before <ts>]
        orchestra slack reply "<text>"   (or --body-file <path|->)
+       orchestra slack edit <ts> "<text>"   (or --body-file <path|->)
 
 Read more of the Slack thread this workspace's fil lié points to — the thread
 your first prompt said was cut, or messages posted since. Only YOUR workspace's
@@ -112,7 +113,13 @@ reply posts ONE message in that thread (CommonMark is converted to Slack's
 dialect, a link to this workspace is appended, no reaction). Use it when work you
 delegated has finished or you need the owner — not for progress chatter. Only the
 workspace a Slack demande started may post; an agent it spawned is refused. It
-prints "posted <ts>", or "queued" when Slack is slow: then do NOT run it again.`,
+prints "posted <ts>", or "queued" when Slack is slow: then do NOT run it again.
+
+edit replaces the text of a message YOU posted with reply (<ts> is what reply
+printed): same CommonMark conversion and workspace link, same thread, same bot.
+A ts this workspace did not post — a human's message, the automatic turn reply,
+another workspace's — is refused. Use it to fix a typo, not to post news: a new
+fact is a new reply.`,
   },
   {
     name: 'whoami',

@@ -45,6 +45,14 @@ Decision (owner, 2026-12-10): **nothing is auto-posted beyond the one reply per 
 - **Prompt:** `REPLY_COMMAND_NOTE` (`shared/slack-fil-lie-instruction.ts`, owner-approved verbatim « How Slack sees you… ») is the paragraph right after the « This request comes from Slack » intro of every demande prompt (first and later) — before the thread, the Request stays last; pinned in `slack-thread-prompt.test.ts`.
 - **Session notice:** the same rule, `SLACK_FIL_LIE_INSTRUCTION` (`shared/slack-fil-lie-instruction.ts`), is a SessionStart hook (`slack-fil-lie-instruction.sh`, re-injected after a compaction) gated on `ORCHESTRA_SLACK_FIL_LIE=1` in the CLI's env: set by `buildSdkEnv` when `ws.slackFilLie` (flagged AT CREATION by the bot's spawn — the first session starts before `recordFilLie`) or the fil lié table links the workspace (older ones); any other workspace gets nothing.\n- Tests: `slack-reply-host.test.ts`, `slack-fil-lie-instruction.test.ts`, `slack-bot.test.ts` (`#850` ×2: real process + fake Slack; replay across a process and an app restart), `slack-thread-prompt.test.ts`, mutants M24–M31.
 
+## The agent corrects itself — `orchestra slack edit <ts> "<text>"` (#873)
+
+`reply` prints `posted <ts>`; `edit` replaces that message's text (`chat.update`, same bot token — Slack lets only the posting token edit; `chat:write`, no new scope; a `missing_scope` is the command's error, not worked around). `--body-file <path|->` like `reply`.
+- **Identity:** CLI → hooks route `/slackEdit {id, key, ts, text}` → `slack-edit-host.ts` (same checks as `slack-reply-host.ts`; no channel argument) → `routes.editFromAgent` → Slack process op `update-message` (`bot.ts`, shape re-checked) → `chat.update`.
+- **Only its own posts:** `/slack/replied` of an agent post (`StoredAgentPost.workspaceId`) records `{workspaceId, key, ts}` in `fil-lie.json` (`postedTs`, newest 200; `recordAgentPostedTs` / `wasPostedByAgent`). A ts not recorded for THIS workspace + thread — a human's message, the automatic turn reply, another workspace's post, a spawned agent — is refused before Slack is asked. A `queued` post is recorded once Slack confirms it.
+- **Text:** `formatSlackFollowUp` again (CommonMark → mrkdwn, clip, workspace link kept). `reply` is unchanged.
+- **Prompt:** one sentence appended to `REPLY_COMMAND_NOTE` (the SessionStart notice stays < 600 chars). Tests: `slack-edit-host.test.ts`, `slack-bot.test.ts` (`#873` ×2), `SLACK_METHOD_SCOPES['chat.update']`.
+
 ## Reply formatting — CommonMark → Slack mrkdwn (2026-12-10)
 
 The agent writes CommonMark; Slack's mrkdwn is another dialect, so a raw post showed `**bold**`, `[t](u)` and stray backslashes literally (seen live on the first real use). `slackMrkdwnFrom(md)` in `src/shared/slack-core.ts` (pure, line-based: blocks in `slackMrkdwnFrom` / `blockLine`, spans in `inlineToMrkdwn`) converts, and `formatSlackReply` calls it BEFORE the clip.
