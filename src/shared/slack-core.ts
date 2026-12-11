@@ -164,8 +164,9 @@ export function mobileLink(mobileBase: string | null | undefined, workspaceId: s
 
 // ---------- CommonMark → Slack mrkdwn ----------
 // The agent writes CommonMark; Slack's mrkdwn is a different dialect (`*bold*`, `<url|text>`, no headings / tables). SAFETY: every character
-// of the agent's text goes through `escapeSlackText`; the ONLY raw `<…>` in the output are the `<url|text>` links built here (http / https /
-// mailto, url re-encoded) — so an agent text can never produce `<!channel>`, `<@U…>`, or a link Slack resolves to anything else.
+// of the agent's text goes through `escapeSlackText`; the ONLY raw `<…>` in the output are the links built here (http / https / mailto, url re-encoded)
+// and the allow-listed `SLACK_REF` tokens (user mention, channel ref, `<https://…|text>`) — so an agent text can never produce `<!channel>` / `<!here>` /
+// `<!subteam^…>` or a link Slack resolves to anything else.
 
 interface InlineCtx {
   /** The style is already on (an enclosing span / heading): a nested span of the same style adds no marker. */
@@ -177,6 +178,9 @@ interface InlineCtx {
   /** Escapes a literal chunk: `escapeSlackText`, or the identity when the caller escapes the whole result. */
   esc: (s: string) => string;
 }
+
+/** The only `<…>` an agent's text may keep: `<@U…>` / `<@W…>` (user), `<#C…>` (channel, optional `|name`), `<https://…|text>`. NOT `<!…>` (broadcast, subteam, date). */
+const SLACK_REF = /^<(?:((?:@[UW][A-Z0-9]+|#C[A-Z0-9]+))(?:\|([^<>|\s&]{1,80}))?|(https?:\/\/[^\s<>|]+)\|([^<>|\n]{1,200}))>/;
 
 const INLINE: InlineCtx = { bold: false, italic: false, strike: false, plain: false, esc: escapeSlackText };
 const isAlnum = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
@@ -302,6 +306,15 @@ function inlineToMrkdwn(s: string, ctx: InlineCtx): string {
         if (url) out += !label || label === link.url.trim() ? `<${escapeSlackText(url)}>` : `<${escapeSlackText(url)}|${text(label)}>`;
         else out += text(label && label !== link.url ? `${label} (${link.url})` : link.url); // not http(s) / mailto, or a plain context: « t (u) », never a link
         i = link.end;
+        continue;
+      }
+    }
+    if (c === '<' && !ctx.plain) {
+      const ref = SLACK_REF.exec(s.slice(i)); // a user mention / channel ref / `<https://…|text>` the agent wrote: Slack renders it; broadcasts (`<!channel>`) never match
+      if (ref) {
+        flush();
+        out += ref[1] ? `<${ref[1]}${ref[2] ? `|${text(ref[2])}` : ''}>` : `<${escapeSlackText(slackLinkUrl(ref[3]) ?? '')}|${text(ref[4])}>`;
+        i += ref[0].length;
         continue;
       }
     }
