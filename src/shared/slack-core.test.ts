@@ -1,7 +1,7 @@
 // Bot slack (#813): the pure decision core.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decideSlackEvent, formatSlackReply, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, formatSlackFollowUp, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
+import { decideSlackEvent, formatSlackReply, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, formatSlackFollowUp, mobileSlackLink, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
 import { normalizeSlackBotSettings, patchSlackBotSettings, redactSlackTokens } from './slack-bot.ts';
 
 const S = { slackUserId: 'U0OWNER01', defaultRepo: '/repos/orchestra' };
@@ -71,7 +71,11 @@ test('formatSlackReply: result, duration, link ending #w=<id>, reaction', () => 
   assert.equal(r.reaction, 'white_check_mark');
   assert.match(r.text, /^done\n\n/);
   assert.match(r.text, /2 min 05 s/);
-  assert.ok(r.text.endsWith('https://h.ts.net:8445/#w=abc-1'));
+  assert.ok(r.text.endsWith('<https://h.ts.net:8445/#w=abc-1|Ouvrir dans Orchestra>'));
+  assert.equal(r.text.replace(/<[^>]*>/g, '').includes('https://'), false, 'the raw URL is no longer printed as text');
+  assert.equal(formatSlackFollowUp({ text: 'hi', workspaceId: 'abc-1', mobileBase: 'https://h.ts.net:8445/' }), 'hi\n\n<https://h.ts.net:8445/#w=abc-1|Ouvrir dans Orchestra>');
+  assert.equal(formatSlackFollowUp({ text: 'hi', workspaceId: 'a', mobileBase: 'http://h' }), 'hi', 'https only');
+  assert.equal(mobileSlackLink('https://h/?a=1&b=<x>|y', 'w'), '<https://h/?a=1&amp;b=&lt;x&gt;%7Cy/#w=w|Ouvrir dans Orchestra>', 'url escaped');
   assert.equal(formatSlackReply({ text: 'x', outcome: 'failed', durationMs: 1, workspaceId: 'a', mobileBase: '' }).reaction, 'x');
 });
 test('formatSlackReply: clipped near 3000 with « suite dans Orchestra », never a Slack control sequence', () => {
