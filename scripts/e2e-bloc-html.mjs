@@ -252,7 +252,7 @@ const MUTANTS = {
     also: [swap(POL.style, "style-src 'unsafe-inline' http: https:;"), swap(POL.img, 'img-src http: https: data: blob:'), swap(POL.font, 'font-src http: https: data:'), swap(POL.conn, 'connect-src http: ws: https: wss: data: blob:')] },
   'policy-nohttps': { clause: 'N1', ...swap(POL.script, "script-src 'unsafe-inline' blob:"),
     also: [swap(POL.style, "style-src 'unsafe-inline';"), swap(POL.img, 'img-src data: blob:'), swap(POL.font, 'font-src data:'), swap(POL.conn, 'connect-src data: blob:')] },
-  nav: { clause: 'I2', dir: 'dist-electron', from: '"will-frame-navigate"', to: '"will-frame-navigatX"' },
+  nav: { clause: 'I2', dir: 'dist-electron', from: '"will-frame-navigate"', to: '"will-frame-navigatX"', count: 2 },   // index.ts: the main window + the attached-client window (#457)
   'nav-key': { clause: 'C10', dir: 'dist-electron', from: '.initiator', to: '.initiatorX' },
   'nav-shim': { clause: 'C8', dir: 'dist/assets', from: "closest('a[href]')", to: "closest('a[hrefX]')", also: [{ dir: 'dist/assets', from: 'location.href=String(u)', to: 'location.hrefX=String(u)' }] }, // both shim paths off
   'nav-bypass': { clause: 'C1', dir: 'dist-electron', from: '.showConfirmation(', to: '.open(' },
@@ -269,11 +269,12 @@ function makeMutantCopy(armDir, m) {
   for (const mm of [m, ...(m.also ?? [])]) {
     const files = walk(path.join(copy, mm.dir)).filter((f) => f.endsWith('.js'));
     const hit = files.map((f) => ({ f, n: fs.readFileSync(f, 'utf8').split(mm.from).length - 1 })).filter((x) => x.n > 0);
-    if (hit.length !== 1 || hit[0].n !== 1) throw new Error(`mutation string ${JSON.stringify(mm.from)} found ${JSON.stringify(hit)} — must be exactly 1 occurrence in 1 file`);
+    const want = mm.count ?? 1;   // `count`: the guard exists once per window kind (#457: the app window AND the attached-client window) — every occurrence must be mutated, and the number is pinned
+    if (hit.length !== 1 || hit[0].n !== want) throw new Error(`mutation string ${JSON.stringify(mm.from)} found ${JSON.stringify(hit)} — must be exactly ${want} occurrence(s) in 1 file`);
     const before = fs.readFileSync(hit[0].f, 'utf8');
-    fs.writeFileSync(hit[0].f, before.replace(mm.from, mm.to));
+    fs.writeFileSync(hit[0].f, before.split(mm.from).join(mm.to));
     const after = fs.readFileSync(hit[0].f, 'utf8');
-    proofs.push({ from: mm.from, to: mm.to, file: path.relative(copy, hit[0].f), beforeMd5: md5(before), afterMd5: md5(after), changed: before !== after && after.split(mm.to).length - 1 === before.split(mm.to).length }); // `to` may already occur once elsewhere (nav-bypass: `.open(`): the count must grow by exactly 1
+    proofs.push({ from: mm.from, to: mm.to, count: want, file: path.relative(copy, hit[0].f), beforeMd5: md5(before), afterMd5: md5(after), changed: before !== after && after.split(mm.to).length - 1 === before.split(mm.to).length - 1 + want }); // `to` may already occur once elsewhere (nav-bypass: `.open(`): the count must grow by exactly 1
   }
   return { copy, proofs, changed: proofs.every((x) => x.changed) };
 }
@@ -444,7 +445,7 @@ async function runArm(arm, lan) {
     const rc_ = await cdp.send('Page.getResourceContent', { frameId, url: bundle });
     const served = Buffer.from(rc_.content, rc_.base64Encoded ? 'base64' : 'utf8');
     clause(arm, 'ctl/app-identity-bundle', md5(served) === md5(fs.readFileSync(onDisk)), `renderer bundle ${path.basename(bundle)} as served md5 ${md5(served)} == the file in ${appDir}/dist (${md5(fs.readFileSync(onDisk))})`);
-    if (mut) clause(arm, 'ctl/mutation-applied', mutProof.changed, mutProof.proofs.map((x) => `${JSON.stringify(x.from)} -> ${JSON.stringify(x.to)} exactly once in ${x.file} (md5 ${x.beforeMd5} -> ${x.afterMd5})`).join(' + ') + ', applied to a disposable COPY');
+    if (mut) clause(arm, 'ctl/mutation-applied', mutProof.changed, mutProof.proofs.map((x) => `${JSON.stringify(x.from)} -> ${JSON.stringify(x.to)} ${x.count === 1 ? 'exactly once' : `${x.count}× (all of them)`} in ${x.file} (md5 ${x.beforeMd5} -> ${x.afterMd5})`).join(' + ') + ', applied to a disposable COPY');
 
     // the page's seams: what a bloc says (probes) + a switch that drops height reports (the failure-fallback arm)
     await cdp.eval(`window.__probes = {}; window.__dropHeights = false;

@@ -127,7 +127,8 @@ async function inner() {
   function startProc(R, tag, { role = 'hostd', app = R.rig.appBin, extra = {} } = {}) {
     const logf = path.join(R.rig.H, `${tag}-${Date.now()}.log`);
     const env = { ...R.baseEnv, ORCHESTRA_SELF_TUNE_CMD: '/bin/true', ...(role ? { ORCHESTRA_ROLE: role } : {}), ...extra };
-    const p = spawn(app, ['--ozone-platform=wayland'], { cwd: R.rig.H, env, stdio: ['ignore', fs.openSync(logf, 'w'), fs.openSync(logf, 'a')], detached: true });
+    // `ulimit -c 0`: the headless daemon dies of a Chromium FATAL (SIGTRAP) on SIGTERM; on a runner whose core_pattern pipes to apport that dump holds it in D state for minutes (#857, CI run 48780260909).
+    const p = spawn('/bin/sh', ['-c', 'ulimit -c 0; exec "$0" "$@"', app, '--ozone-platform=wayland'], { cwd: R.rig.H, env, stdio: ['ignore', fs.openSync(logf, 'w'), fs.openSync(logf, 'a')], detached: true });
     const exited = new Promise((r) => p.once('exit', (c, s) => r({ code: c, signal: s })));
     return { p, logf, exited, t0: Date.now() };
   }
@@ -138,7 +139,8 @@ async function inner() {
     const r = await Promise.race([h.exited, sleep(ms).then(() => 'HUNG')]);
     if (r !== 'HUNG') return { exit: r, hung: false };
     let ps = ''; try { ps = execFileSync('ps', ['-o', 'pid,ppid,stat,etimes,args', '-g', String(h.p.pid)], { encoding: 'utf8' }).slice(0, 1500); } catch { /* gone */ }
-    HD(`${label}.stopHung`, { afterMs: ms, logTail: (rd(h.logf) ?? '').split('\n').slice(-25).join('\n'), ps });
+    let core = ''; try { core = `core_pattern=${fs.readFileSync('/proc/sys/kernel/core_pattern', 'utf8').trim()} wchan=${rd(`/proc/${h.p.pid}/wchan`)} state=${(rd(`/proc/${h.p.pid}/status`) ?? '').match(/State:\s*(.*)/)?.[1]}`; } catch { /* gone */ }
+    HD(`${label}.stopHung`, { afterMs: ms, core, logTail: (rd(h.logf) ?? '').split('\n').slice(-25).join('\n'), ps });
     stopProc(h, 'SIGKILL'); await h.exited;
     return { exit: null, hung: true };
   };
