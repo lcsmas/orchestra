@@ -1,7 +1,7 @@
 // Bot slack (#813): the pure decision core.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decideSlackEvent, formatSlackReply, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
+import { decideSlackEvent, formatSlackReply, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, formatSlackFollowUp, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
 import { normalizeSlackBotSettings, patchSlackBotSettings, redactSlackTokens } from './slack-bot.ts';
 
 const S = { slackUserId: 'U0OWNER01', defaultRepo: '/repos/orchestra' };
@@ -79,14 +79,14 @@ test('formatSlackReply: clipped near 3000 with « suite dans Orchestra », never
   assert.match(long.text, /suite dans Orchestra/);
   assert.ok(long.text.length < SLACK_REPLY_CLIP + 300 && long.text.length > SLACK_REPLY_CLIP - 300, `${long.text.length}`);
   const esc = formatSlackReply({ text: '<!channel> a & b <@U1>', outcome: 'ok', durationMs: 1, workspaceId: 'a', mobileBase: '' });
-  assert.ok(!/<!channel>|<@U1>/.test(esc.text) && esc.text.includes('&amp;'));
+  assert.ok(!/<!channel>/.test(esc.text) && esc.text.includes('&amp;') && esc.text.includes('<@U1>'));
   assert.equal(/#w=/.test(esc.text), false, 'no Accès mobile base ⇒ no link');
   assert.equal(formatSlackReply({ text: 'x', outcome: 'ok', durationMs: 1, workspaceId: 'a', mobileBase: 'http://insecure' }).text.includes('#w='), false, 'https only');
 });
 // ---- CommonMark → mrkdwn: the agent's reply is no longer posted raw ----
 const md = slackMrkdwnFrom;
 /** Every `<` of converted text must open a link WE built: `<http(s)://…|…>` / `<mailto:…|…>`, closed by a `>`. */
-const onlyOurLinks = (out: string): boolean => (out.match(/<[^>]*>?/g) ?? []).every((t) => /^<(?:https?:\/\/|mailto:)[^\s<>|]+(?:\|[^<>]*)?>$/.test(t));
+const onlyOurLinks = (out: string): boolean => (out.match(/<[^>]*>?/g) ?? []).every((t) => /^<(?:(?:https?:\/\/|mailto:)[^\s<>|]+(?:\|[^<>]*)?|[@#][UWC][A-Z0-9]+(?:\|[^<>]*)?)>$/.test(t));
 const REPLY_2026_12_10 = [
   '**Verdict : le run est vert, `size_only` passe.**',
   '→ [run 48521855676](https://github.com/mobile-club/workspace/actions/runs/48521855676) — 3 jobs, 0 échec',
@@ -121,9 +121,21 @@ test('links: http / https / mailto → <url|text>; any other scheme → « t (u)
   assert.equal(md('[https://h.io](https://h.io) and ![img](https://h.io/p.png) and <https://h.io/z_z>'), '<https://h.io> and <https://h.io/p.png|img> and https://h.io/z_z');
   assert.equal(md('see https://h.io/a_b and http://h.io/(x)).'), 'see https://h.io/a_b and http://h.io/(x)).', 'a raw URL stays plain');
 });
-test('safety: <!channel>, <@U…> and a javascript: link never survive as Slack control sequences', () => {
+test('mentions: <@U…> / <#C…> / <https://…|text> pass through; broadcasts, stray < and & stay escaped', () => {
+  assert.equal(md('lundi 14/12 <@U09SNNV5GBX>.'), 'lundi 14/12 <@U09SNNV5GBX>.');
+  assert.equal(md('<@W0ABC123> and <#C0123ABC> and <#C0123ABC|general> and **<@U09SNNV5GBX>**'), '<@W0ABC123> and <#C0123ABC> and <#C0123ABC|general> and *<@U09SNNV5GBX>*');
+  assert.equal(md('<https://h.io/a?b=1&c=2|the doc & co>'), '<https://h.io/a?b=1&amp;c=2|the doc &amp; co>');
+  assert.equal(md('<https://h.io/x|a <b> doc>'), '&lt;https://h.io/x|a &lt;b&gt; doc&gt;', 'a label with < is not a link');
+  assert.equal(md('<!channel> <!here> <!everyone> <!subteam^S123> <!date^1|x>'), '&lt;!channel&gt; &lt;!here&gt; &lt;!everyone&gt; &lt;!subteam^S123&gt; &lt;!date^1|x&gt;');
+  assert.equal(md('a < b & c > d <@U1 <@> <@u1> <@U1|<!here>>'), 'a &lt; b &amp; c &gt; d &lt;@U1 &lt;@&gt; &lt;@u1&gt; &lt;@U1|&lt;!here&gt;&gt;');
+  assert.equal(md('`<@U09SNNV5GBX>`'), '`&lt;@U09SNNV5GBX&gt;`', 'code stays verbatim, escaped');
+  const r = formatSlackReply({ text: 'ping <@U09SNNV5GBX> <!channel>', outcome: 'ok', durationMs: 1, workspaceId: 'a', mobileBase: '' });
+  assert.ok(r.text.startsWith('ping <@U09SNNV5GBX> &lt;!channel&gt;\n\n'), r.text);
+  assert.equal(formatSlackFollowUp({ text: 'ping <@U09SNNV5GBX> <!here>', workspaceId: 'a', mobileBase: '' }), 'ping <@U09SNNV5GBX> &lt;!here&gt;', 'the agent post path (orchestra slack reply)');
+});
+test('safety: <!channel> and a javascript: link never survive as Slack control sequences', () => {
   const out = md('<!channel> <@U123|bob> <!here> <#C123> [x](javascript:alert(1)) [<!channel>](https://h.io) `<!channel>`\n> <!channel>\n```\n<!channel> [x](javascript:alert(1))\n```\n| <!channel> | b |\n|---|---|\n| [<@U1>](https://h.io) | **<!here>** |');
-  assert.ok(!/<!|<@|<#/.test(out), out);
+  assert.ok(!/<!/.test(out), out);
   assert.ok(onlyOurLinks(out), out);
   assert.ok(out.includes('&lt;!channel&gt;') && out.includes('x (javascript:alert(1))'), out);
   const r = formatSlackReply({ text: '<!channel> [x](javascript:alert(1))', outcome: 'ok', durationMs: 1, workspaceId: 'a', mobileBase: '' });
