@@ -162,6 +162,15 @@ export function mobileLink(mobileBase: string | null | undefined, workspaceId: s
   return `${base}/#w=${workspaceId}`;
 }
 
+/** The label of the workspace link in a bot post. */
+export const SLACK_OPEN_LABEL = 'Ouvrir dans Orchestra';
+
+/** {@link mobileLink} as a Slack mrkdwn link `<url|Ouvrir dans Orchestra>` (url escaped, `|` encoded); null when there is no https base. */
+export function mobileSlackLink(mobileBase: string | null | undefined, workspaceId: string): string | null {
+  const url = mobileLink(mobileBase, workspaceId);
+  return url ? `<${escapeSlackText(url).replace(/\|/g, '%7C')}|${SLACK_OPEN_LABEL}>` : null;
+}
+
 // ---------- CommonMark → Slack mrkdwn ----------
 // The agent writes CommonMark; Slack's mrkdwn is a different dialect (`*bold*`, `<url|text>`, no headings / tables). SAFETY: every character
 // of the agent's text goes through `escapeSlackText`; the ONLY raw `<…>` in the output are the links built here (http / https / mailto, url re-encoded)
@@ -441,13 +450,13 @@ function replyBody(raw: string): string {
 export function formatSlackReply(input: SlackReplyInput): SlackReply {
   const raw = (input.text ?? '').trim();
   const body = raw ? replyBody(raw) : input.outcome === 'ok' ? '(aucun texte)' : '(le tour a échoué)';
-  const link = mobileLink(input.mobileBase, input.workspaceId);
+  const link = mobileSlackLink(input.mobileBase, input.workspaceId);
   const meta = [`${input.outcome === 'ok' ? '✅' : '❌ échec'} · ${formatDuration(input.durationMs)}`, ...(link ? [link] : [])].join(' · ');
   return { text: `${body}\n\n${meta}`, reaction: input.outcome === 'ok' ? 'white_check_mark' : 'x' };
 }
 
 /** #850: a message the fil lié agent posts itself (`orchestra slack reply`) — the same conversion + clip as a turn reply, then the workspace link; no duration, no reaction. */
 export function formatSlackFollowUp(input: { text: string; workspaceId: string; mobileBase: string | null | undefined }): string {
-  const link = mobileLink(input.mobileBase, input.workspaceId);
+  const link = mobileSlackLink(input.mobileBase, input.workspaceId);
   return `${replyBody(input.text.trim())}${link ? `\n\n${link}` : ''}`;
 }
