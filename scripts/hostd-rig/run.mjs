@@ -131,6 +131,16 @@ async function inner() {
     return { p, logf, exited, t0: Date.now() };
   }
   const stopProc = (h, sig = 'SIGTERM') => { try { process.kill(-h.p.pid, sig); } catch { /* gone */ } };
+  /** SIGTERM + a BOUNDED wait (#857: an unbounded `await exited` hung the CI group 20 min with no line saying why). A hang prints the log tail + the group's processes, SIGKILLs, and reads as `hung: true`. */
+  const stopWait = async (h, label, ms = 60000) => {
+    stopProc(h);
+    const r = await Promise.race([h.exited, sleep(ms).then(() => 'HUNG')]);
+    if (r !== 'HUNG') return { exit: r, hung: false };
+    let ps = ''; try { ps = execFileSync('ps', ['-o', 'pid,ppid,stat,etimes,args', '-g', String(h.p.pid)], { encoding: 'utf8' }).slice(0, 1500); } catch { /* gone */ }
+    HD(`${label}.stopHung`, { afterMs: ms, logTail: (rd(h.logf) ?? '').split('\n').slice(-25).join('\n'), ps });
+    stopProc(h, 'SIGKILL'); await h.exited;
+    return { exit: null, hung: true };
+  };
   /** the daemon is the host once its pointer file names a socket that answers */
   const hostUp = (R, ms = 60000) => waitFor(async () => { const t = rd(pointerOf(R.rig.H)); return t && fs.existsSync(t.trim()) && (await probe(t.trim())) === 'live'; }, ms, 250);
   const probe = (target) => new Promise((resolve) => { const s = net.createConnection(target); const t = setTimeout(() => { s.destroy(); resolve('unknown'); }, 2000); s.once('connect', () => { clearTimeout(t); s.destroy(); resolve('live'); }); s.once('error', (e) => { clearTimeout(t); resolve(e.code === 'ECONNREFUSED' || e.code === 'ENOENT' ? 'dead' : 'unknown'); }); });
@@ -176,9 +186,9 @@ async function inner() {
     HD('wake.cliWhoami', { rc: who.code, out: who.out.slice(0, 100), err: who.err.slice(0, 120) });
     const lat = []; for (let i = 0; i < SAMPLES; i++) lat.push(await wakeSample(R, 'wake', i));
     HD('wake.latency', { coldMs: lat[0], warmMedianMs: median(lat.slice(1)), allMs: lat, roleLine: logLines(R.rig, /hostd: fleetHost/).pop() ?? null });
-    stopProc(hd); await hd.exited;
+    const st = await stopWait(hd, 'wake');
     const left = await done(R);
-    return { ok: !!up && noApp.onlyTheDaemon && noApp.swayWindowsOfDaemon === 0 && who.code === 0 && lat.every((x) => x !== null) && left === 0, up: !!up, survivors: left };
+    return { ok: !!up && noApp.onlyTheDaemon && noApp.swayWindowsOfDaemon === 0 && who.code === 0 && lat.every((x) => x !== null) && left === 0 && !st.hung, up: !!up, survivors: left, stopHung: st.hung };
   });
 
   // ═══ 2. keeper — keepers survive a daemon stop; the next daemon serves them (same pid + start time) ═══
@@ -189,7 +199,7 @@ async function inner() {
     const lat0 = await wakeSample(R, label, 0);
     const k0 = keepers(R.rig), c0 = claudes(R.rig);
     HD(`${label}.before`, { keepers: k0, claudes: c0, wakeMs: lat0 });
-    stopProc(hd); const ex = await hd.exited;
+    const st1 = await stopWait(hd, `${label}.first`); const ex = st1.exit;
     await sleep(2500);
     HD(`${label}.afterDaemonStop`, { exit: ex, keepersAlive: k0.map((k) => `${k}:${alive(k)}`), lockLeft: fs.existsSync(lockOf(R.rig.H)), pointerLeft: fs.existsSync(pointerOf(R.rig.H)), socketLeft: fs.existsSync(sockPathOf(R.rig.H)) });
     if (killKeepers) { for (const id of [...k0, ...c0]) try { process.kill(Number(id.split('@')[0]), 'SIGKILL'); } catch { /* gone */ } await sleep(1500); HD(`${label}.keepersKilled`, { keepers: keepers(R.rig), claudes: claudes(R.rig) }); }
@@ -205,13 +215,13 @@ async function inner() {
     const k2 = keepers(R.rig);
     const sameKeeper = JSON.stringify(k2) === JSON.stringify(k0) && k0.length > 0;
     HD(`${label}.afterNextDaemon`, { delivered: !!hit, latencyFromSendMs: hit ? hit.t - tSent : null, keepersBefore: k0, keepersAfter: k2, sameKeeper });
-    stopProc(hd); await hd.exited;
+    const st2 = await stopWait(hd, `${label}.second`);
     const left = await done(R);
-    return { sameKeeper, delivered: !!hit, k0: k0.length, left };
+    return { sameKeeper, delivered: !!hit, k0: k0.length, left, stopHung: st1.hung || st2.hung };
   }
-  await arm('keeper', async () => { const r = await keeperDrive('keeper', { killKeepers: false }); return { ok: r.sameKeeper && r.delivered && r.left === 0, ...r }; });
+  await arm('keeper', async () => { const r = await keeperDrive('keeper', { killKeepers: false }); return { ok: r.sameKeeper && r.delivered && r.left === 0 && !r.stopHung, ...r }; });
   // must-FAIL: the keepers are killed between the two daemons — the SAME instrument must read `sameKeeper false` (the #139 identity arm was never red-armed)
-  await arm('mf-keeper-respawn', async () => { const r = await keeperDrive('mfkeeper', { killKeepers: true }); return { ok: r.sameKeeper === false && r.delivered, readsRed: r.sameKeeper === false, ...r }; });
+  await arm('mf-keeper-respawn', async () => { const r = await keeperDrive('mfkeeper', { killKeepers: true }); return { ok: r.sameKeeper === false && r.delivered && !r.stopHung, readsRed: r.sameKeeper === false, ...r }; });
 
   // ═══ 3. secondhost — a second host exits; socket path, inode and pointer file unchanged ═══
   const secondHost = async (label, { second }) => {
@@ -262,11 +272,11 @@ async function inner() {
     const hd2 = startProc(R, 'hostd2', { app: app ?? R.rig.appBin });
     const up = await hostUp(R, 60000);
     HD(`${label}.staleSocket`, { staleFileLeft: staleFile, nextDaemonHosts: !!up, socketInoNow: ino(target) });
-    stopProc(hd2); await hd2.exited;
+    const st = await stopWait(hd2, label);
     const left = await done(R);
-    return { liveRefused: exit?.code === 3 && liveStep.socketInoAfter === ino0 && live === 'live', staleTakenOver: staleFile && !!up, left, liveStep };
+    return { stopHung: st.hung, liveRefused: exit?.code === 3 && liveStep.socketInoAfter === ino0 && live === 'live', staleTakenOver: staleFile && !!up, left, liveStep };
   };
-  await arm('liveprobe', async () => { const r = await liveProbe('liveprobe', {}); return { ok: r.liveRefused && r.staleTakenOver && r.left === 0, ...r }; });
+  await arm('liveprobe', async () => { const r = await liveProbe('liveprobe', {}); return { ok: r.liveRefused && r.staleTakenOver && r.left === 0 && !r.stopHung, ...r }; });
   await arm('mf-liveprobe-unguarded', async () => { const m = mutant('no-probe'); const r = await liveProbe('mflive', { app: m.bin }); const unlinked = r.liveStep.socketInoAfter !== r.liveStep.socketInoBefore; return { ok: !r.liveRefused && unlinked, readsRed: !r.liveRefused, squatterSocketUnlinked: unlinked, ...r }; /* red = the LIVE listener's socket file was replaced, not merely a different exit code */ });
 
   // ═══ 5. fleethost — fleetHost='app' (default): the daemon does not run; a member is NOT woken by it ═══
@@ -287,8 +297,8 @@ async function inner() {
     const R = await newRig('mffh', 'daemon');
     const hd = startProc(R, 'hostd'); await hostUp(R);
     const woke = await wakeSample(R, 'mffh', 0);
-    stopProc(hd); await hd.exited; const left = await done(R);
-    return { ok: woke !== null, readsRed: woke !== null, wokeMs: woke, left };
+    const st = await stopWait(hd, 'mffh'); const left = await done(R);
+    return { ok: woke !== null && !st.hung, readsRed: woke !== null, wokeMs: woke, left, stopHung: st.hung };
   });
 
   const bad = results.filter((r) => !r.ok);
