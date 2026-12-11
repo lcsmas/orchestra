@@ -575,7 +575,7 @@ test("#873 `orchestra slack edit`: chat.update with the bot token on the message
     assert.match(await refused('ws-2', mine.ts!), /did not post/, "the other direction");
     assert.match(await refused('ws-1', '1700009999.000100'), /did not post/, 'a ts nobody posted');
     assert.match(await refused('ws-1', 'not-a-ts'), /bad message ts/);
-    assert.match(await refused('ws-9', mine.ts!), /not linked to a Slack thread/, 'a spawned agent');
+    assert.match(await refused('ws-9', mine.ts!), /no linked Slack thread/, 'a spawned agent');
     const empty = await h.routes.editFromAgent('ws-1', mine.ts!, '   ');
     assert.ok(!empty.ok && /empty/.test(empty.error));
     assert.equal(updates().length, 1, 'nothing reached Slack for a refusal');

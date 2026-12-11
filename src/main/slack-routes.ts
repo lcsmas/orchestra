@@ -389,7 +389,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       if (!s.enabled) return { ok: false, error: 'bot slack is off in this Orchestra' };
       // Same gate as the post: the caller's workspace IS a fil lié (host-resolved id) and the channel comes from ITS link, never from an argument.
       const link = findFilLieByWorkspace(workspaceId);
-      if (!link) return { ok: false, error: 'this workspace is not linked to a Slack thread — only the workspace a Slack demande started can edit there' };
+      if (!link) return { ok: false, error: 'this workspace has no linked Slack thread — only the workspace a Slack demande started can edit there' };
       const where = parseFilLieKey(link.key);
       if (!where) return { ok: false, error: 'bad fil lié key' };
       if (!SLACK_TS.test(ts)) return { ok: false, error: `bad message ts "${ts.slice(0, 40)}" — pass the value \`orchestra slack reply\` printed after "posted"` };

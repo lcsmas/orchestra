@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PENDING_MAX_AGE_MS, configureFilLie, filLieKey, findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes } from './slack-fil-lie.ts';
+import { PENDING_MAX_AGE_MS, configureFilLie, filLieKey, findFilLieByWorkspace, pendingDemandes, recordAgentPostedTs, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, wasPostedByAgent, AGENT_POSTED_TS_MAX } from './slack-fil-lie.ts';
 
 test('record / reply / reverse lookup, persisted 0600, reloaded from disk', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fil-lie-'));
@@ -44,4 +44,27 @@ test('pending demandes persist beside the table (a restart keeps them), stale on
   assert.deepEqual(pendingDemandes('ws-1'), []);
   configureFilLie(null);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('#873 an agent-posted ts belongs to ONE workspace + thread: persisted, never another workspace\'s (same thread too), newest 200 kept', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fil-lie-posted-'));
+  const file = path.join(dir, 'fil-lie.json');
+  try {
+    configureFilLie(file);
+    const key = filLieKey({ team: 'T1', channel: 'C1', threadTs: '1.2' });
+    const other = filLieKey({ team: 'T1', channel: 'C1', threadTs: '9.9' });
+    recordAgentPostedTs({ workspaceId: 'ws-a', key, ts: '10.1' });
+    recordAgentPostedTs({ workspaceId: 'ws-a', key, ts: '10.1' }); // confirmed twice: one record
+    configureFilLie(file); // a restart
+    assert.equal(wasPostedByAgent('ws-a', key, '10.1'), true);
+    assert.equal(wasPostedByAgent('ws-b', key, '10.1'), false, 'another workspace, same thread');
+    assert.equal(wasPostedByAgent('ws-a', other, '10.1'), false, 'same workspace, another thread');
+    assert.equal(wasPostedByAgent('ws-a', key, '10.2'), false, 'a ts nobody recorded');
+    for (let i = 0; i < AGENT_POSTED_TS_MAX + 5; i++) recordAgentPostedTs({ workspaceId: 'ws-a', key, ts: `20.${i + 1}` });
+    assert.equal(wasPostedByAgent('ws-a', key, '10.1'), false, 'the oldest fell off');
+    assert.equal(wasPostedByAgent('ws-a', key, `20.${AGENT_POSTED_TS_MAX + 5}`), true);
+  } finally {
+    configureFilLie(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
