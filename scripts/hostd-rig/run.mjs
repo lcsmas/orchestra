@@ -5,7 +5,7 @@
 // `HD-ARM <name> PASS|FAIL`. A must-FAIL arm (`mf-*`) PASSES only when its instrument reads the broken state RED.
 //   wake              criterion 1  a member is woken by the daemon with NO app running, with its latency (send → the member's first request carrying the wake order)
 //   keeper            criterion 2  keepers survive a daemon stop and the NEXT daemon serves them: same pid + start time, a row sent while no host ran is delivered
-//   secondhost        criterion 3  a second daemon and an app launched while the daemon runs exit; socket path, inode and pointer file unchanged
+//   secondhost        criterion 3  a second daemon launched while the daemon runs exits; an app launched then is its client (#457), never a second host; socket path, inode, lock and pointer file unchanged
 //   liveprobe         criterion 4  a live listener on the socket (no lock record) is never unlinked; a stale socket file is
 //   fleethost         criterion 5  fleetHost='app' (the default): a daemon does not run — and no member is woken by it
 //   mf-keeper-respawn, mf-secondhost-unguarded, mf-liveprobe-unguarded, mf-fleethost-ignored   the must-FAIL arms (criterion 7)
@@ -119,7 +119,8 @@ async function inner() {
       WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, SWAYSOCK: process.env.SWAYSOCK ?? '', ELECTRON_OZONE_PLATFORM_HINT: 'wayland', ORCHESTRA_OZONE: 'wayland', ORCHESTRA_OZONE_RELAUNCHED: '1',
       ORCHESTRA_HOME: rig.H, CLAUDE_CONFIG_DIR: rig.cfg,
     };
-    const cli = (who, args, o = {}) => runCli(rig, { ...baseEnv }, who, args, o);
+    // #460: a CLI `send` with no host must NOT start one — the `keeper` arm sends while no host runs and expects the NEXT rig daemon to deliver. CLI env ONLY: the daemon / keepers must not inherit it.
+    const cli = (who, args, o = {}) => runCli(rig, { ...baseEnv, ORCHESTRA_NO_AUTOSTART: '1' }, who, args, o);
     return { spec, api, rig, baseEnv, cli };
   }
   /** Start the packaged binary as the windowless daemon (`role` = 'hostd') or as the app (`role` = null). */
@@ -241,10 +242,11 @@ async function inner() {
     HD(`${label}.after`, { secondHostExit: exit, appExit, ...after, sockAnswers: live, roles: logLines(R.rig, /hostd: fleetHost|start-role:/).slice(-4) });
     if (exit === 'STILL-RUNNING') stopProc(sec, 'SIGKILL'); if (appExit === 'STILL-RUNNING') stopProc(app, 'SIGKILL');
     const unchanged = JSON.stringify(before) === JSON.stringify(after);
-    const exited = exit !== 'STILL-RUNNING' && appExit !== 'STILL-RUNNING';
+    // #457: an app beside a live daemon is its CLIENT (attached, still running) — it must never be a second HOST: the lock record, socket inode and pointer are unchanged (`unchanged`). Only the 2nd DAEMON must exit.
+    const exited = exit !== 'STILL-RUNNING';
     stopProc(hd, 'SIGKILL'); await hd.exited; await sleep(500);
     const left = await done(R);
-    return { exited, unchanged, live, left };
+    return { exited, unchanged, live, left, appStayedAsClient: appExit === 'STILL-RUNNING' };
   };
   await arm('secondhost', async () => { const r = await secondHost('second', {}); return { ok: r.exited && r.unchanged && r.live === 'live', ...r }; });
   let mutantDir = null;
