@@ -235,9 +235,8 @@ test('F6: a changed package.json script selects every rig that reaches it THROUG
   assert.equal(withWalk.mode, 'paths'); assert.ok(withWalk.ran.some((r) => r.id === 'test:outer') && !withWalk.ran.some((r) => r.id === 'test:other'));
   // repo: the review's 4 cases
   const rw = createWalker(realTree, pkgScripts);
-  for (const [rig, script] of [['test:release-gate', 'test:session-budget'], ['test:release-receipt', 'test:admission-hold'], ['test:release-receipt-mutants', 'test:admission-wake'], ['test:rig-selftest', 'test:rig-selftest']] as const) {
-    assert.ok(rw.closure(real.rigs.find((r) => r.id === rig)!.command).scripts.has(script) || rig === 'test:rig-selftest', `${rig} reaches ${script}`);
-  }
+  assert.ok(real.rigs.find((r) => r.id === 'test:rig-selftest'), 'test:rig-selftest is a rig');
+  assert.ok(rw.closure('pnpm run test:rig-selftest').scripts.has('test:rig-selftest'), 'test:rig-selftest reaches itself');
 });
 
 test('F5: ci.yml re-runs on `labeled` (ci-full added after the push) and only the `ci-full` label forces everything', () => {
@@ -298,14 +297,12 @@ test('#805 repoTreeWithUntracked + the real `rigs.mjs paths --check` verbs, on a
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the repo (#805): `paths --check` passes on this tree, the pre-push hook runs it and is executable, the release gate runs it before tsc, `prepare` installs the hooks', () => {
+test('the repo (#805): `paths --check` passes on this tree, the pre-push hook runs it and is executable, `prepare` installs the hooks', () => {
   const { tree, untracked } = repoTreeWithUntracked(root);
   assert.deepEqual(prepushProblems(real, tree, untracked, pkgScripts), []);
   const hook = path.join(root, '.githooks', 'pre-push');
   assert.ok(fs.statSync(hook).mode & 0o111, 'executable');
   assert.match(fs.readFileSync(hook, 'utf8'), /scripts\/ci\/rigs\.mjs paths --check/);
-  const gate = fs.readFileSync(path.join(root, 'scripts', 'release-gate.sh'), 'utf8');
-  assert.ok(gate.indexOf('rigs.mjs paths --check') > 0 && gate.indexOf('rigs.mjs paths --check') < gate.indexOf('npx tsc --noEmit >'), 'gate 0 runs before tsc');
   assert.match(pkgScripts.prepare, /install-git-hooks\.sh/);
   assert.match(fs.readFileSync(path.join(root, 'scripts', 'install-git-hooks.sh'), 'utf8'), /core\.hooksPath \.githooks/);
 });

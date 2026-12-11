@@ -79,13 +79,13 @@ whole map instead of hand-editing.
   partial green is the failure mode this hook exists to prevent.
 - Pull-request CI (#568): `.github/workflows/ci.yml` runs `tsc`, the suite (0 skipped) and every `RUNS_IN_CI` rig of `.github/ci-rigs.json` on each PR / non-master push; its `suite` job (the check `deliver` pins; red on any red / missing / empty shard) lists the `LOCAL_ONLY` rigs a verifier still runs by hand. See `docs/codebase-map/build-release.md` § Pull-request CI.
 - Release: the **`ship` skill** drives `scripts/release.sh` (worktree-safe; never
-  checks out master). It refuses to tag unless `npx tsc --noEmit` and the full suite
-  (0 fail, 0 skipped) pass — the #207 gate. See `docs/codebase-map/build-release.md`.
+  checks out master). It only releases (bump, build, tag, push, publish) and verifies
+  nothing — `tsc` + the suite are PR CI's job, merge only green PRs. See `docs/codebase-map/build-release.md`.
 - **Auto-ship: when your work is finished and verified, run the `ship` skill
   yourself — the user does not say "ship".** This is the standing ask for this repo.
   Exceptions: you were spawned by another agent or are a fleet member (your parent /
   coordinator integrates and ships); the user said not to ship; or the ship stops
-  (conflict, red gate, missing evidence) — then report why instead.
+  (conflict, a release preflight refusal, missing evidence) — then report why instead.
 
 ## Conventions
 
