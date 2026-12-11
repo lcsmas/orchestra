@@ -160,6 +160,17 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     if (m?.t === 'reply') return onReply(msg);
     if (m?.t !== 'request' || typeof m.id !== 'number') return;
     const respond = (o: Record<string, unknown>): Promise<unknown> => d.rpc.call('/slack/response', { id: m.id, ...o }).catch(() => {});
+    if (m.op === 'update-message') {
+      // #873: `orchestra slack edit` — chat.update with the SAME bot token that posted the message (Slack lets only the posting token edit it).
+      // Main already checked that the ts is one this workspace posted in its own thread; the shape is re-checked here.
+      const channel = String(m.body?.channel ?? '');
+      const ts = String(m.body?.ts ?? '');
+      const text = typeof m.body?.text === 'string' ? m.body.text : '';
+      if (!/^[CDG][A-Z0-9]+$/.test(channel) || !/^\d{1,12}\.\d{1,9}$/.test(ts) || !text) return void (await respond({ ok: false, error: 'bad update request' }));
+      const sent = { channel, ts, text };
+      const r = await d.api.call('chat.update', sent);
+      return void (await respond(r.ok ? { ok: true, result: { ts } } : { ok: false, error: slackErrorText('chat.update', r, sent) }));
+    }
     if (m.op !== 'read-thread') return void (await respond({ ok: false, error: 'unknown op' }));
     // The thread (or a DM conversation) as plain items — what `orchestra slack read` and the first prompt are built from.
     const where = parseFilLieKey(String(m.body?.key ?? ''));

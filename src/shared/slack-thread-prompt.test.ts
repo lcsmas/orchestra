@@ -191,7 +191,7 @@ test('#850 every demande prompt (first and later) carries the owner-approved rul
     const p = buildDemandePrompt({ request: 'do it', requestTs: '1733741000.000100', ownerId: 'UOWNER', messages: [msg], ...(lastReplyTs ? { lastReplyTs } : {}) });
     assert.ok(p.includes(REPLY_COMMAND_NOTE), 'the approved text, verbatim');
     assert.match(REPLY_COMMAND_NOTE, /^\*\*How Slack sees you:\*\* your answer to this request is posted in the thread automatically\. After that, nothing you write reaches Slack unless you run `orchestra slack reply "<text>"`\./);
-    assert.match(REPLY_COMMAND_NOTE, /What the owner tells you inside Orchestra stays private unless the owner asks you to post something in the thread — then post it with `orchestra slack reply`\.$/);
+    assert.match(REPLY_COMMAND_NOTE, /What the owner tells you inside Orchestra stays private unless the owner asks you to post something in the thread — then post it with `orchestra slack reply`\. Fix a typo with `orchestra slack edit <ts> "<text>"` \(ts: what reply printed\), not a 2nd reply\.$/);
     const at = (needle: string): number => { const i = p.indexOf(needle); assert.ok(i >= 0, needle); return i; };
     const intro = at('This request comes from Slack.');
     const rule = at('**How Slack sees you:**');

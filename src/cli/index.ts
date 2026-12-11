@@ -1970,7 +1970,26 @@ async function main(argv: string[]): Promise<void> {
         );
         return;
       }
-      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>] | orchestra slack reply "<text>"');
+      if (args[0] === 'edit') {
+        // #873: `orchestra slack edit <ts> "<text>"` — correct ONE message this workspace posted with `reply` (chat.update, same token). Same identity rule as `reply`;
+        // the host refuses a ts this workspace did not post.
+        const edSplit = splitAtSeparator(args.slice(1));
+        const edBf = takeFlag(edSplit.flagArgs, '--body-file');
+        const fromRest = edBf.rest.length > 0; // the ts is the first word: before any `--` when there is one, else the first word after it
+        const edTs = (fromRest ? edBf.rest[0] : edSplit.tail[0]) ?? '';
+        if (!/^\d{1,12}\.\d{1,9}$/.test(edTs)) fail('orchestra slack edit: the first argument is the message ts `orchestra slack reply` printed after "posted" — usage: orchestra slack edit <ts> "<text>" (or --body-file <path|->)');
+        const edRest = fromRest ? edBf.rest.slice(1) : [];
+        const edTail = fromRest ? edSplit.tail : edSplit.tail.slice(1);
+        const edText = bodyOrFail('slack edit', edSplit.flagArgs, edRest, edTail, ['--body-file'], edBf.value).trim();
+        if (!edText) fail('orchestra slack edit: nothing to post — usage: orchestra slack edit <ts> "<text>"');
+        const edId = selfWorkspaceId();
+        if (!edId) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
+        const edRes = await request('/slackEdit', { id: edId, key: process.env.ORCHESTRA_SESSION_KEY ?? '', ts: edTs, text: edText }, { timeoutMs: 45_000 });
+        if (!edRes.ok) fail(`orchestra slack edit: ${edRes.error ?? 'this Orchestra app does not serve the Slack bot or predates slack edit (an older build answers unknown routes with an empty reply) — update the app'}`);
+        process.stdout.write(`edited ${edTs}\n`);
+        return;
+      }
+      if (args[0] !== 'read') fail('usage: orchestra slack read [--limit N] [--before <ts>] | orchestra slack reply "<text>" | orchestra slack edit <ts> "<text>"');
       const parsed = parseSlackReadArgs(args.slice(1));
       if (!parsed.ok) fail(`orchestra slack read: ${parsed.error}`);
       const id = selfWorkspaceId();

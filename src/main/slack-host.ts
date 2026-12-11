@@ -18,6 +18,7 @@ import { configureFilLie, filLieKeyOfWorkspace } from './slack-fil-lie';
 import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
 import { setSlackReadDeps } from './slack-read-host';
 import { setSlackReplyDeps } from './slack-reply-host';
+import { setSlackEditDeps } from './slack-edit-host';
 import { sessionKeys } from './session-identity-host';
 import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
@@ -164,6 +165,19 @@ function registerSlackReply(): void {
     },
     filLieKeyOf: filLieKeyOfWorkspace,
     post: (id, text) => getRoutes().postFromAgent(id, text),
+  });
+}
+
+/** #873: `orchestra slack edit` (hooks socket) → main's routes (the ts must be this workspace's own post) → the Slack process's `chat.update`. */
+function registerSlackEdit(): void {
+  setSlackEditDeps({
+    verify: (id, key) => sessionKeys().verify(id, key),
+    isLiveWorkspace: (id) => {
+      const ws = store.getWorkspace(id);
+      return !!ws && !ws.archived;
+    },
+    filLieKeyOf: filLieKeyOfWorkspace,
+    edit: (id, ts, text) => getRoutes().editFromAgent(id, ts, text),
   });
 }
 
@@ -324,6 +338,7 @@ async function reconcile(resetBackoff = true): Promise<void> {
 export function startSlackBotHost(): void {
   registerSlackRead();
   registerSlackReply();
+  registerSlackEdit();
   quitting = false;
   void reconcile();
 }

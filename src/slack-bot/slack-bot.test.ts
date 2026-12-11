@@ -534,6 +534,97 @@ test("#850 `orchestra slack reply`: the fil lié agent posts ONE message in its 
   }
 });
 
+test("#873 `orchestra slack edit`: chat.update with the bot token on the message THIS workspace posted; a human's message, the turn reply, another workspace's post and a spawned agent are refused", async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const rootA = '1700000080.000100';
+    const rootB = '1700000081.000100';
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'first thread', ts: rootA }));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'second thread', ts: rootB }));
+    await h.fake.waitFor(() => h.spawns.length === 2);
+    h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000, resultText: 'launched' }));
+    await h.fake.waitFor(() => h.fake.posts().length === 1);
+    const keyA = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: rootA });
+    await h.fake.waitFor(() => !!resolveFilLie(keyA)?.lastReplyTs, 8000, "the turn reply's ts is recorded");
+    const turnReplyTs = resolveFilLie(keyA)!.lastReplyTs!;
+    const mine = await h.routes.postFromAgent('ws-1', 'Recap: the **releas** is done.');
+    const other = await h.routes.postFromAgent('ws-2', 'Recap of the other thread.');
+    assert.ok(mine.ok && mine.ts && other.ok && other.ts);
+    const updates = () => h.fake.calls.filter((c) => c.method === 'chat.update');
+    // the happy path: same channel, same ts, the bot token, converted text + the workspace link
+    const ok = await h.routes.editFromAgent('ws-1', mine.ts!, 'Recap: the **release** is done. [PR](https://example.com/pr/1)');
+    assert.deepEqual(ok, { ok: true });
+    assert.equal(updates().length, 1);
+    assert.equal(updates()[0].as, 'bot', 'the same token that posted');
+    assert.equal(updates()[0].body.channel, CHAN);
+    assert.equal(updates()[0].body.ts, mine.ts);
+    assert.match(String(updates()[0].body.text), /Recap: the \*release\* is done\. <https:\/\/example\.com\/pr\/1\|PR>/);
+    assert.match(String(updates()[0].body.text), /#w=ws-1/, 'the workspace link is kept');
+    assert.equal(h.fake.posts().length, 3, 'an edit is not a new post');
+    // refused — each with no chat.update at all
+    const refused = async (ws: string, ts: string): Promise<string> => {
+      const r = await h.routes.editFromAgent(ws, ts, 'tampered');
+      assert.ok(!r.ok, `${ws} ${ts} must be refused`);
+      return r.ok ? '' : r.error;
+    };
+    assert.match(await refused('ws-1', rootA), /did not post/, "the human's mention");
+    assert.match(await refused('ws-1', turnReplyTs), /did not post/, "the bot's automatic turn reply");
+    assert.match(await refused('ws-1', other.ts!), /did not post/, "another workspace's post");
+    assert.match(await refused('ws-2', mine.ts!), /did not post/, "the other direction");
+    assert.match(await refused('ws-1', '1700009999.000100'), /did not post/, 'a ts nobody posted');
+    assert.match(await refused('ws-1', 'not-a-ts'), /bad message ts/);
+    assert.match(await refused('ws-9', mine.ts!), /no linked Slack thread/, 'a spawned agent');
+    const empty = await h.routes.editFromAgent('ws-1', mine.ts!, '   ');
+    assert.ok(!empty.ok && /empty/.test(empty.error));
+    assert.equal(updates().length, 1, 'nothing reached Slack for a refusal');
+  } finally {
+    await h.stop();
+  }
+});
+
+test('#873 an edit asks the Slack process, so a Slack refusal (missing_scope, message_not_found) is the command\'s error; the posted ts survives an app restart', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-edit-test-'));
+  const file = path.join(dir, 'fil-lie.json');
+  const mk = () => {
+    configureFilLie(file);
+    return createSlackRoutes({
+      settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
+      tokens: async () => TOKENS,
+      repos: () => [{ name: 'orchestra', path: REPO, hasAccount: true }],
+      spawn: async () => ({ ok: true, id: 'ws-7' }),
+      send: async () => {},
+      workspaceState: () => 'live',
+      unarchive: async () => {},
+      mobileBase: () => '',
+      setHealth: () => {},
+    });
+  };
+  try {
+    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000090.000100' });
+    const first = mk();
+    await first.handlers.call('/slack/start', { key, repoPath: REPO, prompt: 'go', ts: '1700000090.000100', user: OWNER });
+    const seen: { id: number }[] = [];
+    first.handlers.stream!('/slack/events', (m) => { const x = m as { item?: { id: number } }; if (x.item) seen.push(x.item); });
+    void first.postFromAgent('ws-7', 'hello');
+    await first.handlers.call('/slack/replied', { id: seen[0].id, ts: '1700000091.000100' });
+    const second = mk(); // the app restarted: the table is read back from the file
+    const asked: { op: string; body: Record<string, unknown>; id: number }[] = [];
+    second.handlers.stream!('/slack/events', (m) => { const x = m as { t?: string; id: number; op: string; body: Record<string, unknown> }; if (x.t === 'request') asked.push(x); });
+    const edit = second.editFromAgent('ws-7', '1700000091.000100', 'hello, fixed');
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].op, 'update-message');
+    assert.deepEqual({ channel: asked[0].body.channel, ts: asked[0].body.ts, text: asked[0].body.text }, { channel: CHAN, ts: '1700000091.000100', text: 'hello, fixed' });
+    await second.handlers.call('/slack/response', { id: asked[0].id, ok: false, error: 'missing_scope — chat.update(channel, ts, text)' });
+    const r = await edit;
+    assert.ok(!r.ok && /missing_scope/.test(r.error), 'the Slack error reaches the caller untouched');
+  } finally {
+    configureFilLie(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('#850 an agent post is queued until Slack confirms: replayed to the next Slack process and to the next app, never posted twice; empty / oversized / off / process down are refused', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-agent-post-test-'));
   const file = path.join(dir, 'fil-lie.json');

@@ -22,11 +22,23 @@ export interface PendingDemande {
 export interface StoredAgentPost {
   id: number;
   key: string;
+  /** #873: the workspace that asked for the post (absent in a file written before): its confirmed ts is what only IT may later edit. */
+  workspaceId?: string;
   channel: string;
   threadTs?: string;
   text: string;
   at: number;
 }
+
+/** #873: a message `orchestra slack reply` posted (Slack confirmed its ts) — the ONLY messages `orchestra slack edit` may change. */
+export interface AgentPostedTs {
+  workspaceId: string;
+  key: string;
+  ts: string;
+}
+
+/** Newest kept; an edit of an older message is refused with the same reason as a foreign one. */
+export const AGENT_POSTED_TS_MAX = 200;
 
 interface FilLieFile {
   version: 1;
@@ -35,6 +47,8 @@ interface FilLieFile {
   pending?: Record<string, PendingDemande[]>;
   /** #850: agent posts not yet confirmed by Slack, oldest first. */
   agentPosts?: StoredAgentPost[];
+  /** #873: the ts of the messages the fil lié agents posted themselves, oldest first. */
+  postedTs?: AgentPostedTs[];
 }
 
 /** A demande older than this is dropped on load: its turn will never end (workspace gone) — never answer a day-old mention. */
@@ -49,6 +63,7 @@ let file: string | null = null;
 let table: Map<string, FilLie> | null = null;
 let pendingTable: Map<string, PendingDemande[]> = new Map();
 let agentPostList: StoredAgentPost[] = [];
+let postedTsList: AgentPostedTs[] = [];
 
 /** Point the table at its file (main: `$ORCHESTRA_HOME/slack/fil-lie.json`). Drops the in-memory copy. */
 export function configureFilLie(filePath: string | null): void {
@@ -56,6 +71,7 @@ export function configureFilLie(filePath: string | null): void {
   table = null;
   pendingTable = new Map();
   agentPostList = [];
+  postedTsList = [];
 }
 
 function load(): Map<string, FilLie> {
@@ -84,6 +100,12 @@ function load(): Map<string, FilLie> {
           (x): x is StoredAgentPost => !!x && typeof x.id === 'number' && typeof x.key === 'string' && typeof x.channel === 'string' && typeof x.text === 'string' && typeof x.at === 'number' && Date.now() - x.at < PENDING_MAX_AGE_MS,
         );
       }
+      if (Array.isArray(parsed?.postedTs)) {
+        postedTsList = parsed.postedTs
+          .filter((x): x is AgentPostedTs => !!x && typeof x.workspaceId === 'string' && typeof x.key === 'string' && typeof x.ts === 'string' && !!x.ts)
+          .map((x) => ({ workspaceId: x.workspaceId, key: x.key, ts: x.ts }))
+          .slice(-AGENT_POSTED_TS_MAX);
+      }
     } catch {
       /* missing or torn file ⇒ an empty table: the next demande of a thread simply starts a new workspace */
     }
@@ -96,7 +118,7 @@ function save(): void {
   if (!file || !table) return;
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const body: FilLieFile = { version: 1, entries: Object.fromEntries(table), pending: Object.fromEntries(pendingTable), agentPosts: agentPostList };
+  const body: FilLieFile = { version: 1, entries: Object.fromEntries(table), pending: Object.fromEntries(pendingTable), agentPosts: agentPostList, postedTs: postedTsList };
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(body), { mode: 0o600 });
@@ -167,4 +189,18 @@ export function setStoredAgentPosts(list: StoredAgentPost[]): void {
   load();
   agentPostList = list.map((p) => ({ ...p }));
   save();
+}
+
+/** #873: Slack confirmed an agent post as `ts` — remember who posted it (workspace + thread). */
+export function recordAgentPostedTs(p: AgentPostedTs): void {
+  load();
+  if (postedTsList.some((x) => x.workspaceId === p.workspaceId && x.key === p.key && x.ts === p.ts)) return;
+  postedTsList = [...postedTsList, { workspaceId: p.workspaceId, key: p.key, ts: p.ts }].slice(-AGENT_POSTED_TS_MAX);
+  save();
+}
+
+/** #873: did THIS workspace post `ts` in THIS thread through `orchestra slack reply`? A human's message, the bot's turn reply, another workspace's post: no. */
+export function wasPostedByAgent(workspaceId: string, key: string, ts: string): boolean {
+  load();
+  return postedTsList.some((x) => x.workspaceId === workspaceId && x.key === key && x.ts === ts);
 }

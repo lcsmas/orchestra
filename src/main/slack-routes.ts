@@ -6,7 +6,7 @@
 import { parseFilLieKey, formatSlackReply, formatSlackFollowUp } from '../shared/slack-core.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 import { checkSlackStartRepo, type SlackRepoRow } from '../shared/slack-repo.ts';
-import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, setStoredAgentPosts, storedAgentPosts } from './slack-fil-lie.ts';
+import { findFilLieByWorkspace, pendingDemandes, recordFilLie, resolveFilLie, setFilLieReply, setPendingDemandes, recordAgentPostedTs, setStoredAgentPosts, storedAgentPosts, wasPostedByAgent } from './slack-fil-lie.ts';
 import { configureContinueFilLie, continueFilLie, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
 import type { RpcHandlers } from '../shared/acces-mobile-rpc.ts';
 
@@ -42,6 +42,7 @@ export interface SlackOutboxItem {
 }
 
 export type AgentPostResult = { ok: true; ts?: string; queued?: true } | { ok: false; error: string };
+export type AgentEditResult = { ok: true } | { ok: false; error: string };
 
 export interface SlackRoutesDeps {
   settings: () => SlackBotSettings;
@@ -77,6 +78,8 @@ export interface SlackRoutes {
   postNote(key: string, text: string): boolean;
   /** #850: the fil lié workspace's own message in its thread (`orchestra slack reply`). Refused for any workspace without a fil lié; queued until Slack confirms (survives a process / app restart), never posted twice. */
   postFromAgent(workspaceId: string, text: string): Promise<AgentPostResult>;
+  /** #873: change a message this workspace posted with `postFromAgent` (`orchestra slack edit`): same thread, same token (the Slack process's), a ts it did not post is refused. */
+  editFromAgent(workspaceId: string, ts: string, text: string): Promise<AgentEditResult>;
   /** Feed one `agent:event` of any workspace; only a `turn-end` of a fil lié workspace posts. */
   onAgentEvent(workspaceId: string, event: { type: string } & Partial<SlackTurnEnd>): void;
   pendingReplies(): number;
@@ -317,7 +320,13 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
           if (i < 0) return { ok: true };
           const [item] = outbox.splice(i, 1);
           const stored = storedAgentPosts();
-          if (stored.some((p) => p.id === id)) setStoredAgentPosts(stored.filter((p) => p.id !== id));
+          const agentPost = stored.find((p) => p.id === id);
+          if (agentPost) {
+            setStoredAgentPosts(stored.filter((p) => p.id !== id));
+            // #873: Slack confirmed an agent's own post: remember WHO posted it — the only messages `orchestra slack edit` may touch.
+            const owner = agentPost.workspaceId ?? resolveFilLie(agentPost.key)?.workspaceId;
+            if (owner && typeof body.ts === 'string' && SLACK_TS.test(body.ts)) recordAgentPostedTs({ workspaceId: owner, key: agentPost.key, ts: body.ts });
+          }
           if (typeof body.ts === 'string' && SLACK_TS.test(body.ts)) agentWaiters.get(id)?.(body.ts);
           agentWaiters.delete(id);
           if (!item.note && typeof body.ts === 'string' && SLACK_TS.test(body.ts)) setFilLieReply(item.key, body.ts);
@@ -360,7 +369,7 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       const id = nextId++;
       const posted = formatSlackFollowUp({ text: raw, workspaceId, mobileBase: deps.mobileBase() });
       const threadTs = where.threadTs;
-      setStoredAgentPosts([...storedAgentPosts(), { id, key: link.key, channel: where.channel, ...(threadTs ? { threadTs } : {}), text: posted, at: now() }]);
+      setStoredAgentPosts([...storedAgentPosts(), { id, key: link.key, workspaceId, channel: where.channel, ...(threadTs ? { threadTs } : {}), text: posted, at: now() }]);
       const confirmed = new Promise<string | undefined>((resolve) => {
         const timer = setTimeout(() => {
           agentWaiters.delete(id);
@@ -374,6 +383,28 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
       push({ id, key: link.key, channel: where.channel, ...(threadTs ? { threadTs } : {}), text: posted, reaction: 'white_check_mark', reactionTs: '', note: true });
       const ts = await confirmed;
       return ts ? { ok: true, ts } : { ok: true, queued: true };
+    },
+    async editFromAgent(workspaceId, ts, text) {
+      const s = deps.settings();
+      if (!s.enabled) return { ok: false, error: 'bot slack is off in this Orchestra' };
+      // Same gate as the post: the caller's workspace IS a fil lié (host-resolved id) and the channel comes from ITS link, never from an argument.
+      const link = findFilLieByWorkspace(workspaceId);
+      if (!link) return { ok: false, error: 'this workspace has no linked Slack thread — only the workspace a Slack demande started can edit there' };
+      const where = parseFilLieKey(link.key);
+      if (!where) return { ok: false, error: 'bad fil lié key' };
+      if (!SLACK_TS.test(ts)) return { ok: false, error: `bad message ts "${ts.slice(0, 40)}" — pass the value \`orchestra slack reply\` printed after "posted"` };
+      if (!wasPostedByAgent(workspaceId, link.key, ts)) return { ok: false, error: "this workspace did not post that message with `orchestra slack reply` in its thread — only those can be edited (never a human's message, the automatic turn reply or another workspace's)" };
+      const raw = text.trim();
+      if (!raw) return { ok: false, error: 'nothing to post: the text is empty' };
+      if (raw.length > AGENT_POST_MAX) return { ok: false, error: `the text is too long (${raw.length} > ${AGENT_POST_MAX} characters) — post the outcome, not the log` };
+      if (!subscribers.size) return { ok: false, error: 'the Slack process is not running — nothing was edited' };
+      const posted = formatSlackFollowUp({ text: raw, workspaceId, mobileBase: deps.mobileBase() }); // the link `reply` appends is kept
+      try {
+        await request('update-message', { channel: where.channel, ts, text: posted });
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : 'slack edit failed' };
+      }
     },
     onAgentEvent(workspaceId, event) {
       if (event.type !== 'turn-end') return;

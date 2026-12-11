@@ -131,7 +131,7 @@ test('criterion 4: the host starts the three sidecars with ONE call and stops th
   // the keyring recheck timer dies with the child (stop, disable, token change)
   assert.match(slack, /function stopChild\(\): void \{[\s\S]*?if \(keyringTimer\) \{\n\s+clearTimeout\(keyringTimer\);\n\s+keyringTimer = null;/);
   // a stop / start cycle in one process starts again: Slack and the phone clear `quitting`, the update monitor is rebuilt
-  assert.match(slack, /export function startSlackBotHost\(\): void \{\n\s+registerSlackRead\(\);(?:\n\s+registerSlackReply\(\);)?\n\s+quitting = false;/);
+  assert.match(slack, /export function startSlackBotHost\(\): void \{\n\s+registerSlackRead\(\);(?:\n\s+registerSlackReply\(\);)?(?:\n\s+registerSlackEdit\(\);)?\n\s+quitting = false;/);
   assert.match(read('src/main/acces-mobile-host.ts'), /export function startAccesMobileHost\(\): void \{\n\s+quitting = false;/);
   assert.match(read('src/main/claude-code-update-host.ts'), /export function stopClaudeCodeUpdate\(\): void \{[\s\S]*monitor = null;/);
   // the app host (fleetHost: app) still starts + stops them from its own boot / shutdown; the daemon calls the same pair
