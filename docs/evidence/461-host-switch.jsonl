@@ -4,3 +4,6 @@
 {"kind":"rig","rig":"test:vague","role":"hostd","ok":true,"line":"HOST-ROLE rig=test:vague role=hostd client=none verdict=PASS why=proof run, every arm as expected"}
 {"kind":"rig","rig":"test:relance","role":"app","ok":true,"line":"HOST-ROLE rig=test:relance role=app client=n/a verdict=PASS why=proof run, every arm as expected"}
 {"kind":"rig","rig":"test:relance","role":"hostd","ok":true,"line":"HOST-ROLE rig=test:relance role=hostd client=none verdict=PASS why=proof run, every arm as expected"}
+{"kind":"rig","rig":"canary:pause","role":"app","ok":true,"line":"HOST-ROLE rig=canary:pause role=app client=n/a verdict=PASS why=PASS, 12 cycles, 0 red checks (CI run 49397636982)"}
+{"kind":"rig","rig":"canary:pause","role":"hostd","ok":true,"line":"HOST-ROLE rig=canary:pause role=hostd client=attached verdict=PASS why=PASS, 12 cycles, 0 red checks (CI run 49397636982)"}
+{"kind":"rig","rig":"canary:pause","role":"hostd","ok":true,"line":"HOST-ROLE rig=canary:pause role=hostd client=none verdict=PASS why=PASS, 12 cycles, 0 red checks (CI run 49397636982)"}
