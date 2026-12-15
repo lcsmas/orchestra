@@ -12,17 +12,17 @@ import { fileURLToPath } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
-const TESTS = ['src/shared/fanout-ci-read.test.ts'];
-const CR = 'src/shared/fanout-loop-ci-read.ts', CL = 'src/shared/fanout-loop-ci-claims.ts', CT = 'src/shared/fanout-criteria-tests.ts', AU = 'src/shared/fanout-audit.ts', LF = 'src/shared/fanout-loop-live-forge.ts', PR = 'src/shared/fanout-loop-ci-preread.ts', LP = 'src/shared/fanout-loop.ts', CO = 'src/shared/fanout-loop-corrections.ts', RH = 'src/shared/fanout-review-host.ts', RV = 'src/shared/fanout-review.ts', CLI = 'src/cli/fanout-run.ts';
+const TESTS = ['src/shared/fanout-ci-read.test.ts', 'src/shared/junit.test.ts'];
+const CR = 'src/shared/fanout-loop-ci-read.ts', JU = 'src/shared/junit.ts', CL = 'src/shared/fanout-loop-ci-claims.ts', CT = 'src/shared/fanout-criteria-tests.ts', AU = 'src/shared/fanout-audit.ts', LF = 'src/shared/fanout-loop-live-forge.ts', PR = 'src/shared/fanout-loop-ci-preread.ts', LP = 'src/shared/fanout-loop.ts', CO = 'src/shared/fanout-loop-corrections.ts', RH = 'src/shared/fanout-review-host.ts', RV = 'src/shared/fanout-review.ts', CLI = 'src/cli/fanout-run.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
-  // R1 — the log is scanned and read per file
-  ['M01-scan-matches-a-suffix-not-a-segment', CR, [["f === p || f.endsWith(`/${p}`)", "f === p || f.endsWith(p)"]]],
-  ['M02-scan-lets-a-pass-hide-a-fail', CR, [["(m[1] === 'FAIL' && out[f].verdict === 'PASS')", "false"]]],
+  // R1 — the JUnit report is parsed and read per file (#929: the console log is never read)
+  ['M01-match-is-a-suffix-not-a-segment', JU, [["a === p || a.endsWith(`/${p}`) || p.endsWith(`/${a}`)", "a === p || a.endsWith(p) || p.endsWith(a)"]]],
+  ['M02-a-pass-hides-a-fail', JU, [["if (failed.length) out[f]", "if (failed.length && !passed.length) out[f]"]]],
   ['M03-read-prefers-a-pass-to-a-fail', CR, [["const fail = hit('FAIL'), pass = fail ? undefined : hit('PASS');", "const pass = hit('PASS'), fail = pass ? undefined : hit('FAIL');"]]],
-  ['M04-read-never-says-job-skipped', CR, [["if (log.jobs.some((x) => x.status === 'skipped' || x.skippedSteps > 0 || x.steps === 0)) return { read: 'job-skipped' };", ""]]],
-  ['M05-read-skipped-job-beats-a-suite-that-ran', CR, [["  if (log.jobs.some((x) => x.results > 0)) return { read: 'absent' }; // a job ran a suite and this file is not in it\n", ""]]],
+  ['M04-read-never-says-job-skipped', CR, [["  if (log.jobs.length > 0 && log.jobs.every((x) => x.status === 'skipped')) return { read: 'job-skipped' }; // the run's jobs were actually skipped (a filter kept them off)\n", ""]]],
+  ['M05-read-never-says-absent', CR, [["  if (log.reports.some((x) => x.cases > 0)) return { read: 'absent' }; // a report was published and this file is not in it\n", ""]]],
   ['M06-read-no-run-is-absent', CR, [["if (log.runs === 0) return { read: 'no-run' };", ""]]],
   ['M07-read-pending-is-absent', CR, [["if (log.jobs.some((x) => x.status === 'pending')) return { read: 'pending' };", ""]]],
   ['M08-ci-line-needs-neither-test-nor-file', CT, [["|| !(e.line.includes(name) || e.line.includes(file.split('/').pop()!))) return refuse(", "|| false) return refuse("]]],
@@ -34,7 +34,7 @@ export const MUTANTS = [
   ['M13-loop-proof-dropped', CR, [["...(proof && item.job && item.jobId && item.line ? { proof: { job: item.job, jobId: item.jobId, line: item.line } } : {})", "...{}"]]],
   ['M14-local-run-judged-before-the-ci-ended', CR, [["return c.why === 'ci-pending' ? v('agree') : v('hold-pending');", "return v('agree');"]]],
   ['M15-gate-refuses-only-the-job-level-claims', CL, [["if (refusedTxt.length) {", "if (j.refused.length) {"]]],
-  ['M16-gate-forgets-the-local-runs', CL, [["if (!claims.length && !rclaims.length) return 'ok';", "if (!claims.length) return 'ok';"]]],
+  ['M16-gate-forgets-the-local-runs', CL, [["if (!allClaims.length && !rclaims.length) return 'ok';", "if (!allClaims.length) return 'ok';"]]],
   ['M17-gate-reads-without-a-port-that-can', CL, [["const rclaims = deps.forge.ciTestLog ? readClaimsOf(rv.tests) : [];", "const rclaims = readClaimsOf(rv.tests);"]]],
   ['M18-the-loop-keeps-no-read', CL, [["if (want.length && Object.keys(sure).length > Object.keys(have).length) ctx.update(", "if (false as boolean) ctx.update("]]],
   ['M19-a-pending-read-is-kept-for-good', CL, [["r.read !== 'pending' && r.read !== 'no-run'))", "true))"]]],
@@ -49,12 +49,12 @@ export const MUTANTS = [
   ['M26-audit-loop-proofs-not-added-up', AU, [["l.loopCi += Number(e.loopCi) || 0;", "l.loopCi = Number(e.loopCi) || 0;"]]],
   ['M27-audit-line-omitted', AU, [["if (s.criteriaSources?.loopRead) {", "if (false as boolean) {"]]],
   // R5 — the live forge
-  ['M28-live-reads-the-log-of-a-job-that-did-not-run', LF, [["if (done && status !== 'skipped' && j.databaseId !== undefined) {", "if (j.databaseId !== undefined) {"]]],
-  ['M29-live-swallows-an-unreadable-log', LF, [["'--log', ...repoArgs]), files);", "'--log', ...repoArgs]).catch(() => ''), files);"]]],
+  ['M28-live-downloads-every-artifact', LF, [["if (art.expired || !JUNIT_NAME.test(art.name)) continue;", "if (art.expired) continue;"]]],
+  ['M29-live-swallows-an-unreadable-report', LF, [["for (const text of await fetchReport(runId, art.name)) {", "for (const text of await fetchReport(runId, art.name).catch(() => [] as string[])) {"]]],
   ['M30-live-reads-the-runs-of-another-head', LF, [["{ return null; }\n      // #823: what the Actions logs say", "{}\n      // #823: what the Actions logs say"]]],
   // the wording the reviewer is given
-  ['M31-brief-does-not-say-the-loop-reads-the-log', CT, [["The LOOP reads the CI log of this head itself", "A CI log exists"]]],
-  ['M32-role-text-does-not-say-it', CT, [["the loop reads the head's CI log itself and refuses", "the head's CI log may refuse"]]],
+  ['M31-brief-does-not-say-the-loop-reads-the-log', CT, [["The LOOP reads the JUnit test report the CI of this head published itself", "A CI report exists"]]],
+  ['M32-role-text-does-not-say-it', CT, [["the loop reads the head's JUnit test report itself and refuses", "the head's JUnit test report may refuse"]]],
   // R6 — BEFORE the review order: the PR body names the files, the loop reads the CI, the brief says what is proven, the order waits (bounded)
   ['M33-body-section-never-ends', CR, [["    if (/^#{1,6}\\s/.test(line)) break;\n", ""]]],
   ['M34-proven-for-another-head', CR, [["if (!pre || pre.head !== head) return { proven, left };", "if (!pre) return { proven, left };"]]],
@@ -71,8 +71,17 @@ export const MUTANTS = [
   ['M45-brief-input-drops-the-proofs', RV, [["ciProven: criteriaTestsOn(state) ? o.ciProven ?? [] : [],", "ciProven: [],"]]],
   ['M46-flag-ignored', CLI, [["...(ciWaitMin !== undefined ? { ciWaitMs: Number(ciWaitMin) * 60_000 } : {}), ", ""]]],
   ['M47-flag-not-a-number-accepted', CLI, [["if (ciWaitMin !== undefined && !/^\\d+$/.test(ciWaitMin))", "if (false as boolean)"]]],
-  ['M48-audit-counts-no-pre-read', AU, [["else if (e.reason === 'pre-read') { l.preReads++; l.preProven += Number(e.proven) || 0; l.preLeft += Number(e.left) || 0; }", "else if (e.reason === 'pre-read') { l.preReads++; }"]]],
+  ['M48-audit-counts-no-pre-read', AU, [["else if (e.reason === 'pre-read') { l.noReport += list(e.reads).filter((x) => x.endsWith('=no-report')).length; l.preReads++; l.preProven += Number(e.proven) || 0; l.preLeft += Number(e.left) || 0; }", "else if (e.reason === 'pre-read') { l.preReads++; }"]]],
   ['M49-audit-counts-no-expired-wait', AU, [["else if (e.reason === 'wait-expired') l.waitExpired++;", ""]]],
+  // R7 (#929) — the JUnit report is THE source: no report = `no-report` (never `job-skipped`), named artifact, counted
+  ['M50-report-ignored', CR, [["if (r) return { read: fail ? 'ci-red' : 'ci'", "if (false as boolean) return { read: fail ? 'ci-red' : 'ci'"]]],
+  ['M51-no-report-reads-job-skipped', CR, [["return { read: 'no-report' };", "return { read: 'job-skipped' };"]]],
+  ['M52-one-skipped-job-is-a-skipped-run', CR, [["log.jobs.every((x) => x.status === 'skipped')", "log.jobs.some((x) => x.status === 'skipped')"]]],
+  ['M53-brief-says-a-filter-for-no-report', CR, [["x.read === 'no-report' ? `${NO_REPORT_WORDING} → why outside-ci`", "x.read === 'no-report' ? 'a filter kept the suite off → why path-filter'"]]],
+  ['M54-claim-naming-the-artifact-judged-as-a-check', CL, [["return !(r && (r.read === 'ci' || r.read === 'ci-red') && r.job === c.job); });", "return true; });"]]],
+  ['M55-audit-does-not-count-no-report', AU, [["else { l.noReport += list(e.reads).filter((x) => x.endsWith('=no-report')).length; l.reviews++;", "else { l.reviews++;"]]],
+  ['M56-skipped-testcase-is-a-pass', JU, [["else if (cur && !close && name === 'skipped' && cur.status === 'pass') cur.status = 'skip';", ""]]],
+  ['M57-cdata-read-as-markup', JU, [[".replace(/<!\\[CDATA\\[[\\s\\S]*?\\]\\]>/g, '')", ""]]],
   // equivalent: the closing sentence of the re-read (not pinned)
   ['E01-reread-closing-sentence', CL, [["'Record again on the SAME head.'", "'Record again on this same head.'"]], 'equivalent'],
 ];

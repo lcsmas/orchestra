@@ -12,7 +12,7 @@ import { eventsFile, readEvents, type LoopEvent } from './fanout-loop-events.ts'
 import { renderSummary, summarize } from './fanout-audit.ts';
 import { readLoopState } from './fanout-loop-side.ts';
 import { BRIEF_WORDS_FORBIDDEN, LOOP_REVIEWER_TESTS_RULE, parseCriterionTests, renderReviewerTestsSection } from './fanout-criteria-tests.ts';
-import { ciProvenOf, criteriaTestsOfBody, judgeRead, readClaimsOf, readTestFile, renderProvenSection, renderReadRefusal, scanTestLog, type CiReadItem, type CiTestLog } from './fanout-loop-ci-read.ts';
+import { ciProvenOf, criteriaTestsOfBody, judgeRead, readClaimsOf, readTestFile, renderProvenSection, renderReadRefusal, NO_REPORT_WORDING, type CiReadItem, type CiTestLog } from './fanout-loop-ci-read.ts';
 import { ciPreHeld } from './fanout-loop-ci-preread.ts';
 import { readState, stateFile, updateState } from './fanout-state.ts';
 import { dispatchReview } from './fanout-review-host.ts';
@@ -20,7 +20,7 @@ import { renderBriefOf } from './fanout-review.ts';
 import { provenLinesOf } from './fanout-loop-ci-read.ts';
 import { readLoopSide } from './fanout-loop-side.ts';
 import { createLiveForge } from './fanout-loop-live-forge.ts';
-import type { CiJobLog } from './fanout-loop-ports.ts';
+import type { CiJobLog, CiReport } from './fanout-loop-ports.ts';
 
 const dir = path.join(path.dirname(new URL(import.meta.url).pathname), 'fanout-loop-scenarios');
 const load = (name: string): Scenario => parseScenario(JSON.parse(fs.readFileSync(path.join(dir, `${name}.json`), 'utf8')));
@@ -31,41 +31,35 @@ const OPTS = { stallMs: 4 * 3_600_000, maxPasses: 3000 };
 const journal = (home: string, run: string): LoopEvent[] => readEvents(eventsFile(home, run)).events;
 const FILE = 'packages/api-v2/src/modules/parcel/a.spec.ts';
 const REF = `${FILE}::shows the state of the parcel`;
-const job = (o: Partial<CiJobLog> = {}): CiJobLog => ({ name: 'Tests API V2', jobId: '9001', status: 'green', steps: 6, skippedSteps: 0, results: 40, doneAt: '2026-12-04T10:10:00.000Z', files: {}, ...o });
-const hit = (verdict: 'PASS' | 'FAIL' = 'PASS') => ({ [FILE]: { verdict, line: `${verdict} src/modules/parcel/a.spec.ts (8.29 s)` } });
+const job = (o: Partial<CiJobLog> = {}): CiJobLog => ({ name: 'Tests API V2', jobId: '9001', status: 'green', doneAt: '2026-12-04T10:10:00.000Z', ...o });
+/** a JUnit report published by the run (#929): holds FILE with `verdict`, 40 testcases in all */
+const report = (verdict: 'PASS' | 'FAIL' | null = 'PASS', o: Partial<CiReport> = {}): CiReport => ({ name: 'junit-tests-shard-1', id: '7001', run: '77', at: '2026-12-04T10:10:00.000Z', cases: 40, files: verdict ? { [FILE]: { verdict, line: `${FILE} — ${verdict === 'PASS' ? '3 testcases passed, 0 failed' : '1 of 3 testcases FAILED: shows it'}` } } : {}, ...o });
 
-// ── R1 — the loop reads the log ──────────────────────────────────────────────────────────────────────────────────────
-test('R1 scan: a jest result line names a file by a whole-segment suffix (the log is relative to the package root); gh prefixes and colours are ignored; FAIL wins; a lookalike file is not it', () => {
-  const log = [
-    'Tests API V2\tRun tests\t2026-12-04T10:00:00.1Z \x1b[0m\x1b[7m\x1b[1m\x1b[32m PASS \x1b[39m\x1b[22m\x1b[27m\x1b[0m src/modules/parcel/a.spec.ts (8.29 s)',
-    'Tests API V2\tRun tests\t2026-12-04T10:00:01.0Z PASS src/modules/parcel/aa.spec.ts',
-    'Tests API V2\tRun tests\t2026-12-04T10:00:02.0Z PASS src/other/b.spec.ts',
-    'Tests API V2\tRun tests\t2026-12-04T10:00:03.0Z FAIL src/other/b.spec.ts',
-    'Tests API V2\tRun tests\t2026-12-04T10:00:04.0Z Tests: 12 passed',
-  ].join('\n');
-  const r = scanTestLog(log, [FILE, 'packages/api-v2/src/other/b.spec.ts', 'packages/api-v2/src/modules/parcel/zz.spec.ts']);
-  assert.equal(r.results, 4, 'four result lines in the log');
-  assert.deepEqual(Object.keys(r.files).sort(), [FILE, 'packages/api-v2/src/other/b.spec.ts']);
-  assert.equal(r.files[FILE].verdict, 'PASS');
-  assert.match(r.files[FILE].line, /^PASS src\/modules\/parcel\/a\.spec\.ts \(8\.29 s\)/);
-  assert.equal(r.files['packages/api-v2/src/other/b.spec.ts'].verdict, 'FAIL', 'a FAIL of the file is never hidden by a PASS line');
-  assert.equal(scanTestLog('PASS src/modules/parcel/a.spec.ts', ['x/modules/parcel/a.spec.ts']).files['x/modules/parcel/a.spec.ts'], undefined, 'another directory is another file');
-  assert.equal(scanTestLog('PASS a.spec.ts', ['packages/x/aa.spec.ts']).files['packages/x/aa.spec.ts'], undefined, 'a file whose name merely ENDS like the log\'s is not it');
+// ── R1 — the loop reads the JUnit report (#929) ───────────────────────────────────────────────────────────────────────
+test('R1 (#929) the console log is no source of a proof: Jest lines in a job\'s log prove nothing — the read is built from the JUnit reports of the run alone', async () => {
+  const mod = await import('./fanout-loop-ci-read.ts');
+  assert.equal((mod as Record<string, unknown>).scanTestLog, undefined, 'the console-log parser is gone');
+  const jestLog = 'Tests API V2\tRun tests\t2026-12-04T10:00:00.1Z PASS src/modules/parcel/a.spec.ts (8.29 s)';
+  const forge = createLiveForge({ gh: async (args: string[]) => (args.includes('--log') ? { code: 0, stdout: jestLog, stderr: '' } : args[0] === 'pr' ? { code: 0, stdout: JSON.stringify({ state: 'OPEN', headRefOid: 'b'.repeat(40) }), stderr: '' } : args[1] === 'list' ? { code: 0, stdout: JSON.stringify([{ databaseId: 77 }]), stderr: '' } : args[0] === 'api' ? { code: 0, stdout: JSON.stringify({ artifacts: [] }), stderr: '' } : { code: 0, stdout: JSON.stringify({ jobs: [{ databaseId: 501, name: 'Tests API V2', status: 'completed', conclusion: 'success', steps: [{ name: 'Run tests', conclusion: 'success' }] }] }), stderr: '' }) });
+  const log = (await forge.ciTestLog!(5, 'b'.repeat(40), [FILE]))!;
+  assert.deepEqual(log.reports, [], 'no artifact: no report');
+  assert.equal(readTestFile(FILE, log).read, 'no-report', 'a Jest line in the log is not read');
 });
 
-test('R1 read: a result line wins; else no run / pending / the suite ran without the file / a filter kept the suite off / no job runs a suite at all', () => {
-  const read = (jobs: CiJobLog[], runs = 1): CiReadItem => readTestFile(FILE, { runs, jobs });
-  assert.deepEqual(read([job({ files: hit() })]), { read: 'ci', job: 'Tests API V2', jobId: '9001', line: 'PASS src/modules/parcel/a.spec.ts (8.29 s)', doneAt: '2026-12-04T10:10:00.000Z' });
-  assert.equal(read([job({ files: hit('FAIL'), status: 'red' })]).read, 'ci-red');
-  assert.equal(read([job({ files: hit() }), job({ jobId: '2', files: hit('FAIL') })]).read, 'ci-red', 'a FAIL in any job wins');
-  assert.equal(read([job({ status: 'pending', results: 0 })]).read, 'pending');
-  assert.equal(read([], 0).read, 'no-run');
-  assert.equal(read([job()]).read, 'absent', 'a job ran the suite (40 results) and the file is not in it');
-  assert.equal(read([job({ results: 0, steps: 1, skippedSteps: 8 })]).read, 'job-skipped', 'the v413 case: « Check paths changes », then 8 skipped steps, green with 0 test');
-  assert.equal(read([job({ status: 'skipped', results: 0, steps: 0 })]).read, 'job-skipped');
-  assert.equal(read([job({ results: 0, skippedSteps: 0, steps: 3, name: 'Lint' })]).read, 'absent', 'no job runs a suite: the file is outside the CI');
-  assert.equal(read([job(), job({ jobId: '3', status: 'skipped', results: 0, steps: 0 })]).read, 'absent', 'one job ran the suite, another was skipped: the suite ran');
-  assert.equal(read([job({ status: 'red', files: hit() })]).read, 'ci', 'a PASS line is a fact even when another step of the job went red later');
+test('R1 read (#929): a report that holds the file wins (FAIL over PASS, the artifact is named); else no run / pending / a report was published without the file / every job skipped / NO report at all', () => {
+  const read = (jobs: CiJobLog[], reports: CiReport[], runs = 1): CiReadItem => readTestFile(FILE, { runs, jobs, reports });
+  assert.deepEqual(read([job()], [report()]), { read: 'ci', job: 'junit-tests-shard-1', jobId: '7001', line: `${FILE} — 3 testcases passed, 0 failed`, doneAt: '2026-12-04T10:10:00.000Z' }, 'the artifact is named in the read');
+  assert.equal(read([job({ status: 'red' })], [report('FAIL')]).read, 'ci-red');
+  assert.equal(read([job()], [report('PASS'), report('FAIL', { id: '7002', name: 'junit-rigs-group-2' })]).read, 'ci-red', 'a FAIL in any report wins');
+  assert.equal(read([job({ status: 'pending' })], []).read, 'pending');
+  assert.equal(read([job({ status: 'pending' })], [report('PASS')]).read, 'ci', 'a report that holds the file is a fact even while another job still runs');
+  assert.equal(read([], [], 0).read, 'no-run');
+  assert.equal(read([job()], [report(null)]).read, 'absent', 'a report was published (40 testcases) and the file is not in it');
+  assert.equal(read([job()], []).read, 'no-report', 'the CI ran green and published no report: « ' + NO_REPORT_WORDING + ' », NEVER job-skipped');
+  assert.equal(read([job({ name: 'Lint' }), job({ jobId: '2', status: 'green' })], []).read, 'no-report', 'a skipped STEP is no skipped job');
+  assert.equal(read([job({ status: 'skipped' }), job({ jobId: '3', status: 'skipped' })], []).read, 'job-skipped', 'every job of the run was actually skipped');
+  assert.equal(read([job({ status: 'skipped' }), job({ jobId: '3', status: 'green' })], []).read, 'no-report', 'one job ran: not a skipped run');
+  assert.equal(read([job({ status: 'red' })], [report('PASS')]).read, 'ci', 'a PASS testcase is a fact even when another step of the job went red later');
 });
 
 test('R1 parse: a non-verbose jest log says only `PASS <file>` — a `ci` line may name the file instead of the test; a line naming neither is refused', () => {
@@ -75,12 +69,12 @@ test('R1 parse: a non-verbose jest log says only `PASS <file>` — a `ci` line m
   assert.throws(() => parseCriterionTests({ 1: { test: REF, result: 'green', source: 'ci', job: 'Tests API V2', line: 'PASS src/modules/parcel/other.spec.ts' } }, refuse), /names the test .* or its file/);
 });
 
-test('R2 the brief and the role text tell the reviewer the loop reads the log itself and what a local run stands on; they name nothing the writer cannot see', () => {
+test('R2 the brief and the role text tell the reviewer the loop reads the JUnit report itself and what a local run stands on; they name nothing the writer cannot see', () => {
   const t = renderReviewerTestsSection(['a criterion'], 'a'.repeat(40)).join('\n');
-  assert.match(t, /The LOOP reads the CI log of this head itself/);
-  assert.match(t, /outside-ci` = a job ran the suite and the file is not in its log, `path-filter` = a filter kept the suite off/);
+  assert.match(t, /The LOOP reads the JUnit test report the CI of this head published itself/);
+  assert.match(t, /outside-ci` = a report was published and the file is not in it, or this CI publishes no readable test results, `path-filter` = a filter kept the jobs off/);
   assert.match(t, /a head with no CI run at all is re-delivered by the loop before any local run/);
-  assert.match(LOOP_REVIEWER_TESTS_RULE, /the loop reads the head's CI log itself and refuses an ¤outside-ci¤ \/ ¤path-filter¤ that log contradicts/);
+  assert.match(LOOP_REVIEWER_TESTS_RULE, /the loop reads the head's JUnit test report itself and refuses an ¤outside-ci¤ \/ ¤path-filter¤ that report contradicts/);
   for (const x of [t, LOOP_REVIEWER_TESTS_RULE]) assert.ok(!BRIEF_WORDS_FORBIDDEN.test(x));
 });
 
@@ -95,6 +89,7 @@ test('R2 judge: `outside-ci` / `path-filter` are accepted only where the CI did 
   assert.equal(judge('ran:outside-ci', 'ci-red').verdict, 'disagree', 'a FAIL in CI is no « outside-ci » either');
   assert.equal(judge('ran:outside-ci', 'absent').verdict, 'agree');
   assert.equal(judge('ran:path-filter', 'job-skipped').verdict, 'agree');
+  assert.equal(judge('ran:outside-ci', 'no-report').verdict, 'agree', 'the CI publishes no report: a local run is what is left (#929)');
   assert.equal(judge('ran:outside-ci', 'job-skipped').verdict, 'agree', 'a mislabelled reason is no disagreement: the CI did not prove it either way');
   assert.equal(judge('ran:path-filter', 'absent').verdict, 'agree');
   assert.equal(judge('ran:outside-ci', 'pending').verdict, 'hold-pending', 'CI not finished: the claim cannot be judged yet');
@@ -115,7 +110,7 @@ test('R2 judge: a `ci` claim stands only on the file\'s own result line — same
   assert.equal(judge('ci', 'ci-red').verdict, 'disagree', 'green claimed, FAIL in the log');
   assert.equal(judge('ci', 'ci-red', { extra: { result: 'red' } }).verdict, 'agree');
   assert.equal(judge('ci', 'ci', { extra: { result: 'red' } }).verdict, 'disagree', 'red claimed, PASS in the log');
-  for (const r of ['absent', 'job-skipped'] as const) assert.equal(judge('ci', r).verdict, 'disagree', r);
+  for (const r of ['absent', 'job-skipped', 'no-report'] as const) assert.equal(judge('ci', r).verdict, 'disagree', r);
   assert.equal(judge('ci', 'pending').verdict, 'hold-pending');
 });
 
@@ -123,7 +118,7 @@ test('R2 the re-read names the loop\'s own proof and the exact record to write',
   const claims = [claim('ran:outside-ci')];
   const verdicts = [judge('ran:outside-ci', 'ci')];
   const text = renderReadRefusal({ ticket: 'T1', head: 'a'.repeat(40), verdicts, reads: { [FILE]: item('ci') }, claims }).join('\n');
-  assert.match(text, /criterion 1 .* you recorded "source":"ran","why":"outside-ci" — the loop read the log itself: the CI of this head HOLDS it: job « Tests API V2 » \(id 9001\) PASSED it — « PASS a\.spec\.ts »/);
+  assert.match(text, /criterion 1 .* you recorded "source":"ran","why":"outside-ci" — the loop read the JUnit reports itself: the CI of this head HOLDS it: JUnit report « Tests API V2 » \(artifact 9001\) says it PASSED — « PASS a\.spec\.ts »/);
   assert.match(text, /"source":"ci","job":"Tests API V2","line":"PASS a\.spec\.ts"/);
 });
 
@@ -144,9 +139,9 @@ test('R1-R4 dummy fleet: CI holds the file → ci by the loop (a claimed outside
   const ev = journal(home, 'criteria-tests-ci-read');
   const ci = (t: string) => ev.filter((e) => e.kind === 'criteria-ci' && e.ticket === t && ['read', 'refused', 'reread-asked', 'verified', 'no-run'].includes(String(e.reason))).map((e) => e.reason);
   const reads = (t: string) => ev.filter((e) => e.kind === 'criteria-ci' && e.reason === 'read' && e.ticket === t);
-  assert.deepEqual(ci('T1'), ['read', 'refused', 'reread-asked', 'read', 'verified'], 'T1: « outside-ci » refused with the log\'s line, the reviewer records ci, the loop\'s read agrees');
+  assert.deepEqual(ci('T1'), ['read', 'refused', 'reread-asked', 'read'], 'T1: « outside-ci » refused with the report\'s line, the reviewer records ci naming the JUnit artifact (not a check name), the loop\'s own read agrees — no check-name judgement for it');
   assert.deepEqual(reads('T1')[0].disagree, ['1=ran:outside-ci>ci']);
-  assert.deepEqual([reads('T1')[1].loopCi, reads('T1')[1].reviewerRan, reads('T1')[1].reads], [1, 0, ['1=ci:job-1-0-test']], 'the proof is the loop\'s: the job id');
+  assert.deepEqual([reads('T1')[1].loopCi, reads('T1')[1].reviewerRan, reads('T1')[1].reads], [1, 0, ['1=ci:art-1-0']], 'the proof is the loop\'s: the artifact id');
   assert.deepEqual(ci('T2'), ['read'], 'T2: the suite ran and does not hold the file: the local run stands, nothing asked');
   assert.deepEqual([reads('T2')[0].reviewerRan, reads('T2')[0].reads], [1, ['1=absent']]);
   assert.deepEqual(reads('T3')[0].reads, ['1=job-skipped'], 'T3: the filter kept the suite off');
@@ -158,11 +153,11 @@ test('R1-R4 dummy fleet: CI holds the file → ci by the loop (a claimed outside
   const ci1 = ev.filter((e) => e.kind === 'criteria-map' && e.ticket === 'T1');
   assert.deepEqual(ci1.map((e) => [e.ci, e.ran]), [[0, 1], [1, 0]], 'the second record of T1 is a ci proof, no local run');
   const sum = summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never);
-  assert.deepEqual(sum.criteriaSources!.loopRead, { reviews: 9, loopCi: 2, reviewerRan: 4, disagreements: 3, disagreementsBy: { 'ran:outside-ci>ci': 2, 'ci>absent': 1 }, noRun: 0, preReads: 6, preProven: 2, preLeft: 4, waits: 7, waitExpired: 0 });
-  assert.match(renderSummary(sum, 'S').join('\n'), /loop CI read  9 review\(s\) read in the CI log by the loop: proved by the loop 2, local runs it agreed with 4, reviewer claims it refused 3 \(ran:outside-ci>ci 2, ci>absent 1\); approvals held for a head with no CI run 0; BEFORE the review: 6 head\(s\) read \(proved by CI 2, left to the reviewer 4\), review orders that waited for CI 7, waits that ran out 0/);
+  assert.deepEqual(sum.criteriaSources!.loopRead, { reviews: 9, loopCi: 2, reviewerRan: 4, disagreements: 3, disagreementsBy: { 'ran:outside-ci>ci': 2, 'ci>absent': 1 }, noRun: 0, noReport: 0, preReads: 6, preProven: 2, preLeft: 4, waits: 7, waitExpired: 0 });
+  assert.match(renderSummary(sum, 'S').join('\n'), /loop CI read  9 review\(s\) read in the JUnit reports of the CI by the loop: proved by the loop 2, local runs it agreed with 4, reviewer claims it refused 3 \(ran:outside-ci>ci 2, ci>absent 1\); approvals held for a head with no CI run 0; BEFORE the review: 6 head\(s\) read \(proved by CI 2, left to the reviewer 4\), review orders that waited for CI 7, waits that ran out 0/);
   const st = readLoopState(home, 'criteria-tests-ci-read')!;
   assert.equal(st.loop.ciReads!.T1.reads['src/T1.test.ts'].read, 'ci', 'the loop kept its own read of the file (conclusive reads only)');
-  assert.equal(st.loop.ciReads!.T1.reads['src/T1.test.ts'].jobId, 'job-1-0-test');
+  assert.equal(st.loop.ciReads!.T1.reads['src/T1.test.ts'].jobId, 'art-1-0');
 });
 
 test('R2 a refusal the reviewer never mends parks the ticket (never approved on the claim): told as often as a « fixed » is re-read, then parked', async () => {
@@ -213,34 +208,62 @@ test('controls: switch OFF → no read, no ciReads; a forge that cannot read a l
 });
 
 // ── R5 — the live forge ──────────────────────────────────────────────────────────────────────────────────────────────
-test('R5 live forge: runs of the exact head, jobs with their state, the log read only for a finished job that ran; a head the PR moved off is unknown; a log that cannot be read is an error, never « absent »', async () => {
-  const HEAD = 'b'.repeat(40);
-  const calls: string[] = [];
-  const logs: Record<string, string> = { '501': `Tests API V2\tRun tests\t2026 PASS src/modules/parcel/a.spec.ts (8.29 s)\nTests API V2\tRun tests\t2026 PASS src/x.spec.ts`, '502': 'Lint\tRun\t2026 ok' };
-  const gh = async (args: string[]) => {
+const JUNIT = (file: string, fail = false): string => `<?xml version="1.0"?><testsuites><testsuite name="${file}"><testcase name="shows the state" classname="${file}" file="/work/repo/${file}">${fail ? '<failure message="boom"/>' : ''}</testcase><testcase name="other" classname="${file}" file="/work/repo/${file}"/></testsuite></testsuites>`;
+function fakeGh(HEAD: string, calls: string[], o: { artifacts?: unknown[]; xml?: Record<string, string[]>; downloadFails?: boolean } = {}) {
+  return async (args: string[]) => {
     calls.push(args.join(' '));
-    if (args[0] === 'pr' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ state: 'OPEN', headRefOid: args.includes('--json') && calls.length > 0 ? HEAD : HEAD }), stderr: '' };
+    if (args[0] === 'pr' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ state: 'OPEN', headRefOid: HEAD }), stderr: '' };
     if (args[0] === 'run' && args[1] === 'list') return { code: 0, stdout: JSON.stringify([{ databaseId: 77 }]), stderr: '' };
-    if (args[0] === 'run' && args[1] === 'view' && args.includes('--json')) return { code: 0, stdout: JSON.stringify({ jobs: [
-      { databaseId: 501, name: 'Tests API V2', status: 'completed', conclusion: 'success', completedAt: '2026-12-04T10:10:00Z', steps: [{ name: 'Set up job', conclusion: 'success' }, { name: 'Run tests', conclusion: 'success' }] },
-      { databaseId: 502, name: 'Lint', status: 'completed', conclusion: 'success', completedAt: '2026-12-04T10:02:00Z', steps: [{ name: 'Run lint', conclusion: 'success' }, { name: 'Run b', conclusion: 'skipped' }] },
-      { databaseId: 503, name: 'Admin', status: 'completed', conclusion: 'skipped', steps: [] },
-      { databaseId: 504, name: 'E2E', status: 'in_progress', steps: [{ name: 'Run e2e', conclusion: 'success' }] },
+    if (args[0] === 'run' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ jobs: [
+      { databaseId: 501, name: 'tests (shard 1/2)', status: 'completed', conclusion: 'success', completedAt: '2026-12-04T10:10:00Z' },
+      { databaseId: 503, name: 'Admin', status: 'completed', conclusion: 'skipped' },
+      { databaseId: 504, name: 'E2E', status: 'in_progress' },
     ] }), stderr: '' };
-    if (args[0] === 'run' && args[1] === 'view' && args.includes('--log')) return { code: 0, stdout: logs[args[args.indexOf('--job') + 1]] ?? '', stderr: '' };
+    if (args[0] === 'api') return { code: 0, stdout: JSON.stringify({ artifacts: o.artifacts ?? [] }), stderr: '' };
+    if (args[0] === 'run' && args[1] === 'download') {
+      if (o.downloadFails) return { code: 1, stdout: '', stderr: 'artifact download failed' };
+      const dir = args[args.indexOf('-D') + 1], name = args[args.indexOf('-n') + 1];
+      (o.xml?.[name] ?? []).forEach((x, i) => { fs.mkdirSync(path.join(dir, 'sub'), { recursive: true }); fs.writeFileSync(path.join(dir, 'sub', `junit-${i}.xml`), x); });
+      fs.writeFileSync(path.join(dir, 'notes.txt'), 'not a report');
+      return { code: 0, stdout: '', stderr: '' };
+    }
     return { code: 1, stdout: '', stderr: `unexpected ${args.join(' ')}` };
   };
+}
+test('R5 live forge (#929): the head\'s runs, their jobs\' states, and the JUnit artifacts they published (named, downloaded once, read per testcase); a head the PR moved off is unknown; a report that cannot be fetched is an error, never « no report »', async () => {
+  const HEAD = 'b'.repeat(40);
+  const calls: string[] = [];
+  const artifacts = [{ id: 7001, name: 'junit-tests-shard-1', created_at: '2026-12-04T10:11:00Z' }, { id: 7002, name: 'coverage', created_at: '2026-12-04T10:11:00Z' }, { id: 7003, name: 'junit-old', expired: true }];
+  const gh = fakeGh(HEAD, calls, { artifacts, xml: { 'junit-tests-shard-1': [JUNIT(FILE)] } });
   const forge = createLiveForge({ gh });
-  const got = (await forge.ciTestLog!(5, HEAD, [FILE]))!;
+  const got = (await forge.ciTestLog!(5, HEAD, [FILE, 'packages/api-v2/src/other.spec.ts']))!;
   assert.equal(got.runs, 1);
-  assert.deepEqual(got.jobs.map((j) => [j.name, j.status, j.steps, j.skippedSteps, j.results, Object.keys(j.files).length]), [['Tests API V2', 'green', 1, 0, 2, 1], ['Lint', 'green', 1, 1, 0, 0], ['Admin', 'skipped', 0, 0, 0, 0], ['E2E', 'pending', 1, 0, 0, 0]]);
-  assert.equal(got.jobs[0].jobId, '501');
-  assert.match(got.jobs[0].files[FILE].line, /^PASS src\/modules\/parcel\/a\.spec\.ts/);
-  assert.deepEqual(calls.filter((c) => c.includes('--log')).map((c) => c.split(' ')[4]), ['501', '502'], 'the log of a skipped job and of a running job is never fetched');
-  assert.equal(readTestFile(FILE, got as CiTestLog).read, 'ci');
+  assert.deepEqual(got.jobs.map((j) => [j.name, j.status]), [['tests (shard 1/2)', 'green'], ['Admin', 'skipped'], ['E2E', 'pending']]);
+  assert.deepEqual(got.reports.map((r) => [r.name, r.id, r.run, r.at, r.cases, Object.keys(r.files)]), [['junit-tests-shard-1', '7001', '77', '2026-12-04T10:11:00Z', 2, [FILE]]], 'only the JUnit artifact is read; an expired one and a non-report artifact are not');
+  assert.equal(got.reports[0].files[FILE].verdict, 'PASS');
+  assert.match(got.reports[0].files[FILE].line, /a\.spec\.ts — 2 testcases passed/);
+  assert.deepEqual(calls.filter((c) => c.startsWith('run download')).map((c) => c.split(' ').slice(0, 5).join(' ')), ['run download 77 -n junit-tests-shard-1'], 'one download');
+  assert.ok(!calls.some((c) => c.includes('--log')), 'the console log is never fetched');
+  assert.equal(readTestFile(FILE, got).read, 'ci');
+  assert.equal(readTestFile('packages/api-v2/src/other.spec.ts', got).read, 'pending', 'a job still runs and the report does not hold it');
+  const again = (await forge.ciTestLog!(5, HEAD, [FILE]))!;
+  assert.equal(again.reports[0].id, '7001');
+  assert.equal(calls.filter((c) => c.startsWith('run download')).length, 1, 'an artifact is immutable: downloaded once for the life of the forge');
   assert.equal(await forge.ciTestLog!(5, 'c'.repeat(40), [FILE]), null, 'the PR moved: these runs are another head\'s');
-  const broken = createLiveForge({ gh: async (a) => (a.includes('--log') ? { code: 1, stdout: '', stderr: 'log expired' } : gh(a)) });
-  await assert.rejects(() => broken.ciTestLog!(5, HEAD, [FILE]), /log expired/);
+  const red = createLiveForge({ gh: fakeGh(HEAD, [], { artifacts, xml: { 'junit-tests-shard-1': [JUNIT(FILE, true)] } }) });
+  assert.equal(readTestFile(FILE, (await red.ciTestLog!(5, HEAD, [FILE]))!).read, 'ci-red', 'one failing testcase');
+  const broken = createLiveForge({ gh: fakeGh(HEAD, [], { artifacts, downloadFails: true }) });
+  await assert.rejects(() => broken.ciTestLog!(5, HEAD, [FILE]), /artifact download failed/);
+  const none = createLiveForge({ gh: fakeGh(HEAD, []) });
+  assert.equal(readTestFile(FILE, (await none.ciTestLog!(5, HEAD, [FILE]))!).read, 'pending', 'no artifact yet and a job runs: pending, not no-report');
+});
+
+test('R5 live forge (#929): a run with no JUnit artifact reads `no-report`; an artifact that holds no JUnit report (a coverage zip named test-results) is no report either', async () => {
+  const HEAD = 'b'.repeat(40);
+  const done = async (args: string[]) => { const r = await fakeGh(HEAD, [], { artifacts: [{ id: 1, name: 'test-results', created_at: '2026-12-04T10:11:00Z' }], xml: { 'test-results': ['<html>not junit</html>'] } })(args); if (args[0] === 'run' && args[1] === 'view') return { ...r, stdout: JSON.stringify({ jobs: [{ databaseId: 501, name: 'tests', status: 'completed', conclusion: 'success' }] }) }; return r; };
+  const got = (await createLiveForge({ gh: done }).ciTestLog!(5, HEAD, [FILE]))!;
+  assert.deepEqual(got.reports, []);
+  assert.equal(readTestFile(FILE, got).read, 'no-report');
 });
 
 // ── BEFORE the review order (2nd round): the point is to AVOID the local run ─────────────────────────────────────────────
@@ -257,10 +280,10 @@ test('P1 the brief hands the reviewer what the loop proved — the exact record 
   assert.deepEqual(p.proven.map((x) => [x.k, x.read, x.jobId]), [['1', 'ci', '9001'], ['4', 'ci-red', '9001']], 'a FAIL line is a proof too (red)');
   assert.deepEqual(p.left.map((x) => [x.k, x.read]), [['2', 'absent'], ['3', 'job-skipped']]);
   const t = renderProvenSection(p).join('\n');
-  assert.match(t, /Already proven by the LOOP from the CI log of THIS head .* do NOT run these locally/);
-  assert.match(t, /criterion 1 \(.*a\.spec\.ts::one\): PASSED in CI job « Tests API V2 » \(id 9001\) — « PASS src\/modules\/parcel\/a\.spec\.ts \(8\.29 s\) » → `\{"test":"packages\/api-v2\/src\/modules\/parcel\/a\.spec\.ts::one","result":"green","source":"ci","job":"Tests API V2","line":"PASS src\/modules\/parcel\/a\.spec\.ts \(8\.29 s\)"\}`/);
-  assert.match(t, /criterion 4 .*FAILED \(red = BLOCKING\) in CI job « Tests API V2 » \(id 9001\) — « FAIL src\/d\.spec\.ts » → `\{"test":"packages\/api-v2\/src\/d\.spec\.ts::four","result":"red"/);
-  assert.match(t, /Run locally ONLY the criteria the CI log does not prove: 2 \(a job ran the suite and the file is not in it → why outside-ci\); 3 \(a filter kept the suite off → why path-filter\)/);
+  assert.match(t, /Already proven by the LOOP from the JUnit reports of the CI of THIS head .* do NOT run these locally/);
+  assert.match(t, /criterion 1 \(.*a\.spec\.ts::one\): PASSED in JUnit report « Tests API V2 » \(artifact 9001\) — « PASS src\/modules\/parcel\/a\.spec\.ts \(8\.29 s\) » → `\{"test":"packages\/api-v2\/src\/modules\/parcel\/a\.spec\.ts::one","result":"green","source":"ci","job":"Tests API V2","line":"PASS src\/modules\/parcel\/a\.spec\.ts \(8\.29 s\)"\}`/);
+  assert.match(t, /criterion 4 .*FAILED \(red = BLOCKING\) in JUnit report « Tests API V2 » \(artifact 9001\) — « FAIL src\/d\.spec\.ts » → `\{"test":"packages\/api-v2\/src\/d\.spec\.ts::four","result":"red"/);
+  assert.match(t, /Run locally ONLY the criteria the JUnit reports do not prove: 2 \(a JUnit report was published and the file is not in it → why outside-ci\); 3 \(every job was skipped, a filter kept the suite off → why path-filter\)/);
   assert.deepEqual(ciProvenOf({ loop: side } as never, 'T1', 'b'.repeat(40)), { proven: [], left: [] }, 'another head: nothing is proven, nothing is said');
   const all = renderProvenSection({ proven: p.proven, left: [] }).join('\n');
   assert.match(all, /Every test is proven by CI: no local run, no test stack/);
@@ -292,11 +315,11 @@ test('P1-P2 dummy fleet: CI of the head read BEFORE the review — a green CI = 
   assert.equal(ev.filter((e) => e.kind === 'criteria-ci' && e.ticket === 'T1' && e.reason === 'refused').length, 0, 'the reviewer followed the brief: nothing to refuse');
   const st = readState(stateFile(home, 'criteria-tests-ci-preread'))!;
   const brief = (t: string): string => renderBriefOf(st, t, { kind: 'spawn', head: st.tickets[t].head!, base: null, ciProven: provenLinesOf(readLoopSide(home, 'criteria-tests-ci-preread'), t, st.tickets[t].head!) }).text; // the REAL brief renderer, fed as `fanout review` feeds it
-  assert.match(brief('T1'), /Already proven by the LOOP from the CI log of THIS head/);
-  assert.match(brief('T1'), /"source":"ci","job":"test","line":"PASS src\/T1\.test\.ts \(12 ms\)"/);
+  assert.match(brief('T1'), /Already proven by the LOOP from the JUnit reports of the CI of THIS head/);
+  assert.match(brief('T1'), /"source":"ci","job":"junit-test","line":"src\/T1\.test\.ts — 2 testcases passed, 0 failed"/);
   assert.equal(readLoopSide(home, 'criteria-tests-ci-preread').ciPre!.T1.state, 'ready');
   assert.match(brief('T1'), /Every test is proven by CI: no local run, no test stack/);
-  assert.match(brief('T2'), /Run locally ONLY the criteria the CI log does not prove: 1 \(a job ran the suite and the file is not in it → why outside-ci\)/);
+  assert.match(brief('T2'), /Run locally ONLY the criteria the JUnit reports do not prove: 1 \(a JUnit report was published and the file is not in it → why outside-ci\)/);
   assert.doesNotMatch(brief('T2'), /Already proven by the LOOP/);
   const map2 = at('T2', 'criteria-map', null);
   assert.deepEqual([map2.ci, map2.ran, map2.ranWhy], [0, 1, ['outside-ci=1']], 'T2: the one test CI does not hold is run, with its reason');
@@ -306,6 +329,26 @@ test('P1-P2 dummy fleet: CI of the head read BEFORE the review — a green CI = 
   assert.ok(pre3[1].ts <= heads3[1].ts && ev.filter((e) => e.ticket === 'T3' && e.reason === 'ci-wait')[1].ts < heads3[1].ts, 'T3: the reviewer is woken on the fix head only once ITS CI is read');
   const sum = summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never);
   assert.deepEqual([sum.criteriaSources!.loopRead!.preReads, sum.criteriaSources!.loopRead!.preProven, sum.criteriaSources!.loopRead!.preLeft, sum.criteriaSources!.loopRead!.waits, sum.criteriaSources!.loopRead!.waitExpired], [4, 4, 1, 4, 0]);
+});
+
+test('R1 (#929) dummy fleet: a CI that publishes NO JUnit report reads `no-report` — the brief says « this CI publishes no readable test results » (never « a filter kept the suite off »), the reviewer runs the test (outside-ci), the audit counts it; a CI that publishes one still proves its criteria', async () => {
+  const home = tmp();
+  const r = await runDummyLoop({ home, scenario: load('criteria-tests-ci-noreport'), options: { ...OPTS, criteriaTests: true } });
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+  const ev = journal(home, 'criteria-tests-ci-noreport');
+  const pre = (t: string) => ev.find((e) => e.kind === 'criteria-ci' && e.ticket === t && e.reason === 'pre-read')!;
+  assert.deepEqual(pre('T1').reads, ['1=ci', '2=ci'], 'T1: its CI publishes a report that holds the file');
+  assert.deepEqual(pre('T2').reads, ['1=no-report'], 'T2: no report on the run');
+  const st = readState(stateFile(home, 'criteria-tests-ci-noreport'))!;
+  const brief = (t: string): string => renderBriefOf(st, t, { kind: 'spawn', head: st.tickets[t].head!, base: null, ciProven: provenLinesOf(readLoopSide(home, 'criteria-tests-ci-noreport'), t, st.tickets[t].head!) }).text;
+  assert.match(brief('T2'), new RegExp(`1 \\(${NO_REPORT_WORDING} → why outside-ci\\)`));
+  assert.doesNotMatch(brief('T2'), /filter kept the suite off/);
+  const map2 = ev.find((e) => e.kind === 'criteria-map' && e.ticket === 'T2')!;
+  assert.deepEqual([map2.ci, map2.ran, map2.ranWhy], [0, 1, ['outside-ci=1']]);
+  assert.ok(!ev.some((e) => e.kind === 'criteria-ci' && String(e.reads).includes('job-skipped')), 'a CI without a report is never said to be skipped');
+  const sum = summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never);
+  assert.equal(sum.criteriaSources!.loopRead!.noReport, 2, 'T2\'s criterion was read twice: before the review (pre-read) and at the gate');
+  assert.match(renderSummary(sum, 'S').join('\n'), new RegExp(`2 criterion read\\(s\\) found no report — ${NO_REPORT_WORDING}`));
 });
 
 test('P2 the wait is bounded (`ciWaitMs`, --ci-wait-min): a CI that does not finish does not hold the review for ever — the reviewer is briefed, it runs what the CI does not prove, and the gate waits for the CI before it judges the run', async () => {
@@ -363,8 +406,8 @@ test('P1 the HOST path: `fanout review` gives the spawned reviewer\'s brief what
   const deps = { home, now: () => '2026-12-05T10:00:00.000Z', isWorkspace: () => true, repoPath: () => undefined, spawn: async (i: { task: string }) => { task = i.task; return { ok: true, id: 'rev-1' }; }, post: () => {}, isLoopRun: () => true };
   const r = await dispatchReview({ run, ticket: 'T1', head, callerId: run }, deps as never);
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.match(task, /Already proven by the LOOP from the CI log of THIS head/);
-  assert.match(task, /"source":"ci","job":"test","line":"PASS src\/T1\.test\.ts \(12 ms\)"/);
+  assert.match(task, /Already proven by the LOOP from the JUnit reports of the CI of THIS head/);
+  assert.match(task, /"source":"ci","job":"junit-test","line":"src\/T1\.test\.ts — 2 testcases passed, 0 failed"/);
   const home2 = tmp();
   await runDummyLoop({ home: home2, scenario: load('criteria-tests-ci-preread'), options: { ...OPTS, criteriaTests: true, ciWaitMs: 0 } });
   const file2 = stateFile(home2, run);

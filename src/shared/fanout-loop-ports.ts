@@ -55,8 +55,12 @@ export interface FleetPort {
 
 export interface ForgeCheck { name: string; status: 'pending' | 'green' | 'red'; /** Interface log v1.1: MUST change on a re-run (#607's one-re-run-per-ticket rule reads it) */ jobId?: string; /** MAJOR-2: job step count when the forge knows it; 0 = a green that ran nothing (refused), absent = unknown (refused too: nothing proves it ran) */ steps?: number; logExtract?: string; /** additive: ISO time the check reached its status (the loop's readiness order reads it) */ at?: string }
 
-/** #794 — one Actions job of a head as the LOOP reads its log for test files (never what a reviewer says of it). `files` = per asked test file the verdict line found in this job's log (FAIL wins over PASS); `results` = PASS/FAIL result lines in the whole log (0 = the job ran no test suite); `skippedSteps` = user steps a filter skipped. */
-export interface CiJobLog { name: string; jobId: string; status: 'pending' | 'green' | 'red' | 'skipped'; steps: number; skippedSteps: number; results: number; /** ISO time the job finished */ doneAt?: string; files: Record<string, { verdict: 'PASS' | 'FAIL'; line: string }> }
+/** #794 — one Actions job of a head as the LOOP reads it (never what a reviewer says of it): its state only; what ran is in the head's JUnit reports (#929). */
+export interface CiJobLog { name: string; jobId: string; status: 'pending' | 'green' | 'red' | 'skipped'; /** ISO time the job finished */ doneAt?: string }
+/** #929 — one JUnit report published as an artifact of a run of the head: `name` / `id` = the artifact, `run` = its Actions run, `at` = when it was uploaded, `cases` = its testcases, `files` = per asked test file the verdict its testcases give (FAIL wins over PASS; a file with no passing testcase is absent). */
+export interface CiReport { name: string; id: string; run: string; at?: string; cases: number; files: Record<string, { verdict: 'PASS' | 'FAIL'; line: string }> }
+/** #929 — what the CI of a head says of the asked test files: the runs, their jobs' states, and the JUnit reports they published (none = « this CI publishes no readable test results »). */
+export interface CiTestLog { runs: number; jobs: CiJobLog[]; reports: CiReport[] }
 
 export interface ForgePort {
   /** Idempotent per branch: a second call for the same branch answers the same number. */
@@ -78,7 +82,7 @@ export interface ForgePort {
   /** #794 — the Actions of EXACTLY `head` (`runs` = how many; 0 = none) and, per job, what its log says of each test file in `files` (repo-relative paths). null = unknown (the head moved, the log cannot be read): the loop then trusts nothing new and keeps its pre-#794 judgement. Absent = a port that cannot read a log. */
   /** #794 — the pull request's body (the implementer's `## Criteria tests` section names the test files before any review). null = unreadable; absent = a port that cannot. */
   prBody?(n: number): Promise<string | null>;
-  ciTestLog?(n: number, head: string, files: string[]): Promise<{ runs: number; jobs: CiJobLog[] } | null>;
+  ciTestLog?(n: number, head: string, files: string[]): Promise<CiTestLog | null>;
   /** #823 — a new pass starts: the pull-request reads of the last one are forgotten. Within a pass one PR is read ONCE (state + head + mergeable + checks), a write to it (rerun / merge / close / reopen / redeliver) forgets its read. A port that never hears of a pass keeps no cache. */
   beginPass?(): void;
   /** #823 — read these pull requests NOW, concurrently (the pass's steps then find them): one `gh pr view` each, in parallel. Never throws; a read that fails is asked again by the step that needs it. */

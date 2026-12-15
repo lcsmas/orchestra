@@ -91,6 +91,8 @@ jobs:
         id: suite
         continue-on-error: true
         run: pnpm run suite:shard > "$RUNNER_TEMP/suite.tap" 2>&1
+        env:
+          CI_JUNIT_FILE: ${{ runner.temp }}/junit/junit-tests-shard-${{ matrix.shard }}.xml # #929: the same run as JUnit XML (one testcase per test, with its file)
       - name: Verdict — tests run / passed / failed / skipped (a skip or a zero fails)
         if: always()
         run: node --experimental-strip-types --no-warnings scripts/ci/run-job.mjs suite "$RUNNER_TEMP/suite.tap"
@@ -103,6 +105,15 @@ jobs:
           path: ${{ runner.temp }}/ci-result
           retention-days: 1
           overwrite: true # "Re-run failed jobs" re-uploads the same artifact name
+          if-no-files-found: warn
+      # #929: the JUnit report of the shard — the fanout loop proves a criterion test from it, never from console lines
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit-tests-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/junit
+          retention-days: 3
+          overwrite: true
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -146,6 +157,15 @@ jobs:
           path: ${{ runner.temp }}/ci-result
           retention-days: 1
           overwrite: true # "Re-run failed jobs" re-uploads the same artifact name
+          if-no-files-found: warn
+      # #929: the group's JUnit report (one testcase per rig, its file = the rig script), read by the fanout loop
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.plan.outputs.run == 'true'
+        with:
+          name: junit-rigs-group-${{ matrix.group }}
+          path: ${{ runner.temp }}/junit
+          retention-days: 3
+          overwrite: true
           if-no-files-found: warn
 
   # THE check named `suite` (`orchestra fanout deliver --require-check suite` pins this exact name): red when ANY suite shard is red, missing, cancelled or ran 0 tests,

@@ -52,7 +52,7 @@ export const MUTANTS = [
   ['F06-the-loop-never-announces-a-pass-to-git', LP, [["deps.git.beginPass?.(); deps.forge.beginPass?.();", "deps.forge.beginPass?.();"]]],
   ['F07-the-loop-never-prefetches', LP, [["if (deps.forge.prefetch) { try {", "if (false as boolean) { try {"]]],
   ['F08-prefetch-names-finished-tickets', LP, [["deps.forge.prefetch(activeTickets(cur).flatMap(", "deps.forge.prefetch(Object.keys(cur.tickets).flatMap("]]],
-  ['F09-a-finished-jobs-log-is-read-every-pass', FG, [["          if (hit) scanned = hit;", "          if (false as boolean) scanned = hit!;"]]],
+  ['F09-a-published-report-is-downloaded-every-pass', FG, [["          if (cases === undefined) {", "          if (true as boolean) {"]]],
   ['F10-a-finished-head-is-read-every-pass', FG, [["      if (done && kept && kept.sig === sig) return kept.value;", ""]]],
   ['F11-a-red-log-is-read-every-pass', FG, [["    if (kept !== undefined) return kept;\n    if (key && noLog.get(key) === unfinished) return undefined;", "    void kept;"]]],
   ['F12-a-log-that-is-not-there-yet-is-asked-every-pass', FG, [["    if (key && noLog.get(key) === unfinished) return undefined;", ""]]],

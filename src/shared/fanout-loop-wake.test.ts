@@ -333,38 +333,39 @@ test('F1 a pass reads a pull request ONCE: prState + checks + actionsRuns + chec
   assert.equal(views() - before, 3, 'a write forgets the read');
 });
 
-test('F3 a FINISHED job\'s log is read ONCE although the run is still going: the next pass asks for the run list and its jobs, never for the log again', async () => {
+test('F3 (#929) a published JUNIT report is downloaded ONCE although the run is still going: the next pass asks for the run list, its jobs and its artifact list, never for the report again — a report published later is downloaded once', async () => {
   const H = 'a'.repeat(40);
   const calls: string[] = [];
   let running = true;
   const gh = async (args: string[]) => {
-    calls.push(args.slice(0, 3).join(' ') + (args.includes('--log') ? ' --log' : ''));
+    calls.push(args.slice(0, 3).join(' '));
     const out = (x: unknown) => ({ code: 0, stdout: typeof x === 'string' ? x : JSON.stringify(x), stderr: '' });
     if (args[0] === 'pr' && args[1] === 'view') return out({ state: 'OPEN', headRefOid: H, mergeable: 'MERGEABLE', statusCheckRollup: [{ __typename: 'CheckRun', name: 'unit', status: 'COMPLETED', conclusion: 'SUCCESS', detailsUrl: 'https://github.com/o/r/actions/runs/9/job/91', startedAt: 't0', completedAt: 't1' }, { __typename: 'CheckRun', name: 'rig', status: running ? 'IN_PROGRESS' : 'COMPLETED', conclusion: running ? '' : 'SUCCESS', detailsUrl: 'https://github.com/o/r/actions/runs/9/job/92', startedAt: 't0', completedAt: running ? '0001-01-01T00:00:00Z' : 't2' }] });
     if (args[0] === 'run' && args[1] === 'list') return out([{ databaseId: 9 }]);
-    if (args[0] === 'run' && args[1] === 'view' && args.includes('--json')) return out({ jobs: [{ databaseId: 91, name: 'unit', status: 'completed', conclusion: 'success', steps: [{ name: 'Run tests', conclusion: 'success' }] }, { databaseId: 92, name: 'rig', status: running ? 'in_progress' : 'completed', conclusion: running ? '' : 'success', steps: [] }] });
-    if (args[0] === 'run' && args[1] === 'view' && args.includes('--log')) return out('PASS src/a.test.ts\n');
+    if (args[0] === 'run' && args[1] === 'view') return out({ jobs: [{ databaseId: 91, name: 'unit', status: 'completed', conclusion: 'success' }, { databaseId: 92, name: 'rig', status: running ? 'in_progress' : 'completed', conclusion: running ? '' : 'success' }] });
+    if (args[0] === 'api') return out({ artifacts: [{ id: 1, name: 'junit-unit', created_at: 't1' }, ...(running ? [] : [{ id: 2, name: 'junit-rig', created_at: 't2' }])] });
     return { code: 1, stdout: '', stderr: 'unsupported' };
   };
-  const forge = createLiveForge({ gh, repo: 'o/r', deliver: async () => ({ ok: true }) });
-  const logReads = (): number => calls.filter((c) => c.endsWith('--log')).length;
+  const xml = (f: string): string => `<testsuites><testsuite name="${f}"><testcase name="t" classname="${f}" file="${f}"/></testsuite></testsuites>`;
+  const forge = createLiveForge({ gh, repo: 'o/r', deliver: async () => ({ ok: true }), fetchReport: async (run, name) => { calls.push(`download ${run} ${name}`); return [xml(name === 'junit-unit' ? 'src/a.test.ts' : 'scripts/rig.mjs')]; } });
+  const downloads = (): number => calls.filter((c) => c.startsWith('download')).length;
   forge.beginPass?.();
   const a = await forge.ciTestLog!(7, H, ['src/a.test.ts']);
-  assert.equal(logReads(), 1, 'the finished job\'s log was read; the running job\'s was not');
-  assert.equal(a!.jobs.find((j) => j.name === 'unit')!.files['src/a.test.ts']?.verdict, 'PASS');
+  assert.equal(downloads(), 1, 'the published report was downloaded');
+  assert.equal(a!.reports.find((r) => r.name === 'junit-unit')!.files['src/a.test.ts']?.verdict, 'PASS');
   assert.equal(a!.jobs.find((j) => j.name === 'rig')!.status, 'pending');
   forge.beginPass?.();
   const b = await forge.ciTestLog!(7, H, ['src/a.test.ts']);
-  assert.equal(logReads(), 1, 'next pass, run still going: the finished job\'s log is NOT read again');
+  assert.equal(downloads(), 1, 'next pass, run still going: the report is NOT downloaded again');
   assert.deepEqual(b, a);
   running = false;
   forge.beginPass?.();
   const c = await forge.ciTestLog!(7, H, ['src/a.test.ts']);
-  assert.equal(logReads(), 2, 'the other job finished: ITS log is read once, the first one still not');
+  assert.equal(downloads(), 2, 'the other job published its report: IT is downloaded once, the first one still not');
   assert.equal(c!.jobs.find((j) => j.name === 'rig')!.status, 'green');
   forge.beginPass?.();
   const d = await forge.ciTestLog!(7, H, ['src/a.test.ts']);
-  assert.equal(logReads(), 2);
+  assert.equal(downloads(), 2);
   assert.equal(calls.filter((x) => x === 'run list --commit').length, 3, 'whole head finished and rollup unchanged: even the run list is not asked again');
   assert.deepEqual(d, c);
 });

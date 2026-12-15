@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { assignGroups, isMutantRig, mutantParts, readRigFile } from '../../src/shared/ci-rigs.ts';
 import { currentSelection, pathSelectionOn } from './selection.mjs';
 import { makeRigCopy, makeRigSnapshot } from './rig-copy.mjs';
+import { renderJUnit, rigScriptOf } from './junit.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const file = readRigFile(root);
@@ -95,6 +96,12 @@ if (snapshot) try { fs.rmSync(path.dirname(snapshot), { recursive: true, force: 
 clearInterval(sampler);
 const cpuLine = cpu.length ? `cpu ${Math.round(cpu.reduce((a, b) => a + b, 0) / cpu.length)}% mean, ${Math.round([...cpu].sort((a, b) => a - b)[Math.floor(cpu.length * 0.9)])}% p90 over ${cpu.length} samples; ${alone.length} rig(s) alone + ${pooled.length} pooled at ${C}` : '';
 if (cpuLine) console.log(`[group ${n}] ${cpuLine}`);
+// #929 — the group's JUnit report (one testcase per rig, its file = the rig script): published as the `junit-rigs-group-N` artifact, read by the fanout loop (the result files above stay the CI's own verdict).
+const junitDir = process.env.CI_JUNIT_DIR || path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'junit');
+try {
+  fs.mkdirSync(junitDir, { recursive: true });
+  fs.writeFileSync(path.join(junitDir, `junit-rigs-${MUT ? `mutants-${n}` : `group-${n}`}.xml`), renderJUnit(rows.map((r) => ({ file: rigScriptOf(root, byId.get(r.id)?.command), name: r.id, status: r.ok ? 'pass' : 'fail', time: (r.res?.wallSec ?? 0) * 1000, message: r.res?.why ?? 'no result file' })), `rigs ${MUT ? 'mutants' : 'group'} ${n}`));
+} catch (e) { console.log(`::warning::group ${n}: the JUnit report was not written (${e.message})`); }
 const bad = rows.filter((r) => !r.ok);
 // #758: a rig killed at its cap with every finished arm green and no mutant surviving reads ⏱ TIMEOUT, not ❌ red (the step is still red: arms did not run).
 const isTimeout = (r) => !r.ok && r.res?.timedOut === true && r.res?.timeoutClean === true;
