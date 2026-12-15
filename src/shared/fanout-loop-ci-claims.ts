@@ -71,7 +71,7 @@ export async function gateCiClaims(ctx: LoopCtx, id: string): Promise<'ok' | 'ho
       const sure = Object.fromEntries(Object.entries(reads).filter(([, r]) => r.read !== 'pending' && r.read !== 'no-run')) as NonNullable<typeof kept>['reads'];
       if (want.length && Object.keys(sure).length > Object.keys(have).length) ctx.update((x) => withLoop(x, { ...x.loop, ciReads: { ...x.loop.ciReads, [id]: { head: rv.head, at: deps.now(), reads: sure } }, ...(Object.values(sure).some((r) => r.read === 'no-report') ? { ciNoReport: true as const } : {}) }));
       // #929: a claim that cites the JUnit report the loop itself read for that file (its artifact name) is judged by that read, not as a check name
-      claims = allClaims.filter((c) => { const r = reads[parseTestRef(c.test)?.path ?? '']; return !(r && (r.read === 'ci' || r.read === 'ci-red') && r.job === c.job); });
+      claims = allClaims.filter((c) => { const r = reads[parseTestRef(c.test)?.path ?? '']; return !(r && (((r.read === 'ci' || r.read === 'ci-red') && r.job === c.job) || r.read === 'pending' || r.read === 'no-run')); }); // a head whose CI is not read yet (a carried approval's new head): the read holds it, the name is judged once the read is conclusive
     }
     if (claims.length) checks = await deps.forge.checks(t.pr, rv.head);
   } catch (e) {

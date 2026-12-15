@@ -390,6 +390,17 @@ test('R1 (#929) dummy fleet: a CI that publishes NO JUnit report reads `no-repor
   assert.match(renderSummary(sum, 'S').join('\n'), new RegExp(`2 criterion read\\(s\\) found no report — ${NO_REPORT_WORDING}`));
 });
 
+test('R1 (#929) a CARRIED approval (#930) keeps its `ci` claim that cites the old head\'s artifact: on the new head, whose CI is not read yet, the loop waits for the read — it never judges the artifact name as a missing check (no refusal, no re-read)', async () => {
+  const home = tmp();
+  const sc = load('approval-carried');
+  const r = await runDummyLoop({ home, scenario: sc, options: { ...OPTS, criteriaTests: true } });
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+  const ev = journal(home, sc.run!);
+  assert.ok(ev.some((e) => e.kind === 'approval-carried' && e.ticket === 'T2'), 'the approval was carried');
+  assert.equal(ev.filter((e) => e.kind === 'criteria-ci' && ['refused', 'reread-asked'].includes(String(e.reason))).length, 0);
+  assert.equal(ev.filter((e) => e.kind === 'record' && e.ticket === 'T2').length, 1, 'T2 reviewed once');
+});
+
 test('R6 (#929) run start: a target branch whose latest CI runs hold NO JUnit artifact → ONE journal event + ONE warning line « this CI publishes no readable test results: criteria will be proven by local runs only », the run still starts and ends; the same line heads the closing report', async () => {
   const home = tmp();
   const r = await runDummyLoop({ home, scenario: load('criteria-tests-ci-noreport'), options: { ...OPTS, criteriaTests: true } });
