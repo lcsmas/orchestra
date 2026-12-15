@@ -1,11 +1,11 @@
 import { hookBodyCap } from '../shared/hook-body-cap.ts';
+import { hostSocketName } from '../shared/host-socket-name.ts';
 import { closeAllWatchStreams, startWatchStream } from './watch-host.ts';
 import { watchHostDeps } from './watch-wiring.ts';
 import http from 'node:http';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import {
   dispatchRenameRequest,
   dispatchSetBaseRequest,
@@ -104,16 +104,16 @@ function defaultSocketPath(): string {
   //    the hash keeps their sockets distinct;
   //  - a crashed run's stale socket file is unlinked before bind (below), the
   //    same recovery the per-PID name relied on the name change for.
-  const homeHash = crypto.createHash('sha256').update(orchestraHome()).digest('hex').slice(0, 12);
+  // The name is ONE definition (shared/host-socket-name.ts): the CLI's live-host guard reads it back (#934).
   // Windows has no filesystem unix sockets — Node's net/http layer instead
   // listens on a named pipe addressed as \\.\pipe\<name>. Both server.listen()
   // and http.request({ socketPath }) accept that string, so the rest of the
   // plumbing (and the pointer file) is identical to the POSIX path.
   if (process.platform === 'win32') {
-    return `\\\\.\\pipe\\orchestra-${homeHash}`;
+    return `\\\\.\\pipe\\${hostSocketName(orchestraHome())}`;
   }
   const dir = process.env.XDG_RUNTIME_DIR || os.tmpdir();
-  return path.join(dir, `orchestra-${homeHash}.sock`);
+  return path.join(dir, hostSocketName(orchestraHome()));
 }
 
 // Stable, well-known pointer file whose contents are the absolute path of the

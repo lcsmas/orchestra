@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { foreignHostSocketRefusal } from '../shared/host-socket-guard.ts';
 
 /**
  * Resolve the Orchestra Unix socket path with this exact precedence:
@@ -10,6 +11,9 @@ import path from 'node:path';
  *   3. else throw — Orchestra does not appear to be running.
  */
 export function getSocketPath(env: NodeJS.ProcessEnv = process.env): string {
+  // #934: an inherited socket that belongs to ANOTHER home than ORCHESTRA_HOME is never used (a scratch-home test must not reach the live host).
+  const foreign = foreignHostSocketRefusal(env);
+  if (foreign) throw new Error(foreign);
   // (1) Explicit override always wins.
   const fromEnv = env.ORCHESTRA_SOCK;
   if (fromEnv && fromEnv.trim()) {

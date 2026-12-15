@@ -12,9 +12,10 @@ const cli = path.join(root, 'dist-electron/cli.js');
 const run = (...argv: string[]) => {
   assert.ok(fs.existsSync(cli), 'dist-electron/cli.js missing — run `pnpm run build:cli`');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-dispatch-'));
-  const env = { ...process.env, ORCHESTRA_HOME: home };
-  delete env.ORCHESTRA_WS_ID;
-  delete env.ORCHESTRA_SESSION_KEY;
+  // #934: this test's own (absent) host — never the ambient ORCHESTRA_SOCK / identity of the agent running it (a direct `node --test` run sent `archiveWorkspace abc` to the LIVE host, as `(human)`).
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ORCHESTRA_')));
+  env.ORCHESTRA_HOME = home;
+  env.ORCHESTRA_SOCK = path.join(home, 'no-host.sock');
   const r = spawnSync(process.execPath, [cli, ...argv], { env, encoding: 'utf8', timeout: 30_000 });
   fs.rmSync(home, { recursive: true, force: true });
   return r;
