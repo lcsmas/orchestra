@@ -83,7 +83,7 @@ export function stackedBase(state: FanoutState, ticket: string): string | null {
 }
 
 /** The brief's input from the state alone (+ the base the CLI computed). The same state + head + base + kind ⇒ the same input ⇒ the same text. */
-export function briefInputOf(state: FanoutState, ticket: string, o: { kind: BriefKind; head: string; base: string | null; ciProven?: string[]; reviewerSkillPath?: string | null; /** #724 — the run is led by the loop (a hand-planned one has no `loopPlan` marker) */ loop?: boolean }): BriefInput {
+export function briefInputOf(state: FanoutState, ticket: string, o: { kind: BriefKind; head: string; base: string | null; ciProven?: string[]; reviewerSkillPath?: string | null; /** #724 — the run is led by the loop (a hand-planned one has no `loopPlan` marker) */ loop?: boolean; /** #930 — `interdiffOf(side, ticket, head)`: the ticket's head moved after an approval and its own patch changed */ interdiff?: { from: string; text: string } | null }): BriefInput {
   const t = state.tickets[ticket];
   const own = interfaceOf(state, ticket);
   const follows = t.follows ?? {};
@@ -107,6 +107,7 @@ export function briefInputOf(state: FanoutState, ticket: string, o: { kind: Brie
     builtOn: builtOnOpen(state, t),
     openFindings: o.kind === 'spawn' ? [] : openFindingsOf(t),
     reviewerSkillPath: o.reviewerSkillPath !== undefined ? o.reviewerSkillPath : FANOUT_REVIEWER_SKILL_PATH, // #590 (I5): the brief names the reviewer's role file
+    ...(o.interdiff ? { interdiff: o.interdiff } : {}),
   };
 }
 

@@ -57,6 +57,8 @@ export interface BriefInput {
   openFindings: BriefFinding[];
   /** I5 — path of the reviewer's role file, when one exists. */
   reviewerSkillPath?: string | null;
+  /** #930 — the head moved after an APPROVAL and the ticket's own patch changed: `from` = the approved head, `text` = the interdiff of the two own patches (computed by git in the loop). Present = the brief names it and the reviewer reads ONLY it; absent = the whole candidate. */
+  interdiff?: { from: string; text: string } | null;
 }
 
 /** The reviewer's rules (#590, I5): they live in ONE file per role (`fanout-reviewer-skill.ts`, installed at `FANOUT_REVIEWER_SKILL_PATH`) — what it reports, how it grades, the merge rule, how it records. The brief carries the pointer, never a second copy. A fixed constant. */
@@ -109,7 +111,7 @@ export function renderReviewerBrief(i: BriefInput): string {
   const kindLine = i.kind === 'spawn' ? 'You are a NEW reviewer for this ticket.'
     : i.kind === 'wake' ? `You are the SAME reviewer, woken because the ticket has a new head: read the delta ${briefShort(i.prevHead)}..${briefShort(i.head)} first, then re-check your open findings below.`
     : 'You REPLACE the earlier reviewer of this ticket (it is gone): read the whole candidate; the findings it left open are below.';
-  out.push(`# Review brief — ticket ${i.ticket} (run ${i.run})`, '', kindLine, '');
+  out.push(`# Review brief — ticket ${i.ticket} (run ${i.run})`, '', i.interdiff ? `The ticket's head moved after an approval and its own patch changed: read the INTERDIFF below — not the whole candidate.${i.kind === 'spawn' ? '' : ' Then re-check your open findings.'}` : kindLine, '');
   out.push('## Candidate',
     `ticket: ${i.ticket}`,
     `branch: ${i.branch ?? 'unknown'}${i.pr ? ` (PR #${i.pr})` : ''}`,
@@ -119,6 +121,9 @@ export function renderReviewerBrief(i: BriefInput): string {
     ...i.builtOn.map((b) => `built on: ${b.id}@${b.sha} (read only what is ABOVE it: its diff is the upstream's)`),
     ...(i.kind === 'wake' && i.prevHead ? [`previous head: ${i.prevHead}`] : []),
     i.loop ? `loop: ${i.coordinator} (your only correspondent)` : `coordinator: ${i.coordinator} (report to it)`, '');
+  if (i.interdiff) out.push('## Interdiff — read THIS, not the whole candidate',
+    `An earlier review APPROVED this ticket's own patch at ${briefShort(i.interdiff.from)}; the head above is a later one whose own patch is not the same. The loop (git, never an agent) compared the two: \`<\` = a changed line the approved patch had and this head lacks, \`>\` = a changed line only this head has.`,
+    'The rest of the patch stays approved — do NOT read it again. Judge the lines below against the ticket, the criteria and the contracts, then record your verdict on THIS head (your record names the head you read).', '```', i.interdiff.text, '```', '');
   out.push('## Ticket text', i.ticketText ? briefIndent(i.ticketText) : i.ticketRef ? `(no text captured; spec reference: ${i.ticketRef})` : '(no spec recorded for this ticket)', '');
   const criteria = i.criteria ?? [];
   if (criteria.length) out.push('## Acceptance criteria', ...criteria.map((c, k) => `${k + 1}. ${c}`), '', `Your verdict MUST answer each one: \`"criteria":{${criteria.map((_, k) => `"${k + 1}":"met|unmet"`).join(',')}}\` in your record. \`unmet\` = the head does not do it, for the input you traced: it becomes a BLOCKING finding. A criterion a recorded choice narrows is judged against the TICKET's sentence, not the choice.`, '');

@@ -58,6 +58,8 @@ export interface LoopSide {
   ciReads?: Record<string, { head: string; at: string; reads: Record<string, { read: 'ci' | 'ci-red' | 'absent' | 'job-skipped'; job?: string; jobId?: string; line?: string; doneAt?: string }> }>;
   /** #794 — ticket → the loop's read of the head's CI BEFORE its reviewer is briefed: `wait` (CI of the head not finished / no run yet: no review order goes out, bounded by `ciWaitMs`), `ready` (read; the proofs are in `ciReads`), `expired` (waited the bound: the reviewer runs what is left); `criteria` = criterion → `<path>::<name>` from the PR body's `## Criteria tests`. Absent = never read. */
   ciPre?: Record<string, { head: string; since: string; state: 'wait' | 'ready' | 'expired'; criteria: Record<string, string> }>;
+  /** #930 — ticket → the interdiff of its OWN patch since the approved head `from`, for `head` (the loop wrote it before the review order; the host's `fanout review` renders it into the brief). Absent = none: the reviewer reads the whole candidate. */
+  interdiff?: Record<string, { head: string; from: string; text: string; at: string }>;
   /** #775 — the forge's own outage (githubstatus) the loop has journaled as an EXTERNAL pause, since when. Absent = none open. */
   external?: { since: string; what: string };
   /** #788 — the run is over: when the loop released its members (ISO), the exit code, and each member with its transcript directory. `fanout audit` counts what a member did AFTER `at` (must be 0). Cleared when the loop runs again. */

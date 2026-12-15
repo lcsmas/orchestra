@@ -23,6 +23,7 @@ import { applyTicketPatch, criteriaTestsOn, effectiveSpec, FanoutStateError, new
 import { judgeRun, type Ev, type Violation } from './fanout-loop-judge.ts';
 import { recordNomination } from './fanout-nominate.ts';
 import type { ContractPlanRequest } from './fanout-contract-point.ts';
+import { interdiffOf } from './fanout-loop-carry.ts';
 import { DEFAULT_OPTIONS, runLoop, type LoopDeps, type LoopOptions, type LoopResult } from './fanout-loop.ts';
 import type { LoopSignal } from './fanout-loop-pass.ts';
 
@@ -31,6 +32,8 @@ export const STEP_KINDS_REVIEWER = ['approve', 'changes', 'die', 'silent'] as co
 export interface Step { do: (typeof STEP_KINDS_IMPLEMENTER)[number] | (typeof STEP_KINDS_REVIEWER)[number]; afterMs?: number;
   /** #731: a step started by a MESSAGE (an ask / an order) takes this long to run: the agent is in a running turn meanwhile (default 1 s) */
   turnMs?: number; findings?: string[]; head?: string;
+  /** `sync` step (#930): the merge of the target had a CONFLICT the author resolved by hand — the merge commit carries a change of the ticket's own (its patch is not the one that was approved) */
+  conflict?: boolean;
   /** `nominate` step (#724): the agent believes nomination waits for its upstream's CONNECT — it nominates only when the loop's NOMINATE order reaches it (the run-1 behaviour) */
   onOrder?: boolean; // #751: also on a `fix` / `fixnc` step — it waits for the loop's corrections batch (an author that read nothing yet does nothing)
   /** `nominate` step (#724): nominate through `fanout nominate` (writes the loop's nomination record, a signal of its own) — absent = the legacy ping only (a `status` mail), which every older scenario pins */
@@ -64,6 +67,8 @@ export interface Scenario {
   ci?: Record<string, string[]>;
   /** #607's start check: what the checks of the EMPTY probe PR say — `green` (default) | `red:<check>` | `missing` (no check at all) */
   startCheck?: string;
+  /** #930 — the git port reads the ticket's OWN patch (`patchCompare`): an approved head that moves with the same patch keeps its approval, a changed one is reviewed on the interdiff. Off = a port that cannot (every older scenario: a moved head is reviewed in full) */
+  patchCompare?: boolean;
   admissionHold?: Record<string, number>;
   /** #733 — what the plan step answers, in order, each time a contract point asks it (`amend` carries the new sentence; absent = `confirm`); no list = no plan step is wired (the point escalates) */
   contractPlan?: Array<{ decision: 'amend' | 'confirm'; must?: string; reason?: string }>;
@@ -137,7 +142,7 @@ const DUMMY_CHECK_NAMES = ['build', 'test', 'lint'];
 const dummySha = (label: string): string => crypto.createHash('sha1').update(label).digest('hex');
 const dummySameSha = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
 
-interface Commit { parents: string[]; tree: string; at: number }
+interface Commit { parents: string[]; tree: string; at: number; /** #930: what this commit adds to the ticket's OWN patch (a code commit, a conflict resolved by hand); absent = nothing (a clean merge of the target, an empty re-push) */ own?: string }
 interface Pr { n: number; ticket: string; branch: string; state: 'open' | 'merged' | 'closed'; mergedHead?: string; openedAt: number; runs: Array<{ head: string; startedAt: number; doneAt: number; result: string }>; created: number; /** #775: heads that never got a run (a lost webhook) and the re-deliveries made */ lost?: Set<string>; seen?: Set<string>; redelivered?: number }
 interface Impl { ws: string; /** #756: bumped when a Pause interrupts the member — every step timer armed before it dies */ gen: number; /** #756: its turn was interrupted by the host's trap and no turn has started since */ interrupted?: boolean; hostCountsContainers?: boolean; endedRunning?: boolean; ticket: string; branch: string; steps: Step[]; idx: number; mode: 'held' | 'running' | 'asking' | 'connect' | 'stuck' | 'done'; asks: Array<{ up: string; head: string }>; syncs: number; points: number; /** #724: NOMINATE orders received, not yet acted on */ nominateOrders: number; /** #733: CONTRACT orders received, not yet acted on */ contractOrders?: number; /** #744: EMPTY HEAD orders received, not yet acted on */ pushOrders?: number; /** #751: corrections batches received, not yet acted on (a `fix` step with `onOrder`) */ fixOrders?: number; /** #744: RECHECK POINT orders received, not yet acted on */ rechecks?: number; fired: Set<string>; heldTicks: number; /** #731: this session takes no turn on a message */ deaf: boolean; /** #731: messages still to read and not act on */ ignore: number; /** idle-rule: the last time the agent did anything (a step, a wake it read) — its idle clock when no step is pending */ lastActive: number; /** #747: a background job runs until this virtual time (the host sees the member working) */ workUntil: number; /** #747: bus reads of a replayed lot still to go (they act on nothing) */ lotHides: number; /** #747: a kick is scheduled for when the job ends */ kicked?: boolean; /** #753 rule 2: attributed containers this member holds; `keeps` = it never stops them when asked */ containers: number; keeps: boolean }
 interface Rev { ws: string; ticket: string; steps: Step[]; idx: number; armed: boolean; lastActive: number }
@@ -218,6 +223,14 @@ export class DummyWorld {
     while (stack.length) { const c = stack.pop()!; if (c === want) return true; if (seen.has(c)) continue; seen.add(c); stack.push(...(this.commits.get(c)?.parents ?? [])); }
     return false;
   }
+  /** #930 — the ticket's OWN patch at `head` against `target` as the live port reads it (git diff merge-base..head): what the commits reachable from the head and NOT from the target add. */
+  ownPatch(head: string, target: string): string[] {
+    const reach = (from: string): Set<string> => { const seen = new Set<string>(); const stack = [from]; while (stack.length) { const c = stack.pop()!; if (seen.has(c)) continue; seen.add(c); stack.push(...(this.commits.get(c)?.parents ?? [])); } return seen; };
+    const h = this.resolve(head), t = this.resolve(target);
+    if (!h || !t) return [];
+    const base = reach(t);
+    return [...reach(h)].filter((c) => !base.has(c)).map((c) => this.commits.get(c)?.own).filter((x): x is string => !!x).sort();
+  }
   after(ms: number, fn: () => void): void { this.timers.push({ at: this.t + ms, n: this.n++, fn }); }
   /** Run everything due up to `t + ms`, in time order; the clock ends at the target. */
   advance(ms: number): void {
@@ -283,6 +296,7 @@ export class DummyWorld {
   private commitOn(a: Impl, label: string): string {
     const head = this.branches.get(a.branch)!;
     const c = this.commit([head], `${a.branch}:${label}`, `${a.ticket}:${label}`);
+    this.commits.get(c)!.own = `${a.ticket}:${label}`;
     this.branches.set(a.branch, c);
     return c;
   }
@@ -390,8 +404,9 @@ export class DummyWorld {
         a.syncs--;
         const head = this.branches.get(a.branch)!;
         const c = this.commit([head, this.branches.get(this.target)!], `${a.branch}:sync`, `${a.ticket}+${this.target}`);
+        if (step.conflict) this.commits.get(c)!.own = `${a.ticket}:resolve${a.idx}`; // #930: a conflict resolved by hand changes the ticket's own patch
         this.branches.set(a.branch, c);
-        this.ev('sync-done', a.ticket, { head: c });
+        this.ev('sync-done', a.ticket, { head: c, ...(step.conflict ? { conflict: true } : {}) });
         this.post('status', a.ws, a.ticket, `synced with ${this.target} — head ${c}`);
         break;
       }
@@ -548,13 +563,14 @@ export class DummyWorld {
     updateLoopState(this.home, this.run, (cur) => {
       const s = cur!;
       const t = s.tickets[ticket];
+      const dd = (x: LoopState): string => { const i = interdiffOf(x.loop, ticket, head); return i ? `\n## Interdiff (own patch since ${i.from.slice(0, 12)})\n${i.text}` : ''; }; // #930: what the real host renders from the loop's sidecar
       const d = decideReview(t, head, now, (x) => this.revs.has(x));
       res.act = d.action;
       if (d.action === 'noop') { res.id = d.id ?? ''; return s; }
-      if (d.action === 'wake') { res.id = t.review!.reviewer!.id!; return withLoop(recordWake(s, ticket, { head, base: null, text: 'dummy delta brief', now }), s.loop); }
+      if (d.action === 'wake') { res.id = t.review!.reviewer!.id!; return withLoop(recordWake(s, ticket, { head, base: null, text: `dummy delta brief${dd(s)}`, now }), s.loop); }
       const name = reviewerName(ticket, nthReviewer(t));
       res.id = `ws-${name}`;
-      return withLoop(settleReviewer(claimReviewer(s, ticket, { kind: d.action, name, head, base: null, text: 'dummy brief', now }), ticket, { id: res.id }, now), s.loop);
+      return withLoop(settleReviewer(claimReviewer(s, ticket, { kind: d.action, name, head, base: null, text: `dummy brief${dd(s)}`, now }), ticket, { id: res.id }, now), s.loop);
     });
     const { id, act } = res;
     if (act === 'spawn' || act === 'replace') {
@@ -812,6 +828,12 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     async isMerged(branch, base) { return w.contains(branch, base); },
     async emptyBranch(branch, base) { const h = w.resolve(base)!; const had = w.branches.get(branch); if (had && w.commits.get(had)?.tree === w.commits.get(h)?.tree && w.contains(h, had)) return { head: had }; const c = w.commit([h], `${branch}:empty`, 'start-check'); w.commits.get(c)!.tree = w.commits.get(h)!.tree; w.branches.set(branch, c); return { head: c }; }, // as the live port: ONE empty commit over the base (same tree) — a PR can open on it, unlike on the base itself (#744)
     async deleteBranch(branch) { w.branches.delete(branch); w.ev('branch-delete', undefined, { branch }); },
+    ...(w.sc.patchCompare ? { async patchCompare(a: string, b: string, target: string) { // #930: the own patch of each head against the CURRENT target (the live port's `git diff merge-base..head`)
+      const [pa, pb] = [w.ownPatch(a, target), w.ownPatch(b, target)];
+      const same = pa.length === pb.length && pa.every((x, k) => x === pb[k]);
+      w.ev('patch-compare', undefined, { a, b, same });
+      return { same, interdiff: same ? '' : ['=== dummy', ...pa.filter((x) => !pb.includes(x)).map((x) => `< +${x}`), ...pb.filter((x) => !pa.includes(x)).map((x) => `> +${x}`)].join('\n') };
+    } } : {}),
   };
   return { world: w, fleet, forge, git, ...(w.sc.faults?.githubOutage ? { githubStatus: async () => { const o = w.sc.faults!.githubOutage!; if (o.unreadableMs && w.t >= DUMMY_EPOCH + o.afterMs + o.forMs && w.t < DUMMY_EPOCH + o.afterMs + o.forMs + o.unreadableMs) throw new Error('githubstatus unreachable'); return { down: w.outageNow(), detail: w.outageNow() ? 'Actions: major_outage' : 'Actions: operational' }; } } : {}), now: () => w.iso(), plan, async sleep(ms) { w.tickHolds(); w.advance(ms); } };
 }

@@ -2,6 +2,7 @@
 // Every read fails closed: an unreadable ref is `null` / `false`, a git error that is not "unknown object" throws (the loop ends `could not run`, never a guess).
 import type { GitPort } from './fanout-loop-ports.ts';
 import { separatorTwin } from './fanout-ticket-branch.ts';
+import { comparePatches } from './fanout-own-patch.ts';
 import { FanoutStateError, StartCheckIdentityError } from './fanout-state.ts';
 
 export interface ExecResult { code: number; stdout: string; stderr: string }
@@ -100,6 +101,18 @@ export function createLiveGit(deps: LiveGitDeps): GitPort {
       forget(); // the remote moved by our own push: the cached `ls-remote` is stale
       await refresh(branch);
       return { head: commit };
+    },
+    async patchCompare(a, b, target) { // #930: the ticket's OWN patch (`git diff -U0 merge-base(target, head)..head`) of each head against the CURRENT target, compared by `comparePatches`; anything git cannot read is null — never « same »
+      const [ca, cb, ct] = [await resolve(a), await resolve(b), await resolve(target)];
+      if (!ca || !cb || !ct) return null;
+      const own = async (head: string): Promise<string | null> => {
+        const mb = await out(['merge-base', ct, head]);
+        if (!mb || !SHA.test(mb)) return null;
+        const r = await deps.git(['diff', '-U0', '--binary', '--no-color', '--no-ext-diff', '--no-renames', mb, head]);
+        return r.code === 0 ? r.stdout : null;
+      };
+      const [pa, pb] = [await own(ca), await own(cb)];
+      return pa === null || pb === null ? null : comparePatches(pa, pb);
     },
     beginPass() { scoped = true; forget(); },
     async twin(branch) { // #683: the remote's word (ls-remote), never a stale tracking ref

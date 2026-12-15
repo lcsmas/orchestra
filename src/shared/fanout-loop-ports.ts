@@ -98,6 +98,8 @@ export interface GitPort {
   deleteBranch(branch: string): Promise<void>;
   /** #683 — the remote branch that is `branch` under other separators (`impl/X` for `impl-X`), null = none. Absent = no adoption (a port that cannot list the remote). */
   twin?(branch: string): Promise<string | null>;
+  /** #930 — the ticket's OWN patch (`merge-base(target, head)..head`) of head `a` against head `b`, both read against the CURRENT target: `same` = the lines changed are the same (only the base moved: a clean merge of the target), otherwise `interdiff` names the lines that moved. null = git could not read one of them (never read as « same »). Absent = a port that cannot: no approval is carried. */
+  patchCompare?(a: string, b: string, target: string): Promise<{ same: boolean; interdiff: string } | null>;
   /** #823 — a new pass starts: what the port read of the remote in the last one is forgotten. Within a pass a branch is fetched at most once, and only when the remote's sha differs from the tracking ref (ONE `ls-remote` per pass). A port that never hears of a pass keeps no cache (today's behaviour). */
   beginPass?(): void;
 }

@@ -31,6 +31,7 @@ import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile } from 
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
 import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
 import { countsThrough, recordedVerdictOf, rereadOpen, reviewOn } from './fanout-record.ts';
+import { interdiffOf, stepCarry } from './fanout-loop-carry.ts';
 
 export const LOOP_STEPS = ['reconcile', 'plan', 'start', 'mail', 'nominations', 'open', 'review', 'approvals', 'connect', 'ci', 'corrections', 'deliver', 'end'] as const;
 export type LoopStep = (typeof LOOP_STEPS)[number];
@@ -546,6 +547,7 @@ export function renderReviewReminder(t: { reviews?: Array<{ head: string }> }, b
 /** The ticket's reviewer reads its current head: spawned once, woken on a new head, never twice on the same one. */
 export async function stepReview(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
+  await stepCarry(ctx); // #930: an approved head that moved with its own patch unchanged keeps its approval (no review order); a changed one gets only the interdiff in its brief
   await stepCiPreRead(ctx, activeTickets(ctx.st())); // #794: the head's CI log is read BEFORE a reviewer is briefed (the corrections step of this pass reads the hold it leaves)
   for (const id of activeTickets(ctx.st())) await ctx.guard(`${id} review`, async () => {
     const t = ctx.st().tickets[id];
@@ -578,7 +580,7 @@ export async function stepReview(ctx: LoopCtx): Promise<void> {
     const r = await deps.fleet.spawnReviewer(id, t.head);
     if (last && loopSameSha(last.head, t.head)) ctx.update((x) => ({ ...x, loop: { ...x.loop, replaced: { ...x.loop.replaced, [key]: died + 1 } } })); // counted AFTER the spawn succeeded: a host op that fails (busy, down) is retried, never charged to the cap
     const sameHead = !!last && loopSameSha(last.head, t.head);
-    ctx.did(`reviewer ${r.id} reads ${id} at ${t.head.slice(0, 12)}`, sameHead && !releasedOnPurpose ? { kind: 'replace', role: 'reviewer', ticket: id, actor: r.id, reason: 'died', head: head12(t.head), ...(rv ? { was: rv } : {}) } : { kind: 'review-brief', ticket: id, actor: r.id, reason: sameHead ? 'after-release' : last ? 'new-head' : 'first-brief', head: head12(t.head) });
+    ctx.did(`reviewer ${r.id} reads ${id} at ${t.head.slice(0, 12)}`, sameHead && !releasedOnPurpose ? { kind: 'replace', role: 'reviewer', ticket: id, actor: r.id, reason: 'died', head: head12(t.head), ...(rv ? { was: rv } : {}) } : { kind: 'review-brief', ticket: id, actor: r.id, reason: sameHead ? 'after-release' : last ? 'new-head' : 'first-brief', head: head12(t.head), ...(interdiffOf(ctx.st().loop, id, t.head) ? { delta: true } : {}) }); // #930: delta = its brief carries only the interdiff of the ticket's own patch
   });
 }
 

@@ -44,7 +44,7 @@ export const MUTANTS = [
   ['M22-reviewer-may-take-the-code-finding-id', RC, [["if (fin[id]) recordRefuse('criteria-finding-clash', `finding ${id} is the finding code makes for a criterion with no test", "if (false as boolean) recordRefuse('criteria-finding-clash', `finding ${id} is the finding code makes for a criterion with no test"]]],
   ['M23-no-test-with-a-result', CT, [["if (e.result !== undefined) return refuse(", "if (false as boolean) return refuse("]]],
   ['M24-switch-on-by-default', ST, [["{ criteriaTests: 'off', earlyGate: 'on', acceptance: 'off', minorPolicy: 'legacy'", "{ criteriaTests: 'on', earlyGate: 'on', acceptance: 'off', minorPolicy: 'legacy'"]]],
-  ['M25-state-forgets-the-mapping', ST, [["'choices', 'ownerCriteria', 'tests']), at);", "'choices', 'ownerCriteria']), at);"]]],
+  ['M25-state-forgets-the-mapping', ST, [["'choices', 'ownerCriteria', 'tests', 'carriedFrom']), at);", "'choices', 'ownerCriteria', 'carriedFrom']), at);"]]],
   // R4 — the journal types the mapping and the run, per head
   ['M26-map-never-journaled', JN, [["for (const e of criteriaMapEvent(next, ticket))", "for (const e of [] as EventInput[])"]]],
   ['M27-run-never-journaled', JN, [["for (const e of criteriaRunEvent(next, ticket))", "for (const e of [] as EventInput[])"]]],

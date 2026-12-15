@@ -67,7 +67,7 @@ export const MUTANTS = [
   ['M41-review-step-ignores-the-hold', LP, [["    if (t.head && ciPreHeld(ctx.st(), id, t.head)) return; // #794: no review order while the CI of the head is not read\n", ""]]],
   ['M42-corrections-wake-ignores-the-hold', CO, [[" && !ciPreHeld({ loop: readLoopSide(deps.home, deps.run) }, id, head)) {", ") {"]]],
   ['M43-loop-never-pre-reads', LP, [["  await stepCiPreRead(ctx, activeTickets(ctx.st()));", "  void stepCiPreRead;"]]],
-  ['M44-host-gives-the-brief-no-proofs', RH, [["{ kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop, ciProven }", "{ kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop }"]]],
+  ['M44-host-gives-the-brief-no-proofs', RH, [["{ kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop, ciProven, interdiff }", "{ kind: a.kind, head: t.head!, base, reviewerSkillPath: skillPath, loop, interdiff }"]]],
   ['M45-brief-input-drops-the-proofs', RV, [["ciProven: criteriaTestsOn(state) ? o.ciProven ?? [] : [],", "ciProven: [],"]]],
   ['M46-flag-ignored', CLI, [["...(ciWaitMin !== undefined ? { ciWaitMs: Number(ciWaitMin) * 60_000 } : {}), ", ""]]],
   ['M47-flag-not-a-number-accepted', CLI, [["if (ciWaitMin !== undefined && !/^\\d+$/.test(ciWaitMin))", "if (false as boolean)"]]],

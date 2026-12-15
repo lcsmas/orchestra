@@ -51,6 +51,8 @@ export interface AuditSummary {
   choices: { total: number; answeredByLoop: number };
   points: { opened: number; settled: number; decided: number; followUps: number };
   pauses: { total: number; byWho: Record<string, number>; spans: PauseSpan[]; ms: Record<string, number> };
+  /** #930 — the loop's own readings of a moved approved head: `carried` = approvals carried to a head whose own patch is the same (no review order), `deltaReviews` = review briefs that carried only the interdiff of a changed own patch. Present ONLY when the journal holds one. */
+  approvalCarry?: { carried: number; deltaReviews: number };
   /** #756 rule 4 — the Pauses the HOST lifted (`pause-record`, written by the Reprise, so a Pause shorter than a loop pass is counted too): by motive (`memory` / `usage_limit` / `human`…), their length, the members they covered and the ones whose turn they interrupted. Present ONLY when the journal holds one. */
   hostPauses?: { total: number; byMotive: Record<string, number>; ms: number; members: number; interrupted: number; spans: Array<{ since: string; motive: string; ms: number; members: number; interrupted: number }> };
   /** #756 rule 1 — the turns the host started after a Reprise for the members a Pause interrupted (`resume-turn`), by outcome (`sent` / `held` behind Admission / `failed`). Present ONLY when the journal holds one. */
@@ -116,6 +118,8 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'deliver': s.deliveries.total++; inc(s.deliveries.byPath, str(e.path) || '?'); if (e.ok === false) s.deliveries.failed++; if (str(e.reason).startsWith('fallback')) s.deliveries.fallbacks++; break;
       case 'delivery-wait': s.deliveryWaits.total++; inc(s.deliveryWaits.byRole, str(e.role) || '?'); if (e.reason === 'order-unacked') s.receipts.unackedWaits++; else if (e.reason === 'order-unacked-escalated') s.receipts.escalated++; break;
       case 'receipt': s.receipts.total++; break;
+      case 'approval-carried': (s.approvalCarry ??= { carried: 0, deltaReviews: 0 }).carried++; break;
+      case 'review-brief': if (e.delta === true) (s.approvalCarry ??= { carried: 0, deltaReviews: 0 }).deltaReviews++; break;
       case 'working': s.working.total++; inc(s.working.by, str(e.by) || '?'); break;
       case 'idle': s.idle.total++; inc(s.idle.byAction, str(e.action) || '?'); break;
       case 'replace': s.replacements.total++; inc(s.replacements.byRole, str(e.role) || '?'); inc(s.replacements.byReason, str(e.reason) || '?'); inc(s.replacements.byRoleReason, `${str(e.role) || '?'}:${str(e.reason) || '?'}`); break;
@@ -218,7 +222,8 @@ export function describe(e: LoopEvent): string {
     case 'working': return `WORKING, not idle${who} — ${str(e.reason)} (session idle ${str(e.idleMin)} min)`;
     case 'idle': return `idle ${str(e.actor)} ${str(e.idleMin)} min — next: ${str(e.action)}`;
     case 'replace': return `REPLACE ${str(e.role)}${e.was ? ` ${str(e.was)}` : ''}${e.actor ? ` → ${str(e.actor)}` : ''} — ${str(e.reason)}${e.because ? ` (${str(e.because)})` : ''}${e.orders ? ` (${str(e.orders)} orders)` : ''}`;
-    case 'review-brief': return `${str(e.reason)}${who} ${head}`.trim();
+    case 'review-brief': return `${str(e.reason)}${who} ${head}${e.delta === true ? ' (interdiff only)' : ''}`.trim();
+    case 'approval-carried': return `APPROVAL CARRIED ${str(e.from)} → ${head} — ${str(e.reason)} (round ${str(e.round)})`;
     case 'record': return `RECORD ${str(e.verdict)} by ${str(e.actor)} ${head} #${str(e.review)} — ${list(e.findings).join(' ') || 'no finding'}${e.downgraded ? ` | DOWNGRADED ${list(e.downgraded).join(' ')}` : ''}${e.ownerCriteria ? ` | as-today ${list(e.ownerCriteria).join(' ')}` : ''}${e.choices ? ` | choices ${list(e.choices).join(' ')}` : ''}${e.addressed ? ` | addressed points ${list(e.addressed).join(',')}` : ''} — open ${str(e.blocking)}B/${str(e.major)}M/${str(e.minor)}m`;
     case 'criteria-map': return `criteria tests mapped ${head} review ${str(e.review)} (${str(e.verdict)}): ${list(e.tests).join(' ')}`;
     case 'criteria-run': return `criteria tests run on ${head} review ${str(e.review)}: ${list(e.runs).join(' ') || 'none run'}`;
@@ -321,6 +326,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  ci            re-runs ${s.ciReruns}, flaky ${s.flaky}`);
   if (s.ciMissing) L.push(`  ci-missing    ${s.ciMissing.detected} head(s) with no Actions run${s.ciMissing.tickets.length ? ` (${s.ciMissing.tickets.join(', ')})` : ''}; re-deliveries ${s.ciMissing.redeliveries}${Object.keys(s.ciMissing.byVia).length ? ` (${fmtCounts(s.ciMissing.byVia)})` : ''}, refused by the forge ${s.ciMissing.failed}; recovered ${s.ciMissing.recovered}${Object.keys(s.ciMissing.recoveredBy).length ? ` (${fmtCounts(s.ciMissing.recoveredBy)})` : ''}, unrecovered ${s.ciMissing.unrecovered}   (external pauses: see pauses)`);
   L.push(`  pauses        ${s.pauses.total}: ${fmtCounts(s.pauses.byWho)}`);
+  if (s.approvalCarry) L.push(`  approvals     ${s.approvalCarry.carried} carried to a head whose own patch did not change (no review order), ${s.approvalCarry.deltaReviews} delta review(s) (brief = the interdiff only)`);
   if (s.hostPauses) {
     L.push(`  host pauses   ${s.hostPauses.total}: ${fmtCounts(s.hostPauses.byMotive)} — ${mins(s.hostPauses.ms)} in all, ${s.hostPauses.members} member(s) covered, ${s.hostPauses.interrupted} turn(s) interrupted${s.resumeTurns ? `; resume turns ${s.resumeTurns.total}: ${fmtCounts(s.resumeTurns.byOutcome)}` : '; resume turns 0'}`);
     for (const p of s.hostPauses.spans) L.push(`                ${p.motive}: since ${p.since} = ${mins(p.ms)} (${p.members} member(s), ${p.interrupted} interrupted)`);

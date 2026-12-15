@@ -146,6 +146,13 @@ export function reviewCounts(t: TicketState, head?: string | null): ReviewCounts
 export function reviewOn(t: TicketState, head: string, tree?: string | null): ReviewEntry | null {
   return [...(t.reviews ?? [])].reverse().find((r) => sameContent(r.head, r.tree, head, tree)) ?? null;
 }
+/** #930 — the approval `from` (a recorded approve) carried to `head`: a NEW entry on the head, the same answers and findings, no new finding and none closed — the counts through it are `from`'s. The loop calls it only when git says the ticket's own patch did not change. */
+export function carryApproval(state: FanoutState, ticketId: string, o: { from: ReviewEntry; head: string; tree: string | null; now: string }): FanoutState {
+  const t = state.tickets[ticketId];
+  const { n: _n, head: _h, tree: _t, findings: _f, closed: _c, at: _a, carriedFrom: _p, ...answers } = o.from;
+  const entry: ReviewEntry = { ...answers, n: (t.reviews?.length ?? 0) + 1, head: o.head, tree: o.tree, findings: [], closed: [], at: o.now, carriedFrom: o.from.head };
+  return { ...state, tickets: { ...state.tickets, [ticketId]: { ...t, reviews: [...(t.reviews ?? []), entry], ...(t.head && sameSha(o.head, t.head) ? { verdict: 'approve' as const } : {}), updatedAt: o.now } }, updatedAt: o.now };
+}
 /** #751 — a RE-READ of `head` is open: the latest `reread` brief on it is not older than the latest review that read it. Its reviewer may record AGAIN on this head and close a finding raised on it (what it re-reads — the PR body, its title — is not in the head). */
 export function rereadOpen(t: TicketState, head: string): boolean {
   const re = (t.review?.briefs ?? []).filter((b) => b.kind === 'reread' && sameSha(b.head, head)).at(-1);
