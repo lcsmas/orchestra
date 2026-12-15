@@ -62,21 +62,24 @@ export function judgeRun(i: JudgeInput): Violation[] {
   const readiness: Array<{ tk: string; at: number; i: number; mt: number }> = [];
   for (const m of merges) {
     const tk = String(m.ticket);
-    // #930: an approval is also CARRIED — git (the port's own answer, journaled as `patch-compare`) said the head's own patch is the one of an approved head: its time is the comparison's
-    const approvalAt = (head: unknown, tree: unknown, before: number, depth = 0): number | null => {
-      const rs = i.events.filter((x) => x.ev === 'review-record' && x.ticket === tk && (judgeSameSha(x.head, head) || (typeof tree === 'string' && x.tree === tree)) && idx(x) < before); // #512: a verdict covers a head by sha OR by git tree
-      if (rs.length) return rs[rs.length - 1].verdict === 'approve' ? Math.min(...rs.filter((x) => x.verdict === 'approve').map((x) => x.t)) : null; // the LAST record on this head decides: a later changes-requested voids an earlier approve
-      if (depth >= 8) return null;
-      const via = i.events.find((x) => x.ev === 'patch-compare' && x.same === true && judgeSameSha(x.b, head) && idx(x) < before && approvalAt(x.a, null, idx(x), depth + 1) !== null);
-      return via ? via.t : null;
+    const records = i.events.filter((x) => x.ev === 'review-record' && x.ticket === tk && (judgeSameSha(x.head, m.head) || (typeof x.tree === 'string' && x.tree === m.tree)) && idx(x) < idx(m)); // #512: a verdict covers a head by sha OR by git tree
+    // #930: with NO record on the head, an approval can still be CARRIED — git (the port's own answer, journaled as `patch-compare`) said the head's own patch is the one of an approved head; its time is the comparison's
+    const carried = (head: unknown, before: number, depth = 0): Ev[] => {
+      if (depth >= 8) return [];
+      const via = i.events.find((x) => x.ev === 'patch-compare' && x.same === true && judgeSameSha(x.b, head) && idx(x) < before && approvedBy(x.a, idx(x), depth + 1));
+      return via ? [via] : [];
     };
-    const approvedAt = approvalAt(m.head, m.tree, idx(m));
-    if (approvedAt === null) v('merge-no-approval', `${tk} merged at ${String(m.head).slice(0, 12)} with no recorded approval on that head`, tk);
+    const approvedBy = (head: unknown, before: number, depth: number): boolean => {
+      const rs = i.events.filter((x) => x.ev === 'review-record' && x.ticket === tk && judgeSameSha(x.head, head) && idx(x) < before);
+      return rs.length ? rs[rs.length - 1].verdict === 'approve' : carried(head, before, depth).length > 0;
+    };
+    const approvals = records.length && records[records.length - 1].verdict === 'approve' ? records.filter((x) => x.verdict === 'approve') : records.length ? [] : carried(m.head, idx(m)); // the LAST record on this head decides: a later changes-requested voids an earlier approve
+    if (!approvals.length) v('merge-no-approval', `${tk} merged at ${String(m.head).slice(0, 12)} with no recorded approval on that head`, tk);
     if (m.ci !== 'green') v('merge-ci-not-green', `${tk} merged with its CI at "${String(m.ci)}"`, tk);
     for (const up of i.deps[tk] ?? []) { const um = mergeOf(up); if (!um || idx(um) > idx(m)) v('merge-upstream-unmerged', `${tk} merged before its upstream ${up}`, tk); }
     const ci = [...i.events].reverse().find((x) => x.ev === 'ci-start' && x.ticket === tk && judgeSameSha(x.head, m.head));
     const upAt = Math.max(0, ...(i.deps[tk] ?? []).map((up) => mergeOf(up)?.t ?? 0));
-    readiness.push({ tk, at: Math.max(approvedAt ?? 0, typeof ci?.doneAt === 'number' ? ci.doneAt : 0, upAt), i: idx(m), mt: m.t });
+    readiness.push({ tk, at: Math.max(approvals.length ? Math.min(...approvals.map((a) => a.t)) : 0, typeof ci?.doneAt === 'number' ? ci.doneAt : 0, upAt), i: idx(m), mt: m.t });
   }
   // #649 — among tickets ready in one pass, the one with the most UNMERGED transitive dependents goes first; ties keep readiness order
   const dependentsAt = (tk: string, atIdx: number): number => {
