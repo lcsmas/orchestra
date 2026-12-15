@@ -127,7 +127,7 @@ export function parseNounInvocation(noun: string, argv: readonly string[], regis
     flags.set(name, c.value);
   }
 
-  if (noun === 'log') {
+  if (noun === 'log' && verb === 'calls') { // the journal reader; `log path|level|write` are registry verbs (host methods), not this branch
     if (positionals.length) return { kind: 'error', error: `${where}: unexpected argument "${positionals[0]}"` };
     return { kind: 'log-calls', ...(typeof flags.get('ws') === 'string' ? { ws: flags.get('ws') as string } : {}), ...(typeof flags.get('since') === 'string' ? { since: flags.get('since') as string } : {}), json };
   }

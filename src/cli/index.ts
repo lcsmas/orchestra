@@ -1266,6 +1266,10 @@ async function main(rawArgv: string[]): Promise<void> {
       const res = await request('/peers', { from: selfWorkspaceId(), stats });
       if (!res.ok) fail(res.error ?? 'failed to list peers');
       const peers = (res.peers as PeerInfo[] | undefined) ?? [];
+      if (args.includes('--json')) { // #933: one JSON array, [] when there is no peer
+        process.stdout.write(`${JSON.stringify(peers)}\n`);
+        return;
+      }
       if (peers.length === 0) {
         process.stdout.write('No peer workspaces.\n');
         return;
@@ -2179,6 +2183,15 @@ async function main(rawArgv: string[]): Promise<void> {
       const role = res.role as string | undefined;
       const runId = res.runId as string | undefined;
       const memberOf = res.memberOfRunId as string | undefined;
+      // #933: `--json` = ONE JSON object (null where the text says « (not reported) » / « none » / « (none) »), the same fields as the table.
+      if (args.includes('--json')) {
+        process.stdout.write(`${JSON.stringify({
+          id: res.id, name: (res.name as string | undefined) ?? '', branch: (res.branch as string | undefined) ?? '', kind, role: role ?? null, run: runId ?? null, memberOf: memberOf ?? null,
+          parent: (res.parentId as string | null | undefined) ?? null, repo: (res.repoPath as string | undefined) || null, base: (res.baseBranch as string | undefined) || null,
+          browser: (res.browserProfile as { id: string; name: string } | null | undefined) ?? null,
+        })}\n`);
+        return;
+      }
       const lines = [
         ['id', res.id as string],
         ['name', (res.name as string | undefined) ?? ''],
@@ -2459,6 +2472,11 @@ async function main(rawArgv: string[]): Promise<void> {
       void bsRest;
       const res = await request('/busStatus', { runId: displayRunId });
       if (!res.ok) fail(res.error ?? 'failed to read bus status');
+      if (args.includes('--json')) { // #933: the host's report as ONE JSON object (the text lines below are derived from it), `runId` = the run asked for
+        const { ok: _ok, ...report } = res;
+        process.stdout.write(`${JSON.stringify({ ...report, displayRunId: (res.displayRunId as string | undefined) ?? displayRunId })}\n`);
+        return;
+      }
       const counters = (res.counters as DivergenceCounters[] | undefined) ?? [];
       // #134 — the WAVE run, not the host mirror run. `res.displayRunId` echoes
       // what we asked for; fall back to our own resolution if an older app did
