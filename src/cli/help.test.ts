@@ -5,8 +5,9 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, displayName, suggest, wantsCommandHelp } from './help.ts';
-import { CLI_ALIASES } from '../shared/cli-aliases.ts';
+import { COMMANDS, displayName, overview, suggest, wantsCommandHelp } from './help.ts';
+import { ALIAS_NOUNS, CLI_ALIASES, isOldVerb } from '../shared/cli-aliases.ts';
+import { CLI_REGISTRY, type CliRegistryEntry } from '../shared/cli-registry.ts';
 
 /** The `usage:` head of a command: its grammar form (#902); a `*` verb (ticket/account/repo) carries its sub-verb after the noun. */
 const usageHead = (name: string): string => (CLI_ALIASES[name]?.verb === '*' ? CLI_ALIASES[name].noun : displayName(name));
@@ -145,4 +146,32 @@ test('#378 `orchestra read` is retired: an unknown command, no help entry, nothi
   rmSync(peers.home, { recursive: true, force: true });
   assert.notEqual(peers.code, 0, 'peers cannot reach the dead socket');
   assert.doesNotMatch(peers.stderr, /unknown command/);
+});
+
+// #935 — the `nouns:` line of `orchestra --help` is GENERATED (registry ∪ alias nouns ∪ the verbs that are their own noun), never hand-written.
+const nounsLineOf = (help: string): string[] => {
+  const line = help.split('\n').find((l) => l.startsWith('nouns: '));
+  assert.ok(line, 'no `nouns:` line in the help');
+  return line.slice('nouns: '.length).split(', ');
+};
+
+test('#935: the nouns: line names every registry noun exactly once (and every alias noun, and every verb that is its own noun)', () => {
+  const nouns = nounsLineOf(overview());
+  assert.equal(new Set(nouns).size, nouns.length, `a noun is listed twice: ${nouns.join(', ')}`);
+  const registryNouns = [...new Set(CLI_REGISTRY.map((e) => e.noun)), 'log'];
+  for (const n of registryNouns) assert.ok(nouns.includes(n), `registry noun "${n}" missing from the nouns: line (${nouns.join(', ')})`);
+  for (const n of ALIAS_NOUNS) assert.ok(nouns.includes(n), `alias noun "${n}" missing`);
+  for (const c of COMMANDS.filter((x) => !isOldVerb(x.name) && !x.summary.startsWith('Removed') && x.name !== 'login-url')) assert.ok(nouns.includes(c.name), `own-noun verb "${c.name}" missing`);
+});
+
+test('#935: a noun added to the registry shows up in the line with no edit to help.ts (generated, not hand-written)', () => {
+  const extra: CliRegistryEntry = { ...CLI_REGISTRY[0], noun: 'zz-new-noun', verb: 'x' };
+  assert.ok(nounsLineOf(overview([...CLI_REGISTRY, extra])).includes('zz-new-noun'));
+  assert.ok(!nounsLineOf(overview()).includes('zz-new-noun'));
+});
+
+test('#935: the built `orchestra --help` carries the same complete line', needsBuild, () => {
+  const out = execFileSync(process.execPath, [CLI, '--help'], { encoding: 'utf8', env: { ...process.env, ORCHESTRA_HOME: mkdtempSync(path.join(os.tmpdir(), 'help-935-')) } });
+  const nouns = nounsLineOf(out);
+  for (const n of ['settings', 'review', 'resources', 'insights', 'sandbox', 'app', 'log', 'watch']) assert.ok(nouns.includes(n), `${n} missing from the built help's nouns: line`);
 });

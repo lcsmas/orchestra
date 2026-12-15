@@ -10,7 +10,8 @@ import { CLOSEOUT_USAGE } from './fanout-closeout.ts';
 import { CHECK_USAGE } from './fanout-check.ts';
 import { HOSTD_USAGE } from './hostd-cmd.ts';
 import { ALIAS_NOUNS, CLI_ALIASES, isOldVerb } from '../shared/cli-aliases.ts';
-import { renderGrammarOverview } from '../shared/cli-grammar.ts';
+import { renderGrammarOverview, renderNounsLine } from '../shared/cli-grammar.ts';
+import { CLI_REGISTRY, type CliRegistryEntry } from '../shared/cli-registry.ts';
 
 export interface CommandHelp {
   name: string;
@@ -707,7 +708,10 @@ export function nounHelp(noun: string): string {
 /** Verbs that only answer « removed » (#440) or are plumbing: they keep their entry (and their refusal) but are not advertised. */
 const UNLISTED = new Set(['login-url']);
 
-export function overview(): string {
+/** #935: the verbs that ARE their own noun (`run`, `gate`, `browser`…): a command that is no old verb's alias, still listed and not « Removed ». */
+const ownNounVerbs = (): string[] => COMMANDS.filter((c) => !isOldVerb(c.name) && !UNLISTED.has(c.name) && !c.summary.startsWith('Removed')).map((c) => c.name);
+
+export function overview(registry: readonly CliRegistryEntry[] = CLI_REGISTRY): string {
   const listed = COMMANDS.filter((c) => !UNLISTED.has(c.name));
   const width = Math.max(...listed.map((c) => displayName(c.name).length)) + 2;
   const sections = GROUPS.map((g) => {
@@ -719,12 +723,12 @@ export function overview(): string {
   return `Orchestra CLI — talk to a running Orchestra app over its Unix socket.
 
 usage: orchestra <noun> <verb> [target] [--flags]
-nouns: ${[...ALIAS_NOUNS, 'run', 'gate', 'browser', 'slack', 'fanout', 'hostd'].join(', ')}
-(a verb that is its own noun — run, gate, browser, slack, fanout, hostd — has no noun in front.)
+${renderNounsLine(registry, [...ALIAS_NOUNS, ...ownNounVerbs()])}
+(a verb that is its own noun — ${ownNounVerbs().join(', ')} — has no noun in front.)
 
 ${sections.join('\n\n')}
 
-${renderGrammarOverview()}
+${renderGrammarOverview(registry)}
 
 Run 'orchestra <noun> --help' for a noun's verbs, 'orchestra <noun> <verb> --help' for a verb.
 
