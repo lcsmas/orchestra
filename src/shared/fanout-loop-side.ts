@@ -56,6 +56,9 @@ export interface LoopSide {
   ciFrozen?: Record<string, { head: string; n: number; escalated?: true; lastAt?: string }>;
   /** #794 — ticket → what the LOOP read in the JUnit reports of the head's CI for each criterion test file (conclusive reads only: a pending / no-run read is made again): `head`, when, and per file the read (`ci` = a JUnit report holds `PASS <file>` (job + id + line), `ci-red` = `FAIL`, `absent` = a report was published and the file is not in it, `job-skipped` = every job was skipped, `no-report` = the CI published no report). Absent = never read. */
   ciReads?: Record<string, { head: string; at: string; reads: Record<string, { read: 'ci' | 'ci-red' | 'absent' | 'job-skipped' | 'no-report'; job?: string; jobId?: string; line?: string; doneAt?: string }> }>;
+  /** #929 — the run-start probe of the target branch's CI reports (once per run): when, and how many JUnit reports its latest runs hold (null = unreadable). `ciNoReport` = a criterion of the run read `no-report` (heads the closing report). */
+  ciProbe?: { at: string; reports: number | null };
+  ciNoReport?: true;
   /** #794 — ticket → the loop's read of the head's CI BEFORE its reviewer is briefed: `wait` (CI of the head not finished / no run yet: no review order goes out, bounded by `ciWaitMs`), `ready` (read; the proofs are in `ciReads`), `expired` (waited the bound: the reviewer runs what is left); `criteria` = criterion → `<path>::<name>` from the PR body's `## Criteria tests`. Absent = never read. */
   ciPre?: Record<string, { head: string; since: string; state: 'wait' | 'ready' | 'expired'; criteria: Record<string, string> }>;
   /** #930 — ticket → the interdiff of its OWN patch since the approved head `from`, for `head` (the loop wrote it before the review order; the host's `fanout review` renders it into the brief). Absent = none: the reviewer reads the whole candidate. */

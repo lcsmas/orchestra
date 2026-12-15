@@ -55,7 +55,7 @@ export async function stepCiPreRead(ctx: LoopCtx, active: string[]): Promise<voi
       return;
     }
     const conclusive = Object.fromEntries(Object.entries(reads).filter(([, r]) => r.read !== 'pending' && r.read !== 'no-run')) as NonNullable<LoopState['loop']['ciReads']>[string]['reads'];
-    ctx.update((x) => withLoop(x, { ...x.loop, ciReads: { ...x.loop.ciReads, [id]: { head: t.head!, at: now, reads: conclusive } }, ciPre: { ...x.loop.ciPre, [id]: { head: t.head!, since, state: 'ready', criteria } } }));
+    ctx.update((x) => withLoop(x, { ...x.loop, ciReads: { ...x.loop.ciReads, [id]: { head: t.head!, at: now, reads: conclusive } }, ...(Object.values(conclusive).some((r) => r.read === 'no-report') ? { ciNoReport: true as const } : {}), ciPre: { ...x.loop.ciPre, [id]: { head: t.head!, since, state: 'ready', criteria } } }));
     const proven = Object.entries(criteria).filter(([, r]) => { const x = reads[parseTestRef(r)?.path ?? '']; return x?.read === 'ci' || x?.read === 'ci-red'; }).map(([k]) => k);
     ctx.did(`${id}: the loop read the JUnit reports of the CI of ${t.head.slice(0, 12)} before the review — criteria ${proven.length ? proven.join(', ') : 'none'} proven by CI, ${Object.keys(criteria).length - proven.length} left to the reviewer`, { kind: 'criteria-ci', ...ev, reason: 'pre-read', proven: proven.length, left: Object.keys(criteria).length - proven.length, reads: Object.entries(criteria).map(([k, r]) => `${k}=${reads[parseTestRef(r)?.path ?? ''].read}`) });
   });

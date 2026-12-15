@@ -20,6 +20,8 @@ import { renderBriefOf } from './fanout-review.ts';
 import { provenLinesOf } from './fanout-loop-ci-read.ts';
 import { readLoopSide } from './fanout-loop-side.ts';
 import { createLiveForge } from './fanout-loop-live-forge.ts';
+import { NO_REPORT_LINE } from './junit.ts';
+import { renderReport } from './fanout-report.ts';
 import type { CiJobLog, CiReport } from './fanout-loop-ports.ts';
 
 const dir = path.join(path.dirname(new URL(import.meta.url).pathname), 'fanout-loop-scenarios');
@@ -153,7 +155,7 @@ test('R1-R4 dummy fleet: CI holds the file → ci by the loop (a claimed outside
   const ci1 = ev.filter((e) => e.kind === 'criteria-map' && e.ticket === 'T1');
   assert.deepEqual(ci1.map((e) => [e.ci, e.ran]), [[0, 1], [1, 0]], 'the second record of T1 is a ci proof, no local run');
   const sum = summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never);
-  assert.deepEqual(sum.criteriaSources!.loopRead, { reviews: 9, loopCi: 2, reviewerRan: 4, disagreements: 3, disagreementsBy: { 'ran:outside-ci>ci': 2, 'ci>absent': 1 }, noRun: 0, noReport: 0, preReads: 6, preProven: 2, preLeft: 4, waits: 7, waitExpired: 0 });
+  assert.deepEqual(sum.criteriaSources!.loopRead, { reviews: 9, loopCi: 2, reviewerRan: 4, disagreements: 3, disagreementsBy: { 'ran:outside-ci>ci': 2, 'ci>absent': 1 }, noRun: 0, noReport: 0, noReportAtStart: 0, preReads: 6, preProven: 2, preLeft: 4, waits: 7, waitExpired: 0 });
   assert.match(renderSummary(sum, 'S').join('\n'), /loop CI read  9 review\(s\) read in the JUnit reports of the CI by the loop: proved by the loop 2, local runs it agreed with 4, reviewer claims it refused 3 \(ran:outside-ci>ci 2, ci>absent 1\); approvals held for a head with no CI run 0; BEFORE the review: 6 head\(s\) read \(proved by CI 2, left to the reviewer 4\), review orders that waited for CI 7, waits that ran out 0/);
   const st = readLoopState(home, 'criteria-tests-ci-read')!;
   assert.equal(st.loop.ciReads!.T1.reads['src/T1.test.ts'].read, 'ci', 'the loop kept its own read of the file (conclusive reads only)');
@@ -266,6 +268,17 @@ test('R5 live forge (#929): a run with no JUnit artifact reads `no-report`; an a
   assert.equal(readTestFile(FILE, got).read, 'no-report');
 });
 
+test('R6 (#929) live forge: the target branch\'s latest finished runs — the first one that holds a usable JUnit report counts; none = 0; an unreadable listing is an error (the loop says so and starts)', async () => {
+  const mk = (arts: Record<string, unknown[]>, o: { fail?: boolean } = {}) => createLiveForge({ gh: async (args: string[]) => {
+    if (args[0] === 'run' && args[1] === 'list') return o.fail ? { code: 1, stdout: '', stderr: 'boom' } : { code: 0, stdout: JSON.stringify([{ databaseId: 3, status: 'in_progress' }, { databaseId: 2, status: 'completed' }, { databaseId: 1, status: 'completed' }]), stderr: '' };
+    if (args[0] === 'api') return { code: 0, stdout: JSON.stringify({ artifacts: arts[args[1].split('/')[5]] ?? [] }), stderr: '' };
+    return { code: 1, stdout: '', stderr: `unexpected ${args.join(' ')}` };
+  }, fetchReport: async () => [JUNIT(FILE)] });
+  assert.deepEqual(await mk({ 1: [{ id: 9, name: 'junit-tests', created_at: 't' }] }).targetCiReport!('master'), { runs: 2, reports: 1 }, 'run 2 holds none, run 1 does; the running run 3 is not asked');
+  assert.deepEqual(await mk({ 2: [{ id: 8, name: 'coverage' }] }).targetCiReport!('master'), { runs: 2, reports: 0 });
+  await assert.rejects(() => mk({}, { fail: true }).targetCiReport!('master'), /boom/);
+});
+
 // ── BEFORE the review order (2nd round): the point is to AVOID the local run ─────────────────────────────────────────────
 test('P1 the PR body\'s `## Criteria tests` names the test files before any review (bullets, backticks, any dash; the next heading ends it)', () => {
   const body = ['Implements it.', '', '## Criteria tests', '1. packages/api-v2/src/a.spec.ts::shows the state — the list shows it', '- 2. `packages/api-v2/src/b.spec.ts::sends once` - sent once a day', '3) src/c.test.tsx::renders', '4. not a test line', '', '## Notes', '5. src/d.spec.ts::after the section — never read'].join('\n');
@@ -349,6 +362,46 @@ test('R1 (#929) dummy fleet: a CI that publishes NO JUnit report reads `no-repor
   const sum = summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never);
   assert.equal(sum.criteriaSources!.loopRead!.noReport, 2, 'T2\'s criterion was read twice: before the review (pre-read) and at the gate');
   assert.match(renderSummary(sum, 'S').join('\n'), new RegExp(`2 criterion read\\(s\\) found no report — ${NO_REPORT_WORDING}`));
+});
+
+test('R6 (#929) run start: a target branch whose latest CI runs hold NO JUnit artifact → ONE journal event + ONE warning line « this CI publishes no readable test results: criteria will be proven by local runs only », the run still starts and ends; the same line heads the closing report', async () => {
+  const home = tmp();
+  const r = await runDummyLoop({ home, scenario: load('criteria-tests-ci-noreport'), options: { ...OPTS, criteriaTests: true } });
+  assert.equal(r.result.exit, 0, `${r.result.reason ?? ''} ${JSON.stringify(r.result.report.parked)}`);
+  assert.deepEqual([...r.result.report.merged].sort(), ['T1', 'T2'], 'the run started and merged');
+  const ev = journal(home, 'criteria-tests-ci-noreport');
+  const start = ev.filter((e) => e.kind === 'criteria-ci' && e.reason === 'no-report-at-start');
+  assert.equal(start.length, 1, 'one event, however many passes');
+  assert.ok(start[0].ts <= ev.find((e) => e.kind === 'start')!.ts, 'before the first member starts');
+  const warn = r.log.filter((l) => l.includes(NO_REPORT_LINE));
+  assert.equal(warn.length, 1, 'one warning line in the run log');
+  assert.match(warn[0], /WARNING: this CI publishes no readable test results: criteria will be proven by local runs only/);
+  assert.equal(r.result.report.ciNoReport, true, 'T2 read no-report');
+  assert.equal(renderReport(r.result.report).split('\n')[0], `WARNING: ${NO_REPORT_LINE}`, 'the line heads the closing report');
+  const sum = summarize({ events: ev, tickets: [], bad: 0, run: 'x' } as never);
+  assert.equal(sum.criteriaSources!.loopRead!.noReportAtStart, 1);
+  assert.match(renderSummary(sum, 'S').join('\n'), /at the start the target's CI published no report/);
+});
+
+test('R6 (#929) the flag of the closing report is set by the gate\'s read too (no pre-read: `ciWaitMs` 0)', async () => {
+  const home = tmp();
+  const r = await runDummyLoop({ home, scenario: load('criteria-tests-ci-noreport'), options: { ...OPTS, criteriaTests: true, ciWaitMs: 0 } });
+  assert.equal(r.result.report.ciNoReport, true);
+});
+
+test('R6 (#929) controls: a target CI that publishes a report, an unreadable one, the switch OFF, and a run whose criteria all read a report → no warning, no flag, nothing at the head of the report', async () => {
+  for (const [name, fault, on] of [['present', 'present', true], ['unreadable', 'unreadable', true], ['off', 'none', false]] as const) {
+    const home = tmp();
+    const sc = load('criteria-tests-ci-noreport');
+    sc.run = `criteria-tests-ci-noreport-${name}`;
+    sc.faults = { ciLog: { T1: 'pass', T2: 'pass' }, targetCiReport: fault };
+    const r = await runDummyLoop({ home, scenario: sc, options: { ...OPTS, ...(on ? { criteriaTests: true } : {}) } });
+    assert.equal(r.result.exit, 0, `${name}: ${r.result.reason ?? ''}`);
+    assert.equal(journal(home, sc.run!).filter((e) => e.reason === 'no-report-at-start').length, 0, name);
+    assert.equal(r.log.filter((l) => l.includes(NO_REPORT_LINE)).length, 0, name);
+    assert.equal(r.result.report.ciNoReport, undefined, name);
+    assert.doesNotMatch(renderReport(r.result.report), /publishes no readable test results/, name);
+  }
 });
 
 test('P2 the wait is bounded (`ciWaitMs`, --ci-wait-min): a CI that does not finish does not hold the review for ever — the reviewer is briefed, it runs what the CI does not prove, and the gate waits for the CI before it judges the run', async () => {

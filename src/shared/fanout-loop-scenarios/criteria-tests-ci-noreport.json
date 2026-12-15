@@ -53,6 +53,7 @@
     "ciLog": {
       "T1": "pass",
       "T2": "no-report"
-    }
+    },
+    "targetCiReport": "none"
   }
 }

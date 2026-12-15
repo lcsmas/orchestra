@@ -1,6 +1,8 @@
 // #929 — JUnit XML, the one format every test runner can publish (node --test via scripts/ci/junit-reporter.mjs, Jest, Vitest, pytest, Go): the fanout loop reads CI test results from it, never from one runner's console lines. Pure.
 /** The reviewer-facing sentence of a head whose CI published no JUnit report (the `no-report` read). */
 export const NO_REPORT_WORDING = 'this CI publishes no readable test results';
+/** The warning at run start and the head of the closing report when the CI publishes no readable test results (#929). */
+export const NO_REPORT_LINE = `${NO_REPORT_WORDING}: criteria will be proven by local runs only`;
 export interface JUnitCase { /** the test file as the report writes it (`file`, else a path-like `classname`, else the enclosing suite's `file` / path-like `name`); null = the report does not say */ file: string | null; name: string; status: 'pass' | 'fail' | 'skip' }
 export interface JUnitFileVerdict { verdict: 'PASS' | 'FAIL'; line: string; cases: number }
 

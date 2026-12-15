@@ -85,6 +85,26 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
   });
   const hasRuns = new Map<string, number>(); // head → how many Actions runs it was seen with (> 0 only)
   const ciLogs = new Map<string, { sig: string; value: { runs: number; jobs: CiJobLog[]; reports: CiReport[] } }>(); // head+files → the logs read while every job was finished, with the rollup they were read under
+  /** #929 — the JUnit reports an Actions run published (an artifact is immutable: read once, kept), with what each says of `files`. A listing or download that fails is an error — the loop waits, it never reads « no report » from a failure. */
+  async function reportsOf(runId: string, files: string[]): Promise<CiReport[]> {
+    const reps: CiReport[] = [];
+    const listed = (await json<{ artifacts?: Array<{ id: number; name: string; expired?: boolean; created_at?: string }> }>(['api', `repos/${deps.repo ?? '{owner}/{repo}'}/actions/runs/${runId}/artifacts?per_page=100`])).artifacts ?? [];
+    for (const art of listed) {
+      if (art.expired || !JUNIT_NAME.test(art.name)) continue;
+      const rk = `${runId}/${art.id}`;
+      let cases = reports.get(rk);
+      if (cases === undefined) {
+        const all: JUnitCase[] = []; let any = false;
+        for (const text of await fetchReport(runId, art.name)) { const c = parseJUnit(text); if (c) { any = true; all.push(...c); } }
+        cases = any ? all : null;
+        if (reports.size >= 60) reports.delete(reports.keys().next().value as string);
+        reports.set(rk, cases);
+      }
+      if (cases) reps.push({ name: art.name, id: String(art.id), run: runId, ...(art.created_at ? { at: art.created_at } : {}), cases: cases.length, files: junitVerdicts(cases, files) });
+    }
+    return reps;
+  }
+
   const wrote = (n: number): void => { snaps.delete(n); memos = new Map(); ciLogs.clear(); };
 
   async function rowsOf(n: number, head: string): Promise<Row[]> {
@@ -272,26 +292,19 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
           const status: CiJobLog['status'] = !done ? 'pending' : concl === 'skipped' ? 'skipped' : concl === 'success' || concl === 'neutral' ? 'green' : 'red';
           out.push({ name: j.name ?? 'unnamed-job', jobId: String(j.databaseId ?? ''), status, ...(j.completedAt && !j.completedAt.startsWith('0001') ? { doneAt: j.completedAt } : {}) });
         }
-        // #929: the JUnit reports the run published (an artifact is immutable: read once, kept). A listing or download that fails is an error — the loop waits, it never reads « no report » from a failure.
-        const listed = (await json<{ artifacts?: Array<{ id: number; name: string; expired?: boolean; created_at?: string }> }>(['api', `repos/${deps.repo ?? '{owner}/{repo}'}/actions/runs/${runId}/artifacts?per_page=100`])).artifacts ?? [];
-        for (const art of listed) {
-          if (art.expired || !JUNIT_NAME.test(art.name)) continue;
-          const rk = `${runId}/${art.id}`;
-          let cases = reports.get(rk);
-          if (cases === undefined) {
-            const all: JUnitCase[] = []; let any = false;
-            for (const text of await fetchReport(runId, art.name)) { const c = parseJUnit(text); if (c) { any = true; all.push(...c); } }
-            cases = any ? all : null;
-            if (reports.size >= 60) reports.delete(reports.keys().next().value as string);
-            reports.set(rk, cases);
-          }
-          if (cases) reps.push({ name: art.name, id: String(art.id), run: runId, ...(art.created_at ? { at: art.created_at } : {}), cases: cases.length, files: junitVerdicts(cases, files) });
-        }
+        reps.push(...await reportsOf(runId, files)); // #929
       }
       return { runs: runs.length, jobs: out, reports: reps };
       });
       if (done) { if (ciLogs.size >= 50) ciLogs.delete(ciLogs.keys().next().value as string); ciLogs.set(ckey, { sig, value }); }
       return value;
+    },
+
+    /** #929 — the JUnit reports the latest CI runs of the target branch hold: of its 10 most recent finished runs, the usable reports of the first that has any (0 = none of them publishes one). */
+    async targetCiReport(branch) {
+      const runs = (await json<Array<{ databaseId: number; status?: string }>>(['run', 'list', '--branch', branch, '--json', 'databaseId,status', '--limit', '10', ...repoArgs])).filter((r) => (r.status ?? 'completed').toLowerCase() === 'completed');
+      for (const run of runs) { const reps = await reportsOf(String(run.databaseId), []); if (reps.some((r) => r.cases > 0)) return { runs: runs.length, reports: reps.length }; }
+      return { runs: runs.length, reports: 0 };
     },
 
     /** #775 — dispatch the head's workflows again with NO new sha: close + reopen the PR (the workflow's `pull_request` listens to `reopened`). A reopen that fails is tried once more at once — a PR left closed is the next pass's `reopenClosed`, never the end of the ticket. */

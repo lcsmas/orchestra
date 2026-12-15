@@ -82,6 +82,8 @@ export interface ForgePort {
   /** #794 — the Actions of EXACTLY `head` (`runs` = how many; 0 = none) and, per job, what its log says of each test file in `files` (repo-relative paths). null = unknown (the head moved, the log cannot be read): the loop then trusts nothing new and keeps its pre-#794 judgement. Absent = a port that cannot read a log. */
   /** #794 — the pull request's body (the implementer's `## Criteria tests` section names the test files before any review). null = unreadable; absent = a port that cannot. */
   prBody?(n: number): Promise<string | null>;
+  /** #929 — the JUNIT reports the latest CI runs of the target branch hold (`reports` = the usable ones; 0 = the CI publishes none). null = unreadable. Absent = a port that cannot. */
+  targetCiReport?(branch: string): Promise<{ runs: number; reports: number } | null>;
   ciTestLog?(n: number, head: string, files: string[]): Promise<CiTestLog | null>;
   /** #823 — a new pass starts: the pull-request reads of the last one are forgotten. Within a pass one PR is read ONCE (state + head + mergeable + checks), a write to it (rerun / merge / close / reopen / redeliver) forgets its read. A port that never hears of a pass keeps no cache. */
   beginPass?(): void;

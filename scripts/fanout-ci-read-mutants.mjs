@@ -13,7 +13,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
 const TESTS = ['src/shared/fanout-ci-read.test.ts', 'src/shared/junit.test.ts'];
-const CR = 'src/shared/fanout-loop-ci-read.ts', JU = 'src/shared/junit.ts', CL = 'src/shared/fanout-loop-ci-claims.ts', CT = 'src/shared/fanout-criteria-tests.ts', AU = 'src/shared/fanout-audit.ts', LF = 'src/shared/fanout-loop-live-forge.ts', PR = 'src/shared/fanout-loop-ci-preread.ts', LP = 'src/shared/fanout-loop.ts', CO = 'src/shared/fanout-loop-corrections.ts', RH = 'src/shared/fanout-review-host.ts', RV = 'src/shared/fanout-review.ts', CLI = 'src/cli/fanout-run.ts';
+const CR = 'src/shared/fanout-loop-ci-read.ts', JU = 'src/shared/junit.ts', CL = 'src/shared/fanout-loop-ci-claims.ts', CT = 'src/shared/fanout-criteria-tests.ts', AU = 'src/shared/fanout-audit.ts', LF = 'src/shared/fanout-loop-live-forge.ts', PR = 'src/shared/fanout-loop-ci-preread.ts', PB = 'src/shared/fanout-loop-ci-report-probe.ts', RP = 'src/shared/fanout-report.ts', LL = 'src/shared/fanout-loop.ts', LP = 'src/shared/fanout-loop.ts', CO = 'src/shared/fanout-loop-corrections.ts', RH = 'src/shared/fanout-review-host.ts', RV = 'src/shared/fanout-review.ts', CLI = 'src/cli/fanout-run.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
@@ -82,6 +82,16 @@ export const MUTANTS = [
   ['M55-audit-does-not-count-no-report', AU, [["else { l.noReport += list(e.reads).filter((x) => x.endsWith('=no-report')).length; l.reviews++;", "else { l.reviews++;"]]],
   ['M56-skipped-testcase-is-a-pass', JU, [["else if (cur && !close && name === 'skipped' && cur.status === 'pass') cur.status = 'skip';", ""]]],
   ['M57-cdata-read-as-markup', JU, [[".replace(/<!\\[CDATA\\[[\\s\\S]*?\\]\\]>/g, '')", ""]]],
+  // R8 (#929) — the run-start probe and the closing report's head line
+  ['M59-probe-says-itself-every-pass', PB, [["|| ctx.st().loop.ciProbe) return;", ") return;"]]],
+  ['M60-probe-never-warns', PB, [["if (reports === 0) ctx.note(", "if (false as boolean) ctx.note("]]],
+  ['M61-probe-runs-with-the-switch-off', PB, [["if (!criteriaTestsOn(ctx.st()) || ", "if ("]]],
+  ['M62-probe-never-called-at-start', LL, [["  await stepCiReportProbe(ctx); // #929", "  void stepCiReportProbe; // #929"]]],
+  ['M63-report-never-flagged', LL, [["const report = s.loop.ciNoReport ? {", "const report = false as boolean ? {"]]],
+  ['M64-report-line-not-at-the-head', RP, [["const L: string[] = r.ciNoReport ? [`WARNING: ${NO_REPORT_LINE}`] : [];", "const L: string[] = [];"]]],
+  ['M65-gate-never-flags-no-report', CL, [["...(Object.values(sure).some((r) => r.read === 'no-report') ? { ciNoReport: true as const } : {}) }));", "}));"]]],
+  ['M66-live-probe-counts-the-first-run-only', LF, [["if (reps.some((r) => r.cases > 0)) return { runs: runs.length, reports: reps.length };", "return { runs: runs.length, reports: reps.length };"]]],
+  ['M67-audit-start-probe-not-counted', AU, [["else if (e.reason === 'no-report-at-start') l.noReportAtStart++;", ""]]],
   // equivalent: the closing sentence of the re-read (not pinned)
   ['E01-reread-closing-sentence', CL, [["'Record again on the SAME head.'", "'Record again on this same head.'"]], 'equivalent'],
 ];

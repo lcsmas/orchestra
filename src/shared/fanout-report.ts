@@ -1,6 +1,7 @@
 // #608 (spec #601 decision 11) — the closing report of `orchestra fanout run`: what merged, what was parked and why, the choices the agents took, the findings left, the cost per ticket.
 // PURE and DERIVED: every line comes from the state (+ the per-ticket token counts the host read from the transcripts) — no model types a line, so the report equals the state.
 // The `parked` / `choices` / `pause` / `flaky` fields are written by #603 / #607 (stack C connect: read straight from the state, no casts).
+import { NO_REPORT_LINE } from './junit.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ContractAmendment, ContractAnswer, ContractRecord, FanoutState, FindingRecord, OpenPoint, TicketState } from './fanout-state.ts';
@@ -61,6 +62,8 @@ export interface Report {
   paused: PauseInfo | null;
   /** #655 — the environment pauses the loop waited out (how long, how many re-runs). */
   waited: WaitedInfo[];
+  /** #929 — a criterion of the run read `no-report`: the CI publishes no readable test results (the run-start warning, repeated at the head of the report). Absent = every criterion read a report or none was read. */
+  ciNoReport?: true;
   /** #649 — per ticket: CONNECTs sent again because the upstream moved (null = not measured: only the loop's sidecar knows) and review rounds beyond the first (derived from the recorded reviews). `total` sums the tickets. */
   moves: { reconnects: { total: number; perTicket: Record<string, number> } | null; extraReviewRounds: { total: number; perTicket: Record<string, number> } };
 }
@@ -142,7 +145,7 @@ const fmtTokens = (c: TokenCost | null): string => (c ? `${c.tokens.toLocaleStri
 
 /** The stderr text of the report — code-rendered from {@link Report}, one fact per line. */
 export function renderReport(r: Report): string {
-  const L: string[] = [];
+  const L: string[] = r.ciNoReport ? [`WARNING: ${NO_REPORT_LINE}`] : [];
   const total = Object.values(r.costPerTicket).reduce((n, c) => n + (c?.tokens ?? 0), 0);
   L.push(`fanout run ${r.run}: ${r.merged.length} merged, ${r.parked.length} parked${r.dropped.length ? `, ${r.dropped.length} dropped` : ''}${r.unfinished.length ? `, ${r.unfinished.length} unfinished` : ''}${r.paused ? ' — PAUSED' : ''}`);
   if (r.paused?.auto) L.push(`WAITING since ${r.paused.at} (${r.paused.auto.tries} re-run${r.paused.auto.tries === 1 ? '' : 's'} so far): ${oneLine(r.paused.reason)}${r.paused.check ? ` — check ${r.paused.check}` : ''}${r.paused.prs.length ? ` — red on PR ${r.paused.prs.map((n) => `#${n}`).join(', ')}` : ''} — the loop re-runs the red checks (2, 5, 10, 20 min, then every 20) and lifts the pause by itself on the first green`);

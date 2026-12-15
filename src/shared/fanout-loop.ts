@@ -7,6 +7,7 @@ import { readLoopState, updateLoopState, withLoop, writeBeat, type LoopState } f
 import { applyPlan, type Plan } from './fanout-plan.ts';
 import { buildReport, collectCosts, reportExit, type Report } from './fanout-report.ts';
 import { LoopKilled } from './fanout-loop-kill.ts';
+import { stepCiReportProbe } from './fanout-loop-ci-report-probe.ts';
 import { flakyAtMerge, stepCi as runCi, stepPauseWatch as runPauseWatch, stepStartCheck as runStartCheck } from './fanout-loop-ci.ts';
 import { runCorrections } from './fanout-loop-corrections.ts';
 import { renderRunChoices } from './fanout-brief-common.ts';
@@ -322,6 +323,7 @@ export async function stepPlan(ctx: LoopCtx): Promise<void> {
 /** Decision 3: every implementer starts at once, on the frozen names. A start held by Admission is a wait, never a fault. A dead implementer is replaced at most `maxReplacements` times per (ticket, head), then the ticket is parked. */
 export async function stepStart(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
+  await stepCiReportProbe(ctx); // #929: once per run — does the target's CI publish a JUnit report the loop can read?
   const s = ctx.st();
   const holdMs = deps.options.holdMs ?? 12 * 3_600_000;
   const cap = deps.options.maxReplacements ?? 2;
@@ -1071,7 +1073,8 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   const finish = async (exit: LoopResult['exit'], reason?: string): Promise<LoopResult> => {
     const s = readLoopState(deps.home, deps.run) ?? withLoop({ version: STATE_VERSION, run: deps.run, target: deps.options.target, repo: null, tickets: {}, updatedAt: deps.now(), reconciledAt: null });
     try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'exit', reason: reason ? reason.slice(0, 200) : exit === 0 ? 'all-settled' : 'exit', exit, passes, ts: deps.now(), pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
-    const report = buildReport(s, await collectCosts(s, (t) => deps.fleet.costOf(t)), s.loop.reconnects); // story 21: the cost per ticket is READ from the transcripts, not left null
+    const report0 = buildReport(s, await collectCosts(s, (t) => deps.fleet.costOf(t)), s.loop.reconnects);
+    const report = s.loop.ciNoReport ? { ...report0, ciNoReport: true as const } : report0; // #929: a criterion read no-report — the report says so first // story 21: the cost per ticket is READ from the transcripts, not left null
     await endMembers(exit, reason ?? (exit === 0 ? 'all-settled' : 'exit')); // #788 rule 1: any exit releases the members
     // a finished run with nothing parked exits through the report's own rule (0, or 1 when nothing merged at all)
     return { exit: exit === 0 ? reportExit(report) === 1 ? 1 : 0 : exit, report, passes, ...(reason ? { reason } : {}) };
