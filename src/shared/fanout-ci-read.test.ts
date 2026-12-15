@@ -268,15 +268,41 @@ test('R5 live forge (#929): a run with no JUnit artifact reads `no-report`; an a
   assert.equal(readTestFile(FILE, got).read, 'no-report');
 });
 
-test('R6 (#929) live forge: the target branch\'s latest finished runs — the first one that holds a usable JUnit report counts; none = 0; an unreadable listing is an error (the loop says so and starts)', async () => {
-  const mk = (arts: Record<string, unknown[]>, o: { fail?: boolean } = {}) => createLiveForge({ gh: async (args: string[]) => {
-    if (args[0] === 'run' && args[1] === 'list') return o.fail ? { code: 1, stdout: '', stderr: 'boom' } : { code: 0, stdout: JSON.stringify([{ databaseId: 3, status: 'in_progress' }, { databaseId: 2, status: 'completed' }, { databaseId: 1, status: 'completed' }]), stderr: '' };
-    if (args[0] === 'api') return { code: 0, stdout: JSON.stringify({ artifacts: arts[args[1].split('/')[5]] ?? [] }), stderr: '' };
-    return { code: 1, stdout: '', stderr: `unexpected ${args.join(' ')}` };
-  }, fetchReport: async () => [JUNIT(FILE)] });
-  assert.deepEqual(await mk({ 1: [{ id: 9, name: 'junit-tests', created_at: 't' }] }).targetCiReport!('master'), { runs: 2, reports: 1 }, 'run 2 holds none, run 1 does; the running run 3 is not asked');
-  assert.deepEqual(await mk({ 2: [{ id: 8, name: 'coverage' }] }).targetCiReport!('master'), { runs: 2, reports: 0 });
-  await assert.rejects(() => mk({}, { fail: true }).targetCiReport!('master'), /boom/);
+/** a fake `gh` for the probe: `prs` = head sha → its finished runs, `branch` = the target's own runs, `arts` = run → artifacts */
+const probeGh = (o: { prs?: Record<string, number[]>; branch?: number[]; arts?: Record<string, unknown[]>; fail?: boolean }) => async (args: string[]) => {
+  const runs = (ids: number[]) => ({ code: 0, stdout: JSON.stringify([{ databaseId: 99, status: 'in_progress' }, ...ids.map((databaseId) => ({ databaseId, status: 'completed' }))]), stderr: '' });
+  if (o.fail) return { code: 1, stdout: '', stderr: 'boom' };
+  if (args[0] === 'pr' && args[1] === 'list') return { code: 0, stdout: JSON.stringify(Object.keys(o.prs ?? {}).map((headRefOid) => ({ headRefOid }))), stderr: '' };
+  if (args[0] === 'run' && args[1] === 'list') return runs(args.includes('--commit') ? o.prs?.[args[args.indexOf('--commit') + 1]] ?? [] : o.branch ?? []);
+  if (args[0] === 'api') return { code: 0, stdout: JSON.stringify({ artifacts: o.arts?.[args[1].split('/')[5]] ?? [] }), stderr: '' };
+  return { code: 1, stdout: '', stderr: `unexpected ${args.join(' ')}` };
+};
+test('R6 (#929) live forge probe: a repo whose CI is PULL-REQUEST-ONLY (reports on the PR runs, none on the target) finds its report; a repo with a report on the target\'s own runs too; none anywhere = 0; an unreadable listing is an error', async () => {
+  const art = [{ id: 9, name: 'junit-tests', created_at: 't' }];
+  const mk = (o: Parameters<typeof probeGh>[0]) => createLiveForge({ gh: probeGh(o), fetchReport: async () => [JUNIT(FILE)] });
+  assert.deepEqual(await mk({ prs: { aaa: [], bbb: [11, 10] }, branch: [3, 2], arts: { 10: art } }).targetCiReport!('master'), { runs: 2, reports: 1 }, 'PR-only CI: the PR run 10 holds one (the running run 99 is not asked), master\'s own runs are never needed');
+  assert.deepEqual(await mk({ prs: {}, branch: [3, 2], arts: { 2: art } }).targetCiReport!('master'), { runs: 2, reports: 1 }, 'no PR: the target\'s own runs');
+  assert.deepEqual(await mk({ prs: { aaa: [5] }, branch: [3], arts: { 5: [{ id: 8, name: 'coverage' }] } }).targetCiReport!('master'), { runs: 2, reports: 0 }, 'runs seen, none publishes a report');
+  assert.deepEqual(await mk({}).targetCiReport!('master'), { runs: 0, reports: 0 });
+  await assert.rejects(() => mk({ fail: true }).targetCiReport!('master'), /boom/);
+});
+
+test('R6 (#929) the probe step on a PULL-REQUEST-ONLY repo: reports on PR runs, none on master → NO warning, one record; no report anywhere → the warning', async () => {
+  const { stepCiReportProbe } = await import('./fanout-loop-ci-report-probe.ts');
+  const art = [{ id: 9, name: 'junit-tests', created_at: 't' }];
+  const probe = async (o: Parameters<typeof probeGh>[0]) => {
+    const notes: string[] = []; let st: Record<string, unknown> = { switches: { criteriaTests: 'on' }, loop: {} };
+    const forge = createLiveForge({ gh: probeGh(o), fetchReport: async () => [JUNIT(FILE)] });
+    const ctx = { deps: { forge, options: { target: 'master' }, now: () => 'T' }, st: () => st, update: (f: (x: never) => unknown) => { st = f(st as never) as Record<string, unknown>; }, note: (l: string) => notes.push(l) };
+    await stepCiReportProbe(ctx as never); await stepCiReportProbe(ctx as never);
+    return { notes, probe: (st.loop as { ciProbe?: unknown }).ciProbe };
+  };
+  const pr = await probe({ prs: { bbb: [10] }, branch: [3], arts: { 10: art } });
+  assert.deepEqual(pr.notes, [], 'no false warning');
+  assert.deepEqual(pr.probe, { at: 'T', reports: 1 });
+  const none = await probe({ prs: { bbb: [10] }, branch: [3] });
+  assert.equal(none.notes.length, 1, 'once, though the step ran twice');
+  assert.match(none.notes[0], /WARNING: this CI publishes no readable test results: criteria will be proven by local runs only/);
 });
 
 // ── BEFORE the review order (2nd round): the point is to AVOID the local run ─────────────────────────────────────────────

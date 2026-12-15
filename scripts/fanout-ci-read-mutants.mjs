@@ -90,7 +90,8 @@ export const MUTANTS = [
   ['M63-report-never-flagged', LL, [["const report = s.loop.ciNoReport ? {", "const report = false as boolean ? {"]]],
   ['M64-report-line-not-at-the-head', RP, [["const L: string[] = r.ciNoReport ? [`WARNING: ${NO_REPORT_LINE}`] : [];", "const L: string[] = [];"]]],
   ['M65-gate-never-flags-no-report', CL, [["...(Object.values(sure).some((r) => r.read === 'no-report') ? { ciNoReport: true as const } : {}) }));", "}));"]]],
-  ['M66-live-probe-counts-the-first-run-only', LF, [["if (reps.some((r) => r.cases > 0)) return { runs: runs.length, reports: reps.length };", "return { runs: runs.length, reports: reps.length };"]]],
+  ['M66-live-probe-counts-the-first-run-only', LF, [["for (const run of await finished(['--branch', branch, '--limit', '10'])) { seen++; const reps = await reportsOf(String(run), []); if (reps.some((r) => r.cases > 0)) return { runs: seen, reports: reps.length }; }", "for (const run of await finished(['--branch', branch, '--limit', '10']).then((x) => x.slice(0, 1))) { seen++; const reps = await reportsOf(String(run), []); if (reps.some((r) => r.cases > 0)) return { runs: seen, reports: reps.length }; }"]]],
+  ['M68-live-probe-never-reads-the-pull-request-runs', LF, [["for (const pr of prs) for (const run of await finished(['--commit', pr.headRefOid, '--limit', '3']))", "for (const pr of [] as typeof prs) for (const run of await finished(['--commit', pr.headRefOid, '--limit', '3']))"]]],
   ['M67-audit-start-probe-not-counted', AU, [["else if (e.reason === 'no-report-at-start') l.noReportAtStart++;", ""]]],
   // equivalent: the closing sentence of the re-read (not pinned)
   ['E01-reread-closing-sentence', CL, [["'Record again on the SAME head.'", "'Record again on this same head.'"]], 'equivalent'],

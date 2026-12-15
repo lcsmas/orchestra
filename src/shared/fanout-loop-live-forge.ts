@@ -300,11 +300,14 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
       return value;
     },
 
-    /** #929 — the JUnit reports the latest CI runs of the target branch hold: of its 10 most recent finished runs, the usable reports of the first that has any (0 = none of them publishes one). */
+    /** #929 — does the target's CI publish a JUnit report? Read where the CI actually runs: the latest finished runs of the pull requests INTO the target (a `pull_request`-only workflow, like Orchestra's, never runs on the target itself), then the target's own latest runs. `reports` = the usable reports of the first run that holds any (0 = none of the runs seen publishes one). */
     async targetCiReport(branch) {
-      const runs = (await json<Array<{ databaseId: number; status?: string }>>(['run', 'list', '--branch', branch, '--json', 'databaseId,status', '--limit', '10', ...repoArgs])).filter((r) => (r.status ?? 'completed').toLowerCase() === 'completed');
-      for (const run of runs) { const reps = await reportsOf(String(run.databaseId), []); if (reps.some((r) => r.cases > 0)) return { runs: runs.length, reports: reps.length }; }
-      return { runs: runs.length, reports: 0 };
+      const finished = async (args: string[]): Promise<number[]> => (await json<Array<{ databaseId: number; status?: string }>>(['run', 'list', ...args, '--json', 'databaseId,status', ...repoArgs])).filter((r) => (r.status ?? 'completed').toLowerCase() === 'completed').map((r) => r.databaseId);
+      let seen = 0;
+      const prs = await json<Array<{ headRefOid: string }>>(['pr', 'list', '--base', branch, '--state', 'all', '--limit', '6', '--json', 'headRefOid', ...repoArgs]);
+      for (const pr of prs) for (const run of await finished(['--commit', pr.headRefOid, '--limit', '3'])) { seen++; const reps = await reportsOf(String(run), []); if (reps.some((r) => r.cases > 0)) return { runs: seen, reports: reps.length }; }
+      for (const run of await finished(['--branch', branch, '--limit', '10'])) { seen++; const reps = await reportsOf(String(run), []); if (reps.some((r) => r.cases > 0)) return { runs: seen, reports: reps.length }; }
+      return { runs: seen, reports: 0 };
     },
 
     /** #775 — dispatch the head's workflows again with NO new sha: close + reopen the PR (the workflow's `pull_request` listens to `reopened`). A reopen that fails is tried once more at once — a PR left closed is the next pass's `reopenClosed`, never the end of the ticket. */
