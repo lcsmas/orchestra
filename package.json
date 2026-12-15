@@ -115,6 +115,7 @@
     "test:slack-bot-mutants": "node scripts/slack-bot-mutants.mjs",
     "test:accounts-admin": "pnpm run build:cli && node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-accounts-admin.mjs",
     "test:cli-agent": "pnpm run build:cli && bash scripts/e2e-cli-agent.sh",
+    "test:cli-no-gpu": "pnpm run build:cli && vite build && node scripts/e2e-cli-no-gpu.mjs",
     "test:cli-grammar": "pnpm run build:cli && node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-grammar.mjs",
     "test:accounts-admin-mutants": "node scripts/accounts-admin-mutants.mjs",
     "test:cli-settings": "pnpm run build:cli && node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-settings.mjs",

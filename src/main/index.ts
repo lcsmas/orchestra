@@ -10,6 +10,7 @@ import { shouldMuteAudio } from '../shared/audio-mute';
 import { processKindFromEnv, type ProcessKind } from '../shared/host-role';
 import { setHostSidecarsRole } from './host-sidecars';
 import { startDaemonBeforeHosting } from './hostd-autostart';
+import { applyCliChromiumQuiet } from '../shared/cli-chromium';
 
 // ---------------------------------------------------------------- CLI mode ---
 // The same binary doubles as the `orchestra` CLI: `Orchestra.AppImage cli …`
@@ -35,6 +36,7 @@ let attachAsClient = false;
 let hostdLink: HostdClient | null = null;
 
 if (ORCHESTRA_CLI_MODE) {
+  applyCliChromiumQuiet(app, process.env); // #932: no GPU init, no Chromium noise on the CLI's stderr — before `ready`
   const argv = process.argv.slice(1);
   const start = argv[0] === '.' ? 1 : 0;
   // Dynamic import so the GUI path never loads the CLI module. runCli() prints
