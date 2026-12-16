@@ -35,6 +35,18 @@ export interface HostdUnitOpts {
 }
 
 const NO_NEWLINE = /[\r\n\0]/;
+
+/** Boot race: hostd can start before PAM unlocks the login keyring; the password-store probe then sees `locked`, falls back to basic_text and
+ *  every secret sealed via gnome-libsecret is undecryptable (2026-12-16). Wait ≤60 s for `Locked == false`; give up fast when no Secret Service answers. */
+export const HOSTD_KEYRING_WAIT_SCRIPT = [
+  'command -v gdbus >/dev/null || exit 0',
+  'd=$(($(date +%s)+60)); n=0',
+  'while [ $(date +%s) -lt $d ]; do',
+  'r=$(gdbus call --session --timeout 5 --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets/aliases/default'
+    + ' --method org.freedesktop.DBus.Properties.Get org.freedesktop.Secret.Collection Locked 2>/dev/null)',
+  'case "$r" in *"<false>"*) exit 0;; *"<true>"*) ;; *) n=$((n+1)); [ $n -ge 5 ] && exit 0;; esac',
+  'sleep 1; done',
+].join('; ').replace(/do; /, 'do ');
 /** systemd quoting inside "…": backslash, quote, and the `%`/`$` specifiers/expansions. */
 function q(s: string, forExec = false): string {
   if (NO_NEWLINE.test(s)) throw new Error('hostd unit: a value contains a newline');
@@ -59,6 +71,8 @@ export function renderHostdUnit(opts: HostdUnitOpts): string {
     '',
     '[Service]',
     'Type=simple',
+    // an isolated instance (ORCHESTRA_HOME) uses `basic`, never the keyring
+    ...(opts.env?.ORCHESTRA_HOME ? [] : [`ExecStartPre=-/bin/sh -c ${q(HOSTD_KEYRING_WAIT_SCRIPT, true)}`]),
     `ExecStart=${exec}`,
     ...Object.entries(env).map(([k, v]) => {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`hostd unit: bad env name ${k}`);

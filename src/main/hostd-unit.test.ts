@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hostdForegroundEnv, renderHostdUnit, resolveHostdCommand, HOSTD_UNSET_ENV, restartHostdUnit, wireHostdUnitRestart, wireHostdUnitRestartFrom, hostdUnitPath, HOSTD_UNIT_MARKER } from './hostd-unit.ts';
+import { hostdForegroundEnv, renderHostdUnit, resolveHostdCommand, HOSTD_UNSET_ENV, restartHostdUnit, wireHostdUnitRestart, wireHostdUnitRestartFrom, hostdUnitPath, HOSTD_UNIT_MARKER, HOSTD_KEYRING_WAIT_SCRIPT } from './hostd-unit.ts';
+import { spawnSync } from 'node:child_process';
 import { decideHostdStart, ensureHostd } from '../cli/ensure-hostd.ts';
 
 test('the unit: KillMode=process, headless ozone, no display, restart policy, journal, linger-friendly target', () => {
@@ -24,6 +25,33 @@ test('the unit: KillMode=process, headless ozone, no display, restart policy, jo
   assert.match(t, /^StandardOutput=journal$/m);
   assert.match(t, /^WantedBy=default\.target$/m);
   assert.match(renderHostdUnit({ exec: '/x', killMode: 'control-group' }), /^KillMode=control-group$/m, 'only the rig\'s must-FAIL arm asks for it');
+});
+
+test('the unit waits for the login keyring to unlock before starting (boot race); an isolated instance does not', () => {
+  const pre = renderHostdUnit({ exec: '/x' }).match(/^ExecStartPre=.*$/gm);
+  assert.equal(pre?.length, 1);
+  assert.ok(pre![0].startsWith('ExecStartPre=-/bin/sh -c "'), "'-': a timeout or a missing keyring never blocks the start");
+  assert.ok(pre![0].indexOf('ExecStartPre') < renderHostdUnit({ exec: '/x' }).indexOf('ExecStart='));
+  assert.doesNotMatch(renderHostdUnit({ exec: '/x', env: { ORCHESTRA_HOME: '/h' } }), /^ExecStartPre=/m);
+});
+
+function runWait(answers: string[]): { calls: number; ms: number } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hostd-kr-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'answers'), answers.join('\n') + '\n');
+    // fake gdbus: prints the next answer (an empty line = the call failed)
+    fs.writeFileSync(path.join(dir, 'gdbus'), `#!/bin/sh\nn=$(($(cat ${dir}/n 2>/dev/null || echo 0)+1)); echo $n > ${dir}/n\na=$(sed -n "\${n}p" ${dir}/answers); [ -z "$a" ] && exit 1; echo "$a"\n`, { mode: 0o755 });
+    const t0 = Date.now();
+    const r = spawnSync('/bin/sh', ['-c', HOSTD_KEYRING_WAIT_SCRIPT], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+    assert.equal(r.status, 0);
+    return { calls: Number(fs.readFileSync(path.join(dir, 'n'), 'utf8')), ms: Date.now() - t0 };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('keyring wait: returns at once when unlocked, polls while locked, gives up after 5 failed probes', { skip: process.platform === 'win32' }, () => {
+  assert.equal(runWait(['(<false>,)']).calls, 1);
+  assert.equal(runWait(['(<true>,)', '(<true>,)', '(<false>,)']).calls, 3);
+  assert.equal(runWait(['', '', '', '', '', '(<false>,)']).calls, 5, 'no Secret Service: stop after 5 tries, never the full 60 s');
 });
 
 test('the unit refuses a relative exec, a newline in a value, a bad env name; quotes %, $ and "', () => {
