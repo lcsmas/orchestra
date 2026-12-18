@@ -8963,6 +8963,32 @@
    "group": 5
   },
   {
+   "id": "scripts/e2e-reopen-last-workspace.sh",
+   "command": "pnpm run build:bundles && bash scripts/e2e-reopen-last-workspace.sh \"$PWD\"",
+   "class": "RUNS_IN_CI",
+   "nightly": true,
+   "wallSec": 30,
+   "paths": [
+    "@bundle:app",
+    "@bundle:cli",
+    "@bundle:keeper",
+    "@bundle:acces-mobile",
+    "@bundle:slack-bot",
+    "README.md",
+    "scripts/disk-guard.cjs",
+    "scripts/e2e-contained-rig.sh",
+    "scripts/e2e-reopen-last-workspace.mjs",
+    "scripts/e2e-reopen-last-workspace.sh",
+    "scripts/lib/rig-runtime.mjs",
+    "!src/shared/fanout-*.ts",
+    "!src/shared/verified-fanout-*.ts",
+    "!src/cli/fanout-*.ts",
+    "!src/main/fanout-*.ts",
+    "!src/main/verified-fanout-*.ts"
+   ],
+   "group": 5
+  },
+  {
    "id": "scripts/e2e-boot-heal-bound.mjs",
    "command": "node scripts/ci/each-arm.mjs node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-boot-heal-bound.mjs",
    "class": "RUNS_IN_CI",
