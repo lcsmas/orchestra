@@ -33,6 +33,7 @@ import { accountingView } from '../shared/container-accounting';
 import { currentMemberMemory } from './member-memory-host';
 import { getBrowserReliquatView } from './resource-monitor';
 import { sampleBrowserTabMemory } from './browser-tab-memory';
+import { refreshAttachedAppProcs, withAttachedAppProcs } from './browser-tab-source-remote';
 
 const execFileP = promisify(execFile);
 
@@ -148,7 +149,8 @@ export async function sampleResources(): Promise<ResourceSnapshot> {
 
   // The backend's own processes (Electron's app metrics), measuring CPU since
   // the previous call, which matches the page's own tick cadence.
-  const metrics = platform.getAppMetrics();
+  await refreshAttachedAppProcs();
+  const metrics = withAttachedAppProcs(platform.getAppMetrics()); // #961: + the attached app's processes (daemon host)
 
   maybeRefreshDisk(); // fire-and-forget; this tick serves the cached figures
 

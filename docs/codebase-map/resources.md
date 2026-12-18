@@ -394,7 +394,7 @@ Dependency-free so `node --test` covers it without Electron:
 callable from any CDP-driven page, so an E2E rig gets the live PTY sessions **by kind**
 (`sessions[].{ptyId, kind, workspaceId, remote, procCount, processes[].pid}`) with NO extra
 exposure — this is how `scripts/e2e-agent-view-removal.mjs` (`ptys()` in `appApi`) counts
-agent/run/nvim/login PTYs. It lists the PTY sessions plus those `:sdk` rows: keeper-hosted SDK sessions are
+agent/run/nvim/login PTYs. **Since #462 the call is forwarded to the daemon, which does not hold the app's Run / nvim / login terminals** (#960): `ptys()` merges the daemon's list with `appOwnedPtys` (the app's own `pty spawned id=… pid=…` / `pty exited` log lines, accepted only for a live pid under THIS boot's app pid). It lists the PTY sessions plus those `:sdk` rows: keeper-hosted SDK sessions are
 detached daemons, not PTYs — they appear (since #293) only as synthetic `<wsId>:sdk` rows of kind `sdk`, never as `agent`. `kind === 'agent'` means "id is a bare
 workspace id" (`classifyPtyId`), so it is the legacy agent-PTY path by construction. Prove the
 instrument with a positive control (open Run → a `run`-kind PTY appears) before trusting an

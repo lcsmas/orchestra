@@ -151,7 +151,7 @@ with "--" after a "--" separator; --body-file <path> (- = stdin) reads a long bo
     group: 'Workspaces',
     summary: 'Spawn a new worktree + agent',
     detail: `usage: orchestra workspace spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--detached]
-       orchestra workspace spawn --no-agent --name ops-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--detached]
+       orchestra workspace spawn --no-agent --name boucle-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--detached]
 
 Spawn a new worktree + agent, nested under the caller by default.
   --name <name>     the child's name (required): ${NAME_CONVENTION}.
@@ -180,6 +180,8 @@ Spawn a new worktree + agent, nested under the caller by default.
                     app's quit; the host vouches for it again at the next start) and the command owns a
                     fan-out run as its coordinator — 'orchestra fanout …' verbs it runs are vouched by
                     '/identity'. No --task/--model/--effort/--profile/--account (nothing reads them).
+                    Its --name is boucle-<object>[-<ticket>] (#976: a Boucle is not an agent — ops- is
+                    refused here, and boucle- is refused for an agent spawn).
                     Mail to it is read by the command ('orchestra bus check'), never wakes an agent.
                     Refused ([noagent-no-display]) when the host has no display: Orchestra cannot run
                     without one — use a virtual display (xvfb-run, headless sway).
@@ -536,10 +538,11 @@ Register a git repo with Orchestra.`,
     name: 'verify-landed',
     group: 'Structure',
     summary: "Check a workspace's branch tip landed on a target",
-    detail: `usage: orchestra workspace verify-landed <id> [--into <branch>]
+    detail: `usage: orchestra workspace verify-landed <id> [--into <branch>] [--json]
 
 Check every commit on a workspace's branch tip landed on the target
-(default: YOUR branch).
+(default: YOUR branch). --json: one object {landed, id, branch, target,
+unmerged, commits}, same exit codes.
 Exit codes: 0 = landed, 2 = unmerged commits remain,
             1 = could not check (unknown id, no branch, …)`,
   },

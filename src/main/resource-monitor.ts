@@ -29,6 +29,7 @@ import { getContainerAccounting, realContainerAccountingDeps, refreshContainerAc
 import { accountingView, type ContainerAccountingView } from '../shared/container-accounting';
 import { currentMemberMemory } from './member-memory-host';
 import { sampleBrowserTabMemory } from './browser-tab-memory';
+import { withAttachedAppProcs } from './browser-tab-source-remote';
 import type { BrowserTabMemoryView } from '../shared/browser-tab-memory';
 import type { MemberMemoryReport } from '../shared/member-memory';
 import { hostPageSize, onPageSizeFallback } from './host-page-size';
@@ -265,7 +266,7 @@ const defaultDeps: ResourceMonitorDeps = {
   statusFor: (wsId) => store.getWorkspace(wsId)?.status ?? null,
   storeLoadedFromDisk: () => store.loadedFromDisk,
   electronProcs: () =>
-    platform.getAppMetrics().map((m) => ({
+    withAttachedAppProcs(platform.getAppMetrics()).map((m) => ({
       type: m.type,
       pid: m.pid,
       cpuPct: m.cpuPct,

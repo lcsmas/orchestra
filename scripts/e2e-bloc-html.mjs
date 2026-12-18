@@ -252,7 +252,7 @@ const MUTANTS = {
     also: [swap(POL.style, "style-src 'unsafe-inline' http: https:;"), swap(POL.img, 'img-src http: https: data: blob:'), swap(POL.font, 'font-src http: https: data:'), swap(POL.conn, 'connect-src http: ws: https: wss: data: blob:')] },
   'policy-nohttps': { clause: 'N1', ...swap(POL.script, "script-src 'unsafe-inline' blob:"),
     also: [swap(POL.style, "style-src 'unsafe-inline';"), swap(POL.img, 'img-src data: blob:'), swap(POL.font, 'font-src data:'), swap(POL.conn, 'connect-src data: blob:')] },
-  nav: { clause: 'I2', dir: 'dist-electron', from: '"will-frame-navigate"', to: '"will-frame-navigatX"', count: 2 },   // index.ts: the main window + the attached-client window (#457)
+  nav: { clause: 'I2', dir: 'dist-electron', from: '"will-frame-navigate"', to: '"will-frame-navigatX"' },   // index.ts: ONE listener since #462 removed the attached-client window (#963: `count: 2` went stale → the nav arms crashed)
   'nav-key': { clause: 'C10', dir: 'dist-electron', from: '.initiator', to: '.initiatorX' },
   'nav-shim': { clause: 'C8', dir: 'dist/assets', from: "closest('a[href]')", to: "closest('a[hrefX]')", also: [{ dir: 'dist/assets', from: 'location.href=String(u)', to: 'location.hrefX=String(u)' }] }, // both shim paths off
   'nav-bypass': { clause: 'C1', dir: 'dist-electron', from: '.showConfirmation(', to: '.open(' },
@@ -269,7 +269,7 @@ function makeMutantCopy(armDir, m) {
   for (const mm of [m, ...(m.also ?? [])]) {
     const files = walk(path.join(copy, mm.dir)).filter((f) => f.endsWith('.js'));
     const hit = files.map((f) => ({ f, n: fs.readFileSync(f, 'utf8').split(mm.from).length - 1 })).filter((x) => x.n > 0);
-    const want = mm.count ?? 1;   // `count`: the guard exists once per window kind (#457: the app window AND the attached-client window) — every occurrence must be mutated, and the number is pinned
+    const want = mm.count ?? 1;   // `count`: the pinned number of occurrences of the anchor (default 1) — every one is mutated, never loosened to «≥1» (#857); re-pin it when the source's count moves (#963)
     if (hit.length !== 1 || hit[0].n !== want) throw new Error(`mutation string ${JSON.stringify(mm.from)} found ${JSON.stringify(hit)} — must be exactly ${want} occurrence(s) in 1 file`);
     const before = fs.readFileSync(hit[0].f, 'utf8');
     fs.writeFileSync(hit[0].f, before.split(mm.from).join(mm.to));

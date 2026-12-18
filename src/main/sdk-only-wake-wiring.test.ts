@@ -33,7 +33,7 @@ const LIVE_AGENT_PTY = /\bisRunning\(|\bwritePty\(|\bstopPty\(/;
 
 test('CONTROL: the sources are the real files and the Run/nvim/Veille PTY probes still exist (the absence pins below are not vacuous)', () => {
   assert.ok(ws.length > 100_000 && api.length > 30_000 && hib.length > 5_000 && pq.length > 5_000 && rw.length > 2_000);
-  assert.match(code(hib), /hasLiveRunPty: isRunning\(`\$\{ws\.id\}:run`\),/, 'hibernation keeps the RUN-terminal signal');
+  assert.match(code(hib), /hasLiveRunPty: isRunning\(`\$\{ws\.id\}:run`\)( \|\| appTerminalLive\(`\$\{ws\.id\}:run`\))?,/, 'hibernation keeps the RUN-terminal signal');
   assert.match(body(ws, 'export async function switchWorkspaceBranch('), /stopPty\(nvimId\);/, 'the branch switch still recycles the nvim PTY');
   assert.match(api, /ptyWrite: async \(id, data\) => writePty\(id, data\),/, 'control: the shared Run/nvim/login writer stays');
   assert.doesNotMatch(code(api), /ptyStart|stopAgent|ptyRepaint|saveClipboardImage/, '#233: the agent-PTY launcher handlers are gone');

@@ -306,6 +306,7 @@ export async function startPty(opts: {
     echoUntil: 0,
   };
   sessions.set(opts.id, session);
+  notifyPtyChange();
 
   session.disposables.push(
     transport.onData((data) => {
@@ -341,6 +342,7 @@ export async function startPty(opts: {
       // (agent-sdk.ts consume() → reconcileExited) heals the dot.
       disposeSession(session);
       sessions.delete(opts.id);
+      notifyPtyChange();
     }),
   );
 }
@@ -456,6 +458,16 @@ export function stopPty(id: string) {
 
 export function stopAll() {
   for (const id of sessions.keys()) stopPty(id);
+}
+
+const ptyChangeListeners = new Set<() => void>();
+/** #960: told after a PTY joins / leaves the registry (the attached app reports its terminals to the daemon). */
+export function onPtyChange(cb: () => void): () => void {
+  ptyChangeListeners.add(cb);
+  return () => ptyChangeListeners.delete(cb);
+}
+function notifyPtyChange(): void {
+  for (const cb of ptyChangeListeners) { try { cb(); } catch { /* a listener never breaks the PTY */ } }
 }
 
 export function isRunning(id: string) {

@@ -94,6 +94,7 @@ test('R1 the window is a setting: --ci-missing-min', async () => {
 });
 
 // ── R2 a CONFLICTING head ───────────────────────────────────────────────────────────────────────────────────────────
+// #964: the scenario's `sync` waits 20 min, so the head stays CONFLICTING past the 2-min window — a sync faster than the window left M11 (redeliver a CONFLICTING head) unkilled.
 test('R2 a CONFLICTING head has no merge ref, so no run can start on it: the loop sends the SYNC order, never close/reopen', async () => {
   const { r, ev, world } = await go('ci-missing-conflicting', { ciMissingMs: 2 * MIN });
   assert.equal(r.result.exit, 0, `${r.result.reason ?? ''}`);

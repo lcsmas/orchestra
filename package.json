@@ -1,6 +1,6 @@
 {
   "name": "orchestra",
-  "version": "0.5.443",
+  "version": "0.5.444",
   "description": "Run parallel Claude Code agents in isolated git worktrees",
   "license": "Apache-2.0",
   "author": "Lucas Mas",
@@ -199,6 +199,8 @@
     "test:handoff-cache": "node scripts/session-budget/handoff-cache.mjs --profile heavy --proof",
     "test:handoff-role": "node scripts/session-budget/handoff-role.mjs",
     "test:cli-surface": "node --test scripts/cli-surface/cli-surface.test.mjs",
+    "test:run-status-hostd": "node scripts/e2e-run-status-hostd.mjs",
+    "test:cli-grammar-hostd": "pnpm run build:cli && HOST_ROLE=hostd node --experimental-strip-types --no-warnings --import ./scripts/.r2-register.mjs scripts/e2e-cli-grammar.mjs",
     "test:cli-surface-roles": "pnpm run build:cli && node scripts/e2e-cli-surface-roles.mjs",
     "test:host-role": "node --test scripts/host-role/host-role.test.mjs",
     "test:host-role-rigs": "pnpm run build:cli && node --test --test-concurrency=1 --test-timeout=5400000 scripts/host-role/criteria.test.mjs",

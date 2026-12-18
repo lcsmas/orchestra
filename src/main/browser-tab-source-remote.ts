@@ -5,6 +5,8 @@
 import { onClientLinkChange, requestClient, clientAttached } from './hostd-reverse-call.ts';
 import { getBrowserTabSource, setBrowserTabSource, type BrowserTabSource } from './browser-tab-memory.ts';
 import type { BrowserTabProc } from '../shared/browser-tab-memory.ts';
+import type { AppProcessMetric } from './platform/index.ts';
+import { platform } from './platform/index.ts';
 
 /** The method the app answers (browser-cdp-host.ts `browserHostRequestHandlers`). */
 export const BROWSER_TAB_SOURCE_METHOD = 'browser.tabSource';
@@ -12,12 +14,41 @@ export const BROWSER_TAB_SOURCE_METHOD = 'browser.tabSource';
 export interface TabSourceSnapshot {
   tabs: BrowserTabProc[];
   nonTabPids: number[];
+  /** The app's own `app.getAppMetrics()` (#961): the daemon's list holds only ITS Electron processes, the tabs' renderers live here. Absent from an older app. */
+  appProcs?: AppProcessMetric[];
 }
 
+const ownAppMetrics = (): AppProcessMetric[] => {
+  try { return platform.getAppMetrics(); } catch { return []; } // no platform installed (a test) = nothing to add
+};
+
 /** The app's side: its live source as plain data (null source = this app has no panel module → an empty, honest snapshot is NOT sent: it throws). */
-export function snapshotBrowserTabSource(src: BrowserTabSource | null): TabSourceSnapshot {
+export function snapshotBrowserTabSource(src: BrowserTabSource | null, appProcs: () => AppProcessMetric[] = ownAppMetrics): TabSourceSnapshot {
   if (!src) throw new Error('this app has no browser panel to read');
-  return { tabs: src.tabs(), nonTabPids: src.nonTabPids() };
+  return { tabs: src.tabs(), nonTabPids: src.nonTabPids(), appProcs: appProcs() };
+}
+
+let attachedProcs: { at: number; procs: AppProcessMetric[] } | null = null;
+const PROCS_MAX_AGE_MS = 10_000;
+
+/** The attached app's Electron processes (#961), for the host's `app` list: [] with no app / a copy older than the follower's trust window. */
+export function attachedAppProcs(now: number = Date.now()): AppProcessMetric[] {
+  return attachedProcs && now - attachedProcs.at <= PROCS_MAX_AGE_MS ? attachedProcs.procs : [];
+}
+
+/** Re-read the attached app's processes NOW (the page's sample: a 3 s old working set would lag a page that is still filling). Never throws; no app = no-op. */
+export async function refreshAttachedAppProcs(request: typeof requestClient = requestClient, timeoutMs = 1_000): Promise<void> {
+  if (!clientAttached() || !attachedProcs) return; // only while the follower holds an app copy: an app with no panel module stays unlisted
+  try {
+    const v = await request(BROWSER_TAB_SOURCE_METHOD, {}, { timeoutMs });
+    if (valid(v) && clientAttached() && attachedProcs) attachedProcs = { at: Date.now(), procs: Array.isArray(v.appProcs) ? v.appProcs : [] };
+  } catch { /* the follower's copy (≤ 10 s) stands */ }
+}
+
+/** The host's own Electron processes + the attached app's (a pid the host also lists wins: never counted twice). */
+export function withAttachedAppProcs(own: AppProcessMetric[], now: number = Date.now()): AppProcessMetric[] {
+  const have = new Set(own.map((m) => m.pid));
+  return [...own, ...attachedAppProcs(now).filter((m) => !have.has(m.pid))];
 }
 
 const valid = (v: unknown): v is TabSourceSnapshot => {
@@ -74,6 +105,7 @@ export function followBrowserTabSource(deps: FollowDeps = {}): { stop(): void; r
       installed = false;
       if (current() === source) set(null);
     }
+    attachedProcs = null; // after the block: scripts/browser-forward-mutants.mjs anchors on the lines above
   };
   const refreshNow = async (): Promise<boolean> => {
     if (!enabled() || !attached()) return false;
@@ -83,6 +115,7 @@ export function followBrowserTabSource(deps: FollowDeps = {}): { stop(): void; r
       if (my !== epoch || !attached()) return false;
       if (!valid(v)) throw new Error('the app answered the tab source with something that is not a snapshot');
       snap = { at: now(), v };
+      attachedProcs = { at: Date.now(), procs: Array.isArray(v.appProcs) ? v.appProcs : [] };
       if (!installed) {
         installed = true;
         set(source);

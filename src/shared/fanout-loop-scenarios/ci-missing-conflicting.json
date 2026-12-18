@@ -26,7 +26,8 @@
           "do": "nominate"
         },
         {
-          "do": "sync"
+          "do": "sync",
+          "afterMs": 1200000
         }
       ]
     }

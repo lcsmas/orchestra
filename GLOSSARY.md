@@ -243,6 +243,20 @@ steps: the run's state file is the truth, so killing and relaunching it loses
 nothing. Settled with the user 2026-11-20.
 _Avoid_: coordinator, orchestrator (a Boucle is not an agent; both are ambiguous)
 
+**Workspace sans agent** (no-agent workspace):
+A workspace where the host runs a shell command instead of a Claude session,
+detached from the window and started again by the host after a restart. When its
+command is a Boucle, its id is the run id and its name starts with `boucle-`.
+Settled with the user 2026-12-18.
+_Avoid_: ops (an OPS is an agent), job, daemon
+
+**Boucle différée** (deferred loop):
+A Boucle started with conditions (a date, tickets closed) that waits until they
+hold before it starts its vague: until then there is no run, no plan and no
+agent. Its row shows the phase `différée` and what it waits for. Settled with the
+user 2026-12-18.
+_Avoid_: vague différée (the vague does not exist yet), job, timer, cron
+
 **Exception**:
 A point where the Boucle cannot go on by rule, so it calls the Gestionnaire.
 Never ends in a question to a human.

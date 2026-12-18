@@ -630,6 +630,33 @@ async function bootApp(arm, opt = {}) {
   }
 }
 
+/** classifyPtyId (src/shared/resources.ts), restated: the kind the Resources page gives a PTY id. */
+const classifyPty = (id) => (id.startsWith('account-login:') ? { kind: 'login', workspaceId: null }
+  : id.endsWith(':run') ? { kind: 'run', workspaceId: id.slice(0, -4) }
+  : id.endsWith(':nvim') ? { kind: 'nvim', workspaceId: id.slice(0, -5) }
+  : id.endsWith(':sdk') ? { kind: 'sdk', workspaceId: id.slice(0, -4) }
+  : { kind: 'agent', workspaceId: id });
+/** #960: the PTYs the app process itself spawned and still owns. Read from the app's own `pty spawned id=… pid=…` / `pty exited id=…` log lines
+ *  (src/main/pty.ts), and ACCEPTED only when the pid is alive AND a descendant of THIS boot's app pid — a stale line (an earlier boot of the same
+ *  home, an exited PTY) or a daemon-owned process never counts. The Run-tab positive control still gates every "no agent PTY" claim on this listing. */
+function appOwnedPtys(app) {
+  let text = '';
+  try { text = fs.readFileSync(path.join(app.home, 'logs', 'orchestra.log'), 'utf8'); } catch { return []; }
+  const live = new Map();
+  for (const line of text.split('\n')) {
+    const sp = /\bpty spawned id=(\S+) cmd=.*? pid=(\d+) cwd=/.exec(line);
+    if (sp) { live.set(sp[1], Number(sp[2])); continue; }
+    const ex = /\bpty exited id=(\S+)/.exec(line);
+    if (ex) live.delete(ex[1]);
+  }
+  if (!live.size) return [];
+  const mine = new Set(descendants(app.pid));
+  return [...live].filter(([, pid]) => mine.has(pid) && procStart(pid) !== null).map(([ptyId, pid]) => {
+    const pids = [pid, ...descendants(pid)];
+    return { ptyId, ...classifyPty(ptyId), remote: false, procCount: pids.length, pids };
+  });
+}
+
 function appApi(app) {
   const { cdp } = app;
   const api = {
@@ -640,10 +667,14 @@ function appApi(app) {
         return { label, active: b.classList.contains('active'), visible: r.width > 0 && r.height > 0, cx: r.x + r.width / 2, cy: r.y + r.height / 2 };
       }))()`);
     },
+    /** The live PTY listing = the HOST's (`sampleResources`, forwarded to the daemon: its keepers, and every PTY of a pre-#954 in-app host)
+     *  + the PTYs the APP itself owns since #954 (Run / nvim / login terminals run in the client, so the daemon's sampler never sees them, #960). */
     async ptys() {
-      return cdp.eval(`window.orchestra.sampleResources().then(s => s.sessions.map(x => ({
+      const host = await cdp.eval(`window.orchestra.sampleResources().then(s => s.sessions.map(x => ({
         ptyId: x.ptyId, kind: x.kind, workspaceId: x.workspaceId, remote: x.remote,
         procCount: x.procCount, pids: (x.processes || []).map(p => p.pid) })))`);
+      const seen = new Set(host.map((p) => p.ptyId));
+      return [...host, ...appOwnedPtys(app).filter((p) => !seen.has(p.ptyId))];
     },
     /** #229: every PR-related control the TOOLBAR renders (not the sidebar): `.pr-link` buttons + anything whose text/title/class
      *  reads as the old create/"ready to push" affordance. `create` = the old "Open PR" button; `readyToPush` = its primed surface. */
@@ -719,7 +750,8 @@ function staticIdentity(appDir = APP_DIR) {
 async function identityAndIsolation(ctx, app) {
   const runningVersion = await app.cdp.eval('window.orchestra.getAppVersion()');
   const sid = staticIdentity(app.appDir); const pkgVersion = sid.pkgVersion;
-  const scripts = await app.cdp.eval(`[...document.scripts].map(s => s.src).filter(Boolean)`);
+  // #960: a window mid-reload (the daemon link re-attached) has no <script> for a moment — read the bundle name once the page carries one, never as '' (md5f('') threw ENOENT, a HARNESS-ERROR)
+  const scripts = await waitFor('renderer scripts', async () => { const l = await app.cdp.eval(`[...document.scripts].map(s => s.src).filter(Boolean)`); return l.length ? l : null; }, 15000, 250);
   const paths = scripts.map((u) => decodeURIComponent(new URL(u).pathname));
   const bundle = paths.find((p) => p.includes('/assets/index-') && p.endsWith('.js')) ?? paths[0] ?? '';
   console.log(`IDENTITY  arm=${ctx.arm} mode=${MODE} app-dir=${app.appDir}${app.appDir !== APP_DIR ? ` (overlay copy of ${APP_DIR})` : ''} git=${sid.gitInfo} version(running)=${runningVersion} version(package.json)=${pkgVersion}`);

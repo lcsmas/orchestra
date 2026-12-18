@@ -14,7 +14,7 @@ export const MUTANTS = {
     desc: 'a second host is never refused: lock role ignored, no live-listener precheck, the hooks-server probe never says live/unknown (an unconditional unlink, as before #456)',
     edits: [
       rx(/\(!(\w+)\|\|\1\.role!=="host"\)&&(\w+)\(\1\?`another host is already running/, (m) => m[0].replace(`(!${m[1]}||`, `(!${m[1]}&&`)),
-      rx(/await (\w+)\((\w+)\(\)\)!=="dead"&&/, (m) => `await ${m[1]}(${m[2]}())==="deax"&&`),
+      rx(/await ([\w.]+)\(([\w.]+)\(\)\)!=="dead"&&/, (m) => `await ${m[1]}(${m[2]}())==="deax"&&`),
       rx(/(\w+)==="live"\|\|\1==="unknown"\)throw new/, (m) => `${m[1]}==="lixe"||${m[1]}==="unknowx")throw new`),
     ],
   },
@@ -22,7 +22,7 @@ export const MUTANTS = {
   'no-probe': {
     desc: 'no connect probe anywhere on the socket path (precheck + bind-time): a live listener without a lock record is unlinked',
     edits: [
-      rx(/await (\w+)\((\w+)\(\)\)!=="dead"&&/, (m) => `await ${m[1]}(${m[2]}())==="deax"&&`),
+      rx(/await ([\w.]+)\(([\w.]+)\(\)\)!=="dead"&&/, (m) => `await ${m[1]}(${m[2]}())==="deax"&&`),
       rx(/(\w+)==="live"\|\|\1==="unknown"\)throw new/, (m) => `${m[1]}==="lixe"||${m[1]}==="unknowx")throw new`),
     ],
   },

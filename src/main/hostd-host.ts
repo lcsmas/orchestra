@@ -17,6 +17,7 @@ import { reverseServerSeams } from './hostd-reverse-wiring';
 import { bindDaemonLink } from './host-clients';
 import { focusHostMethods, withFocusSeams } from './hostd-focus';
 import { profilesHostMethods } from './hostd-profiles';
+import { appTerminalsHostMethods, clearAppTerminals } from './hostd-app-terminals';
 
 const hlog = scoped('hostd');
 let server: AttachServer | null = null;
@@ -59,12 +60,12 @@ export async function startHostdAttachServer(captured: ReadonlyMap<string, (even
   server = await createAttachServer({
     token,
     socketPath: defaultAttachSocketPath(orchestraHome()),
-    methods: new Map([...buildHostMethods(captured, METHOD_IPC_CHANNELS), ...focusHostMethods(), ...profilesHostMethods(profileDaemonDeps)]), // #842: setFocus / notificationClick are daemon-only calls (no OrchestraAPI member)
+    methods: new Map([...buildHostMethods(captured, METHOD_IPC_CHANNELS), ...focusHostMethods(), ...profilesHostMethods(profileDaemonDeps), ...appTerminalsHostMethods()]), // #842: setFocus / notificationClick are daemon-only calls (no OrchestraAPI member)
     hostVersion: platform.getAppVersion(),
     answerHello: serverHandshake(platform.getAppVersion()), // #846: build + protocol judged on the first line
     ...focusSeams, // #843: host → app requests ride the attach socket; #842: the client's focus + the notification replay; #458: the attach edge feeds noteClientsChanged
     onAttach: (write) => { focusSeams.onAttach(write); link.onAttach(); },
-    onDetach: () => { focusSeams.onDetach(); link.onDetach(); },
+    onDetach: () => { focusSeams.onDetach(); link.onDetach(); clearAppTerminals(); },
     parked: parkedPushes,
     subscribe: onBroadcast,
     log: (m) => hlog.info(m),

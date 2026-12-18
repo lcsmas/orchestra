@@ -13,6 +13,14 @@ export type Role = (typeof ROLES)[number];
 export const NAME_CONVENTION =
   "<rôle>-<objet en mots humains>[-<ticket>] — rôle ∈ ops | impl | verif | review | explo | scribe | accept (ex. impl-politique-nommage-381)";
 
+/** #976: the rôle prefix of a workspace SANS AGENT running a Boucle (`spawn --no-agent`). Not in {@link ROLES}: a Boucle is not an agent
+ *  (an OPS is), so an agent spawn refuses it and a no-agent spawn accepts nothing else. No fleet rôle (`roleOfName` → null). */
+export const NO_AGENT_ROLE = 'boucle';
+
+/** The convention of a `--no-agent` spawn, restated by its refusals / help / skill (#976). */
+export const NO_AGENT_NAME_CONVENTION =
+  "boucle-<objet en mots humains>[-<ticket>] (ex. boucle-vague-nommage-976)";
+
 /** The agent may auto-rename its own branch this many times before the nudge retires. Moved here by #381. */
 export const MAX_AUTO_RENAMES = 2;
 
@@ -50,8 +58,10 @@ const MAX_SPAWN_NAME = 79;
  *  start with `<rôle>-` (rôle ∈ {@link ROLES}) and carry something after it; flat (no `/`), under {@link MAX_SPAWN_NAME}
  *  characters and a valid git branch name; every error restates {@link NAME_CONVENTION}. Used by the CLI (before the
  *  socket) AND the /spawn route. */
-export function checkSpawnName(raw: string | undefined | null): SpawnNameCheck {
-  const refuse = (why: string): SpawnNameCheck => ({ ok: false, error: `${why} — expected ${NAME_CONVENTION}` });
+export function checkSpawnName(raw: string | undefined | null, opts: { noAgent?: boolean } = {}): SpawnNameCheck {
+  // #976: `noAgent` (spawn --no-agent) takes ONLY `boucle-`; an agent spawn refuses `boucle-`. Only NEW spawns are checked (existing `ops-…` no-agent workspaces are never renamed).
+  const noAgent = opts.noAgent === true;
+  const refuse = (why: string): SpawnNameCheck => ({ ok: false, error: `${why} — expected ${noAgent ? NO_AGENT_NAME_CONVENTION : NAME_CONVENTION}` });
   const given = typeof raw === 'string' ? raw.trim() : '';
   if (!given) return refuse('a spawn needs a name (--name): none given');
   // The convention asks for words in the human's language: sanitizeBranchName would DROP an accented letter (réglages → rglages),
@@ -62,8 +72,12 @@ export function checkSpawnName(raw: string | undefined | null): SpawnNameCheck {
     .replace(/[œŒæÆß]/g, (c) => ({ œ: 'oe', Œ: 'Oe', æ: 'ae', Æ: 'Ae', ß: 'ss' })[c] ?? c);
   const name = sanitizeBranchName(folded);
   if (!name) return refuse(`name "${given}" has no usable character (letters, digits, . _ - only)`);
-  const role = ROLES.find((r) => name.startsWith(`${r}-`));
-  if (!role) return refuse(`name "${name}" does not start with a rôle`);
+  const role = noAgent ? (name.startsWith(`${NO_AGENT_ROLE}-`) ? NO_AGENT_ROLE : undefined) : ROLES.find((r) => name.startsWith(`${r}-`));
+  if (!role) {
+    if (noAgent) return refuse(`name "${name}" is not a Boucle's name: a --no-agent workspace runs a Boucle, which is not an agent (an OPS is), so it is named boucle-<objet>`);
+    if (name.startsWith(`${NO_AGENT_ROLE}-`)) return refuse(`name "${name}" is a Boucle's name, and a Boucle is not an agent: it runs in a workspace sans agent (spawn --no-agent)`);
+    return refuse(`name "${name}" does not start with a rôle`);
+  }
   if (!/[a-zA-Z0-9]/.test(name.slice(role.length + 1))) return refuse(`name "${name}" names the rôle but not the work`);
   if (name.includes('/')) return refuse(`name "${name}" contains "/" — a spawn name is flat, no folders`);
   if (name.length > MAX_SPAWN_NAME) return refuse(`name "${name.slice(0, 40)}…" is too long (${MAX_SPAWN_NAME} characters max — a cut name would lose its ticket)`);

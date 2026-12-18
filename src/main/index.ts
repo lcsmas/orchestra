@@ -204,7 +204,8 @@ import { registerPauseUiIpc } from './pause-ui-host';
 import { setLiveSwitches, getLiveSwitches } from './bus-settings';
 import { registerVagueMarksIpc } from './vague-endormie-host';
 import { listStaleRunWorkspaces } from './workspaces';
-import { stopAll, startPty, isRunning as ptyIsRunning, stopPty, repaintPty, resizePty, readScrollback } from './pty';
+import { stopAll, startPty, isRunning as ptyIsRunning, stopPty, repaintPty, resizePty, readScrollback, onPtyChange, listPtySessions } from './pty';
+import { bindTerminalReports } from './hostd-app-terminals';
 import { createClientTerminals } from './hostd-terminals';
 import { clientHandshake } from './hostd-handshake-wiring';
 import { reverseClientSeam } from './hostd-reverse-wiring';
@@ -449,9 +450,12 @@ async function createClientWindow(link: HostdClient): Promise<void> {
     for (const id of gone) if (typeof id === 'string') destroyPanel(id);
     send(channel, ...args);
   });
+  // #960: the daemon's Veille cannot see this app's terminals — tell it which ones run here (on every change, and again on every (re)attach)
+  const terminalReports = bindTerminalReports((m, a) => link.call(m, a), onPtyChange, () => listPtySessions().map((s) => s.id));
   let wasDown = false;
   link.onLink((state) => {
     send(HOST_LINK_CHANNEL, state);
+    if (state.state === 'attached') terminalReports.report();
     if (state.state === 'reconnecting') wasDown = true;
     // the daemon is back: everything the window holds is rebuildable from the host, so reload it (agents were running throughout)
     if (state.state === 'attached') void profiles.refresh().catch(() => {});

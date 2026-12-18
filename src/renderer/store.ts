@@ -36,6 +36,7 @@ import type { SelfTuneRun } from '../shared/self-tune';
 import type { DesignPick } from '../shared/design-mode';
 import { clearPendingAnswerable, emptySession, foldEvents } from '../shared/agent-events';
 import { pickFallbackActive, pushHistory } from './active-fallback';
+import { pickInitialActive, readLastActive, writeLastActive } from './last-active-pref';
 import { createAgentEventQueue } from './agent-event-queue';
 import { dialog } from './components/Dialog';
 import { dlog, debugEnabled } from './debug';
@@ -465,6 +466,7 @@ export const useStore = create<State>((set, get) => ({
     for (const w of workspaces) {
       if (typeof w.contextTokens === 'number') contextTokens[w.id] = w.contextTokens;
     }
+    const initialActive = pickInitialActive(workspaces, readLastActive());
     set({
       repos,
       tickets,
@@ -484,7 +486,9 @@ export const useStore = create<State>((set, get) => ({
       vagueMarks: vagueMarks ? newerVagueMarks(get().vagueMarks, vagueMarks) : get().vagueMarks,
       blocHtmlEnabled,
       loaded: true,
-      activeId: workspaces[0]?.id ?? null,
+      // Reopen the workspace the user was on before the app closed (localStorage), else the first live row.
+      activeId: initialActive,
+      openHistory: initialActive ? pushHistory(get().openHistory, initialActive) : get().openHistory,
     });
   },
 
@@ -1072,6 +1076,12 @@ declare global {
     __readDesignPicks?: (workspaceId: string) => number;
   }
 }
+// Remember the open workspace across restarts — every path that changes `activeId` (click, spawn, fallback) lands here.
+// Never before `loaded` (the boot value is not a choice) and never null (a covered pane keeps the last workspace).
+useStore.subscribe((s, prev) => {
+  if (s.loaded && s.activeId && s.activeId !== prev.activeId) writeLastActive(s.activeId);
+});
+
 try {
   window.__orchestraSetState = (patch) => useStore.setState(patch);
   window.__injectAgentEvent = (workspaceId, event) =>

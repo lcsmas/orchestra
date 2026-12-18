@@ -12,7 +12,7 @@ import path from 'node:path';
 import { createSessionKeyRegistry } from './session-identity.ts';
 import { routeBrowserRequest, serveForwardedBrowserCall, type BrowserPanelCall, type BrowserReply, type BrowserRouteDeps } from './browser-request-route.ts';
 import { answerHostRequest, attachClientLink, clientAttached, onClientLinkChange, requestClient, type ClientLinkHandle, type HostRequestHandlers } from './hostd-reverse-call.ts';
-import { BROWSER_TAB_SOURCE_METHOD, followBrowserTabSource, snapshotBrowserTabSource } from './browser-tab-source-remote.ts';
+import { BROWSER_TAB_SOURCE_METHOD, attachedAppProcs, followBrowserTabSource, refreshAttachedAppProcs, snapshotBrowserTabSource, withAttachedAppProcs } from './browser-tab-source-remote.ts';
 import { currentBrowserTabMemory, setBrowserTabSource, type BrowserTabSource } from './browser-tab-memory.ts';
 import type { ProcSample } from '../shared/resources.ts';
 
@@ -274,6 +274,25 @@ test('C4e a replaced app\'s copy is never billed under its successor (no panel u
   assert.equal(await follower.refreshNow(), true);
   await attachApp({ [BROWSER_TAB_SOURCE_METHOD]: () => snapshotBrowserTabSource(null) }); // successor with no panel module
   assert.equal(currentBrowserTabMemory(undefined, undefined, table), undefined);
+});
+
+test('C4g (#961) the attached app\'s Electron processes join the host\'s `app` list while it is attached, and leave with it', async () => {
+  const follower = followBrowserTabSource({ enabled: () => true, intervalMs: 3_600_000 });
+  cleanups.push(() => follower.stop());
+  const procs = [{ type: 'Tab', pid: 4242, cpuPct: 1, memBytes: 400 * MB }, { type: 'Browser', pid: 4000, cpuPct: 0, memBytes: 90 * MB }];
+  const src = appSource([['wsA', 't1', 120]]);
+  const app = await attachApp({ [BROWSER_TAB_SOURCE_METHOD]: () => snapshotBrowserTabSource(src, () => procs) });
+  assert.equal(await follower.refreshNow(), true);
+  const own = [{ type: 'Browser', pid: 4000, cpuPct: 3, memBytes: 80 * MB }];
+  assert.deepEqual(withAttachedAppProcs(own).map((m) => m.pid), [4000, 4242], 'the app\'s renderer is listed; a pid the host already lists is not counted twice');
+  assert.equal(withAttachedAppProcs(own)[0].memBytes, 80 * MB, 'the host\'s own row wins');
+  procs[0] = { ...procs[0], memBytes: 500 * MB }; // the page kept filling after the follower's pull
+  await refreshAttachedAppProcs();
+  assert.equal(withAttachedAppProcs(own).find((m) => m.pid === 4242)?.memBytes, 500 * MB, 'the page\'s sample re-reads the app, not the 3 s old copy');
+  assert.deepEqual(attachedAppProcs(Date.now() + 60_000), [], 'a copy past the trust window reads as no app');
+  app.sock.destroy();
+  for (let n = 0; clientAttached() && n < 100; n++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(withAttachedAppProcs(own), own, 'no app attached → the host\'s own processes only');
 });
 
 test('C4f the follower withdraws only its own source: a source registered by someone else survives a detach', async () => {
