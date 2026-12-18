@@ -445,7 +445,7 @@ if (ARM === 'failed_release_reported') {
   check('coordinator_was_told', await until(() => rows().length >= 1, 8000), true);
   const m = rows()[0] ?? {};
   check('to_the_coordinator_from_the_member', [m.recipient, m.sender === r.id], ['ws-ops', true]);
-  check('says_what_and_how_to_retry', [/HELD for memory since/.test(m.body ?? ''), /did NOT start/.test(m.body ?? ''), /orchestra restart /.test(m.body ?? '')], [true, true, true]);
+  check('says_what_and_how_to_retry', [/HELD for memory since/.test(m.body ?? ''), /did NOT start/.test(m.body ?? ''), /orchestra agent restart /.test(m.body ?? '')], [true, true, true]);
   check('not_queued_any_more', hasAdmission ? admMod.listHeldStarts().length : 0, 0);
   verdict();
 }

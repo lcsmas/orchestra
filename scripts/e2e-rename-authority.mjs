@@ -195,7 +195,7 @@ async function main() {
     await full('00b-after-real-spawn'); // the new row `impl-real-spawn-1` (distinct from the initial and from every later state)
     const realBranch = () => gitAt(realRec.worktreePath);
     const rs1 = cli(realId, ['rename', realId, 'real-child-picks-its-own']);
-    clause('A15/real-spawned-child-self-rename-refused', rs1.rc !== 0 && /named by your parent \(ops-rename-drive\) — ask them to run `orchestra rename`/.test(rs1.err) && realBranch() === 'impl-real-spawn-1', `rc=${rs1.rc} stderr=${JSON.stringify(rs1.err.trim())}; branch impl-real-spawn-1 -> ${realBranch()}`);
+    clause('A15/real-spawned-child-self-rename-refused', rs1.rc !== 0 && /named by your parent \(ops-rename-drive\) — ask them to run `orchestra workspace rename`/.test(rs1.err) && realBranch() === 'impl-real-spawn-1', `rc=${rs1.rc} stderr=${JSON.stringify(rs1.err.trim())}; branch impl-real-spawn-1 -> ${realBranch()}`);
     const rs2 = cli(IDS.par, ['rename', realId, 'impl-real-spawn-renamed-by-parent']);
     const rs2s = await waitFor(() => { const w = storeById(realId); return w.branch === 'impl-real-spawn-renamed-by-parent' ? w : null; }, 10000, 'the parent rename of the real child').catch(() => storeById(realId));
     clause('K7/parent-rename-of-the-real-spawned-child-lands-and-keeps-the-namer', rs2.rc === 0 && realBranch() === 'impl-real-spawn-renamed-by-parent' && rs2s.namedByParent === IDS.par && !rs2s.branchManuallySet && !(rs2s.autoRenameCount > 0) && (await rows()).includes('impl-real-spawn-renamed-by-parent'),
@@ -207,7 +207,7 @@ async function main() {
     const preKid = await snap('kid');
     const a1 = rename(IDS.kid, IDS.kid, 'child-picks-its-own');
     const a1s = await snap('kid');
-    clause('A1/child-self-rename-refused', a1.rc !== 0 && /named by your parent \(ops-rename-drive\) — ask them to run `orchestra rename`/.test(a1.err) && !/Renamed/.test(a1.out) && a1s.git === preKid.git && a1s.store.branch === preKid.store.branch,
+    clause('A1/child-self-rename-refused', a1.rc !== 0 && /named by your parent \(ops-rename-drive\) — ask them to run `orchestra workspace rename`/.test(a1.err) && !/Renamed/.test(a1.out) && a1s.git === preKid.git && a1s.store.branch === preKid.store.branch,
       `rc=${a1.rc} stderr=${JSON.stringify(a1.err.trim())}; branch unchanged: ${preKid.git} -> ${a1s.git}; ${fmt(a1s)}`);
     const a2 = rename(null, IDS.kid, 'old-cli-no-from'); const a2s = await snap('kid');
     clause('A2/unknown-caller-refused', a2.rc !== 0 && /named by your parent/.test(a2.err) && a2s.git === preKid.git, `no ORCHESTRA_WS_ID (an old CLI / plain shell): rc=${a2.rc} stderr=${JSON.stringify(a2.err.trim())}; branch ${preKid.git} -> ${a2s.git}`);

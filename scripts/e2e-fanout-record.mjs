@@ -76,7 +76,7 @@ const mutants = [
   // the bus-side refusal
   ['worker_done: the switch is not checked', R, "if (!seatRecordsOn(state) || !senderId) return null;", "if (!senderId) return null;"],
   ['worker_done: a merged / dropped ticket still holds its reviewer', R, "if (t.review?.reviewer?.id !== senderId || t.status === 'merged' || t.status === 'dropped') continue;", "if (t.review?.reviewer?.id !== senderId) continue;"],
-  ['worker_done: ANY record of the reviewer releases it (not the one of its head)', R, "(t.reviews ?? []).some((r) => r.reviewer === senderId && sameSha(r.head, head))) continue;\n    return `[record-missing] orchestra send", "(t.reviews ?? []).length > 0) continue;\n    return `[record-missing] orchestra send"],
+  ['worker_done: ANY record of the reviewer releases it (not the one of its head)', R, "(t.reviews ?? []).some((r) => r.reviewer === senderId && sameSha(r.head, head))) continue;\n    return `[record-missing] orchestra bus send", "(t.reviews ?? []).length > 0) continue;\n    return `[record-missing] orchestra bus send"],
   ['worker_done: the refusal does not print the command', R, "run: ${recordCommand(id, head)}", "run: (record your verdict)"],
   ['worker_done: the send verb never asks', B, "    if (unrecorded) ctx.fail(unrecorded);", ""],
   ['resume: the switch is not checked', R, "export function unrecordedReviewers(state: FanoutState): Array<{ ticket: string; reviewer: string; name: string; head: string; line: string }> {\n  if (!seatRecordsOn(state)) return [];", "export function unrecordedReviewers(state: FanoutState): Array<{ ticket: string; reviewer: string; name: string; head: string; line: string }> {"],

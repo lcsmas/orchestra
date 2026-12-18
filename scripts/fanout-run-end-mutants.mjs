@@ -52,8 +52,8 @@ export const MUTANTS = [
   ['M23-shown-lot-said-as-the-plain-latch', BW, [["unackedThroughSeq ?? 0) > 0 ? 'lot-shown' : 'already-woken' };", "unackedThroughSeq ?? 0) > 0 ? 'already-woken' : 'already-woken' };"]]],
   // R3 — the wake text shows the ack command; the briefs say to ack
   ['M30-wake-drops-the-ack-line', BW, [["return [...order, WAKE_ACK_LINE].join('\\n');", "return order.join('\\n');"]]],
-  ['M31-ack-line-breaks-the-wake-order', BW, [["if (rest.length > 0 && rest[rest.length - 1].trim() === WAKE_ACK_LINE) rest.pop();", "void 0;"]]],
-  ['M32-ack-line-read-as-a-run', BW, [[".filter((l) => !WAKE_SUMMARY_RE.test(l.trim()) && l.trim() !== WAKE_ACK_LINE)", ".filter((l) => !WAKE_SUMMARY_RE.test(l.trim()))"]]],
+  ['M31-ack-line-breaks-the-wake-order', BW, [["if (rest.length > 0 && isWakeAckLine(rest[rest.length - 1])) rest.pop();", "void 0;"]]],
+  ['M32-ack-line-read-as-a-run', BW, [[".filter((l) => !WAKE_SUMMARY_RE.test(l.trim()) && !isWakeAckLine(l))", ".filter((l) => !WAKE_SUMMARY_RE.test(l.trim()))"]]],
   ['M33-brief-does-not-say-to-ack', BR, [["'- A wake that says `lot pending`: run the `orchestra bus check --run <run>` it names, act on the NEW messages, then `orchestra bus ack <lot-id>` (the id `check` prints) — also when nothing in the lot was new. A lot you do not ack is a lot the host orders again.', // #788 rule 3", "// #788 rule 3 dropped"]]],
   ['M34-implementer-role-does-not-say-to-ack', RO, [["- A wake that says ¤lot pending¤: run the ¤orchestra bus check --run <run>¤ it names, act on the NEW messages, then ¤orchestra bus ack <lot-id>¤ (the id ¤check¤ prints) — also when nothing in the lot was new. A lot you do not ack is a lot the host orders again.\n<!--sw", "<!--sw"]]],
   ['M35-reviewer-role-does-not-say-to-ack', RO, [["## The wake\nA wake that says ¤lot pending¤: run the ¤orchestra bus check --run <run>¤ it names, act on the NEW messages, then ¤orchestra bus ack <lot-id>¤", "## The wake\nA wake that says ¤lot pending¤: run the ¤orchestra bus check --run <run>¤ it names, act on the NEW messages, then ¤orchestra bus check¤"]]],
