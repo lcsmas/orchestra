@@ -180,7 +180,7 @@ test('G10 — every doc that teaches `orchestra spawn` shows --name (and the gui
     assert.ok(s.includes(NAME_CONVENTION), `${f} lacks the convention verbatim`);
   }
   assert.match(read('README.md'), /orchestra spawn --name /);
-  assert.match(read('src/renderer/components/Help.tsx'), /orchestra spawn --name /);
+  assert.match(read('src/renderer/components/Help.tsx'), /orchestra workspace spawn --name /);
   const help = read('src/cli/help.ts');
   assert.ok(help.includes('${NAME_CONVENTION}') && help.includes('--name <name>'));
   for (const f of ['docs/codebase-map/workspaces.md', 'docs/codebase-map/hooks-cli-socket.md']) assert.ok(read(f).includes('dispatchAgentSpawnRequest') || read(f).includes('#382'), f);

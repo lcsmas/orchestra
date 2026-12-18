@@ -27,7 +27,7 @@ export const RUN_USAGE = `usage: orchestra fanout run [--run <id>] [--tickets a,
   Prints the closing report as JSON on stdout (merged, parked {ticket,cause,reason}, irreversible, choices, findingsLeft, flaky, costPerTicket, paused) and a text summary on stderr.
   Exit: 0 every ticket merged · 3 the run ended with at least one parked ticket · 4 paused (lift it with \`orchestra fanout state set --run <id> --resume-run\`, then run again) · 2 refusal ([run-…]) · 1 could not run.
   --scenario <file> runs the DUMMY fleet (scripted agents, git, PR host and CI on a virtual clock) and judges its event log; refused unless ORCHESTRA_FANOUT_DUMMY=1 ([run-scenario-gated]).
-  Without --scenario it runs on the LIVE ports as the run's coordinator (a no-agent workspace, #612: \`orchestra spawn --no-agent --run-command "orchestra fanout run …"\`): fleet = the shipped verbs (fanout start|review, check, ack, send) + the host,
+  Without --scenario it runs on the LIVE ports as the run's coordinator (a no-agent workspace, #612: \`orchestra workspace spawn --no-agent --run-command "orchestra fanout run …"\`): fleet = the shipped verbs (fanout start|review, check, ack, send) + the host,
   forge = gh (the merge goes through the shipped \`fanout deliver\`, so its refusals are the loop's), git = git. Refused [run-caller] unless the host vouches the caller as the run's coordinator.`;
 
 const runReportText = (r: { merged: string[]; parked: Array<{ ticket: string; cause: string; reason: string }>; choices: unknown[]; irreversible?: Array<{ ticket: string; question: string; answer: string }>; moves: { reconnects: { total: number } | null; extraReviewRounds: { total: number } } }): string =>

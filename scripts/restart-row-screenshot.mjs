@@ -244,8 +244,8 @@ const crash = shots.find((s) => s.state === 'crash');
 
 // DOM HALF — the rendered text of the captured page.
 check('the French restart headline is on screen', collapsed.text.includes('Session redémarrée'));
-check('collapsed does NOT show the trigger detail', !collapsed.text.includes('orchestra restart'));
-check('expanded shows the trigger detail (orchestra restart)', expanded.text.includes('orchestra restart'));
+check('collapsed does NOT show the trigger detail', !collapsed.text.includes('orchestra agent restart'));
+check('expanded shows the trigger detail (orchestra agent restart)', expanded.text.includes('orchestra agent restart'));
 check('the restart row does NOT show the raw exit-code error', !collapsed.text.includes('exited with code'));
 check('the CRASH control DOES show the exit-code error', crash.text.includes('exited with code'));
 

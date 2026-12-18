@@ -14,7 +14,7 @@ import { endRunMembers } from './fanout-loop-reaper.ts';
 import { acceptanceBranch, acceptorBrief, acceptorName, amendedStatusText, claimAcceptor, frozenRecipients, frozenStatusText, settleAcceptor } from './fanout-acceptance.ts';
 
 /** #747 — what the member reads first in an order delivered as its prompt: this is NOT mail (nothing to check, nothing to ack). */
-export const ORDER_PROMPT_HEADER = '[loop order — delivered in this prompt, not by mail: no `orchestra check`, no ack; act on it now]';
+export const ORDER_PROMPT_HEADER = '[loop order — delivered in this prompt, not by mail: no `orchestra bus check`, no ack; act on it now]';
 export const ORDER_TEXT_MAX = 20_000;
 
 export interface AcceptanceHostDeps {

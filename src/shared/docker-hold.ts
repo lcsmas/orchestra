@@ -224,7 +224,7 @@ export function describeHold(label: string, h: HoldFile, now: number): string {
 /** The one bus status a member gets per hold episode. Plain text for an agent: nothing to do, it proceeds by itself. */
 export function holdNoticeText(h: HoldFile, now: number): string {
   const n = h.create + h.start;
-  return `Orchestra is holding ${n} of your docker call(s) (container create/start through your keeper's relay) for ${fmtWait(now - h.since)}: ${h.reason}. They proceed BY THEMSELVES when memory is back — nothing is refused and nothing needs retrying; do not kill the waiting command (if you must, its create is simply abandoned, never replayed). A client with its OWN short timeout gives up first and its call must be retried: docker-py (the python \`docker\` SDK, compose v1) times out after 60 s by default — give it a longer timeout. While one waits, \`orchestra bus-status\` prints a \`docker holds:\` line with the reason and since when. Containers you create outside the relay are never held.`;
+  return `Orchestra is holding ${n} of your docker call(s) (container create/start through your keeper's relay) for ${fmtWait(now - h.since)}: ${h.reason}. They proceed BY THEMSELVES when memory is back — nothing is refused and nothing needs retrying; do not kill the waiting command (if you must, its create is simply abandoned, never replayed). A client with its OWN short timeout gives up first and its call must be retried: docker-py (the python \`docker\` SDK, compose v1) times out after 60 s by default — give it a longer timeout. While one waits, \`orchestra bus status\` prints a \`docker holds:\` line with the reason and since when. Containers you create outside the relay are never held.`;
 }
 
 /** One workspace's hold as `bus-status` carries it. */

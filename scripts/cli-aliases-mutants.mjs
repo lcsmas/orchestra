@@ -15,6 +15,11 @@ const D = 'src/shared/cli-dispatch.ts';
 const HELP = 'src/cli/help.ts';
 const W = 'src/main/workspaces.ts';
 const RG = 'src/shared/role-guard.ts';
+const T2 = 'src/cli/generated-texts.test.ts'; // #965
+const BW = 'src/shared/bus-wake.ts';
+const BV = 'src/cli/bus-verbs.ts';
+const GATE = 'scripts/check-no-old-verbs-in-generated.mjs';
+const RN = 'src/shared/restart-notice.ts';
 // [name, file, find, replace, test file, clause that must go red]
 const MUTANTS = [
   ['the alias counter is not incremented (criterion 4)', H, 't[oldName] = { count: (t[oldName]?.count ?? 0) + 1, lastAt: now };', 't[oldName] = { count: (t[oldName]?.count ?? 0) + 0, lastAt: now };', T, '1.'],
@@ -24,6 +29,13 @@ const MUTANTS = [
   ['--help lists the old verb names', HELP, '(c) => `  ${displayName(c.name).padEnd(width)}${c.summary}`,\n    );\n    return `${g}', '(c) => `  ${c.name.padEnd(width)}${c.summary}`,\n    );\n    return `${g}', T, '2.'],
   ['a hook script calls an old name', W, 'orchestra bus send --type status --to <peer-id> <your message...>', 'orchestra send --type status --to <peer-id> <your message...>', T, '3.'],
   ['the startup notice no longer names the grammar', W, "echo '${GRAMMAR_NOTICE}'\n", '', T, '3.'],
+  // #965 — the texts the host and the CLI generate at run time
+  ['the wake order tells to run the old `orchestra check`', BW, 'orchestra bus check --run ${r}`);', 'orchestra check --run ${r}`);', T2, '965.3'],
+  ['the wake ack line tells to run the old `orchestra ack`', BW, 'orchestra bus ack <lot-id> (the id', 'orchestra ack <lot-id> (the id', T2, '965.3'],
+  ['the check footer tells to run the old `orchestra ack`', BV, 'Ack it when you have acted on it: orchestra bus ack', 'Ack it when you have acted on it: orchestra ack', T2, '965.1'],
+  ['the restart label names the old `orchestra restart`', RN, 'Redémarrage via `orchestra agent restart`', 'Redémarrage via `orchestra restart`', T2, '965.1'],
+  ['the gate skips every run-time string source', GATE, 'if (RUNTIME_EXEMPT.some((re) => re.test(rel))) continue;', 'if (true) continue;', T2, '965.2'],
+  ['the gate reads no template literal', GATE, 'ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n) || ', '', T2, '965.2'],
   ['the role guard does not see `orchestra workspace delete`', RG, '(workspace[[:space:]]+)?(delete|archive)', '(delete|archive)', G, 'guard'],
 ];
 

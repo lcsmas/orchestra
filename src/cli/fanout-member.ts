@@ -17,7 +17,7 @@ export const NOMINATE_USAGE = `usage: orchestra fanout nominate <ticket> [--run 
          nominate when the self-gate passes; the loop sends CONNECT <upstream> <head> later, you merge it then. Refusals: [nominate-not-loop] (the run is not led by the loop) [nominate-unknown-ticket] [nominate-closed] [nominate-caller] [nominate-no-head] [nominate-not-pushed].
          Exit 0 nominated · 2 refused · 1 usage.`;
 export const STATUS_USAGE = `usage: orchestra fanout status <ticket> <code> [note...] [--run <id>]
-         (#724) a progress signal to the loop — the ONLY way a fanout member talks (a raw \`orchestra send\` is refused: [fanout-member-send]). code: ${STATUS_CODES.join(' | ')}
+         (#724) a progress signal to the loop — the ONLY way a fanout member talks (a raw \`orchestra bus send\` is refused: [fanout-member-send]). code: ${STATUS_CODES.join(' | ')}
          pushed / fixed / connected / synced = a new head is on your branch (the loop reads git, not your words) · progress / blocked = a line for the log · ask = a question (the note IS the question; the loop answers) · done = a reviewer's final report (refused until its verdict is recorded).
          Refusals: [status-caller] [status-code] [status-ticket]. Exit 0 sent · 2 refused · 1 usage.`;
 

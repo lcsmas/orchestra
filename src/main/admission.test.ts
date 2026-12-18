@@ -474,7 +474,7 @@ test('failed_release_is_reported_to_the_coordinator: a release that FAILS (or ti
   w.mem = 9;
   await a.kick();
   assert.equal(told.length, 1);
-  assert.match(told[0], /the spawn of bad that was HELD for memory since .* was released but did NOT start — mid-turn refusal\. It is not queued any more: retry it with `orchestra restart bad`\./);
+  assert.match(told[0], /the spawn of bad that was HELD for memory since .* was released but did NOT start — mid-turn refusal\. It is not queued any more: retry it with `orchestra agent restart bad`\./);
   assert.deepEqual(w.ran, ['ok1'], 'the line moved on');
   // a plain success / a Pause-refusal (kept queued) are NOT reported
   const told2: string[] = [];
@@ -508,7 +508,7 @@ test('timed_out_release_is_reported: a hung start that never settles tells the c
   w.timers.find((t) => t.ms === 90_000)!.fn();
   await pass;
   assert.equal(told.length, 1);
-  assert.match(told[0], /was released but is not CONFIRMED within 90 s — it may still be starting\. Check `orchestra peers` first; only if hung is still stopped retry it with `orchestra restart hung`\./);
+  assert.match(told[0], /was released but is not CONFIRMED within 90 s — it may still be starting\. Check `orchestra workspace peers` first; only if hung is still stopped retry it with `orchestra agent restart hung`\./);
   assert.doesNotMatch(told[0], /did NOT start/, 'a start that merely takes > 90 s is not reported as a failure (review r2 T1)');
 });
 

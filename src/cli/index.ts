@@ -355,7 +355,7 @@ function reparentSuffix(res: Record<string, unknown>): string {
   if (stale.length)
     out +=
       `\n  STALE RUN (live session still on the old run): ${stale.join(', ')}` +
-      `\n  run \`orchestra restart <id>\` on each to activate the new run`;
+      `\n  run \`orchestra agent restart <id>\` on each to activate the new run`;
   return out + '\n';
 }
 
@@ -1375,7 +1375,7 @@ async function main(rawArgv: string[]): Promise<void> {
         }
         const text = m2.join(' ').trim();
         if (!text) {
-          fail('usage: orchestra message (--children | --to <id,id,...>) <text...>');
+          fail('usage: orchestra bus message (--children | --to <id,id,...>) <text...>');
         }
         // `--to` takes a COMMA-separated list. Blank entries are dropped here so
         // a trailing comma (`--to a,b,`) is a typo, not a phantom empty target.
@@ -1467,9 +1467,9 @@ async function main(rawArgv: string[]): Promise<void> {
       const text = bodyArgs.slice(1).join(' ');
       if (!id || !text)
         fail(
-          'usage: orchestra message [--emergency] <id> <text...>\n' +
-            '   or: orchestra message --children <text...>\n' +
-            '   or: orchestra message --to <id,id,...> <text...>',
+          'usage: orchestra bus message [--emergency] <id> <text...>\n' +
+            '   or: orchestra bus message --children <text...>\n' +
+            '   or: orchestra bus message --to <id,id,...> <text...>',
         );
       const res = await request('/message', {
         from: selfWorkspaceId(),
@@ -1505,7 +1505,7 @@ async function main(rawArgv: string[]): Promise<void> {
       } else if (runCommand !== undefined) fail('refusing to spawn: --run-command belongs to --no-agent (a normal workspace\'s agent takes --task).\nNothing was created.');
       else if (!task)
         fail(
-          'usage: orchestra spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--detached]\n       orchestra spawn --no-agent --name boucle-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--detached]   (#612: no agent session; the command owns the run)',
+          'usage: orchestra workspace spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--detached]\n       orchestra workspace spawn --no-agent --name boucle-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--detached]   (#612: no agent session; the command owns the run)',
         );
       // A value option with no value (last on the line) or whose "value" is exactly the NEXT option was swallowed by the parser: `--repo` last silently
       // spawned in the caller's repo, `--model --detached` lost the detach. Refused before the socket. A value that merely STARTS with `--` (a brief
@@ -1606,7 +1606,7 @@ async function main(rawArgv: string[]): Promise<void> {
     case 'rename': {
       const id = args[0];
       const branch = args[1];
-      if (!id || !branch) fail('usage: orchestra rename <id> <branch>');
+      if (!id || !branch) fail('usage: orchestra workspace rename <id> <branch>');
       // `from` = the caller (#383 authority human > parent > child). A plain shell has none -> an unknown caller.
       const res = await request('/rename', { id, branch, from: selfWorkspaceId() });
       if (!res.ok) fail(res.error ?? 'failed to rename workspace');
@@ -1617,7 +1617,7 @@ async function main(rawArgv: string[]): Promise<void> {
     case 'set-base': {
       const id = args[0];
       const baseBranch = args[1];
-      if (!id || !baseBranch) fail('usage: orchestra set-base <id> <branch>');
+      if (!id || !baseBranch) fail('usage: orchestra workspace set-base <id> <branch>');
       // Retargets what the Diff view, diff stats and "merge into X" prompt
       // compute against. Stored state only — does NOT rebase the worktree.
       const res = await request('/setBase', { id, baseBranch });
@@ -1631,7 +1631,7 @@ async function main(rawArgv: string[]): Promise<void> {
       const resolved = resolveHandoffSummary({ args, readFile: (p) => fs.readFileSync(p === '-' ? 0 : p, 'utf8') });
       if ('error' in resolved) fail(resolved.error);
       const id = selfWorkspaceId();
-      if (!id) fail('handoff-unvouched: no ORCHESTRA_WS_ID — run `orchestra handoff` from the agent itself. Nothing was ended.');
+      if (!id) fail('handoff-unvouched: no ORCHESTRA_WS_ID — run `orchestra agent handoff` from the agent itself. Nothing was ended.');
       const res = await request('/handoff', { id, key: process.env[SESSION_KEY_ENV]?.trim() ?? '', summary: resolved.summary });
       if (!res.ok) fail(res.error ?? 'handoff failed');
       process.stdout.write(`${res.note as string}\nsummary saved: ${res.file as string}\n`);
@@ -1651,7 +1651,7 @@ async function main(rawArgv: string[]): Promise<void> {
       if (!target) {
         fail(
           'could not determine which workspace to restart (no ORCHESTRA_WS_ID) — ' +
-            'pass an <id>\nusage: orchestra restart [<id>] [--fresh]',
+            'pass an <id>\nusage: orchestra agent restart [<id>] [--fresh]',
         );
       }
       const res = await request('/restart', { id: target, fresh });
@@ -1688,7 +1688,7 @@ async function main(rawArgv: string[]): Promise<void> {
       // common caller is an agent that just installed something for itself.
       const parsed = parseReloadSkillsArgs(args);
       if (parsed.error) {
-        fail(`${parsed.error}\nusage: orchestra reload-skills [<id>|--all] [--plugins]`);
+        fail(`${parsed.error}\nusage: orchestra workspace reload-skills [<id>|--all] [--plugins]`);
       }
       // No id and no --all → self, matching `orchestra status`.
       const target = parsed.all ? undefined : (parsed.id ?? selfWorkspaceId());
@@ -1751,7 +1751,7 @@ async function main(rawArgv: string[]): Promise<void> {
       const { present: noRestart, rest } = takeBoolFlag(args, '--no-restart');
       const id = rest[0];
       const parentId = rest[1];
-      if (!id || !parentId) fail('usage: orchestra attach <id> <parentId> [--no-restart]');
+      if (!id || !parentId) fail('usage: orchestra workspace attach <id> <parentId> [--no-restart]');
       const res = await request('/attach', { id, parentId, noRestart });
       if (!res.ok) fail(res.error ?? 'failed to attach workspace');
       process.stdout.write(
@@ -1764,7 +1764,7 @@ async function main(rawArgv: string[]): Promise<void> {
     case 'detach': {
       const { present: noRestart, rest } = takeBoolFlag(args, '--no-restart');
       const id = rest[0];
-      if (!id) fail('usage: orchestra detach <id> [--no-restart]');
+      if (!id) fail('usage: orchestra workspace detach <id> [--no-restart]');
       // Omitting parentId tells /attach to clear it (detach to own section).
       const res = await request('/attach', { id, noRestart });
       if (!res.ok) fail(res.error ?? 'failed to detach workspace');
@@ -1777,7 +1777,7 @@ async function main(rawArgv: string[]): Promise<void> {
       // Optional: omitting the path clears the association (same shape as
       // detach clearing a parent).
       const repoPath = args[1];
-      if (!id) fail('usage: orchestra set-repo <id> [<path>]');
+      if (!id) fail('usage: orchestra workspace set-repo <id> [<path>]');
       const res = await request('/setRepoAssociation', { id, ...(repoPath ? { repoPath } : {}) });
       if (!res.ok) fail(res.error ?? 'failed to set repo association');
       const assoc = res.repoAssociation as string | null | undefined;
@@ -1798,7 +1798,7 @@ async function main(rawArgv: string[]): Promise<void> {
       const id = rest[0];
       const repoPath = rest[1];
       if (!id || !repoPath)
-        fail('usage: orchestra adopt-repo <id> <repoPath> [--base <branch>] [--no-restart]');
+        fail('usage: orchestra workspace adopt-repo <id> <repoPath> [--base <branch>] [--no-restart]');
       const res = await request('/adoptRepo', {
         id,
         repoPath,
@@ -1844,7 +1844,7 @@ async function main(rawArgv: string[]): Promise<void> {
       const jsonFlag = takeBoolFlag(afterInto, '--json'); // #967: ONE JSON object, same exit codes (0 landed · 2 not landed · 1 error)
       const rest = jsonFlag.rest;
       const id = rest[0];
-      if (!id) fail('usage: orchestra verify-landed <id> [--into <branch>] [--json]');
+      if (!id) fail('usage: orchestra workspace verify-landed <id> [--into <branch>] [--json]');
       const res = await request('/verifyLanded', { id, from: selfWorkspaceId(), into });
       if (!res.ok) fail(res.error ?? 'failed to verify');
       const unmerged = (res.unmerged as number | undefined) ?? 0;
@@ -1940,7 +1940,7 @@ async function main(rawArgv: string[]): Promise<void> {
       const as = takeFlag(run.rest, '--as');
       const limit = lim.value === undefined ? 100 : Number(lim.value);
       if (!Number.isInteger(limit) || limit <= 0) {
-        fail(`orchestra check: --limit must be a positive integer, got ${JSON.stringify(lim.value)}`);
+        fail(`orchestra bus check: --limit must be a positive integer, got ${JSON.stringify(lim.value)}`);
       }
       const id = busIdentityOrFail({ run: run.value, as: as.value });
       const { db, bus, runExists } = await openBusForVerb();
@@ -2230,7 +2230,7 @@ async function main(rawArgv: string[]): Promise<void> {
       if (!id) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
       const text = clear ? '' : stBody.trim();
       if (!text && !clear) {
-        fail('usage: orchestra status <text...> | orchestra status --clear');
+        fail('usage: orchestra workspace status <text...> | orchestra workspace status --clear');
       }
       const res = await request('/status', { id, text });
       if (!res.ok) fail(res.error ?? 'failed to set status');
@@ -2628,7 +2628,7 @@ async function main(rawArgv: string[]): Promise<void> {
           const ref = r3[0];
           if (!ref) {
             fail(
-              'usage: orchestra linear add <ticket-url|TEAM-123> [--repo <path>] [--spawn] [--model <m>]',
+              'usage: orchestra ticket add <ticket-url|TEAM-123> [--repo <path>] [--spawn] [--model <m>]',
             );
           }
           const body: Record<string, unknown> = { ref, from: selfWorkspaceId() };
@@ -2703,7 +2703,7 @@ async function main(rawArgv: string[]): Promise<void> {
         }
         case 'rm': {
           const ref = subArgs[0];
-          if (!ref) fail('usage: orchestra linear rm <ticket-url|TEAM-123>');
+          if (!ref) fail('usage: orchestra ticket rm <ticket-url|TEAM-123>');
           const res = await request('/linearRemove', { ref });
           if (!res.ok) fail(res.error ?? 'failed to un-pin ticket');
           process.stdout.write(`Un-pinned ${res.identifier as string}\n`);
@@ -2712,7 +2712,7 @@ async function main(rawArgv: string[]): Promise<void> {
         case 'pin': {
           const { value: workspaceId, rest } = takeFlag(subArgs, '--workspace');
           const ref = rest[0];
-          if (!ref) fail('usage: orchestra linear pin <ticket-url|TEAM-123> [--workspace <id>]');
+          if (!ref) fail('usage: orchestra ticket pin <ticket-url|TEAM-123> [--workspace <id>]');
           const res = await request('/linearPin', {
             ref,
             workspaceId,
@@ -2727,7 +2727,7 @@ async function main(rawArgv: string[]): Promise<void> {
         default:
           fail(
             `unknown linear subcommand: ${sub ?? '(none)'}\n\n` +
-              'usage: orchestra linear <add|list|rm|pin> …',
+              'usage: orchestra ticket <add|list|rm|pin> …',
           );
       }
     }
@@ -2913,7 +2913,7 @@ async function main(rawArgv: string[]): Promise<void> {
 
     case 'add-repo': {
       const target = args[0];
-      if (!target) fail('usage: orchestra add-repo <path>');
+      if (!target) fail('usage: orchestra repo add <path>');
       // Resolve to an absolute path before sending so the app receives an
       // unambiguous location regardless of the caller's cwd.
       const abs = path.resolve(target);
@@ -2933,7 +2933,7 @@ async function main(rawArgv: string[]): Promise<void> {
       const yes = args.includes('--yes') || args.includes('-y');
       const volumes = args.includes('--volumes'); // #696: also remove the NAMED volumes the member's containers mounted
       const id = args.find((a) => a !== '--yes' && a !== '-y' && a !== '--volumes');
-      if (!id) fail('usage: orchestra delete <id> [--yes] [--volumes]');
+      if (!id) fail('usage: orchestra workspace delete <id> [--yes] [--volumes]');
       // Deleting is destructive — it removes the git worktree and branch. Require
       // an explicit --yes so a stray `delete <id>` can't tear down a workspace,
       // while staying scriptable (no interactive prompt).
@@ -2941,7 +2941,7 @@ async function main(rawArgv: string[]): Promise<void> {
         fail(
           `Refusing to delete workspace ${id} without confirmation.\n` +
             `This removes the git worktree and branch. Re-run with --yes to proceed:\n` +
-            `  orchestra delete ${id} --yes`,
+            `  orchestra workspace delete ${id} --yes`,
         );
       }
       const res = await request('/deleteWorkspace', { id, ...(volumes ? { removeVolumes: true } : {}) });
@@ -3007,7 +3007,7 @@ async function main(rawArgv: string[]): Promise<void> {
       const toDefault = args.includes('--default');
       const accountId = toDefault ? '' : args[1];
       if (!id || (!toDefault && !accountId)) {
-        fail('usage: orchestra migrate-account <id> <accountId> | orchestra migrate-account <id> --default');
+        fail('usage: orchestra account migrate <id> <accountId|-> (`-` = the default login)');
       }
       const res = await request('/migrateAccount', { id, accountId: accountId ?? '' });
       if (!res.ok) fail(res.error ?? 'failed to migrate account');

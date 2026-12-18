@@ -73,7 +73,7 @@ const openingOf = (frame: string | null): string =>
 
 /** The fresh context's first poll: the check lines its opening orders, else the run NAME its summary gave. Returns the CLI outcomes. */
 function freshContextPolls(home: string, opening: string): Cli[] {
-  const ordered = [...opening.matchAll(/^orchestra check --run (\S+)$/gm)].map((m) => m[1]);
+  const ordered = [...opening.matchAll(/^orchestra bus check --run (\S+)$/gm)].map((m) => m[1]);
   return (ordered.length ? ordered : [RUN_NAME]).map((r) => check(home, ['--run', r]));
 }
 const seen = (c: Cli, seq: number): boolean => c.code === 0 && (JSON.parse(c.stdout.split('\n')[0]) as { messages: { sequence: number }[] }).messages.some((m) => m.sequence === seq);
@@ -86,7 +86,7 @@ test('#496 a verdict landing between the handoff acceptance and the opening deli
   const frame = withBus(home, (db) => busFrameFor(db, COORD, RUN_ID));
   const polls = freshContextPolls(home, openingOf(frame));
   assert.ok(polls.some((p) => seen(p, seq)), `the verdict (seq ${seq}) must be in the fresh context's first poll: ${JSON.stringify(polls)}`);
-  assert.match(frame, new RegExp(`^orchestra check --run ${RUN_ID}$`, 'm'), 'the opening orders the check of the run holding the verdict');
+  assert.match(frame, new RegExp(`^orchestra bus check --run ${RUN_ID}$`, 'm'), 'the opening orders the check of the run holding the verdict');
 });
 
 test('#496 a verdict landing AFTER the opening was delivered (the bench shape) is found: the opening names the real run id, and a check on the NAME no longer reads "nothing pending"', needsBuild, (t) => {
@@ -121,7 +121,7 @@ test('#496 control: a verdict acked before the handoff is NOT re-announced (the 
   assert.equal(lot.messages[0].sequence, seq);
   withBus(home, (db) => assert.ok(bus.ack(db, RUN_ID, COORD, lot.lot)));
   const frame = withBus(home, (db) => busFrameFor(db, COORD, RUN_ID));
-  assert.doesNotMatch(frame, /PENDING|^orchestra check --run/m);
+  assert.doesNotMatch(frame, /PENDING|^orchestra bus check --run/m);
   assert.equal(frame, composeBusFrame({ runId: RUN_ID, pendingRunIds: [] }));
 });
 

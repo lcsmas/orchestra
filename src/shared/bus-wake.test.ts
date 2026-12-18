@@ -130,8 +130,8 @@ test('after an ack, a re-inserted lot at a LOWER sequence still wakes', () => {
 
 test('#134 D2 — buildWakeOrder names each run and carries no body slot', () => {
   const order = buildWakeOrder(['ops-wave', 'lead-mission']);
-  assert.match(order, /orchestra check --run ops-wave/);
-  assert.match(order, /orchestra check --run lead-mission/);
+  assert.match(order, /orchestra bus check --run ops-wave/);
+  assert.match(order, /orchestra bus check --run lead-mission/);
   // Runs are sorted + deduped for a stable string.
   assert.equal(buildWakeOrder(['b', 'a', 'a']), buildWakeOrder(['a', 'b']));
   // No format-string slot could smuggle a body in.

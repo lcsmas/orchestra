@@ -41,7 +41,7 @@ test('caller account deleted (dangling pin) → falls through, never pins a miss
 test('unknown / ambiguous explicit account is refused, naming the value and the fix command', () => {
   const r = resolveChildAccount({ explicit: 'nope', callerAccountId: 'vf2', accounts });
   assert.equal(r.ok, false);
-  assert.match((r as { error: string }).error, /unknown account: "nope".*vf2, other.*orchestra accounts/);
+  assert.match((r as { error: string }).error, /unknown account: "nope".*vf2, other.*orchestra account/);
   const amb = resolveChildAccount({ explicit: 'twin', accounts: [{ id: 'a', label: 'Twin' }, { id: 'b', label: 'twin' }] });
   assert.equal(amb.ok, false);
   assert.match((amb as { error: string }).error, /ambiguous account/);
@@ -51,7 +51,7 @@ test('unknown / ambiguous explicit account is refused, naming the value and the 
 test('loginFailureHint: only a login failure, one line with the exact fix command', () => {
   const h = loginFailureHint({ reason: 'Not logged in · Please run /login', workspaceId: 'ws-1', accountId: undefined, accounts });
   assert.match(h, /default login/);
-  assert.match(h, /`orchestra migrate-account ws-1 <account>`/);
+  assert.match(h, /`orchestra account migrate ws-1 <account>`/);
   assert.doesNotMatch(h, /restart/); // the kept-child message already says how to restart: ONE restart advice
   assert.equal(h.includes('\n'), false);
   assert.match(loginFailureHint({ reason: 'Please run /login', workspaceId: 'w', accountId: 'vf2', accounts }), /VF Two/);

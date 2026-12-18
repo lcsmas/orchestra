@@ -95,7 +95,7 @@ test('opening turn carries the summary verbatim and names the saved file', () =>
 
 test('nudge text names the verb, the bound and that nothing is ended unless asked', () => {
   const n = composeNudge(42, 40);
-  assert.match(n, /orchestra handoff --summary-file/);
+  assert.match(n, /orchestra agent handoff --summary-file/);
   assert.match(n, /42 turns \(bound 40\)/);
   assert.match(n, /nothing is ended unless you run the command/);
 });
@@ -168,14 +168,14 @@ test('m4: nudge and opening frame warn that background runs are stopped with the
   assert.match(composeOpeningTurn({ summary: 'S', savedAt: 'now' }), /background run started by your previous context was STOPPED/);
   const n = composeDroppedNotice('its context already ended another way');
   assert.match(n, /did NOT run \(its context already ended another way\)/);
-  assert.match(n, /Run `orchestra handoff --summary-file <path>` again/);
+  assert.match(n, /Run `orchestra agent handoff --summary-file <path>` again/);
 });
 
 test('#496 composeBusFrame names the real run id; pending runs become ordered `check --run` lines (sorted, deduped); none pending ⇒ no order', () => {
   const none = composeBusFrame({ runId: 'run-A', pendingRunIds: [] });
   assert.match(none, /Your run id is run-A/);
-  assert.doesNotMatch(none, /PENDING|^orchestra check --run/m);
+  assert.doesNotMatch(none, /PENDING|^orchestra bus check --run/m);
   const some = composeBusFrame({ runId: 'run-A', pendingRunIds: ['run-B', 'run-A', 'run-B'] });
   assert.match(some, /PENDING/);
-  assert.deepEqual(some.split('\n').filter((l) => l.startsWith('orchestra check --run ')), ['orchestra check --run run-A', 'orchestra check --run run-B']);
+  assert.deepEqual(some.split('\n').filter((l) => l.startsWith('orchestra bus check --run ')), ['orchestra bus check --run run-A', 'orchestra bus check --run run-B']);
 });

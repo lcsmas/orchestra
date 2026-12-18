@@ -249,7 +249,7 @@ const acked = shots.find((s) => s.state === 'acked');
 // DOM HALF — the rendered text of the captured page (the screenshot is the
 // artifact; a file on disk asserts nothing by itself).
 check('wake: "Wake order" is on screen', pending.text.includes('Wake order'));
-check('wake: the ordered check commands are on screen', pending.text.includes('orchestra check --run wave-g-canary') && pending.text.includes('orchestra check --run lead-ancestor'));
+check('wake: the ordered check commands are on screen', pending.text.includes('orchestra bus check --run wave-g-canary') && pending.text.includes('orchestra bus check --run lead-ancestor'));
 check('delivery: the lot is on screen', pending.text.includes('Lot #312'));
 check('delivery: a seeded message body is on screen', pending.text.includes('seeded-body-alpha-55913'));
 check('delivery: the routes are on screen', pending.text.includes('impl-144') && pending.text.includes('impl-142'));

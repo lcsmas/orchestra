@@ -23,7 +23,7 @@ export const isLoopRun = (run: string, lookup: (id: string) => FanoutNode | unde
 export function memberSendRefusal(i: { sender: string; kind: string; recipient: string | null; lookup: (id: string) => FanoutNode | undefined }): string | null {
   const coordinator = fanoutCoordinatorOf(i.sender, i.lookup);
   if (!coordinator || i.recipient === coordinator) return null;
-  return `refused: [${MEMBER_SEND_REFUSAL}] you are a member of a fanout run led by the loop (${coordinator}): a raw \`orchestra send --type ${i.kind}\` to ${i.recipient ?? 'the run (a broadcast)'} is refused — the loop is your only correspondent. `
+  return `refused: [${MEMBER_SEND_REFUSAL}] you are a member of a fanout run led by the loop (${coordinator}): a raw \`orchestra bus send --type ${i.kind}\` to ${i.recipient ?? 'the run (a broadcast)'} is refused — the loop is your only correspondent. `
     + 'Use `orchestra fanout nominate <ticket>` (a candidate is ready), `orchestra fanout status <ticket> <code> [note]` (progress, a question, a final report) or `orchestra fanout record` (a reviewer\'s verdict): each pings the loop itself.';
 }
 

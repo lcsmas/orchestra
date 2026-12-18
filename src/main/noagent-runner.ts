@@ -86,7 +86,7 @@ export function createNoAgentRunner(deps: NoAgentDeps): NoAgentRunner {
   async function startOnce(id: string): Promise<StartOutcome> {
     const ws = deps.getWorkspace(id);
     if (!ws) return { ok: false, error: `unknown workspace ${id}` };
-    if (ws.noAgent !== true) return { ok: false, error: noAgentRefusal('noagent-not-noagent', `workspace ${id} is not a no-agent workspace (created by \`orchestra spawn --no-agent\`): nothing was started.`) };
+    if (ws.noAgent !== true) return { ok: false, error: noAgentRefusal('noagent-not-noagent', `workspace ${id} is not a no-agent workspace (created by \`orchestra workspace spawn --no-agent\`): nothing was started.`) };
     if (ws.archived) return { ok: false, error: `workspace ${id} is archived: nothing was started` };
     const cmdRefusal = runCommandRefusal(ws.runCommand);
     if (cmdRefusal) return { ok: false, error: cmdRefusal };

@@ -118,7 +118,7 @@ console.log('\nEach of the three producers names its own trigger:');
 const detailCli = text(renderToString(React.createElement(RestartRow, { message: restartMsg('cli'), defaultOpen: true })));
 const detailToolbar = text(renderToString(React.createElement(RestartRow, { message: restartMsg('toolbar'), defaultOpen: true })));
 const detailReparent = text(renderToString(React.createElement(RestartRow, { message: restartMsg('reparent'), defaultOpen: true })));
-check('cli detail mentions `orchestra restart`', detailCli.includes('orchestra restart'));
+check('cli detail mentions `orchestra agent restart`', detailCli.includes('orchestra agent restart'));
 check('toolbar detail mentions the button', /bouton/i.test(detailToolbar));
 check('reparent detail mentions #142', detailReparent.includes('#142'));
 check('the three details genuinely differ', new Set([detailCli, detailToolbar, detailReparent]).size === 3, 'the trigger detail does not distinguish producers');

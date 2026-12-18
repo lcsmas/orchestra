@@ -178,7 +178,7 @@ export const SEAT_USAGE = `seatRecords (#585/#587) — switch \`state set --swit
   the depended-on tickets with no interface) · [interface-blank] · [interface-reason-missing] · [interface-stale] · [interface-unfollowed] · [follows-invalid] · [plan-frozen] · [decision-blank] · [decision-after-plan] · [decision-caller] · [state-caller] (#612: --status merged under seatRecords=on is the run owner's, host-vouched — a human terminal with no ORCHESTRA_WS_ID is refused too, like --decide) · [seat-records-off].
   orchestra fanout start [--run <id>]                           launch the implementer of every plan ticket that has none live, brief rendered by code (coordinator only; orchestra fanout start --help)
   orchestra fanout plan --tickets <id,id,…> [--run <id>]        the plan step (#604): spawns ONE single-use plan agent (brief rendered by code), returns when its plan is accepted; the agent submits with \`plan submit <file>\` (coordinator only; orchestra fanout plan --help)
-  \`orchestra spawn --name impl-…\` by the coordinator of such a run is refused: [start] is the one door.
+  \`orchestra workspace spawn --name impl-…\` by the coordinator of such a run is refused: [start] is the one door.
   \`state show\` then lists the plan, the interfaces and the tickets that are ready (todo, not started).`;
 
 /** #603 — parked tickets, the situation fingerprint, the recorded choices and the run's pause, in their own help (`orchestra fanout park-help`): the main usage stays one line each. */

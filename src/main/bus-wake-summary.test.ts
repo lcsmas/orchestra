@@ -60,14 +60,14 @@ test('once a check showed everything, none is new but all are still not acked; a
 
 test('the wake text carries the line and stays a wake order', () => {
   const text = buildWakeOrder(['run-S'], { newCount: 2, unackedCount: 3, oldestAt: Date.parse('2026-12-02T16:01:00Z') });
-  assert.match(text, /^lot pending — .*\n2 new message\(s\), 3 not acked, oldest at 2026-12-02T16:01:00\.000Z\norchestra check --run run-S\nthen ack each lot you answered.*orchestra ack <lot-id>/);
+  assert.match(text, /^lot pending — .*\n2 new message\(s\), 3 not acked, oldest at 2026-12-02T16:01:00\.000Z\norchestra bus check --run run-S\nthen ack each lot you answered.*orchestra bus ack <lot-id>/);
   assert.equal(isWakeOrder(text), true);
   assert.deepEqual(wakeOrderRuns(text), ['run-S']);
   assert.equal(wakeOrderSummary(text), '2 new message(s), 3 not acked, oldest at 2026-12-02T16:01:00.000Z');
   // a summary alone names no run: not an order
   assert.equal(isWakeOrder(text.split('\n').slice(0, 2).join('\n')), false);
   // the pre-#774 shape is unchanged
-  assert.equal(buildWakeOrder(['run-S']), `lot pending — run the check command(s) below, then ack each lot:\norchestra check --run run-S\n${WAKE_ACK_LINE}`); // #788: the ack command ends every order
+  assert.equal(buildWakeOrder(['run-S']), `lot pending — run the check command(s) below, then ack each lot:\norchestra bus check --run run-S\n${WAKE_ACK_LINE}`); // #788: the ack command ends every order
   assert.equal(wakeOrderSummary(buildWakeOrder(['run-S'])), null);
 });
 

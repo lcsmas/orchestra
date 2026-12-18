@@ -81,7 +81,7 @@ export function handoffSummaryError(problems: string[]): string {
 export const HANDOFF_ERRORS = {
   outsideRun: (id: string) => `handoff-outside-run: workspace ${id} is not a member of an open run — a handoff continues work INSIDE a run (its ledger/state file are what the next context reads). Nothing was ended.`,
   closedRun: (runId: string) => `handoff-outside-run: the run ${runId} is closed — nothing was ended.`,
-  unvouched: () => 'handoff-unvouched: the host cannot vouch for this session (no live session key for the workspace) — run `orchestra handoff` from the agent itself. Nothing was ended.',
+  unvouched: () => 'handoff-unvouched: the host cannot vouch for this session (no live session key for the workspace) — run `orchestra agent handoff` from the agent itself. Nothing was ended.',
   pending: () => 'handoff-already-pending: a handoff is already scheduled for this workspace — end your turn.',
   unavailable: (why: string) => `handoff-unavailable: ${why}. Nothing was ended.`,
 } as const;
@@ -90,7 +90,7 @@ export const HANDOFF_ERRORS = {
 export function composeOpeningTurn(input: { summary: string; turns?: number; savedAt: string; file?: string }): string {
   const n = input.turns && input.turns > 0 ? ` after ${input.turns} turn${input.turns === 1 ? '' : 's'}` : '';
   return (
-    `[Orchestra handoff] Your previous context ended${n} by your own \`orchestra handoff\` (${input.savedAt}). This is a FRESH session in the same workspace, worktree, branch and run: ` +
+    `[Orchestra handoff] Your previous context ended${n} by your own \`orchestra agent handoff\` (${input.savedAt}). This is a FRESH session in the same workspace, worktree, branch and run: ` +
     `nothing was lost on disk, but you remember nothing else — re-read what REFS names before you act, and treat NOT VERIFIED as work still owed. ` +
     `A background run started by your previous context was STOPPED with it: relaunch it if the summary says it was still needed.` +
     (input.file ? ` The summary is also saved at ${input.file}.` : '') +
@@ -102,17 +102,17 @@ export function composeOpeningTurn(input: { summary: string; turns?: number; sav
  *  nothing) + every run that holds mail still un-acked for this agent, so a verdict that landed during the handoff is the first thing the fresh context sees. */
 export function composeBusFrame(input: { runId: string; pendingRunIds: readonly string[] }): string {
   const pending = [...new Set(input.pendingRunIds)].sort();
-  const head = `[Orchestra bus] Your run id is ${input.runId} — use THIS id for \`orchestra check --run\` (never a name copied from a summary; a plain \`orchestra check\` reads it). Wait for a verdict or a report with \`orchestra check\`, never by counting ledger comments from a baseline.`;
+  const head = `[Orchestra bus] Your run id is ${input.runId} — use THIS id for \`orchestra bus check --run\` (never a name copied from a summary; a plain \`orchestra bus check\` reads it). Wait for a verdict or a report with \`orchestra bus check\`, never by counting ledger comments from a baseline.`;
   if (pending.length === 0) return head;
   return (
-    `${head}\nMail for you is PENDING (not acked) — run these BEFORE anything else, then \`orchestra ack <lot>\` each lot you acted on:\n` +
-    pending.map((r) => `orchestra check --run ${r}`).join('\n')
+    `${head}\nMail for you is PENDING (not acked) — run these BEFORE anything else, then \`orchestra bus ack <lot>\` each lot you acted on:\n` +
+    pending.map((r) => `orchestra bus check --run ${r}`).join('\n')
   );
 }
 
 /** m4: the agent was told "end your turn" but its handoff will not run — it keeps its context and must say so again if it still wants one. */
 export function composeDroppedNotice(why: string): string {
-  return `[Orchestra] Your scheduled \`orchestra handoff\` did NOT run (${why}) — this context is unchanged and nothing was ended. Run \`orchestra handoff --summary-file <path>\` again, and end your turn, if you still want to hand off.`;
+  return `[Orchestra] Your scheduled \`orchestra agent handoff\` did NOT run (${why}) — this context is unchanged and nothing was ended. Run \`orchestra agent handoff --summary-file <path>\` again, and end your turn, if you still want to hand off.`;
 }
 
 /** The one nudge a host sends an agent past the bound. */
@@ -120,7 +120,7 @@ export function composeNudge(turns: number, bound: number): string {
   return (
     `[Orchestra] This context has run ${turns} turns (bound ${bound}); every further turn re-reads all of it. ` +
     `Finish the step in hand, then hand off: write a summary file with the sections STATE, NEXT STEPS, REFS (ledger / state file / branch), NOT VERIFIED, ` +
-    `and run \`orchestra handoff --summary-file <path>\` — then end your turn. The host ends this context at the turn end and opens a fresh one with your summary; ` +
+    `and run \`orchestra agent handoff --summary-file <path>\` — then end your turn. The host ends this context at the turn end and opens a fresh one with your summary; ` +
     `worktree, branch and commits are untouched, BUT processes your context started in the background (a backgrounded test run, a dev server) are stopped with it — let them finish first or note in NOT VERIFIED that they must be relaunched. This is said ONCE; nothing is ended unless you run the command.`
   );
 }

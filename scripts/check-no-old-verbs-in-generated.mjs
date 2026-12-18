@@ -52,6 +52,44 @@ for (const rel of files) {
   });
 }
 
+// #965: the texts the host and the CLI generate AT RUN TIME (wake order, check output, refusals, usage lines, nudges) — every string literal of src/ (TypeScript AST: comments and regex literals are not text a session reads).
+// Out: the alias table itself, tests, the `*.matrix.ts` role-guard data, the renderer smoke entry; a deliberate mention of an old name carries `old-name-ok` in a comment on the SAME line (or the line above).
+const RUNTIME_EXEMPT = [/(^|\/)cli-aliases\.ts$/, /\.test\.tsx?$/, /\.matrix\.ts$/, /\/__smoke__\//];
+const walk = (dir, out = []) => {
+  if (!fs.existsSync(dir)) return out;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p, out); } else if (/\.tsx?$/.test(e.name)) out.push(p);
+  }
+  return out;
+};
+const { default: ts } = await import('typescript');
+let runtimeScanned = 0;
+for (const abs of walk(path.join(root, 'src')).sort()) {
+  const rel = path.relative(root, abs).split(path.sep).join('/');
+  if (RUNTIME_EXEMPT.some((re) => re.test(rel))) continue;
+  runtimeScanned++;
+  const text = fs.readFileSync(abs, 'utf8');
+  const lines = text.split('\n');
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, rel.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const visit = (n) => {
+    const isText = ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n) || ts.isJsxText(n);
+    if (isText) {
+      const start = n.getStart(sf);
+      // a template literal's text is scanned PER LINE so the hit carries the real line
+      const body = text.slice(start, n.getEnd());
+      let line = sf.getLineAndCharacterOfPosition(start).line;
+      for (const l of body.split('\n')) {
+        const ok = /old-name-ok/.test(lines[line] ?? '') || /old-name-ok/.test(lines[line - 1] ?? '') || FROZEN_V1_LINES.some((f) => (lines[line] ?? '').includes(f));
+        if (!ok) for (const m of l.matchAll(OLD_CALL)) hits.push(`${rel}:${line + 1}: \`orchestra ${m[1]}\` → ${CLI_ALIASES[m[1]].noun} ${CLI_ALIASES[m[1]].verb} (a run-time text)`);
+        line++;
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+}
+
 // the startup notice: the ONE wording lives in cli-aliases.ts and the script every session runs prints it.
 const ws = fs.readFileSync(path.join(root, 'src/main/workspaces.ts'), 'utf8');
 if (!/echo '\$\{GRAMMAR_NOTICE\}'/.test(ws)) hits.push('src/main/workspaces.ts: the SessionStart notice script does not print GRAMMAR_NOTICE');
@@ -61,4 +99,4 @@ if (hits.length) {
   console.error(`check-no-old-verbs-in-generated: ${hits.length} problem(s)\n${hits.map((h) => `  ${h}`).join('\n')}`);
   process.exit(1);
 }
-console.log(`check-no-old-verbs-in-generated: ok — ${scanned} generated-text sources, ${names.length} old verb names, none called`);
+console.log(`check-no-old-verbs-in-generated: ok — ${scanned} generated-text sources + ${runtimeScanned} run-time string sources, ${names.length} old verb names, none called`);

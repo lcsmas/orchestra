@@ -244,7 +244,7 @@ AWK2
 chk() { printf '%s' "$cmd" | grep -qE -- "$1"; }
 # A command that works INSIDE a scratch clone (cd/-C into scratch) may rebase/merge/reset/commit there — a verifier gates a combined
 # tip in one. Never a push: the clone's origin is the real remote. Only the TABLE's rules (the first n_table) are lifted; this
-# module's own rules (gh pr merge, orchestra delete, the chain rule) always apply.
+# module's own rules (gh pr merge, orchestra workspace delete, the chain rule) always apply.
 in_scratch=0
 if [ "$edit_mode" != own-worktree ] && chk '(cd|-C)[[:space:]]+\\\\?["'"'"']?(/tmp/|/var/tmp/|~/\\.orchestra(-dev)?/agent-tmp/|\\$HOME/\\.orchestra(-dev)?/agent-tmp/|\\$\\{?TMPDIR\\}?|'"$(printf '%s' "$HOME" | sed 's/[][\\.*^$+?(){}|]/\\\\&/g')"'/\\.orchestra(-dev)?/agent-tmp/)' && ! chk '${sq(PUSH)}'; then in_scratch=1; fi
 i=0

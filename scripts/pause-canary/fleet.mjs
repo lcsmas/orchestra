@@ -44,12 +44,12 @@ export function makeModel({ kindOfRole, plan, limited, resetS }) {
     const cmds = allCommands(messages);
     // ── mail: read it when woken, ack every lot (like a real agent) ──
     const wakes = ut.filter((t) => /lot pending/.test(t)).length;
-    if (wakes > count(cmds, /orchestra check/)) return bash(([...lastUser.matchAll(/orchestra check --run ([0-9a-f-]{36})/g)].map((x) => x[1]).filter((v, i, a) => a.indexOf(v) === i).map((r) => `orchestra check --run ${r}`).join('; ') || 'orchestra check --run "$ORCHESTRA_RUN_ID"'), 'read my mail');
+    if (wakes > count(cmds, /orchestra (?:bus )?check/)) return bash(([...lastUser.matchAll(/orchestra (?:bus )?check --run ([0-9a-f-]{36})/g)].map((x) => x[1]).filter((v, i, a) => a.indexOf(v) === i).map((r) => `orchestra bus check --run ${r}`).join('; ') || 'orchestra bus check --run "$ORCHESTRA_RUN_ID"'), 'read my mail');
     {
       const toolResults = JSON.stringify(messages.filter((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result')));
       const pairs = [...new Set([...toolResults.matchAll(/\\"run\\":\\"([0-9a-f-]{36})\\",\\"reader\\":\\"[0-9a-f-]*\\",\\"lot\\":(\d+)/g)].map((x) => `${x[1]} ${x[2]}`))];
-      const unacked = pairs.find((pr) => count(cmds, new RegExp(`orchestra ack --run ${pr}\\b`)) === 0);
-      if (unacked) return bash(`orchestra ack --run ${unacked}; echo ACK_RC=$?`, 'ack the lot I read');
+      const unacked = pairs.find((pr) => count(cmds, new RegExp(`orchestra (?:bus )?ack --run ${pr}\\b`)) === 0);
+      if (unacked) return bash(`orchestra bus ack --run ${unacked}; echo ACK_RC=$?`, 'ack the lot I read');
     }
     // ── Reprise: the OPS dispatches (--all, or the harness's two batches), every member accuses ──
     const consignes = cnt(messages, /consigne de reprise|\\"kind\\":\\"reprise\\"/i, 'user');

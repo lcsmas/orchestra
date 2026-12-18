@@ -68,7 +68,7 @@ export function busWakeRuns(m: BusWakeCandidate): string[] {
  *  --run <r>` per named run, in the order the wake wrote them. Reconstructed
  *  from the runs so a row renders the SAME commands live and on reload. */
 export function busWakeCommands(m: BusWakeCandidate): string[] {
-  return busWakeRuns(m).map((r) => `orchestra check --run ${r}`);
+  return busWakeRuns(m).map((r) => `orchestra bus check --run ${r}`);
 }
 
 // ─── Delivery (`check`) + ack detection ──────────────────────────────────────

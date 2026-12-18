@@ -173,7 +173,7 @@ Spawn a new worktree + agent, nested under the caller by default.
                     is refused: the child is still created, in navigation éphémère, and a
                     warning says so. Omitted = navigation éphémère.
   --account <id|label|default>
-                    the child's Claude account ('orchestra account' lists them); omitted = YOUR
+                    the child's Claude account ('orchestra account list' lists them); omitted = YOUR
                     account (not the default login), else the repo's. 'default' = the default login.
   --detached        top-level, not nested under the caller
   --no-agent        (#612) NO agent session, ever: the host starts --run-command DETACHED (it survives the

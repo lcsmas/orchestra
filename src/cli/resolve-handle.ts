@@ -88,7 +88,7 @@ export function resolveHandle(
     error:
       `orchestra ${verb}: --to ${JSON.stringify(to)} matches no workspace ` +
       `(tried exact id, exact name, then id prefix). ` +
-      `Use 'orchestra peers' to list ids, or pass the full workspace id.`,
+      `Use 'orchestra workspace peers' to list ids, or pass the full workspace id.`,
   };
 }
 

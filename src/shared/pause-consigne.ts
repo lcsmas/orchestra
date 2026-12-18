@@ -358,7 +358,7 @@ export function renderCoordinatorReprise(args: {
   const SHOWN = 40;
   for (const c of args.wave.slice(0, SHOWN)) out.push(renderWaveLine(c));
   if (args.wave.length > SHOWN) out.push(`  … +${args.wave.length - SHOWN} more — orchestra run status --run ${stripControl(args.runId)}`);
-  out.push('Killed commands are listed, never re-run automatically. Track who is back with: orchestra bus-status (N/M repris).');
+  out.push('Killed commands are listed, never re-run automatically. Track who is back with: orchestra bus status (N/M repris).');
   if (args.self) {
     out.push('');
     out.push('YOUR OWN Bilan de pause (the host released you without a separate Consigne):');

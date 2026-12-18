@@ -28,7 +28,7 @@ export async function slackReplyReply(msg: Record<string, unknown>, deps: SlackR
   if (!deps.isLiveWorkspace(id)) return { ok: false, code: 'unknown-workspace', error: `unknown or archived workspace ${id}` };
   // ONLY `text` is read from the message: a channel / thread / key sent by the caller is ignored.
   if (typeof msg.text !== 'string' || !msg.text.trim()) return { ok: false, code: 'bad-request', error: 'nothing to post: the text is empty' };
-  if (!deps.filLieKeyOf(id)) return { ok: false, code: 'no-fil-lie', error: 'this workspace is not linked to a Slack thread — only the workspace a Slack demande started can post there (an agent it spawned reports to it with `orchestra send`)' };
+  if (!deps.filLieKeyOf(id)) return { ok: false, code: 'no-fil-lie', error: 'this workspace is not linked to a Slack thread — only the workspace a Slack demande started can post there (an agent it spawned reports to it with `orchestra bus send`)' };
   const r = await deps.post(id, msg.text);
   return r.ok ? r : { ok: false, code: 'unavailable', error: r.error };
 }

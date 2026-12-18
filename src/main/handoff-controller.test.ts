@@ -168,7 +168,7 @@ test('nudge: ONCE at the bound, never before, never again, and never an auto-end
   assert.equal(calls.nudges.length, 0);
   await turn(c);
   assert.equal(calls.nudges.length, 1);
-  assert.match(calls.nudges[0].text, /orchestra handoff --summary-file/);
+  assert.match(calls.nudges[0].text, /orchestra agent handoff --summary-file/);
   for (let i = 0; i < 6; i++) await turn(c);
   assert.equal(calls.nudges.length, 1);
   assert.deepEqual(calls.ended, [], 'a nudge never ends a context');

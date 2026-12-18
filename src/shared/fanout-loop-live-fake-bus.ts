@@ -30,13 +30,13 @@ export function fakeBus(d: Dummy, run: string, home: string): { cli: Cli; host: 
       return out(`${JSON.stringify({ run, reader: run, lot: state.held?.id ?? null, replay: false, from: state.held?.from ?? 0, to: state.held?.to ?? 0, count: msgs.length, messages: msgs.map((m) => ({ sequence: m.seq, kind: m.kind === 'ask' ? 'question' : m.kind, sender: m.sender, recipient: run, thread_id: null, body: m.body, created_at: 0 })), gates: [] })}\n`);
     }
     if (a === 'ack') {
-      if (!state.held || String(state.held.id) !== b) return out('', 1, `orchestra ack: lot ${b} is not an outstanding lot for ${run} in run ${run} (already acked, unknown id, or another reader's lot)\n`);
+      if (!state.held || String(state.held.id) !== b) return out('', 1, `orchestra bus ack: lot ${b} is not an outstanding lot for ${run} in run ${run} (already acked, unknown id, or another reader's lot)\n`);
       state.cursor = state.held.to; state.held = null; return out(`acked ${b}\n`);
     }
     if (a === 'send') {
       const to = args[args.indexOf('--to') + 1];
       const text = args.slice(args.indexOf('--') + 1).join(' ');
-      if (!d.world.impls.has(to) && !d.world.revs.has(to)) return out('', 1, `orchestra send: ${to} is not a live workspace\n`);
+      if (!d.world.impls.has(to) && !d.world.revs.has(to)) return out('', 1, `orchestra bus send: ${to} is not a live workspace\n`);
       if (/^CONNECT /.test(text)) d.world.wakeImpl(to, text); else d.world.answerImpl(to, text);
       return out('');
     }

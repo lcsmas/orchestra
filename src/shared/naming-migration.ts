@@ -283,7 +283,7 @@ export function planMigration(input: MigrationInputs): MigrationPlan {
     }
     const dependent = !renames ? undefined : input.workspaces.find((o) => o.id !== ws.id && !o.archived && !!o.baseBranch && o.baseBranch === ws.branch && o.repoPath === ws.repoPath);
     if (dependent) {
-      rows.push({ ...base, action: 'skip-base', to, reason: `"${dependent.branch}" (${dependent.id.slice(0, 8)}) has this branch as its baseBranch: renaming would dangle its Diff/stats — \`orchestra set-base\` it first, or rename once it is gone` });
+      rows.push({ ...base, action: 'skip-base', to, reason: `"${dependent.branch}" (${dependent.id.slice(0, 8)}) has this branch as its baseBranch: renaming would dangle its Diff/stats — \`orchestra workspace set-base\` it first, or rename once it is gone` });
       continue;
     }
     const gone = byId.has(asParent) ? '' : ' (no longer in the store)';

@@ -37,10 +37,10 @@ export function equivalentSendCommand(to: string, text: string): string {
 /** The error a refused `message` prints: the channel is closed, the equivalent command, the one escape. */
 export function messageChannelRefusal(to: string, text: string): string {
   return (
-    "refusing 'orchestra message': the bus is the only channel between agents. " +
+    "refusing 'orchestra bus message': the bus is the only channel between agents. " +
     `Use: ${equivalentSendCommand(to, text)}\n` +
     'Only if the reader no longer reads its mail, push text into its session with ' +
-    "'orchestra message --emergency <id> <text...>' (--emergency must be the leading token)."
+    "'orchestra bus message --emergency <id> <text...>' (--emergency must be the leading token)."
   );
 }
 

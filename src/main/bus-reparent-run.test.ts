@@ -417,9 +417,9 @@ test('#439-fu the R2 predicate skips a counterparty that is ARCHIVED or in a CLO
   const live = mk();
   const refused = move(live, X, Q);
   assert.equal(refused.verdict.ok, false, 'control: a live counterparty refuses');
-  assert.match(refused.verdict.error!, /the agent asked must answer with `orchestra send --type status --to \S+ --thread \d+ <reply>`/, 'and the text names the threaded answer');
+  assert.match(refused.verdict.error!, /the agent asked must answer with `orchestra bus send --type status --to \S+ --thread \d+ <reply>`/, 'and the text names the threaded answer');
   // EXECUTE the printed command through the built CLI (as the agent asked): it must clear the ask
-  const printed = /`(orchestra send --type status --to (\S+) --thread (\d+) <reply>)`/.exec(refused.verdict.error!)!;
+  const printed = /`(orchestra bus send --type status --to (\S+) --thread (\d+) <reply>)`/.exec(refused.verdict.error!)!;
   assert.equal(printed[2], X, 'the printed --to is the ASKER (X asked S)');
   const run = cli(live, S, ['send', '--type', 'status', '--to', printed[2], '--thread', printed[3], 'yes, it is main']);
   assert.equal(run.code, 0, `the printed command runs: ${run.stderr}${run.stdout}`);

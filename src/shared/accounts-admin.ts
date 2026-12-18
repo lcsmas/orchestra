@@ -81,11 +81,11 @@ export function scanArgvForSecrets(args: readonly string[]): Refusal | null {
   for (const a of args) {
     const bare = a.includes('=') && a.startsWith('--') ? a.slice(0, a.indexOf('=')) : a;
     if (SECRET_FLAGS.includes(bare)) {
-      return adminRefusal('secret-in-argv', `${bare} is refused: a secret is never an argument. Put it in a 0600 file (NAME=value) and run 'orchestra accounts env-file <account> <path>', then map a name with 'orchestra accounts env set <account> <NAME> --from-env <VAR>'.`);
+      return adminRefusal('secret-in-argv', `${bare} is refused: a secret is never an argument. Put it in a 0600 file (NAME=value) and run 'orchestra account env-file <account> <path>', then map a name with 'orchestra account env set <account> <NAME> --from-env <VAR>'.`);
     }
     const val = a.startsWith('--') && a.includes('=') ? a.slice(a.indexOf('=') + 1) : a;
     if (looksLikeSecret(val)) {
-      return adminRefusal('secret-in-argv', "an argument looks like a credential (not echoed): a secret is never an argument. Put it in a 0600 file and use 'orchestra accounts env-file <account> <path>'.");
+      return adminRefusal('secret-in-argv', "an argument looks like a credential (not echoed): a secret is never an argument. Put it in a 0600 file and use 'orchestra account env-file <account> <path>'.");
     }
   }
   return null;
@@ -118,7 +118,7 @@ export function resolveAccount(accounts: readonly Account[], ref: string): Found
   const byLabel = accounts.filter((a) => a.label.toLowerCase() === r.toLowerCase());
   if (byLabel.length === 1) return { ok: true, item: byLabel[0] };
   if (byLabel.length > 1) return adminRefusal('ambiguous-account', `"${r}" names ${byLabel.length} accounts — use an id (${byLabel.map((a) => a.id).join(', ')})`);
-  return adminRefusal('unknown-account', `no account "${r}" ('orchestra accounts' lists them)`);
+  return adminRefusal('unknown-account', `no account "${r}" ('orchestra account list' lists them)`);
 }
 
 export interface RepoLite { path: string; name: string; defaultBranch?: string; accountId?: string }
@@ -132,7 +132,7 @@ export function resolveRepo<T extends RepoLite>(repos: readonly T[], ref: string
   const byName = repos.filter((x) => x.name === r || x.path.split('/').pop() === r);
   if (byName.length === 1) return { ok: true, item: byName[0] };
   if (byName.length > 1) return adminRefusal('ambiguous-repo', `"${r}" names ${byName.length} repos — use the absolute path`);
-  return adminRefusal('unknown-repo', `no repo "${r}" ('orchestra repos list' lists them)`);
+  return adminRefusal('unknown-repo', `no repo "${r}" ('orchestra repo list' lists them)`);
 }
 
 // ---------- plans: account list in → account list out ----------
@@ -156,7 +156,7 @@ export interface UsageSnapshot {
   repos: number;
 }
 
-const NEW_SESSIONS = 'applies to the NEXT session start of this account (spawn, restart, wake); a live session keeps the env it started with — `orchestra restart <id>` for each pinned workspace';
+const NEW_SESSIONS = 'applies to the NEXT session start of this account (spawn, restart, wake); a live session keeps the env it started with — `orchestra agent restart <id>` for each pinned workspace';
 
 function labelClash(accounts: readonly Account[], label: string, exceptId?: string): Account | undefined {
   return accounts.find((a) => a.id !== exceptId && a.label.trim().toLowerCase() === label.trim().toLowerCase());
@@ -192,7 +192,7 @@ export function planAdd(
     ...(inherit ? { inherit } : {}),
   };
   const next = [...accounts.map((a) => (input.scratchDefault ? withoutScratch(a) : a)), account];
-  return { ok: true, accounts: next, account, notes: [`log in with 'orchestra accounts login ${label}'`] };
+  return { ok: true, accounts: next, account, notes: [`log in with 'orchestra account login ${label}'`] };
 }
 
 function withoutScratch(a: Account): Account {
@@ -229,7 +229,7 @@ export function planSet(
     if (dc) return adminRefusal('duplicate-config-dir', `account "${dc.label}" already uses ${dir}`);
     next.configDir = dir;
     if (dir !== cur.configDir.trim() && usage.pinnedWorkspaces > 0) {
-      notes.push(`${usage.pinnedWorkspaces} pinned workspace(s) resume from the NEW dir: their transcripts stay in the old one (move them with 'orchestra migrate-account')`);
+      notes.push(`${usage.pinnedWorkspaces} pinned workspace(s) resume from the NEW dir: their transcripts stay in the old one (move them with 'orchestra account migrate')`);
     }
   }
   if (change.inheritNone) {
@@ -258,10 +258,10 @@ export function planRemove(accounts: readonly Account[], ref: string, usage: Usa
   if (!found.ok) return found;
   const a = found.item;
   if (usage.pinnedWorkspaces > 0) {
-    return adminRefusal('in-use', `account "${a.label}" is still the login of ${usage.pinnedWorkspaces} workspace(s) — move them first ('orchestra migrate-account <id> <account>')`);
+    return adminRefusal('in-use', `account "${a.label}" is still the login of ${usage.pinnedWorkspaces} workspace(s) — move them first ('orchestra account migrate <id> <account>')`);
   }
   if (usage.repos > 0) {
-    return adminRefusal('in-use', `account "${a.label}" is the default account of ${usage.repos} repo(s) — change them first ('orchestra repos set-account <repo> <account>' or '--default')`);
+    return adminRefusal('in-use', `account "${a.label}" is the default account of ${usage.repos} repo(s) — change them first ('orchestra repo set-account <repo> <account>' or '--default')`);
   }
   return { ok: true, accounts: accounts.filter((x) => x.id !== a.id), removed: a, notes: ['its stored API key and base URL, if any, are dropped from the keystore'] };
 }
@@ -320,7 +320,7 @@ export function planRepoAccount(
   if (accountRef === null) return { ok: true, repo: repo.item, accountId: null, notes: ['new workspaces of this repo use the default login; existing workspaces keep their pinned account'] };
   const acc = resolveAccount(accounts, accountRef);
   if (!acc.ok) return acc;
-  return { ok: true, repo: repo.item, accountId: acc.item.id, account: acc.item, notes: ['only NEW workspaces of this repo take it; existing ones keep their pinned account (\'orchestra migrate-account\' moves one)'] };
+  return { ok: true, repo: repo.item, accountId: acc.item.id, account: acc.item, notes: ['only NEW workspaces of this repo take it; existing ones keep their pinned account (\'orchestra account migrate\' moves one)'] };
 }
 
 // ---------- env file ----------
@@ -453,7 +453,7 @@ export function checkAccount(i: CheckInput): CheckResult {
     via = 'login-dir';
   }
   if (i.account.auth?.mode === 'apiKey' && !i.hasStoredKey && !keyed) problems.push({ reason: 'no-credential', message: 'the account is in apiKey mode but no key is stored' });
-  if (credential === 'none') problems.push({ reason: 'no-credential', message: "no API key resolves and no login is present in the config dir ('orchestra accounts login <account>')" });
+  if (credential === 'none') problems.push({ reason: 'no-credential', message: "no API key resolves and no login is present in the config dir ('orchestra account login <account>')" });
   const ok = problems.length === 0;
   return {
     ok,

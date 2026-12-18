@@ -554,7 +554,7 @@ export function TicketRow({
             title={
               repoPath
                 ? `Start an agent on ${ticket.identifier}`
-                : 'Pick a repo first (orchestra linear add --repo <path>)'
+                : 'Pick a repo first (orchestra ticket add --repo <path>)'
             }
             aria-label={`Start an agent on ${ticket.identifier}`}
             disabled={!repoPath}

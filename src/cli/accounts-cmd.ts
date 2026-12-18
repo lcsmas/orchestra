@@ -21,18 +21,18 @@ interface Spec {
 }
 
 const SPECS: Record<string, Spec> = {
-  list: { value: [], bool: [], positional: 0, usage: 'orchestra accounts [list]' },
-  add: { value: ['--label', '--config-dir', '--inherit-from'], bool: ['--scratch-default'], positional: 0, usage: 'orchestra accounts add --label <label> --config-dir <dir> [--inherit-from <account>] [--scratch-default]' },
-  set: { value: ['--label', '--config-dir', '--inherit-from'], bool: ['--scratch-default', '--no-scratch-default', '--inherit-none'], positional: 1, usage: 'orchestra accounts set <id|label> [--label <l>] [--config-dir <d>] [--scratch-default|--no-scratch-default] [--inherit-from <account>|--inherit-none]' },
-  remove: { value: [], bool: [], positional: 1, usage: 'orchestra accounts remove <id|label>' },
-  'env set': { value: ['--from-env'], bool: [], positional: 2, usage: 'orchestra accounts env set <id|label> <NAME> --from-env <VAR>' },
-  'env unset': { value: [], bool: [], positional: 2, usage: 'orchestra accounts env unset <id|label> <NAME>' },
-  'env show': { value: [], bool: [], positional: 1, usage: 'orchestra accounts env show <id|label>' },
-  'env-file': { value: [], bool: ['--clear'], positional: -1, usage: 'orchestra accounts env-file <id|label> <path> | orchestra accounts env-file <id|label> --clear' },
-  login: { value: [], bool: [], positional: 1, usage: 'orchestra accounts login <id|label>' },
-  check: { value: [], bool: [], positional: 1, usage: 'orchestra accounts check <id|label>' },
-  'repos list': { value: [], bool: [], positional: 0, usage: 'orchestra repos [list]' },
-  'repos set-account': { value: [], bool: ['--default'], positional: -2, usage: 'orchestra repos set-account <repo> <id|label> | orchestra repos set-account <repo> --default' },
+  list: { value: [], bool: [], positional: 0, usage: 'orchestra account list' },
+  add: { value: ['--label', '--config-dir', '--inherit-from'], bool: ['--scratch-default'], positional: 0, usage: 'orchestra account add --label <label> --config-dir <dir> [--inherit-from <account>] [--scratch-default]' },
+  set: { value: ['--label', '--config-dir', '--inherit-from'], bool: ['--scratch-default', '--no-scratch-default', '--inherit-none'], positional: 1, usage: 'orchestra account set <id|label> [--label <l>] [--config-dir <d>] [--scratch-default|--no-scratch-default] [--inherit-from <account>|--inherit-none]' },
+  remove: { value: [], bool: [], positional: 1, usage: 'orchestra account remove <id|label>' },
+  'env set': { value: ['--from-env'], bool: [], positional: 2, usage: 'orchestra account env set <id|label> <NAME> --from-env <VAR>' },
+  'env unset': { value: [], bool: [], positional: 2, usage: 'orchestra account env unset <id|label> <NAME>' },
+  'env show': { value: [], bool: [], positional: 1, usage: 'orchestra account env show <id|label>' },
+  'env-file': { value: [], bool: ['--clear'], positional: -1, usage: 'orchestra account env-file <id|label> <path> | orchestra account env-file <id|label> --clear' },
+  login: { value: [], bool: [], positional: 1, usage: 'orchestra account login <id|label>' },
+  check: { value: [], bool: [], positional: 1, usage: 'orchestra account check <id|label>' },
+  'repos list': { value: [], bool: [], positional: 0, usage: 'orchestra repo list' },
+  'repos set-account': { value: [], bool: ['--default'], positional: -2, usage: 'orchestra repo set-account <repo> <id|label> | orchestra repo set-account <repo> --default' },
 };
 
 const usageRefusal = (output: OutputMode, text: string): Parsed => ({ ok: false, output, refusal: adminRefusal('usage', text) });

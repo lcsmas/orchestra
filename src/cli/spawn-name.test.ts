@@ -181,7 +181,7 @@ test('spawn without --task prints the usage line with --name first (the usage a 
   const home = freshHome(t);
   const r = viaStub(home, ['spawn', '--name', 'impl-x-1'], { ok: true });
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /^usage: orchestra spawn --name <name> --task <text> \[--repo <path>\]/);
+  assert.match(r.stderr, /^usage: orchestra workspace spawn --name <name> --task <text> \[--repo <path>\]/);
   assert.deepEqual(r.seen, []);
 });
 

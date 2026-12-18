@@ -561,7 +561,7 @@ test('worker_done must-FAIL [record-missing]: a recorded reviewer\'s worker_done
   const env = envOf(home, 'rev1');
   const refusal = fanoutCompletionRefusal('rev1', 'r1', env);
   assert.ok(refusal);
-  assert.ok(refusal!.startsWith('[record-missing] orchestra send: worker_done refused'));
+  assert.ok(refusal!.startsWith('[record-missing] orchestra bus send: worker_done refused'));
   assert.ok(refusal!.includes(`run: orchestra fanout record T1 --head ${A} --verdict approve|changes-requested --json <file|->`), refusal!);
   // through the real send verb on a REAL bus file: the refusal is ctx.fail, nothing is written
   const busDir = mkHome(t);

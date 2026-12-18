@@ -145,7 +145,7 @@ test('send REFUSES a run_id absent from runs, names the remedy, writes NO row', 
   // The refusal must NAME the remedy (issue #155), not just say "no".
   assert.match(r.stderr, /has no row in the bus 'runs' table/, r.stderr);
   assert.match(r.stderr, /ORPHANED/, 'must explain WHY it is refused');
-  assert.match(r.stderr, /orchestra restart/, 'must name the restart remedy');
+  assert.match(r.stderr, /orchestra agent restart/, 'must name the restart remedy');
   assert.match(r.stderr, /ORCHESTRA_RUN_ID/, 'must name the stale env as the likely cause');
   assert.match(r.stderr, new RegExp(PHANTOM_RUN), 'must name the offending run id');
   // NOT WRITTEN — the whole point. A refusal that still landed the orphan row

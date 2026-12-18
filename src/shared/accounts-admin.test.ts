@@ -43,7 +43,7 @@ test('set: label / dir / scratch / inherit; nothing to change is a usage refusal
   assert.equal(r.account?.label, 'personal');
   assert.equal(r.account?.scratchDefault, true);
   assert.deepEqual(r.account?.inherit, mc.inherit);
-  assert.ok(r.notes.some((n) => /migrate-account/.test(n)), 'a dir change with pinned workspaces says their transcripts stay behind');
+  assert.ok(r.notes.some((n) => /account migrate/.test(n)), 'a dir change with pinned workspaces says their transcripts stay behind');
   assert.ok(r.notes.some((n) => /restart/.test(n)), 'says what needs an agent restart');
   refused(planSet(accounts, 'perso', {}, none), 'usage');
   refused(planSet(accounts, 'perso', { label: 'mc' }, none), 'duplicate-label');

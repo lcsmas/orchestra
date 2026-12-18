@@ -126,7 +126,7 @@ check('is CLOSED by default', wCollapsed.includes('av-closed') && !wCollapsed.in
 check('header reports aria-expanded="false"', wCollapsed.includes('aria-expanded="false"'));
 check('labels it a Wake order', wCollapsed.includes('Wake order'));
 check('names the run count in a chip', wCollapsed.includes('check 2 runs'));
-check('does NOT leak the commands while collapsed', !wCollapsed.includes('orchestra check --run'), 'collapsed wake leaked its commands');
+check('does NOT leak the commands while collapsed', !wCollapsed.includes('orchestra bus check --run'), 'collapsed wake leaked its commands');
 check('renders no expanded body while collapsed', !wCollapsed.includes('data-wake-body'));
 
 // ── 2. WAKE expanded ──────────────────────────────────────────────────────────
@@ -134,7 +134,7 @@ console.log('\nWake row — expanded (SSR open branch):');
 const wOpen = text(renderToString(React.createElement(WakeRow, { message: wakeMsg(['wave-g-canary', 'lead-ancestor']), defaultOpen: true })));
 check('is marked OPEN', wOpen.includes('av-open') && !wOpen.includes('av-closed'));
 check('renders the command body', wOpen.includes('data-wake-body="1"'));
-check('shows the EXACT ordered check commands', wOpen.includes('orchestra check --run lead-ancestor') && wOpen.includes('orchestra check --run wave-g-canary'));
+check('shows the EXACT ordered check commands', wOpen.includes('orchestra bus check --run lead-ancestor') && wOpen.includes('orchestra bus check --run wave-g-canary'));
 check('collapsed and expanded genuinely differ', wOpen !== wCollapsed && wOpen.length > wCollapsed.length, 'defaultOpen had no effect');
 const wOne = text(renderToString(React.createElement(WakeRow, { message: wakeMsg(['r1']) })));
 check('singular chip for one run', wOne.includes('check 1 run') && !wOne.includes('check 1 runs'));

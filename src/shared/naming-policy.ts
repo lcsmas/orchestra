@@ -125,7 +125,7 @@ export function namerName(
  *  Without (the namer no longer exists): nobody can be asked, so say where the rename CAN be done — the sidebar. */
 export function namedByParentRefusal(parentName?: string): string {
   return parentName
-    ? `named by your parent (${parentName}) — ask them to run \`orchestra rename\``
+    ? `named by your parent (${parentName}) — ask them to run \`orchestra workspace rename\``
     : 'named by your parent, who no longer exists — it can be renamed from the sidebar';
 }
 export const NAMED_BY_HUMAN_REFUSAL = 'named by the human — the name is pinned, only the human can change it';

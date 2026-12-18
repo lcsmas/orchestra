@@ -82,7 +82,7 @@ export function heldPhrase(kind: HeldStartKind, sinceMs: number): string {
 export function releaseFailureBody(kind: HeldStartKind, wsId: string, sinceMs: number, reason: string): string {
   return (
     `Admission: the ${kind} of ${wsId} that was HELD for memory since ${new Date(sinceMs).toISOString()} was released but did NOT start — ${reason}. ` +
-    `It is not queued any more: retry it with \`orchestra restart ${wsId}\`.`
+    `It is not queued any more: retry it with \`orchestra agent restart ${wsId}\`.`
   );
 }
 
@@ -91,7 +91,7 @@ export function releaseFailureBody(kind: HeldStartKind, wsId: string, sinceMs: n
 export function releaseTimeoutBody(kind: HeldStartKind, wsId: string, sinceMs: number, seconds: number): string {
   return (
     `Admission: the ${kind} of ${wsId} that was HELD for memory since ${new Date(sinceMs).toISOString()} was released but is not CONFIRMED within ${seconds} s — ` +
-    `it may still be starting. Check \`orchestra peers\` first; only if ${wsId} is still stopped retry it with \`orchestra restart ${wsId}\`.`
+    `it may still be starting. Check \`orchestra workspace peers\` first; only if ${wsId} is still stopped retry it with \`orchestra agent restart ${wsId}\`.`
   );
 }
 

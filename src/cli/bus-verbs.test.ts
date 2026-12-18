@@ -229,7 +229,7 @@ test('send refuses an unknown --type, and the refusal NAMES the legal set', (t) 
 test('send refuses a missing --type and an empty body', (t) => {
   const r = rig(t);
   assert.throws(() => verbSend(r.ctx('ops'), { kind: undefined, to: null, thread: null, body: 'x' }));
-  assert.match(r.fails[0], /usage: orchestra send/);
+  assert.match(r.fails[0], /usage: orchestra bus send/);
   assert.throws(() => verbSend(r.ctx('ops'), { kind: 'status', to: null, thread: null, body: '   ' }));
   assert.match(r.fails[1], /body is empty/);
 });
@@ -412,7 +412,7 @@ test('a double ack is refused rather than silently succeeding', (t) => {
 test('ack refuses a non-numeric or absent lot id', (t) => {
   const r = rig(t);
   assert.throws(() => verbAck(r.ctx('w1'), undefined));
-  assert.match(r.fails[0], /usage: orchestra ack/);
+  assert.match(r.fails[0], /usage: orchestra bus ack/);
   assert.throws(() => verbAck(r.ctx('w1'), 'lot-3'));
   assert.match(r.fails[1], /is not a lot id/);
   assert.throws(() => verbAck(r.ctx('w1'), '0'));
@@ -439,9 +439,9 @@ test('ask writes ONE question row addressed to the target and prints its id', (t
 test('ask refuses a missing --to or an empty question', (t) => {
   const r = rig(t);
   assert.throws(() => verbAsk(r.ctx('w1'), undefined, 'q'));
-  assert.match(r.fails[0], /usage: orchestra ask/);
+  assert.match(r.fails[0], /usage: orchestra bus ask/);
   assert.throws(() => verbAsk(r.ctx('w1'), '  ', 'q'));
-  assert.match(r.fails[1], /usage: orchestra ask/);
+  assert.match(r.fails[1], /usage: orchestra bus ask/);
   assert.throws(() => verbAsk(r.ctx('w1'), 'ops', '   '));
   assert.match(r.fails[2], /question is empty/);
 });
@@ -697,7 +697,7 @@ test('the markdown render names the lot, the replay and the ack command', (t) =>
   assert.match(md, /## Lot 1/);
   assert.ok(!md.includes('REPLAY'), 'a first take must not claim to be a replay');
   assert.match(md, /BODY-TEXT/);
-  assert.match(md, /orchestra ack 1/);
+  assert.match(md, /orchestra bus ack 1/);
   verbCheck(r.ctx('w1'), { ackPrevious: false, markdown: true, limit: 100 });
   // The negative control for the marker above: the SAME assertion must flip on
   // the replay arm, or "no REPLAY" was proving nothing.
@@ -1232,7 +1232,7 @@ test('#167: `orchestra token` with NO active capability is a NON-SILENT refusal'
   const r = rig(t);
   assert.throws(
     () => verbToken(r.ctx('nobody')),
-    /orchestra token: no active dispatch capability for nobody/,
+    /orchestra bus token: no active dispatch capability for nobody/,
   );
   assert.equal(r.fails.length, 1, 'the absence is reported, not swallowed');
   // A superseded (no-longer-active) recipient is the same case: nothing active.
@@ -1501,7 +1501,7 @@ test('#436 (was #175) — a send to an UNRELATED root run: status is filed in th
   assert.throws(() => verbSend(r.ctx('ops'), { kind: 'escalation', to: 'ws-other-lead', thread: null, body: 'bug report' }));
   assert.match(r.fails[0], /outside your related runs/);
   assert.match(r.fails[0], /only a status or an ask reaches/i);
-  assert.match(r.fails[0], /orchestra send --type status --to ws-other-lead/, 'the refusal must NAME the working path');
+  assert.match(r.fails[0], /orchestra bus send --type status --to ws-other-lead/, 'the refusal must NAME the working path');
   assert.equal(bus.check(r.db, RUN, 'ws-other-lead').messages.length, 0);
   assert.equal(bus.check(r.db, 'ws-other-lead', 'ws-other-lead').messages.length, 0, 'nothing written where the recipient reads');
   verbSend(r.ctx('ops'), { kind: 'status', to: 'ws-other-lead', thread: null, body: 'fyi' });

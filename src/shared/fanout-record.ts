@@ -405,7 +405,7 @@ export function reviewerDoneRefusal(state: FanoutState, senderId: string): strin
     if (t.review?.reviewer?.id !== senderId || t.status === 'merged' || t.status === 'dropped') continue;
     const head = reviewHeadOf(t);
     if (!head || (t.reviews ?? []).some((r) => r.reviewer === senderId && sameSha(r.head, head))) continue;
-    return `[record-missing] orchestra send: worker_done refused — you are the reviewer of ${id} and no verdict of yours is recorded on ${head.slice(0, 12)}. run: ${recordCommand(id, head)}\nthen send worker_done again. Nothing was sent.`;
+    return `[record-missing] orchestra bus send: worker_done refused — you are the reviewer of ${id} and no verdict of yours is recorded on ${head.slice(0, 12)}. run: ${recordCommand(id, head)}\nthen send worker_done again. Nothing was sent.`;
   }
   return null;
 }

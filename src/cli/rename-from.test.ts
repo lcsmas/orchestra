@@ -112,16 +112,16 @@ test('a keeper born before #233 (WS_ID withheld, only the IDENTITY var): from fa
 });
 
 test('a refusal ("named by your parent") exits non-zero with the app\'s text on stderr and NO Renamed line', needsBuild, () => {
-  const text = 'named by your parent (ops-nommage-parent-380) — ask them to run `orchestra rename`';
+  const text = 'named by your parent (ops-nommage-parent-380) — ask them to run `orchestra workspace rename`';
   const r = driveCli(['rename', 'child-1', 'mine'], `return { ok: false, error: ${JSON.stringify(text)} };`, { ORCHESTRA_WS_ID: 'child-1' });
   assert.notEqual(r.code, 0);
-  assert.match(r.stderr, /named by your parent \(ops-nommage-parent-380\) — ask them to run `orchestra rename`/);
+  assert.match(r.stderr, /named by your parent \(ops-nommage-parent-380\) — ask them to run `orchestra workspace rename`/);
   assert.doesNotMatch(r.stdout, /Renamed/);
 });
 
 test('missing arguments are refused before the socket (usage), nothing is sent', needsBuild, () => {
   const r = driveCli(['rename', 'child-1'], OK, { ORCHESTRA_WS_ID: 'child-1' });
   assert.notEqual(r.code, 0);
-  assert.match(r.stderr, /usage: orchestra rename <id> <branch>/);
+  assert.match(r.stderr, /usage: orchestra workspace rename <id> <branch>/);
   assert.equal(r.seen.length, 0);
 });

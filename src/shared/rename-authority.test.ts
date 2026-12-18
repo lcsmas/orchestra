@@ -142,12 +142,12 @@ describe('decideRename — every caller × every pin state', () => {
 });
 
 describe('decideRename — the refusal text (what the child reads)', () => {
-  it('P refusal names the parent and tells the child to ask them to run `orchestra rename`', () => {
+  it('P refusal names the parent and tells the child to ask them to run `orchestra workspace rename`', () => {
     const d = decideRename(target(STATES.P), CALLERS.self, { parentName: 'ops-nommage-parent-380' });
     assert.ok(!d.allow);
     if (d.allow) return;
     assert.match(d.error, /named by your parent \(ops-nommage-parent-380\)/);
-    assert.match(d.error, /ask them to run `orchestra rename`/);
+    assert.match(d.error, /ask them to run `orchestra workspace rename`/);
   });
   it('P refusal with a DANGLING namer (no resolvable name) does not send the child to someone who no longer exists: it says where the rename CAN be done', () => {
     for (const ctx of [undefined, {}, { parentName: undefined }, { parentName: '' }]) {
@@ -161,7 +161,7 @@ describe('decideRename — the refusal text (what the child reads)', () => {
   });
   it('the named and the dangling refusals are different texts (a name present must never fall back to the sidebar line)', () => {
     assert.notEqual(namedByParentRefusal('ops-x'), namedByParentRefusal(undefined));
-    assert.match(namedByParentRefusal('ops-x'), /ask them to run `orchestra rename`/);
+    assert.match(namedByParentRefusal('ops-x'), /ask them to run `orchestra workspace rename`/);
     assert.doesNotMatch(namedByParentRefusal('ops-x'), /sidebar/);
   });
   it('H refusal says "named by the human" — and does not send the child to its parent', () => {
@@ -264,7 +264,7 @@ describe('lifecycle — decide → apply, the acceptance criteria end to end', (
 
     const selfTry = apply(rec, CALLERS.self, 'my-own-name');
     assert.equal(selfTry.ok, false);
-    assert.match(selfTry.error ?? '', /named by your parent \(ops-x\) — ask them to run `orchestra rename`/);
+    assert.match(selfTry.error ?? '', /named by your parent \(ops-x\) — ask them to run `orchestra workspace rename`/);
     assert.equal(selfTry.rec.branch, 'impl-first-381', 'branch unchanged');
     assert.deepEqual(selfTry.rec, rec, 'nothing written');
 

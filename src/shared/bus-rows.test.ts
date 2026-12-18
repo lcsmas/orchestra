@@ -73,8 +73,8 @@ test('isBusWakeMessage: a real wake order is a wake row (marker-keyed)', () => {
   assert.equal(isBusWakeMessage(m), true);
   assert.deepEqual(busWakeRuns(m), ['lead-ancestor', 'wave-g-canary']); // sorted by buildWakeOrder
   assert.deepEqual(busWakeCommands(m), [
-    'orchestra check --run lead-ancestor',
-    'orchestra check --run wave-g-canary',
+    'orchestra bus check --run lead-ancestor',
+    'orchestra bus check --run wave-g-canary',
   ]);
 });
 

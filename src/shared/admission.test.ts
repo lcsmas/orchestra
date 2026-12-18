@@ -71,7 +71,7 @@ test('held_phrase / held_starts_line: since-when is in the OPS-facing text; the 
 test('release_failure_body: names the kind, the member, since-when, the reason and the way out', () => {
   assert.equal(
     releaseFailureBody('restart', 'ws-m1', Date.UTC(2026, 9, 7, 14, 2, 11), 'the mid-turn guard refused'),
-    'Admission: the restart of ws-m1 that was HELD for memory since 2026-10-07T14:02:11.000Z was released but did NOT start — the mid-turn guard refused. It is not queued any more: retry it with `orchestra restart ws-m1`.',
+    'Admission: the restart of ws-m1 that was HELD for memory since 2026-10-07T14:02:11.000Z was released but did NOT start — the mid-turn guard refused. It is not queued any more: retry it with `orchestra agent restart ws-m1`.',
   );
 });
 
@@ -79,7 +79,7 @@ test('release_failure_body: names the kind, the member, since-when, the reason a
 
 test('T1 release_timeout_body: "not CONFIRMED within N s — it may still be starting; check peers first", never "did NOT start"', () => {
   const b = releaseTimeoutBody('spawn', 'ws-m1', Date.UTC(2026, 9, 7, 14, 2, 11), 90);
-  assert.equal(b, 'Admission: the spawn of ws-m1 that was HELD for memory since 2026-10-07T14:02:11.000Z was released but is not CONFIRMED within 90 s — it may still be starting. Check `orchestra peers` first; only if ws-m1 is still stopped retry it with `orchestra restart ws-m1`.');
+  assert.equal(b, 'Admission: the spawn of ws-m1 that was HELD for memory since 2026-10-07T14:02:11.000Z was released but is not CONFIRMED within 90 s — it may still be starting. Check `orchestra workspace peers` first; only if ws-m1 is still stopped retry it with `orchestra agent restart ws-m1`.');
   assert.doesNotMatch(b, /did NOT start/);
 });
 

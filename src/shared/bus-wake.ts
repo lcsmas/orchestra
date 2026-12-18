@@ -675,14 +675,18 @@ export const WAKE_ORDER_HEADER = 'lot pending — run the check command(s) below
  */
 export function buildWakeOrder(runIds: readonly string[], summary?: WakeSummary | string | null): string {
   const runs = [...new Set(runIds)].sort();
-  const lines = runs.map((r) => `orchestra check --run ${r}`);
+  const lines = runs.map((r) => `orchestra bus check --run ${r}`);
   const line = summary == null ? null : typeof summary === 'string' ? summary : renderWakeSummary(summary);
   const order = [WAKE_ORDER_HEADER, ...(line ? [line] : []), ...lines];
   return [...order, WAKE_ACK_LINE].join('\n');
 }
 
 /** #788 rule 3 — the ack command, in the wake itself: a member that answered a lot (« nothing new » included) acks it, or the lot stays outstanding. A fixed line: no message text travels here. */
-export const WAKE_ACK_LINE = 'then ack each lot you answered, even when nothing in it was new: orchestra ack <lot-id> (the id `check` prints)';
+export const WAKE_ACK_LINE = 'then ack each lot you answered, even when nothing in it was new: orchestra bus ack <lot-id> (the id `check` prints)';
+
+/** The ack line an order written before #965 carries — still READ (a persisted transcript), never written. */
+const LEGACY_WAKE_ACK_LINE = 'then ack each lot you answered, even when nothing in it was new: orchestra ack <lot-id> (the id `check` prints)'; // old-name-ok
+const isWakeAckLine = (l: string): boolean => l.trim() === WAKE_ACK_LINE || l.trim() === LEGACY_WAKE_ACK_LINE;
 
 /** #774 rule 3 — what waits for the reader, in numbers: `newCount` = never shown by a `check` yet, `unackedCount` = every message above the cursor (a replayed lot's included), `oldestAt` = the oldest unacked one (epoch ms). */
 export interface WakeSummary { newCount: number; unackedCount: number; oldestAt: number | null }
@@ -704,6 +708,10 @@ export function wakeOrderSummary(text: string): string | null {
  *  code builds the order with {@link buildWakeOrder}. */
 export const WAKE_ORDER = WAKE_ORDER_HEADER;
 
+/** A wake order's check line: `orchestra bus check --run <r>` (#965); the pre-grammar `orchestra check --run <r>` is still READ (an order persisted in a transcript, a row written by an older host). */
+const WAKE_CHECK_LINE_RE = /^orchestra (?:bus )?check --run \S+$/;
+const WAKE_CHECK_PREFIX_RE = /^orchestra (?:bus )?check --run /;
+
 /** True when `text` is a wake order this module produced (#134 D2): the header
  *  followed by ≥1 `orchestra check --run <r>` line, and NOTHING else. Used by the
  *  gate to assert the order is present, and by the body-leak check to assert it
@@ -714,9 +722,9 @@ export function isWakeOrder(text: string): boolean {
   if (lines[0] !== WAKE_ORDER_HEADER) return false;
   const rest = lines.slice(1);
   if (rest.length > 0 && WAKE_SUMMARY_RE.test(rest[0].trim())) rest.shift(); // #774: the optional « N new, M not acked, oldest at » line
-  if (rest.length > 0 && rest[rest.length - 1].trim() === WAKE_ACK_LINE) rest.pop(); // #788: the optional ack line (an order from before it has none)
+  if (rest.length > 0 && isWakeAckLine(rest[rest.length - 1])) rest.pop(); // #788: the optional ack line (an order from before it has none)
   if (rest.length < 1) return false; // must name at least one run
-  return rest.every((l) => /^orchestra check --run \S+$/.test(l.trim()));
+  return rest.every((l) => WAKE_CHECK_LINE_RE.test(l.trim()));
 }
 
 /** The run ids a wake order names (#134 D2) — what the reader checks. Empty for a
@@ -727,8 +735,8 @@ export function wakeOrderRuns(text: string): string[] {
     .trim()
     .split('\n')
     .slice(1)
-    .filter((l) => !WAKE_SUMMARY_RE.test(l.trim()) && l.trim() !== WAKE_ACK_LINE)
-    .map((l) => l.trim().replace(/^orchestra check --run /, ''));
+    .filter((l) => !WAKE_SUMMARY_RE.test(l.trim()) && !isWakeAckLine(l))
+    .map((l) => l.trim().replace(WAKE_CHECK_PREFIX_RE, ''));
 }
 
 /** The coalescing DECISION for a fresh send against the reader's UNSTARTED queue

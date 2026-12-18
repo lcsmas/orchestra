@@ -83,15 +83,15 @@ async function inner() {
   const decide = ({ role, messages }) => {
     let la = -1; for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === 'assistant') { la = i; break; }
     const tail = messages.slice(la + 1).map((m) => textOf(m.content)).join('\n');
-    seen.push({ t: Date.now(), role, wake: /lot pending|orchestra check/.test(tail) });
+    seen.push({ t: Date.now(), role, wake: /lot pending|orchestra (?:bus )?check/.test(tail) });
     if (role !== 'w1') return { text: 'ok' };
     const ut = userTexts(messages), cmds = cmdsOf(messages);
     const wakes = ut.filter((t) => /lot pending/.test(t)).length;
-    if (wakes > cmds.filter((c) => /orchestra check/.test(c)).length) return bash('orchestra check --run "$ORCHESTRA_RUN_ID"');
+    if (wakes > cmds.filter((c) => /orchestra (?:bus )?check/.test(c)).length) return bash('orchestra bus check --run "$ORCHESTRA_RUN_ID"');
     const tr = JSON.stringify(messages.filter((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result')));
     const pairs = [...new Set([...tr.matchAll(/\\"run\\":\\"([0-9a-f-]{36})\\",\\"reader\\":\\"[0-9a-f-]*\\",\\"lot\\":(\d+)/g)].map((x) => `${x[1]} ${x[2]}`))];
-    const un = pairs.find((pr) => !cmds.some((c) => c.includes(`orchestra ack --run ${pr}`)));
-    if (un) return bash(`orchestra ack --run ${un}`);
+    const un = pairs.find((pr) => !cmds.some((c) => (c.includes(`orchestra ack --run ${pr}`) || c.includes(`orchestra bus ack --run ${pr}`))));
+    if (un) return bash(`orchestra bus ack --run ${un}`);
     return { text: 'ok' };
   };
 

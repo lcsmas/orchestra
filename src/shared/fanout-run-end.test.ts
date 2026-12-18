@@ -152,7 +152,7 @@ test('R2 the #183 bound is kept for a lot nothing showed and for a caller that d
 // ── R3 the wake shows the ack command; the briefs say to ack ─────────────────────────────────────────────────────────
 test('R3 the wake order carries the ack command, stays a wake order, and coalescing keeps it', () => {
   const o = buildWakeOrder(['run-b', 'run-a'], { newCount: 0, unackedCount: 4, oldestAt: 1_000 });
-  assert.ok(o.endsWith(WAKE_ACK_LINE) && /orchestra ack <lot-id>/.test(o), o);
+  assert.ok(o.endsWith(WAKE_ACK_LINE) && /orchestra bus ack <lot-id>/.test(o), o);
   assert.ok(isWakeOrder(o));
   assert.deepEqual(wakeOrderRuns(o), ['run-a', 'run-b']);
   assert.match(wakeOrderSummary(o) ?? '', /^0 new message\(s\), 4 not acked/);

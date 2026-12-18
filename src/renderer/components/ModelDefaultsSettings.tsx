@@ -32,7 +32,7 @@ const FIELDS: { kind: ModelDefaultKind; label: string; hint: string }[] = [
   {
     kind: 'spawned',
     label: 'Spawned agents',
-    hint: 'Workspaces an agent creates with orchestra spawn (no --model).',
+    hint: 'Workspaces an agent creates with orchestra workspace spawn (no --model).',
   },
 ];
 

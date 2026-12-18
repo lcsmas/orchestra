@@ -55,7 +55,7 @@ export function isAutoRestartTrigger(trigger: RestartTrigger): boolean {
 export function restartTriggerLabel(trigger: RestartTrigger): string {
   switch (trigger) {
     case 'cli':
-      return 'Redémarrage via `orchestra restart`';
+      return 'Redémarrage via `orchestra agent restart`';
     case 'toolbar':
       return 'Redémarrage via le bouton Restart';
     case 'reparent':

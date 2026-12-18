@@ -28,7 +28,7 @@ export function resolveChildAccount(input: {
     const list = input.accounts.map((a) => a.id).join(', ') || 'none configured';
     return {
       ok: false,
-      error: `${byLabel.length > 1 ? 'ambiguous' : 'unknown'} account: ${JSON.stringify(wanted.slice(0, 80))} (ids: ${list}; \`orchestra accounts\` lists them, \`default\` = the default login)`,
+      error: `${byLabel.length > 1 ? 'ambiguous' : 'unknown'} account: ${JSON.stringify(wanted.slice(0, 80))} (ids: ${list}; \`orchestra account list\` lists them, \`default\` = the default login)`,
     };
   }
   const caller = (input.callerAccountId ?? '').trim();
@@ -50,6 +50,6 @@ export function loginFailureHint(input: {
   const label = input.accountId ? input.accounts.find((a) => a.id === input.accountId)?.label ?? input.accountId : 'the default login';
   return (
     ` The child runs on ${label}, which has no usable login: log that account in (Settings > Accounts) or move the child to a logged-in one with ` +
-    `\`orchestra migrate-account ${input.workspaceId} <account>\` (\`orchestra accounts\` lists them).`
+    `\`orchestra account migrate ${input.workspaceId} <account>\` (\`orchestra account list\` lists them).`
   );
 }

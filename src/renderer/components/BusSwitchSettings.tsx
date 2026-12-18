@@ -14,7 +14,7 @@ interface Props {
 
 /** What each mechanism means when its switch is ON, in the settings row. */
 const MECHANISM_DESC: Record<BusMechanism, string> = {
-  wake: 'An insert on the bus wakes an idle reader with a “run orchestra check” turn. While OFF no turn is started and the missed wake is counted.',
+  wake: 'An insert on the bus wakes an idle reader with a “run orchestra bus check” turn. While OFF no turn is started and the missed wake is counted.',
   askGate:
     'Asks and decision gates are parked on the bus and resolved there. While OFF the ledger stays the place a ruling is recorded.',
   liveness:

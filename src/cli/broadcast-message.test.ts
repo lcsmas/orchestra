@@ -371,7 +371,7 @@ test('--children and --to together are refused before reaching the socket', need
 test('a broadcast with no text is a usage error, not an empty broadcast', needsBuild, () => {
   const r = driveCli(['bus', 'message', '--to', 'a,b'], `return { ok: true, results: [] };`);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /usage: orchestra message/);
+  assert.match(r.stderr, /usage: orchestra bus message/);
   assert.equal(r.seen.length, 0);
 });
 

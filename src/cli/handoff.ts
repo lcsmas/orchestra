@@ -17,21 +17,21 @@ export function resolveHandoffSummary(i: HandoffArgs): { summary: string } | { e
     const a = i.args[k];
     if (a === '--summary-file' || a === '--summary') {
       const v = i.args[k + 1];
-      if (v === undefined || (v.startsWith('--') && v !== '-')) return { error: `orchestra handoff: ${a} needs a value — nothing was ended.` };
+      if (v === undefined || (v.startsWith('--') && v !== '-')) return { error: `orchestra agent handoff: ${a} needs a value — nothing was ended.` };
       if (a === '--summary-file') file = v; else inline = v;
       k++;
     } else rest.push(a);
   }
-  if (rest.length) return { error: `orchestra handoff: unexpected argument ${rest[0]} — usage: orchestra handoff --summary-file <path> | --summary <text>. Nothing was ended.` };
+  if (rest.length) return { error: `orchestra agent handoff: unexpected argument ${rest[0]} — usage: orchestra agent handoff --summary-file <path> | --summary <text>. Nothing was ended.` };
   if ((file === undefined) === (inline === undefined)) {
-    return { error: 'orchestra handoff: pass exactly one of --summary-file <path> (- for stdin) or --summary <text> — nothing was ended.' };
+    return { error: 'orchestra agent handoff: pass exactly one of --summary-file <path> (- for stdin) or --summary <text> — nothing was ended.' };
   }
   let summary = inline ?? '';
   if (file !== undefined) {
     try {
       summary = i.readFile(file);
     } catch (e) {
-      return { error: `orchestra handoff: cannot read --summary-file ${file}: ${(e as Error).message} — nothing was ended.` };
+      return { error: `orchestra agent handoff: cannot read --summary-file ${file}: ${(e as Error).message} — nothing was ended.` };
     }
   }
   const v = validateHandoffSummary(summary);

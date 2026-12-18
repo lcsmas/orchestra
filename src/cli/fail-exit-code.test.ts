@@ -79,7 +79,7 @@ const needsBuild = { skip: BUILT ? false : 'dist-electron/cli.js not built — r
 test('a usage error exits 1 (fail() reached BEFORE any socket call)', needsBuild, () => {
   const r = runCli(['set-repo']);
   assert.equal(r.code, 1, 'missing id must exit 1');
-  assert.match(r.stderr, /usage: orchestra set-repo/);
+  assert.match(r.stderr, /usage: orchestra workspace set-repo/);
 });
 
 test('an unknown command exits 1', needsBuild, () => {
@@ -149,7 +149,7 @@ for (const args of [
 test('verify-landed: a usage error exits 1, not the not-landed code 2', needsBuild, () => {
   const r = runCli(['verify-landed']);
   assert.equal(r.code, 1, 'a usage error must be the ERROR code, never the verdict code');
-  assert.match(r.stderr, /usage: orchestra verify-landed/);
+  assert.match(r.stderr, /usage: orchestra workspace verify-landed/);
 });
 
 test('verify-landed: an unreachable socket exits 1 (error), never 2', needsBuild, () => {

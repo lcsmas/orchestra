@@ -94,7 +94,7 @@ export function unknownRunRefusalMessage(runId: string): string {
     `unknown run) and invisible to every run-scoped 'check'.\n` +
     `  This usually means $ORCHESTRA_RUN_ID is stale or typo'd (it should be your wave ANCHOR ` +
     `= your nearest orchestrator's run, not your own workspace id).\n` +
-    `  fix: run 'orchestra restart' to re-derive this workspace's run anchor, or correct/unset ` +
+    `  fix: run 'orchestra agent restart' to re-derive this workspace's run anchor, or correct/unset ` +
     `$ORCHESTRA_RUN_ID (or pass --run <anchor-run-id>) before sending.`
   );
 }
@@ -106,11 +106,11 @@ export function unknownRunRefusalMessage(runId: string): string {
  */
 export function unknownRunReadRefusalMessage(runId: string, ownRunId?: string | null): string {
   return (
-    `orchestra check: refused — run ${JSON.stringify(runId)} has no row in the bus 'runs' table (a run NAME or a stale id, not a run id), ` +
+    `orchestra bus check: refused — run ${JSON.stringify(runId)} has no row in the bus 'runs' table (a run NAME or a stale id, not a run id), ` +
     `so reading it would report "nothing pending" while mail waits in the real run.\n` +
     (ownRunId && ownRunId !== runId
-      ? `  fix: your run id is ${ownRunId} — run 'orchestra check' (it reads that run) or 'orchestra check --run ${ownRunId}'.`
-      : `  fix: run 'orchestra check' with no --run (it reads your own run), or pass a run id printed by 'orchestra bus-status'.`)
+      ? `  fix: your run id is ${ownRunId} — run 'orchestra bus check' (it reads that run) or 'orchestra bus check --run ${ownRunId}'.`
+      : `  fix: run 'orchestra bus check' with no --run (it reads your own run), or pass a run id printed by 'orchestra bus status'.`)
   );
 }
 
@@ -543,7 +543,7 @@ function routeMail(
         (kind === 'dispatch' || kind === 'decision_gate'
           ? 'Only a coordinator gives or withdraws the right to act, so it never crosses unrelated runs. '
           : 'Only a status or an ask reaches an agent outside your related runs. ') +
-        `Nothing was written. Reach it with: orchestra send --type status --to ${to} "<text>" or orchestra ask --to ${to} "<text>"`,
+        `Nothing was written. Reach it with: orchestra bus send --type status --to ${to} "<text>" or orchestra bus ask --to ${to} "<text>"`,
     );
   }
   if (!ctx.bus.getRun(ctx.db, recipientRun)) {
@@ -581,13 +581,13 @@ function filedWithCoordinator(ctx: BusVerbCtx, a: SendArgs): BusVerbCtx {
 }
 
 export function verbSend(ctx: BusVerbCtx, a: SendArgs): void {
-  if (!a.kind) ctx.fail('usage: orchestra send --type <kind> [--to <handle>] [--thread <id>] [--cap <token>] [--request-id <id>] <body...>');
+  if (!a.kind) ctx.fail('usage: orchestra bus send --type <kind> [--to <handle>] [--thread <id>] [--cap <token>] [--request-id <id>] <body...>');
   // Validated HERE as well as in bus.send(), because the CLI can say what the
   // legal set IS. bus.send() refuses too — this is the message, not the guard.
   if (!BUS_KINDS.includes(a.kind!)) {
-    ctx.fail(`orchestra send: unknown --type ${JSON.stringify(a.kind)} (one of: ${BUS_KINDS.join(', ')})`);
+    ctx.fail(`orchestra bus send: unknown --type ${JSON.stringify(a.kind)} (one of: ${BUS_KINDS.join(', ')})`);
   }
-  if (!a.body.trim()) ctx.fail('orchestra send: the message body is empty');
+  if (!a.body.trim()) ctx.fail('orchestra bus send: the message body is empty');
   assertRunsOpen(ctx, 'send', ctx.id.runId, a.toRunId, a.to); // #437: a closed run is refused, not parked
   const star = ctx.memberSendRefusal?.({ kind: a.kind!, to: a.to ?? null }); // #724: a fanout member writes to its loop and nobody else
   if (star) (ctx.refuse ?? ctx.fail)(star);
@@ -627,7 +627,7 @@ export function verbSend(ctx: BusVerbCtx, a: SendArgs): void {
           ? 'no --cap token was presented, and a completion must carry the token minted by its dispatch'
           : 'the token is not an active capability — its dispatch was superseded by a newer dispatch to this recipient, or has been marked failed';
         ctx.fail(
-          `orchestra send: ${a.kind} rejected — ${why}. The completion was NOT recorded.`,
+          `orchestra bus send: ${a.kind} rejected — ${why}. The completion was NOT recorded.`,
         );
       }
     }
@@ -782,7 +782,7 @@ export function renderLotMarkdown(o: CheckOutput): string {
         `\n### ${m.sequence}${o.replay ? (m.new ? ' · NEW' : ' · replay') : ''} · ${m.kind} · from ${m.sender}${m.recipient ? ` → ${m.recipient}` : ''}${m.thread_id ? ` · thread ${m.thread_id}` : ''}\n${m.body}\n`,
     )
     .join('');
-  return `${head}${body}\nAck it when you have acted on it: orchestra ack ${o.lot}\n${gatesMd}`;
+  return `${head}${body}\nAck it when you have acted on it: orchestra bus ack ${o.lot}\n${gatesMd}`;
 }
 
 /**
@@ -837,10 +837,10 @@ export function verbAck(
   lotIdRaw: string | undefined,
   requestId?: string | null,
 ): void {
-  if (!lotIdRaw) ctx.fail('usage: orchestra ack <lot-id> [--request-id <id>]');
+  if (!lotIdRaw) ctx.fail('usage: orchestra bus ack <lot-id> [--request-id <id>]');
   const lotId = Number(lotIdRaw);
   if (!Number.isInteger(lotId) || lotId <= 0) {
-    ctx.fail(`orchestra ack: ${JSON.stringify(lotIdRaw)} is not a lot id (an integer, printed by 'orchestra check')`);
+    ctx.fail(`orchestra bus ack: ${JSON.stringify(lotIdRaw)} is not a lot id (an integer, printed by 'orchestra bus check')`);
   }
   // Idempotency (#130) OUTERMOST wraps the fence (#128): a `--request-id` replay
   // returns the stored ack result WITHOUT re-running the fence or the ack; a
@@ -856,7 +856,7 @@ export function verbAck(
     // reader that treats "ack returned" as "cursor advanced" would otherwise
     // loop forever on the same lot with no signal.
     ctx.fail(
-      `orchestra ack: lot ${lotId} is not an outstanding lot for ${ctx.id.handle} in run ${ctx.id.runId} ` +
+      `orchestra bus ack: lot ${lotId} is not an outstanding lot for ${ctx.id.handle} in run ${ctx.id.runId} ` +
         '(already acked, unknown id, or another reader\'s lot)',
     );
   }
@@ -880,8 +880,8 @@ export function verbAsk(
   question: string,
   toRunId?: string | null,
 ): void {
-  if (!to?.trim()) ctx.fail('usage: orchestra ask --to <handle> <question...>');
-  if (!question.trim()) ctx.fail('orchestra ask: the question is empty');
+  if (!to?.trim()) ctx.fail('usage: orchestra bus ask --to <handle> <question...>');
+  if (!question.trim()) ctx.fail('orchestra bus ask: the question is empty');
   assertRunsOpen(ctx, 'ask', ctx.id.runId, toRunId, to); // #437
   const star = ctx.memberSendRefusal?.({ kind: 'question', to: to!.trim() }); // #724
   if (star) (ctx.refuse ?? ctx.fail)(star);
@@ -940,7 +940,7 @@ export function verbToken(ctx: BusVerbCtx): void {
   const token = retrieveToken(ctx);
   if (token === null) {
     ctx.fail(
-      `orchestra token: no active dispatch capability for ${ctx.id.handle} in run ${ctx.id.runId} ` +
+      `orchestra bus token: no active dispatch capability for ${ctx.id.handle} in run ${ctx.id.runId} ` +
         '(nothing was dispatched to you, or your dispatch has completed/been superseded). ' +
         'A completion needs a token minted by a live dispatch addressed to you.',
     );
@@ -1293,7 +1293,7 @@ export function verbRunPause(
           `Run ${runId} is now in PAUSE DOUCE — no réveil, no new turn, no spawn into it (refused with "run en pause"), liveness silenced; ` +
             `the same holds for every descendant run. Each member with a turn running is told to finish its command, commit+push and run ` +
             `\`orchestra run confirm pause\`; idle members are confirmed by the host. At ${SOFT_PAUSE_DEADLINE_MS / 60_000} min — or as soon as everyone ` +
-            `confirmed — the host takes over (Pause dure: snapshot to refs/orchestra/pause/…, interrupt, kill). Watch: orchestra bus-status / run status. ` +
+            `confirmed — the host takes over (Pause dure: snapshot to refs/orchestra/pause/…, interrupt, kill). Watch: orchestra bus status / run status. ` +
             `A prompt a HUMAN types in a member's composer is still allowed and does NOT lift the pause. Lift with: orchestra run resume --run ${runId}\n`,
         );
         return;
@@ -1404,7 +1404,7 @@ export function verbRunRelease(
     lines.push(
       cover && cover.runId !== carrierRunId
         ? `Run ${carrierRunId}: every member is released — its own pause is LIFTED, but it is still PAUSED by run ${cover.runId} — lift that one: orchestra run resume --run ${cover.runId}`
-        : `Run ${carrierRunId}: every member is released — the pause is LIFTED, the run is ACTIVE. Track the accusés: orchestra bus-status.`,
+        : `Run ${carrierRunId}: every member is released — the pause is LIFTED, the run is ACTIVE. Track the accusés: orchestra bus status.`,
     );
   }
   else if (res.released.length === 0 && targets === 'all' && res.refused.length === 0 && res.below.length === 0) lines.push('Nothing left for you to release.');
