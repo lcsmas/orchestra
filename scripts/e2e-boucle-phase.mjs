@@ -83,13 +83,13 @@ function orch(args) {
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 const ws = {};
-const spawnNoAgent = (tag, command) => { const r = orch(['spawn', '--detached', '--no-agent', '--name', `ops-${tag}`, '--run-command', command, '--repo', world.repo]); const m = /^Spawned (\S+) on branch (\S+)$/m.exec(r.stdout); if (m) ws[tag] = { id: m[1], branch: m[2] }; return { r, m }; };
+const spawnNoAgent = (tag, command) => { const r = orch(['spawn', '--detached', '--no-agent', '--name', `boucle-${tag}`, '--run-command', command, '--repo', world.repo]); const m = /^Spawned (\S+) on branch (\S+)$/m.exec(r.stdout); if (m) ws[tag] = { id: m[1], branch: m[2] }; return { r, m }; };
 const rec = (tag) => JSON.parse(fs.readFileSync(path.join(world.ohome, 'noagent', `${ws[tag].id}.json`), 'utf8'));
 const killCommand = (tag) => { const r = rec(tag); try { process.kill(-r.pid, 'SIGKILL'); } catch { try { process.kill(r.pid, 'SIGKILL'); } catch { /* gone */ } } };
 const NOW = () => new Date().toISOString();
 const put = (tag, e) => appendEvent(eventsFile(world.ohome, ws[tag].id), { ts: NOW(), pass: null, step: 'rig', ...e }, true);
 /** the row of a workspace: its name, the phase note under it (if any) and the geometry of both */
-const rowOf = (tag) => cdp.eval(`(() => { const name = [...document.querySelectorAll('.ws-name')].find((x) => x.textContent.includes(${JSON.stringify(`ops-${tag}`)})); if (!name) return null; const item = name.closest('.ws-item'); const note = item.querySelector('.boucle-phase'); const box = (e) => { const b = e.getBoundingClientRect(); return { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom), inside: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight }; };
+const rowOf = (tag) => cdp.eval(`(() => { const name = [...document.querySelectorAll('.ws-name')].find((x) => x.textContent.includes(${JSON.stringify(`boucle-${tag}`)})); if (!name) return null; const item = name.closest('.ws-item'); const note = item.querySelector('.boucle-phase'); const box = (e) => { const b = e.getBoundingClientRect(); return { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom), inside: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight }; };
   return { text: note ? note.textContent : null, kind: note ? note.getAttribute('data-boucle-phase') : null, color: note ? getComputedStyle(note).color : null, noteBox: note ? box(note) : null, itemBox: box(item), otherNotes: item.querySelectorAll('.ws-status-note:not(.boucle-phase)').length, dot: item.querySelector('.ws-glyph, .ws-dot') ? item.querySelector('.ws-glyph, .ws-dot').getAttribute('class') : null }; })()`);
 const phaseIs = (tag, re) => waitFor(async () => { const r = await rowOf(tag); return r && r.text && re.test(r.text) ? r : null; }, 20000, `${tag} phase ${re}`, 500);
 const varColor = (name) => cdp.eval(`(() => { const e = document.createElement('i'); e.style.color = 'var(${name})'; document.body.appendChild(e); const c = getComputedStyle(e).color; e.remove(); return c; })()`);
@@ -120,7 +120,7 @@ try {
   const cmdEnv = environOf(rec('script').pid);
   clause('ctl/scratch-env', cmdEnv.includes(`ORCHESTRA_HOME=${world.ohome}`) && !cmdEnv.some((e) => e.startsWith('DISPLAY=')) && cmdEnv.includes(`HOME=${world.fakeHome}`), `the host's command (pid ${rec('script').pid}) runs with ORCHESTRA_HOME=${world.ohome}, HOME=${world.fakeHome}, no DISPLAY`);
   const idleBefore = await rowOf('attente');
-  clause('phase/before-a-journal-exists', idleBefore && idleBefore.text === null, `row of ops-attente BEFORE any journal: note ${JSON.stringify(idleBefore?.text)}, dot class «${idleBefore?.dot}» (today's row)`);
+  clause('phase/before-a-journal-exists', idleBefore && idleBefore.text === null, `row of boucle-attente BEFORE any journal: note ${JSON.stringify(idleBefore?.text)}, dot class «${idleBefore?.dot}» (today's row)`);
 
   // ── state 1: A deferred, B running, C plain ──
   const nb = parseNotBefore('2026-12-21 09:07');
