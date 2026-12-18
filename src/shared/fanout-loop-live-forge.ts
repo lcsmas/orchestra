@@ -269,6 +269,8 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
     },
 
     /** #794 — the PR body (the implementer's `## Criteria tests` names the test files before any review). */
+    /** #977 — the state of an issue of the run's repository (`gh issue view`); an unreadable answer is null, never « closed ». */
+    async issueState(n) { try { const v = await json<{ state?: string }>(['issue', 'view', String(n), '--json', 'state', ...repoArgs]); return v.state === 'CLOSED' ? 'closed' : v.state === 'OPEN' ? 'open' : null; } catch { return null; } },
     async prBody(n) { return (await json<{ body?: string }>(['pr', 'view', String(n), '--json', 'body', ...repoArgs])).body ?? ''; },
 
     /** #794 / #929 — the Actions of EXACTLY this head: its jobs' states and the JUnit reports its runs published as artifacts, with what they say of each asked test file (`gh run list --commit`, `gh run view --json jobs`, `gh api …/artifacts`, `gh run download`). The console log is never read. A head the PR has moved off is unknown; a report that cannot be fetched is an error (the loop waits, never reads « absent »). */

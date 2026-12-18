@@ -1,5 +1,7 @@
 // The pane of a NO-AGENT workspace (#612): a dashboard of its fan-out run (journal → ticket rows) above its raw log (Chromium noise hidden, tail only).
 // Pure — no fs, no Electron: `src/main/noagent-pane.ts` reads the files and feeds this; the renderer only draws the result. Prototype: variant B « Tableau de bord ».
+import { waitingText } from './boucle-wait.ts';
+
 export const NOISE_RE = /ERROR:|^ERR:|Display\.cpp|EGL|viz_main|GPU|gl_display|gl_ozone/;
 
 /** Visible log lines kept (after the noise filter): the pane is a tail, not the log. */
@@ -73,9 +75,11 @@ export interface Board {
   errors: number;
   /** The run's own `end` (settled / exit); cleared by the next `pass`. */
   end: { at: string; exit: number | null; merged: number | null; parked: number | null; reason: string } | null;
+  /** #977 — a Boucle différée: what it waits for (the `deferred` events), until its release. null = never deferred. */
+  deferred: { notBefore: string | null; afterClosed: number[]; dateHeld: boolean; open: number[]; released: boolean } | null;
 }
 
-export const emptyBoard = (): Board => ({ rows: {}, order: [], passes: 0, retried: 0, errors: 0, end: null });
+export const emptyBoard = (): Board => ({ rows: {}, order: [], passes: 0, retried: 0, errors: 0, end: null, deferred: null });
 
 /** The journal line, as much of it as the board reads (fanout-loop-events.ts `LoopEvent`). */
 export interface JournalEvent { kind?: unknown; ts?: unknown; ticket?: unknown; reason?: unknown; [k: string]: unknown }
@@ -148,6 +152,14 @@ export function foldEvent(b: Board, e: JournalEvent): void {
     case 'reopen':
       if (id) { const r = row(b, id, ts); if (r.state === 'parked') { enter(r, 'started', ts); r.why = ''; } }
       return;
+    case 'deferred': { // #977
+      const ph = str(e.phase);
+      const nums = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : []);
+      if (ph === 'start') { b.end = null; b.deferred = { notBefore: str(e.notBefore) || null, afterClosed: nums(e.afterClosed), dateHeld: false, open: nums(e.afterClosed), released: false }; }
+      else if (b.deferred && ph === 'check') { b.deferred.dateHeld = e.dateHeld === true; b.deferred.open = nums(e.open); }
+      else if (b.deferred && ph === 'release') { b.deferred.released = true; b.deferred.open = []; b.deferred.dateHeld = true; }
+      return;
+    }
     case 'error':
       b.errors++;
       if (/retried$/.test(str(e.reason))) b.retried++;
@@ -216,6 +228,21 @@ export function boardView(b: Board, titles: Record<string, string>): BoardView {
   return { rows, total: rows.length, merged: n('merged'), inReview: n('nominated'), inProgress: n('started'), parked: n('parked'), retried: b.retried, errors: b.errors, passes: b.passes, end: b.end };
 }
 
+/** #977 — the Boucle's phase on its workspace's row: `deferred` (waits for its conditions) / `running` (N/M merged) / `done` (the journal said its end) / `stopped` (the process is gone, no end said). */
+export interface BouclePhase { kind: 'deferred' | 'running' | 'done' | 'stopped'; text: string }
+
+/** The phase, read from the run's JOURNAL (the folded board) + whether the command process lives. null = no journal = no Boucle: the row stays what it is today. The log and the process record never decide it. */
+export function bouclePhase(b: Board | null, running: boolean, o: { utc?: boolean } = {}): BouclePhase | null {
+  if (!b) return null;
+  if (b.end) return { kind: 'done', text: `terminée — ${b.end.exit !== null && b.end.exit !== 0 ? `exit ${b.end.exit}: ` : ''}${b.end.reason.slice(0, 90) || 'terminée'}` };
+  if (!running) return { kind: 'stopped', text: 'arrêtée' };
+  const d = b.deferred;
+  if (d && !d.released) return { kind: 'deferred', text: `différée — ${waitingText(d, { dateHeld: d.dateHeld, open: d.open }, o) || 'conditions'}` };
+  const total = b.order.length;
+  const merged = b.order.filter((id) => b.rows[id].state === 'merged').length;
+  return { kind: 'running', text: total > 0 ? `en cours — ${merged}/${total} fusionnés` : 'en cours — démarrage' };
+}
+
 /** What the pane gets per refresh (the host answers `noAgentPane`). */
 export interface NoAgentPaneData {
   /** The detached command is the same live process. */
@@ -228,6 +255,8 @@ export interface NoAgentPaneData {
   log: LogView;
   /** Present when the workspace owns a fan-out run (its journal exists). */
   board: BoardView | null;
+  /** #977 — the Boucle's phase for the sidebar row (null = no journal: a plain script). */
+  phase: BouclePhase | null;
 }
 
 /** `5 s` / `12 min` / `3 h 07` / `2 d` between two ISO times (≥ 0). */

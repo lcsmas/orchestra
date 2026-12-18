@@ -1338,7 +1338,7 @@ export const apiHandlers: ApiHandlerTable = {
 
   runScriptStatus: async (id) => (store.getWorkspace(id)?.noAgent === true ? noAgentRunner().running(id) : isRunning(`${id}:run`)),
 
-  noAgentPane: async (id) => (store.getWorkspace(id)?.noAgent === true ? noAgentPaneReader().read(id, noAgentRunner().recordOf(id), noAgentRunner().running(id)) : null),
+  noAgentPane: async (id, phaseOnly) => (store.getWorkspace(id)?.noAgent === true ? noAgentPaneReader().read(id, noAgentRunner().recordOf(id), noAgentRunner().running(id), { phaseOnly: phaseOnly === true }) : null),
 
   // ---------- Insights & Improvements (monthly self-tune) ----------
 

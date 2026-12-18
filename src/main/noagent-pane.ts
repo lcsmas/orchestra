@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { assertRunId } from '../shared/fanout-state.ts';
-import { LOG_TAIL_BYTES, boardView, emptyBoard, filterLog, foldJournal, parsePlanTitles, type Board, type LogView, type NoAgentPaneData } from '../shared/noagent-pane.ts';
+import { LOG_TAIL_BYTES, boardView, bouclePhase, emptyBoard, filterLog, foldJournal, parsePlanTitles, type Board, type LogView, type NoAgentPaneData } from '../shared/noagent-pane.ts';
 import type { NoAgentRecord } from '../shared/noagent.ts';
 
 /** A journal bigger than this is folded from its last JOURNAL_MAX bytes (a 3k-line run is ~0.6 MB; this is a runaway guard, not a window the pane expects to hit). */
@@ -27,17 +27,18 @@ export async function readTail(file: string, bytes = LOG_TAIL_BYTES): Promise<{ 
 }
 
 export interface NoAgentPaneReader {
-  read(id: string, rec: NoAgentRecord | null, running: boolean): Promise<NoAgentPaneData>;
+  /** `phaseOnly` (#977, the sidebar's poll): the journal's phase and board, no log read. */
+  read(id: string, rec: NoAgentRecord | null, running: boolean, opts?: { phaseOnly?: boolean }): Promise<NoAgentPaneData>;
 }
 
 export function createNoAgentPaneReader(home: string, now: () => Date = () => new Date()): NoAgentPaneReader {
   const journals = new Map<string, JournalCache>();
 
-  async function board(id: string): Promise<Pick<NoAgentPaneData, 'board'>> {
+  async function board(id: string, running: boolean): Promise<Pick<NoAgentPaneData, 'board' | 'phase'>> {
     const dir = path.join(home, 'fanout', assertRunId(id));
     const file = path.join(dir, 'events.jsonl');
     const st = await statOrNull(file);
-    if (!st || st.size === 0) { journals.delete(id); return { board: null }; }
+    if (!st || st.size === 0) { journals.delete(id); return { board: null, phase: null }; }
     let c = journals.get(id);
     if (!c || c.file !== file || st.size < c.offset) { c = { file, offset: 0, board: emptyBoard(), titlesMtime: -1, titles: {} }; journals.set(id, c); }
     if (st.size > c.offset) {
@@ -63,15 +64,15 @@ export function createNoAgentPaneReader(home: string, now: () => Date = () => ne
       c.titlesMtime = plan.mtimeMs;
       c.titles = parsePlanTitles(await fs.readFile(path.join(dir, 'plan-accepted.json'), 'utf8').catch(() => ''));
     }
-    return { board: boardView(c.board, c.titles) };
+    return { board: boardView(c.board, c.titles), phase: bouclePhase(c.board, running) }; // #977: the phase is the JOURNAL's + the process's, nothing else
   }
 
   return {
-    async read(id, rec, running) {
-      const t = await readTail(path.join(home, 'noagent', `${id}.log`));
+    async read(id, rec, running, opts) {
+      const t = opts?.phaseOnly ? null : await readTail(path.join(home, 'noagent', `${id}.log`));
       const log: LogView = t ? filterLog(t.text, t.cut) : { lines: [], hidden: 0, cut: false };
-      let b: Pick<NoAgentPaneData, 'board'> = { board: null };
-      try { b = await board(id); } catch { /* an unreadable journal leaves the plain-script view */ }
+      let b: Pick<NoAgentPaneData, 'board' | 'phase'> = { board: null, phase: null };
+      try { b = await board(id, running); } catch { /* an unreadable journal leaves the plain-script view */ }
       return { running, command: rec?.command ?? null, startedAt: rec?.startedAt ?? null, pid: rec?.pid ?? null, now: now().toISOString(), log, ...b };
     },
   };

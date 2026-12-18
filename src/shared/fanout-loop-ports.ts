@@ -85,6 +85,8 @@ export interface ForgePort {
   /** #929 — the JUNIT reports the latest CI runs of the target branch hold (`reports` = the usable ones; 0 = the CI publishes none). null = unreadable. Absent = a port that cannot. */
   targetCiReport?(branch: string): Promise<{ runs: number; reports: number } | null>;
   ciTestLog?(n: number, head: string, files: string[]): Promise<CiTestLog | null>;
+  /** #977 — is issue `n` of the run's repository closed? null = unreadable (never read as closed). Absent = a port that cannot: `--after-closed` is refused. */
+  issueState?(n: number): Promise<'open' | 'closed' | null>;
   /** #823 — a new pass starts: the pull-request reads of the last one are forgotten. Within a pass one PR is read ONCE (state + head + mergeable + checks), a write to it (rerun / merge / close / reopen / redeliver) forgets its read. A port that never hears of a pass keeps no cache. */
   beginPass?(): void;
   /** #823 — read these pull requests NOW, concurrently (the pass's steps then find them): one `gh pr view` each, in parallel. Never throws; a read that fails is asked again by the step that needs it. */

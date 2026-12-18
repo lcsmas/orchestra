@@ -62,6 +62,7 @@ import { PauseMenuHost } from './pause/PauseMenu';
 import { pauseDimClass } from '../../shared/pause-ui-view';
 import { vagueDimClass } from '../../shared/vague-human';
 import { VagueFoldHint, VagueRowBadge, VagueRowNote } from './VagueMark';
+import { BouclePhaseNote } from './BouclePhase';
 import { SANDBOX_PAUSED_TICKET } from '../../shared/sandbox-pause';
 import { withExLabel } from '../../shared/former-branch';
 
@@ -1715,6 +1716,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
               {/* Title-only row: the status note moved into the name tooltip; a fleet-pause note still gets a line. */}
               <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />
+              <BouclePhaseNote w={w} />
             </div>
             {/* Collapse control, right-aligned. It sits OUTSIDE
                 `.ws-row-actions` (which is absolutely positioned and only
@@ -2492,6 +2494,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     </div>
                     <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />
+              <BouclePhaseNote w={w} />
                   </div>
                   {/* Right-edge collapse control — mirrors the pinned-tree
                       rows. An OPS worktree gets its chevron here. */}

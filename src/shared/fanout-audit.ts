@@ -54,6 +54,8 @@ export interface AuditSummary {
   pauses: { total: number; byWho: Record<string, number>; spans: PauseSpan[]; ms: Record<string, number> };
   /** #930 — the loop's own readings of a moved approved head: `carried` = approvals carried to a head whose own patch is the same (no review order), `deltaReviews` = review briefs that carried only the interdiff of a changed own patch. Present ONLY when the journal holds one. */
   approvalCarry?: { carried: number; deltaReviews: number };
+  /** #977 — a Boucle DIFFÉRÉE: what it waited for (`notBefore`, `afterClosed`), the checks journaled, whether the release happened and how long the wait was (`waitedMs`: release − since, or last event − since while still waiting), restarts of the wait (`resumed`). Present ONLY when the journal holds a `deferred` event. */
+  deferred?: { notBefore: string | null; afterClosed: number[]; since: string | null; checks: number; resumed: number; released: boolean; waitedMs: number; open: number[] };
   /** #756 rule 4 — the Pauses the HOST lifted (`pause-record`, written by the Reprise, so a Pause shorter than a loop pass is counted too): by motive (`memory` / `usage_limit` / `human`…), their length, the members they covered and the ones whose turn they interrupted. Present ONLY when the journal holds one. */
   hostPauses?: { total: number; byMotive: Record<string, number>; ms: number; members: number; interrupted: number; spans: Array<{ since: string; motive: string; ms: number; members: number; interrupted: number }> };
   /** #756 rule 1 — the turns the host started after a Reprise for the members a Pause interrupted (`resume-turn`), by outcome (`sent` / `held` behind Admission / `failed`). Present ONLY when the journal holds one. */
@@ -119,6 +121,14 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'deliver': s.deliveries.total++; inc(s.deliveries.byPath, str(e.path) || '?'); if (e.ok === false) s.deliveries.failed++; if (str(e.reason).startsWith('fallback')) s.deliveries.fallbacks++; break;
       case 'delivery-wait': s.deliveryWaits.total++; inc(s.deliveryWaits.byRole, str(e.role) || '?'); if (e.reason === 'order-unacked') s.receipts.unackedWaits++; else if (e.reason === 'order-unacked-escalated') s.receipts.escalated++; break;
       case 'receipt': s.receipts.total++; break;
+      case 'deferred': { // #977
+        const d = (s.deferred ??= { notBefore: null, afterClosed: [], since: null, checks: 0, resumed: 0, released: false, waitedMs: 0, open: [] });
+        const ph = str(e.phase);
+        if (ph === 'start') { d.notBefore = typeof e.notBefore === 'string' ? e.notBefore : d.notBefore; if (Array.isArray(e.afterClosed)) d.afterClosed = (e.afterClosed as unknown[]).map(Number); d.since = typeof e.since === 'string' ? e.since : d.since; if (e.resumed === true) d.resumed++; }
+        else if (ph === 'check') { d.checks++; if (Array.isArray(e.open)) d.open = (e.open as unknown[]).map(Number); if (d.since) d.waitedMs = Math.max(d.waitedMs, Date.parse(e.ts) - Date.parse(d.since)); }
+        else if (ph === 'release') { d.released = true; d.open = []; d.waitedMs = Number(e.waitedMs) || (d.since ? Date.parse(e.ts) - Date.parse(d.since) : 0); }
+        break;
+      }
       case 'approval-carried': (s.approvalCarry ??= { carried: 0, deltaReviews: 0 }).carried++; break;
       case 'review-brief': if (e.delta === true) (s.approvalCarry ??= { carried: 0, deltaReviews: 0 }).deltaReviews++; break;
       case 'working': s.working.total++; inc(s.working.by, str(e.by) || '?'); break;
@@ -158,7 +168,7 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'point-decide': s.points.decided++; break;
       case 'follow-up': s.points.followUps++; break;
       case 'pause-record': { const h = (s.hostPauses ??= { total: 0, byMotive: {}, ms: 0, members: 0, interrupted: 0, spans: [] }); const ms = Number(e.durationMs) || 0; h.total++; inc(h.byMotive, str(e.motive) || '?'); h.ms += ms; h.members += Number(e.members) || 0; h.interrupted += Number(e.interrupted) || 0; h.spans.push({ since: str(e.since), motive: str(e.motive) || '?', ms, members: Number(e.members) || 0, interrupted: Number(e.interrupted) || 0 }); break; }
-      case 'resume-turn': { const r = (s.resumeTurns ??= { total: 0, byOutcome: {} }); r.total++; inc(r.byOutcome, str(e.outcome) || '?'); break; }
+    case 'resume-turn': { const r = (s.resumeTurns ??= { total: 0, byOutcome: {} }); r.total++; inc(r.byOutcome, str(e.outcome) || '?'); break; }
       case 'idle-read': { const r = (s.idleReads ??= { total: 0, byReason: {} }); r.total++; inc(r.byReason, str(e.reason) || '?'); break; }
       case 'pause': { s.pauses.total++; const by = str(e.by) || '?'; inc(s.pauses.byWho, by); open.set(by, e); break; }
       case 'lift': {
@@ -248,6 +258,7 @@ export function describe(e: LoopEvent): string {
     case 'adopt': return `${str(e.reason)}`;
     case 'pause': return `PAUSE by ${str(e.by)}${e.actor ? ` (${str(e.actor)})` : ''} — ${str(e.reason)}${e.check ? ` check ${str(e.check)}` : ''}${e.detail ? ` — ${str(e.detail)}` : ''}`;
     case 'pause-record': return `HOST PAUSE (${str(e.motive)}, ${str(e.mode)}) since ${str(e.since)} lasted ${mins(Number(e.durationMs) || 0)} — ${str(e.members)} member(s), ${str(e.interrupted)} interrupted`; // #756
+    case 'deferred': return str(e.phase) === 'start' ? `DEFERRED ${str(e.reason)} — waits for ${[e.notBefore ? `not before ${str(e.notBefore)}` : '', Array.isArray(e.afterClosed) && (e.afterClosed as unknown[]).length ? `closed: ${(e.afterClosed as unknown[]).map((n) => `#${String(n)}`).join(', ')}` : ''].filter(Boolean).join(' + ')}` : str(e.phase) === 'release' ? `DEFERRED released after ${mins(Number(e.waitedMs) || 0)} — the vague starts` : `DEFERRED check — still waiting for ${str(e.waiting)}`; // #977
     case 'resume-turn': return `resume turn for ${str(e.actor)} after the Pause: ${str(e.outcome)}`; // #756
     case 'idle-read': return `${str(e.actor)} read idle: ${str(e.reason)}${e.containers ? ` (${str(e.containers)} container(s))` : ''}`; // #756
     case 'lift': return `LIFT by ${str(e.by)}${e.waitedMs ? ` after ${mins(Number(e.waitedMs))}` : ''}`;
@@ -327,6 +338,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   L.push(`  ci            re-runs ${s.ciReruns}, flaky ${s.flaky}`);
   if (s.ciMissing) L.push(`  ci-missing    ${s.ciMissing.detected} head(s) with no Actions run${s.ciMissing.tickets.length ? ` (${s.ciMissing.tickets.join(', ')})` : ''}; re-deliveries ${s.ciMissing.redeliveries}${Object.keys(s.ciMissing.byVia).length ? ` (${fmtCounts(s.ciMissing.byVia)})` : ''}, refused by the forge ${s.ciMissing.failed}; recovered ${s.ciMissing.recovered}${Object.keys(s.ciMissing.recoveredBy).length ? ` (${fmtCounts(s.ciMissing.recoveredBy)})` : ''}, unrecovered ${s.ciMissing.unrecovered}   (external pauses: see pauses)`);
   L.push(`  pauses        ${s.pauses.total}: ${fmtCounts(s.pauses.byWho)}`);
+  if (!ticketScope && s.deferred) L.push(`  deferred      waited ${mins(s.deferred.waitedMs)} for ${[s.deferred.notBefore ? `not before ${s.deferred.notBefore}` : '', s.deferred.afterClosed.length ? `${s.deferred.afterClosed.map((n) => `#${n}`).join(', ')} closed` : ''].filter(Boolean).join(' + ') || 'its conditions'} — ${s.deferred.checks} check(s)${s.deferred.resumed ? `, resumed ${s.deferred.resumed}×` : ''}, ${s.deferred.released ? 'released: the vague started' : `STILL WAITING${s.deferred.open.length ? ` (open: ${s.deferred.open.map((n) => `#${n}`).join(', ')})` : ''}`}`);
   if (s.approvalCarry) L.push(`  approvals     ${s.approvalCarry.carried} carried to a head whose own patch did not change (no review order), ${s.approvalCarry.deltaReviews} delta review(s) (brief = the interdiff only)`);
   if (s.hostPauses) {
     L.push(`  host pauses   ${s.hostPauses.total}: ${fmtCounts(s.hostPauses.byMotive)} — ${mins(s.hostPauses.ms)} in all, ${s.hostPauses.members} member(s) covered, ${s.hostPauses.interrupted} turn(s) interrupted${s.resumeTurns ? `; resume turns ${s.resumeTurns.total}: ${fmtCounts(s.resumeTurns.byOutcome)}` : '; resume turns 0'}`);

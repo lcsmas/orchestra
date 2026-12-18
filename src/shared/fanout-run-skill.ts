@@ -39,6 +39,7 @@ orchestra workspace spawn --no-agent --name ops-<object> --repo <repo path> --ba
 - \`<ids>\`: comma-separated, no spaces (\`813,814,815\`).
 - \`<object>\`: the spec in human words plus its number (\`ops-slack-bot-812\`).
 - \`--criteria-tests\` when the tickets carry \`- [ ]\` acceptance criteria (each criterion gets an executable test its reviewer runs); drop it otherwise.
+- A launch that must WAIT (a date, a ticket to close first) uses \`--not-before "<date>"\` (\`"2026-12-21 09:07"\`, this computer's time) and/or \`--after-closed <issue>[,<issue>]\` in the same \`--run-command\`: the Boucle exists from the start, waits (sidebar row « différée — … »), journals each check, and starts the vague when every condition holds; a restart resumes the same wait. **Never** a shell wait loop (\`while …; sleep\`) around \`orchestra fanout run\`: the app cannot see it wait.
 - Other flags only when the user asked for them.
 
 The no-agent workspace is the run's coordinator: the host refuses \`fanout run\` from any other caller (\`[run-caller]\`).

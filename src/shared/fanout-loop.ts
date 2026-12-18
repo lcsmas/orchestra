@@ -21,6 +21,7 @@ import { stepCiMissing } from './fanout-loop-ci-missing.ts';
 import { gateCiClaims } from './fanout-loop-ci-claims.ts';
 import { ciPreHeld, stepCiPreRead } from './fanout-loop-ci-preread.ts';
 import { stepEmptyHeads } from './fanout-loop-empty.ts';
+import { awaitDeferral, resolveDeferral } from './fanout-loop-deferred.ts';
 import { busWakePending, noteDeliveryWait, orderUnread, wrapFleet } from './fanout-loop-deliver.ts';
 import { idleEvent, idleNote, idleNow, lastAnswerOf, outcomeEvent, owedAgent, renderReorder, startedAfter, wakeOutcome, withPreface } from './fanout-loop-idle.ts';
 import type { ContractPlanRequest } from './fanout-contract-point.ts';
@@ -90,6 +91,10 @@ export interface LoopOptions {
   containerSettleMs?: number;
   /** #775 — a head with ZERO Actions runs while its PR is MERGEABLE for this long is `ci-missing` and re-delivered without a new sha (default 10 min; 0 = off; `--ci-missing-min`) */
   ciMissingMs?: number;
+  /** #977 — a Boucle DIFFÉRÉE (`--not-before` / `--after-closed`): the vague does not exist until the date has come (UTC ISO) AND every listed issue is closed; the wait is journaled (`deferred`) and kept in `<run>/deferred.json`. Checked every `deferCheckMs` (default 5 min), the date the moment it is reached. */
+  notBefore?: string;
+  afterClosed?: number[];
+  deferCheckMs?: number;
   /** #794 — a review order waits for the head's CI to finish (and for a head with no run to be re-delivered) this long before the reviewer runs the tests itself (default 20 min; 0 = no wait; `--ci-wait-min`) */
   ciWaitMs?: number;
 }
@@ -1122,6 +1127,14 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   const beatTimer = setInterval(beat, 60_000); // a pass can wait minutes on a plan agent: the loop says it lives meanwhile
   beatTimer.unref();
   try {
+  try { // #977: a Boucle différée holds BEFORE the first pass — no plan agent, no member, no PR until every condition holds (the stall clock starts at the release)
+    const cur = readLoopState(deps.home, deps.run);
+    const held = resolveDeferral({ home: deps.home, run: deps.run, ...(deps.options.notBefore ? { notBefore: deps.options.notBefore } : {}), ...(deps.options.afterClosed ? { afterClosed: deps.options.afterClosed } : {}), now: () => deps.now(), log: (l) => deps.log(l) }, !!cur && (!!cur.plan || Object.keys(cur.tickets).length > 0));
+    if (held && !held.d.released) { await awaitDeferral({ home: deps.home, run: deps.run, d: held.d, resumed: held.resumed, forge: deps.forge, now: () => deps.now(), sleep: (ms) => deps.sleep(ms), log: (l) => deps.log(l), ...(deps.options.deferCheckMs !== undefined ? { checkMs: deps.options.deferCheckMs } : {}) }); lastProgress = loopMs(deps.now()); }
+  } catch (e) {
+    if (e instanceof SeatRefusal) { deps.log(`refused ${e.message}`); try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'refused', reason: e.message.slice(0, 200), ts: deps.now(), pass: passes, step: 'refusal' }, true); } catch { /* the journal is evidence, not a gate */ } return await finish(2, e.message); }
+    throw e;
+  }
   for (;;) {
     passes++;
     beat();

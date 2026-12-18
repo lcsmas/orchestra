@@ -91,3 +91,33 @@ test('noAgentPane is a HOST method: under the daemon the attached app has no noa
   assert.ok(HOST_API_METHODS.includes('noAgentPane'));
   assert.ok(!FRONTEND_ONLY_API_METHODS.includes('noAgentPane'));
 });
+
+test('#977 the phase comes from the run JOURNAL + the live process — not from the log, not from the record', async () => {
+  const f = mk();
+  const T0 = '2026-12-18T10:00:00.000Z';
+  fs.writeFileSync(f.log, 'run over (exit 0): 0 member(s) released\nmerged 3 · parked 0\n'); // a log that LOOKS finished: it must not decide
+  fs.writeFileSync(f.ev, line({ kind: 'deferred', phase: 'start', reason: 'conditions', ts: T0, notBefore: '2026-12-21T09:07:00.000Z', afterClosed: [965], since: T0 }) + line({ kind: 'deferred', phase: 'check', reason: 'waiting', ts: T0, dateHeld: false, open: [965] }));
+  const r = createNoAgentPaneReader(f.home, () => new Date('2026-12-18T10:05:00.000Z'));
+  const live = await r.read(ID, rec, true);
+  assert.equal(live.phase?.kind, 'deferred');
+  assert.match(live.phase!.text, /^différée — \d\d\/12 \d\d:\d\d \+ #965 fermé$/);
+  assert.equal((await r.read(ID, rec, false)).phase?.text, 'arrêtée', 'the process is gone and the journal never said the end');
+  // the loop goes on: released, a plan, one merge — the SAME reader (incremental) follows
+  fs.appendFileSync(f.ev, line({ kind: 'deferred', phase: 'release', reason: 'conditions-held', ts: T0 }) + line({ kind: 'plan', reason: 'applied', ts: T0, tickets: ['A', 'B'] }) + line({ kind: 'merge', ticket: 'A', ts: T0, pr: 1 }));
+  assert.equal((await r.read(ID, rec, true)).phase?.text, 'en cours — 1/2 fusionnés');
+  fs.appendFileSync(f.ev, line({ kind: 'end', phase: 'exit', exit: 0, reason: 'all-settled', ts: T0 }));
+  assert.equal((await r.read(ID, rec, false)).phase?.text, 'terminée — all-settled');
+  // phaseOnly: the sidebar's poll never reads the log
+  const lean = await r.read(ID, rec, false, { phaseOnly: true });
+  assert.deepEqual(lean.log, { lines: [], hidden: 0, cut: false });
+  assert.equal(lean.phase?.text, 'terminée — all-settled');
+});
+
+test('#977 a workspace sans agent with no Boucle (a plain script, no journal) has NO phase', async () => {
+  const f = mk();
+  fs.rmSync(path.join(f.home, 'fanout'), { recursive: true });
+  fs.writeFileSync(f.log, 'hello\n');
+  const d = await createNoAgentPaneReader(f.home).read(ID, rec, true);
+  assert.equal(d.phase, null);
+  assert.equal(d.board, null);
+});

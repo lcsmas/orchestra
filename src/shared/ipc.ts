@@ -763,7 +763,7 @@ export interface OrchestraAPI {
   runScriptScrollback: (id: string) => Promise<string>;
   runScriptStatus: (id: string) => Promise<boolean>;
   /** #612 — what the pane of a no-agent workspace shows: its command, the tail of its log (Chromium noise counted, not shown) and, when it owns a fan-out run, the run's tickets read from its journal. Files only; null = not a no-agent workspace. */
-  noAgentPane: (id: string) => Promise<NoAgentPaneData | null>;
+  noAgentPane: (id: string, phaseOnly?: boolean) => Promise<NoAgentPaneData | null>; // #977: `phaseOnly` = the sidebar row's poll (the Boucle's phase, no log read)
 
   // ---- Insights & Improvements (monthly self-tune). Pipeline runs in main
   //      (src/main/self-tune.ts); the renderer sees run records, streamed

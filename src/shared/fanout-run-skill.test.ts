@@ -51,3 +51,12 @@ test('#821: the launch is a plain `fanout run` — no `state init`, no copied sw
   assert.match(FANOUT_RUN_SKILL, /--run-command "orchestra fanout run --tickets <ids> --criteria-tests"/);
   assert.doesNotMatch(FANOUT_RUN_SKILL, /ORCHESTRA_WS_ID/, 'no run id is passed: the loop takes the workspace\'s own');
 });
+
+test('#977 a deferred launch uses the Boucle\'s own flags, never a shell wait loop — and both flags are ones the CLI parses', () => {
+  for (const flag of ['--not-before', '--after-closed']) {
+    assert.ok(FANOUT_RUN_SKILL.includes(flag), `the skill names ${flag}`);
+    assert.ok(src('../cli/fanout-run.ts').includes(`'${flag}'`), `fanout-run.ts parses ${flag}`);
+  }
+  assert.match(FANOUT_RUN_SKILL, /\*\*Never\*\* a shell wait loop/);
+  assert.match(FANOUT_RUN_SKILL, /différée/);
+});

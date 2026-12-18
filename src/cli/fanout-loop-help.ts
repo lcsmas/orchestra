@@ -8,6 +8,7 @@ export const LOOP_USAGE = `The Boucle (#601, slice 1) — no model leads a vague
         A pause the loop sets itself (one check still red on several pull requests after its re-run) never ends the run: it orders nobody, re-runs the red checks 2, 5, 10, 20 min then every 20, lifts itself on the first green, and the report says how long it waited — exit 4 is only a pause set by hand (\`state set --pause\`).
         A red check (a pull request's, or the --start-check's) is re-run ONCE before any verdict; green on the re-run = listed flaky in the report.
         It is the ONLY reader of the run's mail and never waits for a person. Killed and started again it adopts every live agent and opens no second agent, pull request or merge.
+        --not-before "<date>" / --after-closed <issue>[,<issue>] (#977): a Boucle DIFFÉRÉE waits for the date AND the closed issue(s) before anything exists (no plan agent, member or PR); each check (every 5 min) and the release are journal \`deferred\` events, \`fanout audit\` shows the wait, a restart resumes the same wait (\`<run>/deferred.json\`). Never a shell wait loop.
         --start-check: before the start, open an EMPTY pull request into the target, await its checks, close it; a red check there is re-run once; red twice = the run does not start.
   orchestra fanout loop-help                                     this text
   orchestra fanout plan --tickets <id,id,…> [--run <id>]       (coordinator) spawn the single-use plan agent (explo-plan-<run8>); returns when a plan is accepted

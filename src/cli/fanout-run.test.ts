@@ -93,3 +93,17 @@ test('#821: --repo is a known flag, validated as owner/name before anything runs
   assert.match(r.stderr, /^\[run-repo\].*--repo/);
   assert.match((await runFanoutRun(['--tickets', '1', '--repo', 'lcsmas/orchestra'], deps(DUMMY))).stderr, /\[run-live-ports\]/, 'a valid --repo parses (it then stops at the missing host)');
 });
+
+test('#977 argv: --not-before / --after-closed are validated BEFORE anything runs ([run-not-before] / [run-after-closed], exit 2) and named in the usage', async () => {
+  for (const w of ['--not-before', '--after-closed', 'deferred.json', 'Never a shell wait loop']) assert.ok(RUN_USAGE.includes(w), w);
+  const a = await runFanoutRun(['--not-before', 'next tuesday', '--scenario', scen('rts7')], deps(DUMMY));
+  assert.equal(a.code, 2);
+  assert.match(a.stderr, /^\[run-not-before\]/);
+  const b = await runFanoutRun(['--after-closed', 'abc', '--scenario', scen('rts7')], deps(DUMMY));
+  assert.equal(b.code, 2);
+  assert.match(b.stderr, /^\[run-after-closed\]/);
+  // a scenario whose forge cannot read an issue: the dummy refuses the hold, nothing runs
+  const c = await runFanoutRun(['--after-closed', '965', '--scenario', scen('rts7')], deps(DUMMY));
+  assert.equal(c.code, 2);
+  assert.match(c.stderr, /\[run-after-closed\]/);
+});

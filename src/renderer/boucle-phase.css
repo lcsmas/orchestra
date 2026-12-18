@@ -1,0 +1,6 @@
+/* #977 — the phase line of a no-agent workspace's row: its own sheet (styles.css is appended to by every wave). Quiet by default; a waiting Boucle is the one that reads yellow, a finished one dim. */
+.ws-status-note.boucle-phase { font-variant-numeric: tabular-nums; }
+.ws-status-note.boucle-phase-deferred { color: var(--yellow); }
+.ws-status-note.boucle-phase-running { color: var(--accent); }
+.ws-status-note.boucle-phase-done { color: var(--green); }
+.ws-status-note.boucle-phase-stopped { color: var(--red); }

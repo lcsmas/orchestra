@@ -6,6 +6,7 @@ import './styles.css';
 import './pause-ui.css';
 // Vague endormie (#429) — the mark on the coordinator's row, the dimmed members.
 import './vague-endormie.css';
+import './boucle-phase.css';
 // Orca-style sidebar (layout C, 2026-10-31) — overrides styles.css's older sidebar rules.
 import './sidebar-orca.css';
 // Structured agent-view styles — three cascade layers, LAST WINS:
