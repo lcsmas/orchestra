@@ -2,12 +2,13 @@
 // #794 — mutation sweep of the rules of « the loop reads the head's CI log itself » (R1 the log is scanned and read per test file, R2 a local run stands only where that read agrees and a refused claim is told once / parks, R3 a head with no run waits for the ci-missing re-delivery,
 // R4 the journal and the audit count the loop's proofs and the disagreements, R5 the live forge reads the exact head's jobs and logs): each mutant edits a COPY of src/shared + src/cli (never the repo) and must turn src/shared/fanout-ci-read.test.ts red.
 // Controls: the unmutated copy passes with 0 skipped; every anchor matches EXACTLY once; one provably equivalent edit must SURVIVE.
-// ONE rig at a time (each mutant is one node test process). Run: node scripts/fanout-ci-read-mutants.mjs [--only M01,M07] [--check-anchors]   (pnpm run test:fanout-ci-read-mutants; exit 0 = every mutant killed)
+// ONE rig at a time (each mutant is one node test process). Split (#966, #758 PARTS): `--part i/6` runs a contiguous slice (the control and the anchor check always run). Run: node scripts/fanout-ci-read-mutants.mjs [--only M01,M07] [--check-anchors]   (pnpm run test:fanout-ci-read-mutants; exit 0 = every mutant killed)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parsePart, partProblem, sliceMutants } from './lib/mutant-part.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -116,8 +117,14 @@ function anchorsOk() {
   console.log(`ANCHORS: ${total - bad}/${total} resolve exactly once`);
   return bad === 0;
 }
-if (args.includes('--check-anchors')) process.exit(anchorsOk() ? 0 : 1);
+const PARTS = 6; // package.json: test:fanout-ci-read-mutants (part 1/6), -2 … -6; .github/ci-rigs.json has one entry per part (src/shared/mutant-part.test.ts pins all 6)
+const budgetBad = partProblem(MUTANTS.length, PARTS);
+if (args.includes('--check-anchors')) { if (budgetBad) console.log(`BAD part budget: ${budgetBad}`); process.exit(anchorsOk() && !budgetBad ? 0 : 1); }
 if (!anchorsOk()) process.exit(2);
+if (budgetBad && !only) { console.log(`BAD part budget: ${budgetBad}`); process.exit(2); }
+const { part } = parsePart(args, PARTS);
+const MINE = only ? MUTANTS : sliceMutants(MUTANTS, part, PARTS); // --only wins over --part
+console.log(`PART ${only ? 'only' : `${part}/${PARTS}`}: ${MINE.length} of ${MUTANTS.length} mutants`);
 
 function runTests(dir) {
   const r = spawnSync(process.execPath, ['--test', '--experimental-strip-types', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', ...TESTS], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -138,7 +145,7 @@ try {
   const baseOk = base.fail === 0 && base.skipped === 0 && base.pass > 0 && base.pass === base.tests;
   console.log(`CONTROL unmutated: pass=${base.pass} fail=${base.fail} skipped=${base.skipped} -> ${baseOk ? 'CLEAN' : 'DIRTY'}`);
   if (!baseOk) { console.log(base.tail); process.exit(2); }
-  for (const [id, file, edits, kind] of MUTANTS) {
+  for (const [id, file, edits, kind] of MINE) {
     if (only && !only.has(id.split('-')[0])) continue;
     const dir = fresh(id);
     const target = path.join(dir, file);
@@ -156,6 +163,6 @@ try {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 } finally { fs.rmSync(work, { recursive: true, force: true }); }
-const real = MUTANTS.filter((m) => m[3] !== 'equivalent').length;
-console.log(bad === 0 ? `MUTANTS: ${real}/${real} killed (+${MUTANTS.length - real} equivalent survived as predicted)` : `MUTANTS: ${bad} BAD of ${MUTANTS.length}`);
+const real = MINE.filter((m) => m[3] !== 'equivalent').length;
+console.log(bad === 0 ? `MUTANTS: ${real}/${real} killed (+${MINE.length - real} equivalent survived as predicted)` : `MUTANTS: ${bad} BAD of ${MINE.length}`);
 process.exit(bad === 0 ? 0 : 1);
