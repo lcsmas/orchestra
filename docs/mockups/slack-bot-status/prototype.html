@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE — throwaway, never shipped. Question (2026-12-18): WHERE in the main UI does the bot slack's status show
+  (today it lives only inside Settings > Bot Slack)? Three variants, switchable via ?variant=A|B|C (floating bar, ← / →),
+  each drivable through the host's states via ?state= (connected / disconnected / tokens / off) and ?pending=1 (a demande owed a reply).
+  The shell loads the REAL renderer stylesheets; wording reuses slackStatusCopy (src/shared/slack-state.ts). Nothing calls the app.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>PROTOTYPE — statut du bot slack</title>
+<link rel="stylesheet" href="../../../src/renderer/styles.css" />
+<link rel="stylesheet" href="../../../src/renderer/sidebar-orca.css" />
+<style>
+.px-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.px-feed { flex: 1; padding: 22px 28px; display: flex; flex-direction: column; gap: 14px; }
+.px-line { height: 10px; border-radius: 5px; background: var(--bg-3); }
+.px-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; color: var(--text-dim); font-family: var(--mono, monospace); font-size: 12px; background: var(--bg-2); }
+.px-fake-icon { width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid currentColor; opacity: .75; display: block; }
+.px-dotc { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.px-ok { background: var(--green); } .px-bad { background: var(--red); } .px-off { background: var(--text-dim); opacity: .6; }
+.px-pending { background: var(--yellow); animation: px-pulse 1.4s ease-in-out infinite; }
+@keyframes px-pulse { 50% { opacity: .35; } }
+
+/* A: dot on the header Slack icon + hover card */
+.px-iconwrap { position: relative; display: inline-flex; }
+.px-iconwrap .px-dotc { position: absolute; right: -2px; bottom: -1px; box-shadow: 0 0 0 2px var(--bg-2); }
+.px-card-pop { position: fixed; z-index: 50; width: 290px; background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.55); padding: 12px 14px; font-size: 12.5px; color: var(--text); }
+.px-card-pop h3 { margin: 0 0 6px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.px-card-pop p { margin: 0 0 6px; color: var(--text-dim); font-size: 11.5px; line-height: 1.45; }
+.px-card-pop .px-reason { color: var(--red); font-family: var(--mono, monospace); font-size: 11px; }
+.px-card-pop .px-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+
+/* B: strip above the footer (the ClaudeCodeUpdateStrip slot) */
+.px-strip { display: flex; align-items: center; gap: 8px; width: calc(100% - 16px); margin: 0 8px 6px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-dim); font-size: 12px; text-align: left; }
+.px-strip strong { color: var(--text); font-weight: 500; }
+.px-strip .px-right { margin-left: auto; font-size: 11px; white-space: nowrap; }
+.px-strip.px-bad-strip { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); background: color-mix(in srgb, var(--red) 9%, transparent); }
+.px-strip.px-bad-strip .px-why { color: var(--red); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* C: a « Slack » section in the workspace list, the status in its header, the fils liés under it */
+.px-sl-head { display: flex; align-items: center; gap: 8px; }
+.px-sl-head .px-meta { margin-left: auto; font-size: 11px; color: var(--text-dim); font-weight: 400; }
+.px-sl-banner { margin: 2px 10px 6px 22px; font-size: 11px; color: var(--red); font-family: var(--mono, monospace); }
+.px-thread { font-size: 10.5px; color: var(--text-dim); margin-top: 1px; }
+.px-hash { color: var(--text-dim); font-size: 11px; margin-right: 4px; }
+
+/* switcher: deliberately NOT in the app's style */
+html body #root, html body #root > .app { height: calc(100vh - 56px); min-height: 0; }
+body { background: #000; }
+.px-switch { white-space: nowrap; position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 999px; background: #ffe14d; color: #111; font: 600 12px/1.2 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+.px-switch button { all: unset; cursor: pointer; padding: 3px 8px; border-radius: 999px; background: rgba(0,0,0,.12); }
+.px-switch button.on { background: #111; color: #ffe14d; }
+.px-switch .px-sep { width: 1px; height: 16px; background: rgba(0,0,0,.3); }
+</style>
+</head>
+<body>
+<div id="root">
+  <div class="app" style="grid-template-columns: 300px 1fr">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h1>Orchestra</h1>
+        <div class="sidebar-header-actions">
+          <button class="header-icon-btn"><span class="px-fake-icon"></span></button>
+          <button class="header-icon-btn"><span class="px-fake-icon"></span></button>
+          <button class="header-icon-btn" id="slack-btn" title="Bot Slack"><span class="px-iconwrap">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16v10H12l-4 3.5v-3.5H4z"/><path d="M10 8v5M14 8v5M8.5 9.5h7M8.5 11.5h7"/></svg>
+            <span id="slot-icondot"></span></span></button>
+          <button class="header-icon-btn"><span class="px-fake-icon"></span></button>
+        </div>
+      </div>
+      <div class="ws-list">
+        <div id="slot-section"></div>
+        <div class="repo-section">
+          <div class="repo-header"><span class="caret">▾</span><span class="repo-name">orchestra</span></div>
+          <div class="ws-item active"><div class="ws-body"><div class="ws-name-row"><div class="ws-name">prototype-slack-bot-status-ui</div></div></div></div>
+          <div class="ws-item" id="ws-slack-1"><div class="ws-body"><div class="ws-name-row"><div class="ws-name" id="name-slack-1">fix reply clip on long tables</div></div></div></div>
+          <div class="ws-item"><div class="ws-body"><div class="ws-name-row"><div class="ws-name">ops vague hostd #448</div></div></div></div>
+        </div>
+        <div class="repo-section">
+          <div class="repo-header"><span class="caret">▾</span><span class="repo-name">api-v2</span></div>
+          <div class="ws-item"><div class="ws-body"><div class="ws-name-row"><div class="ws-name" id="name-slack-2">why is NMC-360 cohort stuck</div></div></div></div>
+          <div class="ws-item"><div class="ws-body"><div class="ws-name-row"><div class="ws-name">review diagnosis pictures NMC-8</div></div></div></div>
+        </div>
+      </div>
+      <div id="slot-strip"></div>
+      <div class="sidebar-footer">
+        <button class="sidebar-footer-link"><span class="px-fake-icon"></span></button>
+        <button class="sidebar-footer-link"><span class="px-fake-icon"></span></button>
+        <button class="sidebar-footer-link"><span class="px-fake-icon"></span></button>
+        <span class="sidebar-footer-version">v0.5.412</span>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="toolbar"><div class="title"><span class="branch-chip"><span class="branch-chip-text">prototype-slack-bot-status-ui</span></span></div></div>
+      <div class="px-pane"><div class="px-feed">
+        <div class="px-line" style="width: 62%"></div><div class="px-line" style="width: 48%"></div>
+        <div class="px-card">Read · src/shared/slack-state.ts</div><div class="px-line" style="width: 70%"></div>
+      </div></div>
+    </main>
+  </div>
+</div>
+<div id="slot-pop"></div>
+<div class="px-switch" id="switch"></div>
+
+<script>
+// PROTOTYPE — state lives in the URL and in memory only.
+const VARIANTS = { A: 'Pastille sur l’icône', B: 'Bande au-dessus du pied', C: 'Section Slack dans la liste' };
+const STATES = { connected: 'connecté', disconnected: 'déconnecté', tokens: 'jetons manquants', off: 'éteint' };
+const REASON = { disconnected: 'socket closed (1006) — reconnecting in 8 s', tokens: 'jetons Slack manquants' };
+const LAST = 'Last demande: 2026-12-18 10:42 (5 min ago)';
+const q = new URLSearchParams(location.search);
+let variant = VARIANTS[q.get('variant')] ? q.get('variant') : 'A';
+let state = STATES[q.get('state')] ? q.get('state') : 'connected';
+let pending = q.get('pending') === '1';
+let open = q.get('open') === '1';
+const $ = (id) => document.getElementById(id);
+
+const tone = () => (state === 'connected' ? (pending ? 'pending' : 'ok') : state === 'off' ? 'off' : 'bad');
+const dot = () => `<span class="px-dotc px-${tone()}"></span>`;
+const headline = () => ({ connected: 'Connected to Slack', disconnected: 'Disconnected from Slack', tokens: 'Disconnected from Slack', off: 'Off — nothing connects' })[state];
+
+function card() {
+  const reason = REASON[state] ? `<p class="px-reason">${REASON[state]}</p>` : state === 'off' ? '<p>the feature is off (default)</p>' : '';
+  const work = state === 'connected' ? `<p>${pending ? '1 demande en cours — 👀 posé, réponse due' : 'Rien en attente'} · 2 fils liés</p>` : '';
+  return `<h3>${dot()}${headline()}</h3>${reason}${work}<p>${LAST}</p><div class="px-actions"><button class="memory-banner-dismiss">Réglages…</button></div>`;
+}
+
+// A — the resting sign is ONE dot on the existing Slack icon; the detail is a click (hover) away.
+function variantA() {
+  $('slot-icondot').innerHTML = dot();
+  const b = $('slack-btn').getBoundingClientRect();
+  $('slot-pop').innerHTML = open ? `<div class="px-card-pop" style="left:${b.left - 120}px; top:${b.bottom + 8}px">${card()}</div>` : '';
+}
+
+// B — a quiet strip in the footer slot, ALWAYS there while the feature is on (gone when off); red with the reason when it is down.
+function variantB() {
+  if (state === 'off') return ($('slot-strip').innerHTML = '');
+  if (state === 'connected')
+    return ($('slot-strip').innerHTML = `<div class="px-strip">${dot()}<strong>Slack</strong><span>${pending ? '1 demande en cours' : 'connecté'}</span><span class="px-right">dernière il y a 5 min</span></div>`);
+  $('slot-strip').innerHTML = `<div class="px-strip px-bad-strip">${dot()}<strong>Slack déconnecté</strong><span class="px-why">${REASON[state]}</span></div>`;
+}
+
+// C — Slack becomes a place: a section above the repos, status in its header, the fils liés (workspaces started from a thread) listed under it.
+function variantC() {
+  if (state === 'off') return ($('slot-section').innerHTML = '');
+  const meta = state === 'connected' ? (pending ? '1 en cours' : 'il y a 5 min') : 'déconnecté';
+  $('slot-section').innerHTML = `<div class="repo-section"><div class="repo-header px-sl-head"><span class="caret">▾</span>${dot()}<span class="repo-name">Slack</span><span class="px-meta">${meta}</span></div>
+    ${REASON[state] ? `<div class="px-sl-banner">${REASON[state]}</div>` : ''}
+    <div class="ws-item"><div class="ws-body"><div class="ws-name-row"><div class="ws-name">${pending ? '👀 ' : ''}fix reply clip on long tables</div></div><div class="px-thread"># orchestra-dev · orchestra</div></div></div>
+    <div class="ws-item"><div class="ws-body"><div class="ws-name-row"><div class="ws-name">why is NMC-360 cohort stuck</div></div><div class="px-thread">DM · api-v2</div></div></div></div>`;
+  // the fils liés move into the section: hide their repo rows
+  $('ws-slack-1').style.display = 'none';
+  $('name-slack-2').closest('.ws-item').style.display = 'none';
+}
+
+function render() {
+  const p = new URLSearchParams({ variant, state });
+  if (pending) p.set('pending', '1');
+  if (open) p.set('open', '1');
+  history.replaceState(null, '', `?${p}`);
+  for (const id of ['slot-icondot', 'slot-pop', 'slot-strip', 'slot-section']) $(id).innerHTML = '';
+  $('ws-slack-1').style.display = '';
+  $('name-slack-2').closest('.ws-item').style.display = '';
+  ({ A: variantA, B: variantB, C: variantC })[variant]();
+  $('switch').innerHTML = `<button data-sw="prev">←</button><span>${variant} (${VARIANTS[variant]})</span><button data-sw="next">→</button><span class="px-sep"></span>`
+    + Object.entries(STATES).map(([k, v]) => `<button data-st="${k}" class="${k === state ? 'on' : ''}">${v}</button>`).join('')
+    + `<span class="px-sep"></span><button data-sw="pending" class="${pending ? 'on' : ''}">demande en cours</button>`
+    + (variant === 'A' ? `<button data-sw="open" class="${open ? 'on' : ''}">carte ${open ? 'ouverte' : 'fermée'}</button>` : '');
+}
+function cycle(d) { const k = Object.keys(VARIANTS); variant = k[(k.indexOf(variant) + d + k.length) % k.length]; render(); }
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#slack-btn') && variant === 'A') { open = !open; return render(); }
+  const t = e.target.closest('[data-sw],[data-st]');
+  if (!t) return;
+  if (t.dataset.st) { state = t.dataset.st; return render(); }
+  ({ prev: () => cycle(-1), next: () => cycle(1), pending: () => { pending = !pending; render(); }, open: () => { open = !open; render(); } })[t.dataset.sw]();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea, [contenteditable]')) return;
+  if (e.key === 'ArrowLeft') cycle(-1);
+  if (e.key === 'ArrowRight') cycle(1);
+});
+addEventListener('resize', render);
+render();
+</script>
+</body>
+</html>
