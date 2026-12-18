@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkSpawnName, NAME_CONVENTION, nudgeActive, ROLES } from './naming-policy.ts';
+import { checkSpawnName, NAME_CONVENTION, NO_AGENT_NAME_CONVENTION, nudgeActive, ROLES } from './naming-policy.ts';
+import { roleOfName } from './fleet-roles.ts';
 
 // #382 — the spawn-name check: required, sanitised, rôle-prefixed, with an object after the rôle, and a
 // refusal that restates the convention. One must-PASS and one must-FAIL arm per clause (mutated once each,
@@ -120,3 +121,54 @@ test('nudgeActive — must-PASS: a human-created workspace is nudged exactly as 
   assert.equal(nudgeActive({ branchManuallySet: false, autoRenameCount: 2 }), false);
   assert.equal(nudgeActive({ branchManuallySet: true, autoRenameCount: 0 }), false);
 });
+
+// #976 — a workspace sans agent that runs a Boucle is `boucle-<objet>`, never `ops-<objet>` (an OPS is an agent); a Boucle is not an agent.
+
+test('#976 no-agent — must-PASS: `boucle-<objet>[-<ticket>]` is accepted, sanitised like any spawn name', () => {
+  assert.deepEqual(checkSpawnName('boucle-nommage-976', { noAgent: true }), { ok: true, name: 'boucle-nommage-976' });
+  assert.deepEqual(checkSpawnName('  boucle-vague  réglages ', { noAgent: true }), { ok: true, name: 'boucle-vague-reglages' });
+});
+
+test('#976 no-agent — must-FAIL: `ops-` (and every agent rôle) is refused, the message names `boucle-`', () => {
+  for (const raw of ['ops-slack-bot-812', 'impl-x', 'verif-x', 'review-x', 'explo-x', 'scribe-x', 'accept-x']) {
+    const e = refused2(raw, { noAgent: true });
+    assert.match(e, /boucle-<objet/, raw);
+    assert.match(e, /--no-agent/, raw);
+  }
+});
+
+test('#976 no-agent — must-FAIL: the shared clauses still hold (no name, no object, no folder, too long)', () => {
+  assert.match(refused2(undefined, { noAgent: true }), /--name/);
+  assert.match(refused2('boucle-', { noAgent: true }), /names the rôle but not the work/);
+  assert.match(refused2('boucle-a/b', { noAgent: true }), /flat/);
+  assert.match(refused2(`boucle-${'x'.repeat(80)}`, { noAgent: true }), /too long/);
+  assert.match(refused2('fix-typo', { noAgent: true }), /does not start with a rôle|boucle-<objet/);
+});
+
+test('#976 agent spawn — must-FAIL: `boucle-` is refused (a Boucle is not an agent) and the message points at --no-agent; the agent convention is unchanged', () => {
+  const e = refused('boucle-vague-976');
+  assert.match(e, /Boucle is not an agent/);
+  assert.match(e, /--no-agent/);
+  assert.match(e, /ops \| impl \| verif \| review \| explo \| scribe \| accept/);
+  assert.doesNotMatch(NAME_CONVENTION, /boucle/);
+  assert.equal(checkSpawnName('boucle-vague-976', {}).ok, false, 'an empty options object is the agent mode');
+  assert.equal(checkSpawnName('boucle-vague-976', { noAgent: false }).ok, false);
+  assert.equal(checkSpawnName('ops-vague-976', { noAgent: false }).ok, true, 'ops- stays an agent name');
+  assert.deepEqual([...ROLES], ['ops', 'impl', 'verif', 'review', 'explo', 'scribe', 'accept'], 'boucle is not an agent rôle');
+});
+
+test('#976 no-agent convention text: names boucle-, never ops-', () => {
+  assert.match(NO_AGENT_NAME_CONVENTION, /^boucle-<objet en mots humains>\[-<ticket>\]/);
+  assert.doesNotMatch(NO_AGENT_NAME_CONVENTION, /ops-/);
+});
+
+test('#976 a Boucle name carries no fleet rôle (no role guard, no model pin on a workspace with no agent)', () => {
+  assert.equal(roleOfName('boucle-vague-976'), null);
+  assert.equal(roleOfName('ops-vague-976'), 'coordinator');
+});
+
+function refused2(raw: string | undefined | null, opts: { noAgent: boolean }): string {
+  const r = checkSpawnName(raw, opts);
+  assert.equal(r.ok, false, `expected a refusal for ${JSON.stringify(raw)}`);
+  return r.ok ? '' : r.error;
+}

@@ -138,7 +138,7 @@ async function job(tag, args, env = {}, ms = 120000) {
 async function spawnNoAgent(tag, { poll = 1000, checkMs = 2000 } = {}) {
   const out = naDirs(tag);
   const cmd = `NA_OUT=${out} NA_CLI=${CLI} NA_POLL_MS=${poll} NA_CHECK_MS=${checkMs} exec ${process.execPath} ${LOOP}`;
-  const r = orch(['spawn', '--detached', '--no-agent', '--name', `ops-${tag}`, '--run-command', cmd, '--repo', world.repo]);
+  const r = orch(['spawn', '--detached', '--no-agent', '--name', `boucle-${tag}`, '--run-command', cmd, '--repo', world.repo]);
   const m = /^Spawned (\S+) on branch (\S+)$/m.exec(r.stdout);
   if (m) na[tag] = { id: m[1], branch: m[2], out };
   return { r, m, out };
@@ -179,12 +179,14 @@ try {
   // ── spawn: refusals create nothing ──
   const before = (await wsList()).length;
   const bad = [
-    ['--no-agent without --run-command', ['spawn', '--detached', '--no-agent', '--name', 'ops-x', '--repo', world.repo], /\[noagent-no-command\]/],
-    ['--no-agent with --task', ['spawn', '--detached', '--no-agent', '--name', 'ops-x', '--task', 'hi', '--run-command', 'true', '--repo', world.repo], /--task.*mean nothing with --no-agent/],
-    ['--run-command without --no-agent', ['spawn', '--detached', '--name', 'ops-x', '--task', 'hi', '--run-command', 'true', '--repo', world.repo], /--run-command belongs to --no-agent/],
+    ['--no-agent without --run-command', ['spawn', '--detached', '--no-agent', '--name', 'boucle-x', '--repo', world.repo], /\[noagent-no-command\]/],
+    ['--no-agent with --task', ['spawn', '--detached', '--no-agent', '--name', 'boucle-x', '--task', 'hi', '--run-command', 'true', '--repo', world.repo], /--task.*mean nothing with --no-agent/],
+    ['#976 --no-agent named ops-', ['spawn', '--detached', '--no-agent', '--name', 'ops-x', '--run-command', 'true', '--repo', world.repo], /boucle-<objet/],
+    ['#976 agent spawn named boucle-', ['spawn', '--detached', '--name', 'boucle-x', '--task', 'hi', '--repo', world.repo], /Boucle is not an agent/],
+    ['--run-command without --no-agent', ['spawn', '--detached', '--name', 'impl-x', '--task', 'hi', '--run-command', 'true', '--repo', world.repo], /--run-command belongs to --no-agent/],
   ];
   for (const [label, args, re] of bad) { const r = orch(args); clause(`spawn/refuse/${label}`, r.code === 1 && re.test(r.stderr) && /Nothing was created/.test(r.stderr), `rc ${r.code} «${r.stderr.trim().slice(0, 140)}»`); }
-  const viaRoute = await post('/spawn', { noAgent: true, runCommand: '', name: 'ops-x', repoPath: world.repo, detached: true });
+  const viaRoute = await post('/spawn', { noAgent: true, runCommand: '', name: 'boucle-x', repoPath: world.repo, detached: true });
   clause('spawn/refuse/route-empty-command', viaRoute.ok === false && /\[noagent-no-command\]/.test(viaRoute.error ?? '') && !viaRoute.id, JSON.stringify(viaRoute).slice(0, 160));
   clause('spawn/refuse/nothing-created', (await wsList()).length === before, `workspaces ${before} -> ${(await wsList()).length}`);
 
@@ -201,7 +203,7 @@ try {
   const started = JSON.parse(fs.readFileSync(path.join(O.out, 'started.json'), 'utf8'));
   clause('spawn/command-env', started.ws === O.id && started.hasKey && started.sock === sockPath(), `ws ${started.ws}, key present ${started.hasKey}, sock ${started.sock}, run ${started.run}`);
   clause('spawn/no-agent-process', !rigPids().some((p) => { try { return environOf(p).includes(`ORCHESTRA_WS_ID=${O.id}`) && /claude|keeper/.test(fs.readFileSync(`/proc/${p}/cmdline`, 'utf8')); } catch { return false; } }), `no claude / keeper process carries ORCHESTRA_WS_ID=${O.id}`);
-  const row = await cdp.eval(`(() => { const e = [...document.querySelectorAll('.ws-name')].find((x) => x.textContent.includes('ops-owner')); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height, inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }; })()`);
+  const row = await cdp.eval(`(() => { const e = [...document.querySelectorAll('.ws-name')].find((x) => x.textContent.includes('boucle-owner')); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height, inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }; })()`);
   await sleep(500);
   saveShot('01-sidebar-with-no-agent-workspace.png', await cdp.shot());
   clause('spawn/sidebar-row-visible', !!row && row.w > 0 && row.h > 0 && row.inside, JSON.stringify(row));
@@ -262,7 +264,7 @@ try {
     for (const [v, a] of Object.entries(verbs)) { const r = await job('owner', a); clause(`c5/after-resume/${v}-not-run-paused`, !paused(r) && !/run en pause/.test(r.stdout + r.stderr), `resume rc ${rs.code}; rc ${r.code} «${(r.stdout + r.stderr).trim().slice(0, 100)}»`); }
 
     // ── caller checks (seatRecords=on) ──
-    const sp3 = orch(['spawn', '--detached', '--no-agent', '--name', 'ops-stranger', '--run-command', `NA_OUT=${naDirs('stranger')} NA_CLI=${CLI} NA_POLL_MS=1000 NA_CHECK_MS=2000 exec ${process.execPath} ${LOOP}`, '--repo', world.repo]);
+    const sp3 = orch(['spawn', '--detached', '--no-agent', '--name', 'boucle-stranger', '--run-command', `NA_OUT=${naDirs('stranger')} NA_CLI=${CLI} NA_POLL_MS=1000 NA_CHECK_MS=2000 exec ${process.execPath} ${LOOP}`, '--repo', world.repo]);
     const m3 = /^Spawned (\S+) on branch (\S+)$/m.exec(sp3.stdout);
     if (m3) na.stranger = { id: m3[1], branch: m3[2], out: path.join(world.d, 'na-stranger') };
     clause('caller/stranger-spawned-with-no-display-in-the-cli-env', sp3.code === 0 && !!m3, `rc ${sp3.code} — the CLI env has no DISPLAY/WAYLAND_DISPLAY yet the app answers: NOT a false [noagent-no-display] refusal`);
@@ -316,9 +318,9 @@ try {
   const downIdent = jsonl(path.join(na.owner.out, 'ident.jsonl')).filter((e) => e.t > bn.quitAt + 1500).slice(-3);
   clause('c3/term/command-not-vouched-while-the-host-is-down', downIdent.length > 0 && downIdent.every((e) => !e.ok && e.code === 'unreachable'), `ident while down: ${downIdent.map((e) => e.code).join(',')}`);
   // display arms (app down): the clear refusal, and its control
-  const nd = orch(['spawn', '--detached', '--no-agent', '--name', 'ops-nodisplay', '--run-command', 'true', '--repo', world.repo]);
+  const nd = orch(['spawn', '--detached', '--no-agent', '--name', 'boucle-nodisplay', '--run-command', 'true', '--repo', world.repo]);
   clause('display/app-down-no-display-clear-refusal', nd.code === 1 && /\[noagent-no-display\]/.test(nd.stderr) && /Nothing was created/.test(nd.stderr), `rc ${nd.code} «${nd.stderr.trim().slice(0, 200)}»`);
-  const nd2 = orch(['spawn', '--detached', '--no-agent', '--name', 'ops-nodisplay', '--run-command', 'true', '--repo', world.repo], { env: { WAYLAND_DISPLAY: 'wayland-99' } });
+  const nd2 = orch(['spawn', '--detached', '--no-agent', '--name', 'boucle-nodisplay', '--run-command', 'true', '--repo', world.repo], { env: { WAYLAND_DISPLAY: 'wayland-99' } });
   clause('display/control/app-down-with-display-is-the-plain-socket-error', nd2.code === 1 && !/noagent-no-display/.test(nd2.stderr) && /could not reach|not running|socket/i.test(nd2.stderr), `rc ${nd2.code} «${nd2.stderr.trim().slice(0, 160)}»`);
   // relaunch → measure the re-vouch
   const rl = await launchApp();

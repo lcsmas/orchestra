@@ -1505,7 +1505,7 @@ async function main(rawArgv: string[]): Promise<void> {
       } else if (runCommand !== undefined) fail('refusing to spawn: --run-command belongs to --no-agent (a normal workspace\'s agent takes --task).\nNothing was created.');
       else if (!task)
         fail(
-          'usage: orchestra spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--detached]\n       orchestra spawn --no-agent --name ops-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--detached]   (#612: no agent session; the command owns the run)',
+          'usage: orchestra spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--model <model>] [--effort <level>] [--profile <id|name>] [--account <id|label|default>] [--detached]\n       orchestra spawn --no-agent --name boucle-<object> --run-command "<cmd>" [--repo <path>] [--base <branch>] [--detached]   (#612: no agent session; the command owns the run)',
         );
       // A value option with no value (last on the line) or whose "value" is exactly the NEXT option was swallowed by the parser: `--repo` last silently
       // spawned in the caller's repo, `--model --detached` lost the detach. Refused before the socket. A value that merely STARTS with `--` (a brief
@@ -1525,7 +1525,7 @@ async function main(rawArgv: string[]): Promise<void> {
         );
       // #382 — the child's name is REQUIRED and checked HERE, before the socket: a refusal creates nothing (the
       // route re-checks, for an old CLI/skill that sends no name). The convention lives in naming-policy.ts.
-      const named = checkSpawnName(rawName);
+      const named = checkSpawnName(rawName, { noAgent }); // #976: --no-agent → boucle-<objet> only; an agent spawn refuses boucle-
       if (!named.ok) fail(`refusing to spawn: ${named.error}\nNothing was created.`);
       // Catch the intent/flag mismatch mechanically. Nesting is the default, so
       // an agent briefing a child as "standalone"/"independent"/"separate" while

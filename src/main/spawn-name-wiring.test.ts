@@ -37,7 +37,7 @@ test('CONTROL: sources are readable and non-trivial; the extractor finds real bo
 
 test('the AGENT route requires the name: dispatchAgentSpawnRequest checks it FIRST, then maps it onto branch + namer', () => {
   const body = bodyOf(workspacesSrc, 'export async function dispatchAgentSpawnRequest(');
-  const check = body.indexOf('checkSpawnName(input.name)');
+  const check = body.indexOf('checkSpawnName(input.name, { noAgent: !!input.noAgent })');
   const dispatch = body.indexOf('dispatchSpawnRequest(');
   assert.ok(check !== -1 && dispatch !== -1 && check < dispatch, 'the check must precede the dispatch');
   assert.match(body, /if \(!checked\.ok\) return \{ ok: false,/); // refused → nothing created
@@ -117,7 +117,7 @@ test('freeBranchName delegates to the pure picker (one suffix rule for rename, h
 
 test('the CLI checks the name BEFORE the first socket call of the spawn case', () => {
   const spawnCase = cliSrc.slice(cliSrc.indexOf("case 'spawn': {"), cliSrc.indexOf("case 'rename': {"));
-  const check = spawnCase.indexOf('checkSpawnName(rawName)');
+  const check = spawnCase.indexOf('checkSpawnName(rawName, { noAgent })');
   const sock = spawnCase.indexOf("request('/spawn'");
   assert.ok(check !== -1 && sock !== -1 && check < sock, 'checkSpawnName must precede request(/spawn)');
   assert.match(spawnCase, /name: named\.name/); // the SANITISED name is what is sent

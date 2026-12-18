@@ -1681,7 +1681,7 @@ export async function dispatchAgentSpawnRequest(
   /** #587 PR B: set ONLY by `fanout start` (in-process, never from the socket body): its implementers are the one `impl-` spawn a seatRecords run allows. */
   opts: { viaFanoutStart?: boolean } = {},
 ): Promise<SpawnResult> {
-  const checked = checkSpawnName(input.name);
+  const checked = checkSpawnName(input.name, { noAgent: !!input.noAgent }); // #976: a --no-agent spawn is boucle-<objet>, an agent spawn refuses boucle-
   if (!checked.ok) return { ok: false, error: `refusing to spawn: ${checked.error}. Nothing was created.` };
   const fromWs = input.from ? store.getWorkspace(input.from) : undefined;
   const handSpawn = handSpawnRefusalFor(orchestraHome(), fromWs ? resolveWaveRunId(fromWs) : input.from, checked.name, opts.viaFanoutStart === true); // #587 PR B: under seatRecords=on an `impl-` spawn by the run's coordinator goes through `fanout start`
