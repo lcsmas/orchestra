@@ -250,11 +250,12 @@ command is a Boucle, its id is the run id and its name starts with `boucle-`.
 Settled with the user 2026-12-18.
 _Avoid_: ops (an OPS is an agent), job, daemon
 
-**Vague différée** (deferred wave):
-A vague whose Boucle starts only once a condition holds (a date, a ticket
-closed): the workspace sans agent waits, then becomes the Boucle. While it waits
-it is not a Boucle yet. Settled with the user 2026-12-18.
-_Avoid_: job, timer, cron, scheduled run
+**Boucle différée** (deferred loop):
+A Boucle started with conditions (a date, tickets closed) that waits until they
+hold before it starts its vague: until then there is no run, no plan and no
+agent. Its row shows the phase `différée` and what it waits for. Settled with the
+user 2026-12-18.
+_Avoid_: vague différée (the vague does not exist yet), job, timer, cron
 
 **Exception**:
 A point where the Boucle cannot go on by rule, so it calls the Gestionnaire.
