@@ -120,7 +120,7 @@ red `.ci-badge` on fail only, click hands the run to the agent via
 ids (pushed in `setActive` via `pushHistory`); when the active workspace
 disappears (archive/delete/`onWorkspace(s)Removed`), the fallback selection uses
 `pickFallbackActive` (`active-fallback.ts`, pure + node-tested) to reopen the
-*previous* workspace instead of snapping to the first sidebar row. `load()` `:115`
+*previous* workspace instead of snapping to the first sidebar row. The open workspace survives a restart: a store subscription writes each new `activeId` to localStorage (`orchestra:lastActiveWorkspace`, `last-active-pref.ts`, pure + node-tested) and `load()` reopens it through `pickInitialActive` (saved id while it exists and is not archived, else the first non-archived row; built-app rig `scripts/e2e-reopen-last-workspace.sh <app-dir>`, two boots over one scratch home). `load()` `:115`
 hydrates in parallel and seeds context badges from persisted `contextTokens`.
 **Diff-stats poll asks only what can move (2026-12-15):** `refreshAllStats` (8 s) asks a workspace through `pickStatsIds` (`src/shared/stats-poll.ts`, test `stats-poll.test.ts`): every poll when not idle or its status changed, else every 2 min. Each ask costs the host ~4 `git` spawns (`getDiffStats` + the merge-state / branch-name piggyback); asking all 128 rows every 8 s measured ~60 git/s and 20 points of the daemon's main-thread CPU in `spawn`.
 
