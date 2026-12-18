@@ -56,9 +56,12 @@ export function newFormOf(old: string, args: readonly string[] = []): string | u
   return `orchestra ${a.noun} ${sub && /^[a-z][a-z-]*$/.test(sub) ? sub : '<verb>'}`;
 }
 
+/** #965: the day the old names stop working (#905) — the hint every old-name call prints says so. */
+export const ALIAS_REMOVAL_DATE = '2026-12-21';
+
 /** The stderr line an old name prints before it runs unchanged. */
 export function aliasHint(old: string, args: readonly string[] = []): string {
-  return `renamed: use ${newFormOf(old, args) ?? 'orchestra <noun> <verb>'}`;
+  return `renamed: use ${newFormOf(old, args) ?? 'orchestra <noun> <verb>'} — the old name stops working on ${ALIAS_REMOVAL_DATE}`;
 }
 
 /** The old verbs and their new `<noun> <verb>` spelling, for a noun's help page. */

@@ -98,7 +98,7 @@ test('1. every old verb runs unchanged with the stderr hint; its counter in bus-
   assert.deepEqual(await counters(), Object.fromEntries(OLD.map((o) => [o, 2])), 'a second call each → 2 each; the grammar spelling counted nothing');
   for (const old of OLD) {
     const hint = aliasHint(old, argsOf(old));
-    assert.match(hint, /^renamed: use orchestra [a-z]+ [a-z<>-]+$/, old);
+    assert.match(hint, /^renamed: use orchestra [a-z]+ [a-z<>-]+ — the old name stops working on 2026-12-21$/, old);
     for (const r of [first[old], second[old]]) assert.ok(r.stderr.split('\n').includes(hint), `${old}: stderr carries "${hint}":\n${r.stderr}`);
     const g = viaGrammar[old];
     assert.ok(!g.stderr.includes('renamed:'), `${old}: the grammar spelling prints no hint`);

@@ -30,6 +30,7 @@ const MUTANTS = [
   ['a hook script calls an old name', W, 'orchestra bus send --type status --to <peer-id> <your message...>', 'orchestra send --type status --to <peer-id> <your message...>', T, '3.'],
   ['the startup notice no longer names the grammar', W, "echo '${GRAMMAR_NOTICE}'\n", '', T, '3.'],
   // #965 — the texts the host and the CLI generate at run time
+  ['the hint no longer says when the old name stops working', 'src/shared/cli-aliases.ts', ' — the old name stops working on ${ALIAS_REMOVAL_DATE}`;', '`;', T, '1.'],
   ['the wake order tells to run the old `orchestra check`', BW, 'orchestra bus check --run ${r}`);', 'orchestra check --run ${r}`);', T2, '965.3'],
   ['the wake ack line tells to run the old `orchestra ack`', BW, 'orchestra bus ack <lot-id> (the id', 'orchestra ack <lot-id> (the id', T2, '965.3'],
   ['the check footer tells to run the old `orchestra ack`', BV, 'Ack it when you have acted on it: orchestra bus ack', 'Ack it when you have acted on it: orchestra ack', T2, '965.1'],
