@@ -1840,14 +1840,22 @@ async function main(rawArgv: string[]): Promise<void> {
       // response callback, which does not terminate synchronously in the
       // Electron main process, so it fell through to `runCli`'s
       // `process.exit(0)` and reported NOT LANDED with RC=0 (issue #59).
-      const { value: into, rest } = takeFlag(args, '--into');
+      const { value: into, rest: afterInto } = takeFlag(args, '--into');
+      const jsonFlag = takeBoolFlag(afterInto, '--json'); // #967: ONE JSON object, same exit codes (0 landed · 2 not landed · 1 error)
+      const rest = jsonFlag.rest;
       const id = rest[0];
-      if (!id) fail('usage: orchestra verify-landed <id> [--into <branch>]');
+      if (!id) fail('usage: orchestra verify-landed <id> [--into <branch>] [--json]');
       const res = await request('/verifyLanded', { id, from: selfWorkspaceId(), into });
       if (!res.ok) fail(res.error ?? 'failed to verify');
       const unmerged = (res.unmerged as number | undefined) ?? 0;
       const branch = res.branch as string;
       const target = res.target as string;
+      if (jsonFlag.present) {
+        const jsonCommits = (res.commits as string[] | undefined) ?? [];
+        process.stdout.write(`${JSON.stringify({ landed: unmerged === 0, id: res.id ?? id, branch, target, unmerged, commits: jsonCommits })}\n`);
+        if (unmerged !== 0) exitWith(NOT_LANDED_EXIT);
+        return;
+      }
       if (unmerged === 0) {
         process.stdout.write(
           `LANDED: every commit on ${branch} is on ${target} (0 unmerged)\n`,

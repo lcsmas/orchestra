@@ -536,10 +536,11 @@ Register a git repo with Orchestra.`,
     name: 'verify-landed',
     group: 'Structure',
     summary: "Check a workspace's branch tip landed on a target",
-    detail: `usage: orchestra workspace verify-landed <id> [--into <branch>]
+    detail: `usage: orchestra workspace verify-landed <id> [--into <branch>] [--json]
 
 Check every commit on a workspace's branch tip landed on the target
-(default: YOUR branch).
+(default: YOUR branch). --json: one object {landed, id, branch, target,
+unmerged, commits}, same exit codes.
 Exit codes: 0 = landed, 2 = unmerged commits remain,
             1 = could not check (unknown id, no branch, …)`,
   },

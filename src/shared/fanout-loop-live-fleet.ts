@@ -48,8 +48,12 @@ export function workspacesOfRun(s: FanoutState | null): string[] {
 }
 
 /** A refusal printed by a verb (`[name] why`, possibly after `refused: `) is a SeatRefusal; anything else a FanoutStateError. */
+/** A Chromium log line the CLI's Electron host may print before the verb's own message (`[pid:tid/time:LEVEL:file(line)] …`, `ERR: …`): never the reason a verb failed (#967). */
+const CHROMIUM_LOG = /^(\[\d+:\d+\/[\d.]+:[A-Z]+:|ERR: )/;
 export function verbError(verb: string, r: ExecResult): FanoutStateError {
-  const text = (r.stderr || r.stdout).trim();
+  const raw = (r.stderr || r.stdout).trim();
+  const kept = raw.split('\n').filter((l) => !CHROMIUM_LOG.test(l)).join('\n').trim();
+  const text = kept || raw;
   const m = /\[([a-z0-9-]+)\]\s*([\s\S]*)/.exec(text);
   return r.code === 2 && m ? new SeatRefusal(m[1], m[2].trim()) : new FanoutStateError(`orchestra ${verb} failed (exit ${r.code}): ${text.slice(0, 400)}`);
 }

@@ -6849,10 +6849,48 @@
    ]
   },
   {
+   "id": "test:cli-grammar-hostd",
+   "command": "pnpm run test:cli-grammar-hostd",
+   "class": "RUNS_IN_CI",
+   "wallSec": 12,
+   "group": 8,
+   "paths": [
+    "@bundle:cli",
+    "scripts/.r2-register.mjs",
+    "scripts/.scratch-guard.mjs",
+    "scripts/e2e-cli-grammar.mjs",
+    "scripts/lib/host-role.mjs",
+    "src/main/bus-pane.ts",
+    "src/main/call-route-host.ts",
+    "src/main/cli-alias-host.ts",
+    "src/main/host-method-table.ts",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts",
+    "src/main/human-gates.ts",
+    "src/main/inbox-tray.ts",
+    "src/main/pause-ui-host.ts",
+    "src/main/session-identity-host.ts",
+    "src/main/store.ts",
+    "src/shared/inbox-blocks.ts"
+   ]
+  },
+  {
+   "id": "test:run-status-hostd",
+   "command": "pnpm run test:run-status-hostd",
+   "class": "LOCAL_ONLY",
+   "reason": "drives the PACKAGED binary (the installed AppImage, or $ORCHESTRA_APP_BIN) as the hostd daemon on a scratch home, then `<binary> cli run status --json` with no display (#967); a hosted runner has no packaged build (the PR job builds the CLI bundle and runs node, not electron-builder). The verifier runs it by hand.",
+   "paths": [
+    "scripts/e2e-run-status-hostd.mjs",
+    "scripts/lib/host-role.mjs",
+    "src/main/host-services.ts",
+    "src/main/hostd.ts"
+   ]
+  },
+  {
    "id": "test:cli-surface-roles",
    "command": "pnpm run test:cli-surface-roles",
    "class": "LOCAL_ONLY",
-   "reason": "drives the composed CLI-surface rig (#904: built CLI + real host + fake Anthropic API) under HOST_ROLE=app and hostd plus 4 source-patching mutants, each followed by a CLI rebuild — minutes, over the per-PR budget; the mutant mechanics run in CI as test:cli-surface (#903).",
+   "reason": "drives the composed CLI-surface rig under HOST_ROLE=app and hostd plus 4 source-patching mutants, each followed by a CLI rebuild: measured 108 s wall (#967), which no group of the balanced PR matrix can take without tipping the 8% balance guard. CI still runs its parts: the app role as test:cli-grammar, the hostd role as test:cli-grammar-hostd (#967), the mutant mechanics as test:cli-surface (#903); only the mutant-under-each-role sweep is by hand.",
    "paths": [
     "@bundle:cli",
     "scripts/.r2-register.mjs",

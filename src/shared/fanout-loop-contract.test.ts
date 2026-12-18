@@ -418,6 +418,14 @@ test('live fleet: a refusal of the shipped verb ([start-caller]) is a SeatRefusa
   await assert.rejects(h.fleet.start(), (e: unknown) => !(e instanceof SeatRefusal) && /failed \(exit 1\)/.test(String(e)));
   assert.ok(verbError('x', { code: 2, stdout: '', stderr: 'refused: [review-caller] nope' }) instanceof SeatRefusal);
 });
+test('#967: verbError keeps the verb\'s own message — Chromium log lines (run e15799d8: ANGLE / EGL, 400 chars of them) never push it out of the 400-char window', () => {
+  const noise = Array.from({ length: 20 }, (_, i) => `[2399234:1215/004808.57${i}:ERROR:angle_platform_impl.cc(44)] Display.cpp:1083 (initialize): ANGLE Display::initialize error 12289: Could not open the default X display.\nERR: Display.cpp:1083 (initialize): ANGLE Display::initialize error 12289`).join('\n');
+  const e = verbError('run status', { code: 1, stdout: '', stderr: `${noise}\nbus: cannot open /h/bus.sqlite — database is locked\n` });
+  assert.match(String(e), /database is locked/);
+  assert.doesNotMatch(String(e), /ANGLE/);
+  // nothing but noise: the text is still reported (never an empty reason)
+  assert.match(String(verbError('run status', { code: 1, stdout: '', stderr: noise })), /ANGLE/);
+});
 test('live fleet: a host that cannot say who is alive stops the loop (never "everybody is dead" and a second implementer per ticket)', async () => {
   const h = await fleetHarness('live');
   await h.fleet.start();
