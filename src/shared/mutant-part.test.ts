@@ -1,4 +1,4 @@
-// #758: the audit + journal + ladder mutant rigs are split in `--part i/N` slices (scripts/lib/mutant-part.mjs). The partition is exact, the wiring (rig PARTS, package.json, ci-rigs.json) has no hole, the rigs fit the budget.
+// #758: the audit + journal + ladder + ci-read mutant rigs are split in `--part i/N` slices (scripts/lib/mutant-part.mjs). The partition is exact, the wiring (rig PARTS, package.json, ci-rigs.json) has no hole, the rigs fit the budget.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parsePart, partProblem, PART_BUDGET, sliceMutants } from '../../scripts/lib/mutant-part.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const RIGS = [{ script: 'scripts/fanout-audit-mutants.mjs', base: 'test:fanout-audit-mutants' }, { script: 'scripts/fanout-journal-mutants.mjs', base: 'test:fanout-journal-mutants' }, { script: 'scripts/fanout-ladder-mutants.mjs', base: 'test:fanout-ladder-mutants' }, { script: 'scripts/fanout-contract-intent-mutants.mjs', base: 'test:fanout-contract-intent-mutants' }];
+const RIGS = [{ script: 'scripts/fanout-audit-mutants.mjs', base: 'test:fanout-audit-mutants' }, { script: 'scripts/fanout-journal-mutants.mjs', base: 'test:fanout-journal-mutants' }, { script: 'scripts/fanout-ladder-mutants.mjs', base: 'test:fanout-ladder-mutants' }, { script: 'scripts/fanout-contract-intent-mutants.mjs', base: 'test:fanout-contract-intent-mutants' }, { script: 'scripts/fanout-ci-read-mutants.mjs', base: 'test:fanout-ci-read-mutants' }];
 
 test('sliceMutants: the parts partition the list — every mutant in exactly one part, in order, sizes within 1, for every (length, parts)', () => {
   for (let len = 1; len <= 70; len++) for (let parts = 1; parts <= Math.min(len, 9); parts++) {
