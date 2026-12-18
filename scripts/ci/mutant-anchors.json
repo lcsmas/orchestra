@@ -167,6 +167,11 @@
    "lists": [
     "MUTANTS"
    ]
+  },
+  "scripts/fanout-deferred-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
   }
  },
  "exempt": {

@@ -168,7 +168,7 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'point-decide': s.points.decided++; break;
       case 'follow-up': s.points.followUps++; break;
       case 'pause-record': { const h = (s.hostPauses ??= { total: 0, byMotive: {}, ms: 0, members: 0, interrupted: 0, spans: [] }); const ms = Number(e.durationMs) || 0; h.total++; inc(h.byMotive, str(e.motive) || '?'); h.ms += ms; h.members += Number(e.members) || 0; h.interrupted += Number(e.interrupted) || 0; h.spans.push({ since: str(e.since), motive: str(e.motive) || '?', ms, members: Number(e.members) || 0, interrupted: Number(e.interrupted) || 0 }); break; }
-    case 'resume-turn': { const r = (s.resumeTurns ??= { total: 0, byOutcome: {} }); r.total++; inc(r.byOutcome, str(e.outcome) || '?'); break; }
+      case 'resume-turn': { const r = (s.resumeTurns ??= { total: 0, byOutcome: {} }); r.total++; inc(r.byOutcome, str(e.outcome) || '?'); break; }
       case 'idle-read': { const r = (s.idleReads ??= { total: 0, byReason: {} }); r.total++; inc(r.byReason, str(e.reason) || '?'); break; }
       case 'pause': { s.pauses.total++; const by = str(e.by) || '?'; inc(s.pauses.byWho, by); open.set(by, e); break; }
       case 'lift': {
