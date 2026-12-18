@@ -10,6 +10,7 @@ import { disagreementReason, standingFindings, STATEMENT_MAX } from './fanout-lo
 import { readLoopState } from './fanout-loop-side.ts';
 import { contractPointRefusal, heldContracts, openContractPoint } from './fanout-contract-point.ts';
 import { contractFindingId, contractVersion } from './fanout-contracts.ts';
+import { cascadeEvents } from './fanout-cascade-events.ts';
 import type { EventInput } from './fanout-loop-events.ts';
 import {
   applyTicketPatch, blockingMinors, parkTicket, readState, recordRound, sameContent, situationFingerprint, stateFile, switchesOf, updateState,
@@ -51,9 +52,17 @@ const short = (s: string): string => s.slice(0, 12);
 const clipSaid = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, STATEMENT_MAX);
 const isDone = (t: TicketState): boolean => t.status === 'merged' || t.status === 'dropped' || t.status === 'parked' || !!t.parked;
 
-export function diskStore(deps: Pick<CorrectionsDeps, 'home' | 'run'>): CorrectionsStore {
+export function diskStore(deps: Pick<CorrectionsDeps, 'home' | 'run'> & Partial<Pick<CorrectionsDeps, 'log'>>): CorrectionsStore {
   const file = stateFile(deps.home, deps.run);
-  return { read: () => readState(file), update: (fn) => updateState(file, (cur) => { if (!cur) throw new Error(`no state for run ${deps.run}`); return fn(cur); }) };
+  return {
+    read: () => readState(file),
+    update: (fn) => {
+      let before: FanoutState | null = null;
+      const after = updateState(file, (cur) => { if (!cur) throw new Error(`no state for run ${deps.run}`); before = cur; return fn(cur); });
+      for (const ev of cascadeEvents(before, after, { releases: true })) deps.log?.(`corrections: ${ev.ticket} ${ev.kind === 'park' ? 'parked' : 'released'} — ${ev.reason} ${ev.upstream}`, ev); // the dependents a park moved (parkTicket)
+      return after;
+    },
+  };
 }
 
 /** What the author must fix as of review `r`: the findings still open then, BLOCKING / MAJOR, plus the MINORs the run's `minorPolicy` blocks the merge on (`blockingMinors`: none under legacy / refuse). */

@@ -7,6 +7,7 @@ import { criteriaLines } from './fanout-criteria.ts';
 import { criteriaTestsOn, effectiveSpec } from './fanout-state.ts';
 import { openPointsOf } from './fanout-open-point.ts';
 import type { FanoutState, ReviewEntry } from './fanout-state.ts';
+import { cascadeEvents } from './fanout-cascade-events.ts';
 
 const answers = (o: Record<string, string> | undefined): string[] | undefined => (o && Object.keys(o).length ? Object.entries(o).map(([k, v]) => `${k}=${v}`) : undefined);
 
@@ -61,11 +62,12 @@ export function journalRecord(home: string, run: string, prev: FanoutState, next
 }
 
 /** `state set <ticket> …`: what a person (or the coordinator) typed into the state by hand — the park / unpark as their own kinds, every other key as ONE `command` naming the keys (never the values, but a status and the ids of decided / settled findings). */
-export function journalStateSet(home: string, run: string, ticket: string, patch: Record<string, unknown>, actor: string | null, now: string): void {
+export function journalStateSet(home: string, run: string, ticket: string, patch: Record<string, unknown>, actor: string | null, now: string, moved?: { before: FanoutState | null; after: FanoutState }): void {
   const by = actor ?? 'unidentified';
   const park = patch.park as { cause?: string; reason?: string } | undefined;
   if (park) journalFromVerb(home, run, 'cli:state-set', { kind: 'park', ticket, by: 'command', actor: by, cause: String(park.cause ?? '?'), reason: 'manual-park', ...(park.reason ? { detail: park.reason } : {}) }, now);
   if (patch.unpark) journalFromVerb(home, run, 'cli:state-set', { kind: 'unpark', ticket, by: 'command', actor: by, reason: 'manual-unpark' }, now);
+  if (moved) for (const e of cascadeEvents(moved.before, moved.after, { releases: true })) journalFromVerb(home, run, 'cli:state-set', e, now); // the dependents a park / unpark moved with it
   const keys = Object.keys(patch).filter((k) => k !== 'park' && k !== 'unpark');
   if (!keys.length) return;
   const ids = (k: string): string[] | undefined => (patch[k] && typeof patch[k] === 'object' ? Object.keys(patch[k] as object) : undefined);
@@ -81,4 +83,15 @@ export function journalRunPause(home: string, run: string, what: 'pause' | 'resu
   journalFromVerb(home, run, 'cli:state-set', what === 'pause'
     ? { kind: 'pause', by: 'human', actor: actor ?? 'unidentified', reason: 'manual-pause', ...(detail?.reason ? { detail: detail.reason } : {}), ...(detail?.check ? { check: detail.check } : {}), ...(detail?.prs?.length ? { prs: detail.prs } : {}) }
     : { kind: 'lift', by: 'human', actor: actor ?? 'unidentified', reason: 'manual-resume' }, now);
+}
+
+/** `state reconcile` (the verb) wrote reality back: a ticket it found merged is adopted, one it moved between started / nominated says so, the dependents it released are told (`cascadeEvents`) — the loop's own reconcile journals the same moves. */
+export function journalReconcileVerb(home: string, run: string, before: FanoutState, after: FanoutState, now: string): void {
+  for (const [id, t] of Object.entries(after.tickets)) {
+    const was = before.tickets[id]?.status;
+    if (was === t.status) continue;
+    if (t.status === 'merged') journalFromVerb(home, run, 'cli:reconcile', { kind: 'adopt', ticket: id, reason: 'reconcile-verb', ...(t.pr ? { pr: t.pr } : {}) }, now);
+    else if (t.status === 'started' || t.status === 'nominated') journalFromVerb(home, run, 'cli:reconcile', { kind: 'state', ticket: id, reason: 'reconcile-verb', status: t.status }, now);
+  }
+  for (const e of cascadeEvents(before, after, { releases: true })) journalFromVerb(home, run, 'cli:reconcile', e, now);
 }

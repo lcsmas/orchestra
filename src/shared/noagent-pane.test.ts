@@ -87,7 +87,7 @@ test('park / unpark, adopt merged-on-forge, errors (retried vs all), pass, end, 
   foldEvent(b, { kind: 'end', phase: 'settled', reason: 'every-ticket-settled', exit: 0, merged: 2, parked: 0, ts: T(4) });
   foldEvent(b, { kind: 'end', phase: 'exit', reason: 'exit', exit: 0, passes: 7, ts: T(4) });
   foldEvent(b, { kind: 'end', phase: 'release', reason: 'exit', exit: 3, ts: T(4) });
-  assert.deepEqual(b.end, { at: T(4), exit: 0, merged: 2, parked: 0, reason: 'every-ticket-settled' });
+  assert.deepEqual(b.end, { at: T(4), exit: 0, merged: 2, parked: 0, reason: 'every-ticket-settled', pass: null });
   foldEvent(b, { kind: 'pass', pass: 8, ts: T(5) });
   assert.equal(b.end, null, 'a later pass = the run is on again');
   foldEvent(b, { kind: 'plan', reason: 'state-initialised', ts: T(6) });
@@ -133,4 +133,62 @@ test('shortTurn / ago', () => {
   assert.equal(ago('2026-12-10T12:00:00.000Z', now), '5 d');
   assert.equal(ago(null, now), '');
   assert.equal(ago('2026-12-15T13:00:00.000Z', now), '0 s', 'a clock skew never prints a negative');
+});
+
+test('every transition the loop and the verbs journal moves the row the way the state moved the ticket', () => {
+  const b = fold([
+    { kind: 'plan', reason: 'plan-accepted', tickets: ['A', 'B', 'C', 'D', 'E'], ts: T(0) },
+    { kind: 'park', ticket: 'B', reason: 'upstream-parked', cause: 'upstream', upstream: 'A', by: 'cascade', detail: 'blocked by A', ts: T(1) },
+    { kind: 'adopt', ticket: 'A', reason: 'merged-outside-the-loop', ts: T(1) }, // reconcile at a (re)start finds a merge made by hand
+    { kind: 'command', ticket: 'C', reason: 'state-set', keys: ['status', 'mergedAccepted'], status: 'merged', ts: T(1) }, // state set --status merged --accept-merged
+    { kind: 'drop', ticket: 'D', reason: 'nothing-to-change-verified', ts: T(1) },
+    { kind: 'reopen', ticket: 'B', reason: 'refused', pr: 3, ts: T(2) },
+    { kind: 'start', ticket: 'E', actor: 'e1e1e1e1-0000-0000-0000-000000000000', ts: T(1) },
+  ]);
+  assert.deepEqual(['A', 'B', 'C', 'D', 'E'].map((t) => b.rows[t].state), ['merged', 'parked', 'merged', 'dropped', 'started']);
+  assert.equal(b.rows.B.why, 'blocked by A');
+  foldEvent(b, { kind: 'park', ticket: 'D', reason: 'deadline', ts: T(3) });
+  assert.equal(b.rows.D.state, 'dropped', 'dropped is final, like merged');
+  foldEvent(b, { kind: 'unpark', ticket: 'B', reason: 'upstream-released', by: 'cascade', ts: T(3) });
+  assert.equal(b.rows.B.state, 'started');
+});
+
+test('the pass that ends the run closes with its own `pass` event AFTER `end settled`: the counts stay; the next pass of a run led again clears them', () => {
+  const b = fold([
+    { kind: 'plan', reason: 'plan-accepted', tickets: ['A'], ts: T(0) },
+    { kind: 'merge', ticket: 'A', pr: 1, ts: T(1) },
+    { kind: 'end', phase: 'settled', reason: 'every-ticket-settled', exit: 0, merged: 1, parked: 0, pass: 35, ts: T(2) },
+    { kind: 'pass', pass: 35, step: 'pass-end', ts: T(2) },
+    { kind: 'end', phase: 'exit', reason: 'exit', exit: 0, passes: 35, pass: 35, ts: T(2) },
+  ]);
+  assert.deepEqual([b.end?.merged, b.end?.parked], [1, 0]);
+  foldEvent(b, { kind: 'pass', pass: 1, ts: T(9) });
+  assert.equal(b.end, null);
+});
+
+test('after the run ended, nobody has the turn: the loop-only line of a row still open is blank (a row parked behind an upstream is parked, not « waits for CONNECT »)', () => {
+  const b = fold([
+    { kind: 'plan', reason: 'plan-accepted', tickets: ['A', 'B'], ts: T(0) },
+    { kind: 'state', ticket: 'A', status: 'started', why: 'is not nominated (no PR)', turn: 'waits for CONNECT from B (not reviewed yet)', ts: T(1) },
+    { kind: 'state', ticket: 'B', status: 'started', why: 'w', turn: 'the implementer b1b1b1b1-0000-0000-0000-000000000000', ts: T(1) },
+    { kind: 'end', phase: 'exit', reason: 'exit', exit: 1, passes: 3, ts: T(2) },
+  ]);
+  assert.deepEqual([b.rows.A.turn, b.rows.B.turn], ['', '']);
+  assert.equal(b.rows.A.why, 'is not nominated (no PR)', 'a fact about the ticket stays');
+});
+
+test('a journal of the build before the cascade events: `end settled` says parked 2, one row folds parked → the one open row is the missing park (counts add up); anything else is not guessed', () => {
+  const evs = [
+    { kind: 'plan', reason: 'plan-accepted', tickets: ['A', 'B', 'C'], ts: T(0) },
+    { kind: 'merge', ticket: 'C', pr: 9, ts: T(1) },
+    { kind: 'state', ticket: 'B', status: 'started', why: 'is not nominated (no PR)', turn: 'waits for CONNECT from A (not reviewed yet)', ts: T(1) },
+    { kind: 'park', ticket: 'A', reason: 'same-situation', cause: 'situation', ts: T(2) },
+    { kind: 'end', phase: 'settled', reason: 'every-ticket-settled', exit: 3, merged: 1, parked: 2, ts: T(3) },
+  ];
+  const b = fold(evs);
+  assert.deepEqual(['A', 'B', 'C'].map((t) => b.rows[t].state), ['parked', 'parked', 'merged']);
+  assert.equal(boardView(b, {}).parked, 2);
+  assert.equal(b.rows.B.turn, '');
+  const wrong = fold(evs.map((e) => (e.kind === 'end' ? { ...e, parked: 1 } : e))); // 1 parked + 1 merged = 2 of 3: the counts do not say what B is
+  assert.equal(wrong.rows.B.state, 'started');
 });

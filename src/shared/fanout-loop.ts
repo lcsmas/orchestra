@@ -29,7 +29,8 @@ import { renderNominateOrder } from './fanout-nominate.ts';
 import { hostPauseGate } from './fanout-loop-pause.ts';
 import { ownerCriteriaOf } from './fanout-contracts.ts';
 import { emptyClaimPoints, openPointBlocked, openPointHolds, openPointsOpen, pointReleases } from './fanout-open-point.ts';
-import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile } from './fanout-relaunch.ts';
+import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile, type StatePort } from './fanout-relaunch.ts';
+import { cascadeEvents } from './fanout-cascade-events.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
 import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
 import { countsThrough, recordedVerdictOf, rereadOpen, reviewOn } from './fanout-record.ts';
@@ -210,6 +211,20 @@ export function renderConnectAsk(i: { ticket: string; upstream: string; branch: 
   ].join('\n');
 }
 
+/** The state port of reconcile / end, which journals the dependents a park moved (`cascadeEvents`); the releases stay reconcile's own `unpark` events. */
+function journaledPort(ctx: LoopCtx): StatePort {
+  const port = fileStatePort(ctx.deps.home, ctx.deps.run);
+  return {
+    read: () => port.read(),
+    update: (mutate) => {
+      let before: FanoutState | null = null;
+      const after = port.update((cur) => { before = cur; return mutate(cur); });
+      for (const ev of cascadeEvents(before, after, { releases: false })) ctx.event(ev);
+      return after;
+    },
+  };
+}
+
 // ── steps ────────────────────────────────────────────────────────────────────────────────────────────────────
 /** #608 — git and the forge overrule the state at each start: a merge made by hand is adopted, a closed PR parks its ticket, a parked ticket whose blocker merged is released. Nothing before the state exists (the plan step creates it). */
 export async function stepReconcile(ctx: LoopCtx): Promise<void> {
@@ -219,7 +234,7 @@ export async function stepReconcile(ctx: LoopCtx): Promise<void> {
   // `readReality` turns a failed read into "unknown" (never "gone"); a process death (LoopKilled, the tests' seam) must still end the pass
   let killed: LoopKilled | null = null;
   const trap = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => { try { return await f(...a); } catch (e) { if (e instanceof LoopKilled) killed = e; throw e; } };
-  const o = await runReconcile({ now: deps.now, log: (l, ev) => ctx.note(l, ev), git: { head: trap((b) => deps.git.head(b)), tree: trap((x) => deps.git.tree(x)), isMerged: trap((b, base) => deps.git.isMerged(b, base)) }, forge: { prState: trap((n) => reopenClosed(ctx, n)) }, state: fileStatePort(deps.home, deps.run), park: parkTicket });
+  const o = await runReconcile({ now: deps.now, log: (l, ev) => ctx.note(l, ev), git: { head: trap((b) => deps.git.head(b)), tree: trap((x) => deps.git.tree(x)), isMerged: trap((b, base) => deps.git.isMerged(b, base)) }, forge: { prState: trap((n) => reopenClosed(ctx, n)) }, state: journaledPort(ctx), park: parkTicket });
   if (killed) throw killed;
   for (const id of o.adopted) ctx.did(`adopted ${id}: merged outside the loop`, DUP); // journaled by runReconcile (adopt)
   for (const id of o.released) ctx.did(`released ${id}: its parked upstream was merged`, DUP); // journaled by runReconcile (unpark)
@@ -886,7 +901,7 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
 /** #608 — a ticket waiting behind a DROPPED upstream is parked (it can never be ready); the run is finished when every plan ticket is merged, dropped or parked (a parked ticket parks its dependents). The report itself is built at the exit (`finish`), with the per-ticket token costs. */
 export async function stepEnd(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
-  await runEnd({ now: deps.now, log: (l, ev) => ctx.note(l, ev), state: fileStatePort(deps.home, deps.run), park: parkTicket, costOf: (t) => deps.fleet.costOf(t) });
+  await runEnd({ now: deps.now, log: (l, ev) => ctx.note(l, ev), state: journaledPort(ctx), park: parkTicket, costOf: (t) => deps.fleet.costOf(t) });
   ctx.finished = activeTickets(ctx.st()).length === 0;
 }
 
@@ -962,7 +977,15 @@ export function newCtx(deps: LoopDeps, pass: number, seen: Map<string, number>, 
       }
     },
     st: () => { const s = readLoopState(deps.home, deps.run); if (!s) throw new LoopRefusal('run-no-state', `no state for run ${deps.run}`); return s; },
-    update: (fn) => { updating++; try { return updateLoopState(deps.home, deps.run, (cur) => fn(cur!)); } finally { updating--; if (!updating) bump(); } },
+    update: (fn) => {
+      updating++;
+      try {
+        let before: FanoutState | null = null;
+        const after = updateLoopState(deps.home, deps.run, (cur) => { before = cur; return fn(cur!); });
+        for (const ev of cascadeEvents(before, after, { releases: true })) emit(ev); // a park / unpark moves its dependents too (parkTicket): each one is journaled, whoever the caller was
+        return after;
+      } finally { updating--; if (!updating) bump(); }
+    },
     did: (msg, ev) => { ctx.progress.push(msg); deps.log(`[pass ${pass}] ${msg}`); emit(ev); },
     closeWaits: () => { for (const [key, since] of [...waits]) if (!touched.has(key)) { waits.delete(key); ctx.say(`[pass ${pass}] wait end: ${key} after ${Math.max(0, Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000))} min (since ${since})`, { kind: 'stall-wait-end', reason: waitKindOf(key), wait: key, ...waitSubject(key), since, waitedMin: Math.max(0, Math.round((loopMs(deps.now()) - loopMs(since)) / 60_000)) }); } },
   };
@@ -1187,7 +1210,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     const stalled = loopMs(deps.now()) - lastProgress > deps.options.stallMs;
     if (stalled || passes >= deps.options.maxPasses) {
       const reason = stalled ? `stalled ${Math.round(deps.options.stallMs / 60_000)} min: ${activeTickets(s).map((id) => `${id} ${stuckWhy(s, id)}`).join('; ')}` : `pass limit ${deps.options.maxPasses}`;
-      for (const id of activeTickets(s)) { ctx.update((x) => (ticketParked(x, id) ? x : parkTicket(x, id, { cause: 'situation', reason }, deps.now()))); ctx.event({ kind: 'park', ticket: id, reason: stalled ? 'stalled' : 'pass-limit', cause: 'situation', actor: 'a person' }); }
+      for (const id of activeTickets(s)) { if (ticketParked(ctx.st(), id)) continue; /* parked behind an upstream of this very loop: its cascade event says so */ ctx.update((x) => (ticketParked(x, id) ? x : parkTicket(x, id, { cause: 'situation', reason }, deps.now()))); ctx.event({ kind: 'park', ticket: id, reason: stalled ? 'stalled' : 'pass-limit', cause: 'situation', actor: 'a person' }); }
       ctx.step = 'end';
       ctx.say(`ending: ${reason}; the unfinished tickets are parked`, { kind: 'end', phase: 'stopped', reason: stalled ? 'stalled' : 'pass-limit', parked: activeTickets(s).length });
       syncEvents(eventsFile(deps.home, deps.run));

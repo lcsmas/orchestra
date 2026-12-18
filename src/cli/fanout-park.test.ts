@@ -210,3 +210,37 @@ test('BUILT CLI: park → show → closeout → unpark through `orchestra fanout
   assert.equal(run('state', 'set', 'A', '--run', 'rb', '--unpark').status, 0);
   assert.doesNotMatch(run('state', 'show', '--run', 'rb').stdout, /parked \(#603\)/);
 });
+
+// The board of the no-agent pane replays events.jsonl only: a park / unpark typed by a person moves the dependents too, and each of them is journaled.
+test('state set --park / --unpark journals the dependents it moved (park `upstream` naming the root, then `unpark`), and the folded board agrees', async (t) => {
+  const { eventsFile, readEvents } = await import('../shared/fanout-loop-events.ts');
+  const { emptyBoard, foldJournal } = await import('../shared/noagent-pane.ts');
+  const w = world(t);
+  assert.equal(w.set('A', '--park', 'situation', '--park-reason', 'the same two findings').code, 0);
+  const evs = (): Array<Record<string, unknown>> => readEvents(eventsFile(w.home, 'r1')).events as unknown as Array<Record<string, unknown>>;
+  assert.deepEqual(evs().filter((e) => e.kind === 'park').map((e) => [e.ticket, e.reason, e.upstream ?? null]), [['A', 'manual-park', null], ['B', 'upstream-parked', 'A'], ['C', 'upstream-parked', 'A']]);
+  const b = emptyBoard();
+  foldJournal(b, fs.readFileSync(eventsFile(w.home, 'r1'), 'utf8'));
+  assert.deepEqual(['A', 'B', 'C', 'D'].map((id) => b.rows[id]?.state), ['parked', 'parked', 'parked', 'started']);
+  assert.equal(b.rows.C.why, 'blocked by A');
+  assert.equal(w.set('A', '--unpark').code, 0);
+  assert.deepEqual(evs().filter((e) => e.kind === 'unpark').map((e) => [e.ticket, e.reason]), [['A', 'manual-unpark'], ['B', 'upstream-released'], ['C', 'upstream-released']]);
+  const c = emptyBoard();
+  foldJournal(c, fs.readFileSync(eventsFile(w.home, 'r1'), 'utf8'));
+  assert.deepEqual(['A', 'B', 'C'].map((id) => c.rows[id].state), ['started', 'started', 'started']);
+});
+
+test('fanout resume\'s write-back journals what reality moved: a ticket found merged is adopted, its released dependents are told', async (t) => {
+  const { eventsFile, readEvents } = await import('../shared/fanout-loop-events.ts');
+  const { journalReconcileVerb } = await import('../shared/fanout-journal.ts');
+  const w = world(t);
+  assert.equal(w.set('A', '--park', 'situation', '--park-reason', 'x').code, 0);
+  const before = w.state();
+  const after = JSON.parse(JSON.stringify(before));
+  after.tickets.A = { ...after.tickets.A, status: 'merged', pr: 5, parked: undefined };
+  for (const id of ['B', 'C']) after.tickets[id] = { ...after.tickets[id], status: 'started', parked: undefined };
+  const home = w.home;
+  journalReconcileVerb(home, 'r1', before, after, NOW);
+  const rec = readEvents(eventsFile(home, 'r1')).events.filter((e) => e.step === 'cli:reconcile').map((e) => [e.kind, e.ticket, e.reason]);
+  assert.deepEqual(rec, [['adopt', 'A', 'reconcile-verb'], ['state', 'B', 'reconcile-verb'], ['state', 'C', 'reconcile-verb'], ['unpark', 'B', 'upstream-released'], ['unpark', 'C', 'upstream-released']]);
+});

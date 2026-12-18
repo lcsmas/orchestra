@@ -50,7 +50,7 @@ export function lineTone(rest: string): LineTone {
 
 // ───────────────────────── the run journal → ticket rows ─────────────────────────
 
-export type TicketState = 'planned' | 'started' | 'nominated' | 'merged' | 'parked';
+export type TicketState = 'planned' | 'started' | 'nominated' | 'merged' | 'parked' | 'dropped';
 
 export interface TicketRow {
   ticket: string;
@@ -74,7 +74,7 @@ export interface Board {
   retried: number;
   errors: number;
   /** The run's own `end` (settled / exit); cleared by the next `pass`. */
-  end: { at: string; exit: number | null; merged: number | null; parked: number | null; reason: string } | null;
+  end: { at: string; exit: number | null; merged: number | null; parked: number | null; reason: string; /** the pass the `end` was written in: that pass's own closing `pass` event is not a new pass */ pass?: number | null } | null;
   /** #977 — a Boucle différée: what it waits for (the `deferred` events), until its release. null = never deferred. */
   deferred: { notBefore: string | null; afterClosed: number[]; dateHeld: boolean; open: number[]; released: boolean } | null;
 }
@@ -103,9 +103,28 @@ function row(b: Board, id: string, ts: string): TicketRow {
   }
   return r;
 }
+const COMMAND_STATUS: Record<string, TicketState> = { todo: 'planned', started: 'started', nominated: 'nominated', gated: 'nominated', merged: 'merged', dropped: 'dropped' };
+/** merged and dropped are final: nothing the journal says later moves a row out of them. */
+const final = (r: TicketRow): boolean => r.state === 'merged' || r.state === 'dropped';
 function enter(r: TicketRow, state: TicketState, ts: string): void {
   if (r.state !== state) r.since = ts || r.since;
   r.state = state;
+}
+
+/** The loop is gone: nobody has a turn any more (the `turn` of a row says what the loop was waiting for while it ran). */
+function settleTurns(b: Board): void {
+  for (const r of Object.values(b.rows)) if (r.state === 'planned' || r.state === 'started' || r.state === 'nominated') r.turn = '';
+}
+/** A journal written before the cascade park was journaled (< 0.5.446): `settled` says `parked: N` and fewer rows fold to parked. « Settled » means every ticket is merged, parked or dropped, so the rows still open are the missing parks — flipped only when the counts add up exactly (never a guess). */
+function reconcileSettled(b: Board, ts: string): void {
+  const end = b.end;
+  if (!end || end.parked === null || end.merged === null) return;
+  const rows = Object.values(b.rows);
+  const parked = rows.filter((r) => r.state === 'parked').length;
+  const merged = rows.filter((r) => r.state === 'merged').length;
+  const open = rows.filter((r) => r.state === 'planned' || r.state === 'started' || r.state === 'nominated');
+  if (parked >= end.parked || merged !== end.merged || open.length !== end.parked - parked) return;
+  for (const r of open) { enter(r, 'parked', ts); r.why = 'parked behind a parked upstream'; r.turn = ''; }
 }
 
 /** Fold ONE journal event into the board (mutates it). Unknown kinds and unknown fields are ignored — the journal is read, never trusted to be whole. */
@@ -126,7 +145,7 @@ export function foldEvent(b: Board, e: JournalEvent): void {
       if (!id) return;
       const r = row(b, id, ts);
       const st = str(e.status);
-      if (r.state !== 'merged' && (st === 'started' || st === 'nominated')) enter(r, st, ts);
+      if (!final(r) && (st === 'started' || st === 'nominated')) enter(r, st, ts);
       const turn = shortTurn(str(e.turn));
       if (turn && turnWho(turn) !== turnWho(r.turn)) r.since = ts || r.since;
       if (turn) r.turn = turn;
@@ -134,24 +153,32 @@ export function foldEvent(b: Board, e: JournalEvent): void {
       return;
     }
     case 'nominate':
-      if (id) { const r = row(b, id, ts); if (r.state !== 'merged') { enter(r, 'nominated', ts); r.why = ''; r.turn = ''; } }
+      if (id) { const r = row(b, id, ts); if (!final(r)) { enter(r, 'nominated', ts); r.why = ''; r.turn = ''; } }
       return;
     case 'pr-open':
-      if (id) { const r = row(b, id, ts); const pr = num(e.pr); if (pr !== null) r.pr = pr; if (r.state !== 'merged') enter(r, 'nominated', ts); }
+      if (id) { const r = row(b, id, ts); const pr = num(e.pr); if (pr !== null) r.pr = pr; if (!final(r)) enter(r, 'nominated', ts); }
       return;
     case 'merge':
       if (id) { const r = row(b, id, ts); const pr = num(e.pr); if (pr !== null) r.pr = pr; enter(r, 'merged', ts); r.why = ''; r.turn = ''; }
       return;
-    case 'adopt':
-      if (id && e.reason === 'merged-on-forge') { const r = row(b, id, ts); const pr = num(e.pr); if (pr !== null) r.pr = pr; enter(r, 'merged', ts); r.why = ''; r.turn = ''; }
+    case 'adopt': // `merged-on-forge` (the loop saw the PR merged) and `merged-outside-the-loop` (reconcile at a start / a restart); `branch-twin` adopts a branch, not a merge
+      if (id && (e.reason === 'merged-on-forge' || e.reason === 'merged-outside-the-loop' || e.reason === 'reconcile-verb')) { const r = row(b, id, ts); const pr = num(e.pr); if (pr !== null) r.pr = pr; enter(r, 'merged', ts); r.why = ''; r.turn = ''; }
       return;
-    case 'park':
-      if (id) { const r = row(b, id, ts); if (r.state !== 'merged') { enter(r, 'parked', ts); r.why = str(e.detail) || str(e.reason); r.turn = ''; } }
+    case 'park': // a dependent parked behind its upstream (`cause: upstream`) carries `detail: blocked by <upstream>`
+      if (id) { const r = row(b, id, ts); if (!final(r)) { enter(r, 'parked', ts); r.why = str(e.detail) || str(e.reason); r.turn = ''; } }
+      return;
+    case 'drop': // a ticket that leaves the run holding no commit (never merged)
+      if (id) { const r = row(b, id, ts); enter(r, 'dropped', ts); r.why = str(e.reason); r.turn = ''; }
       return;
     case 'unpark':
     case 'reopen':
-      if (id) { const r = row(b, id, ts); if (r.state === 'parked') { enter(r, 'started', ts); r.why = ''; } }
+      if (id && e.reason !== 'refused') { const r = row(b, id, ts); if (r.state === 'parked') { enter(r, 'started', ts); r.why = ''; } } // a refused reopen leaves the ticket to its park
       return;
+    case 'command': { // `state set <ticket> --status <s>` typed by a person: the status they wrote (park / unpark have their own events)
+      const to = COMMAND_STATUS[str(e.status)];
+      if (id && to) { const r = row(b, id, ts); enter(r, to, ts); r.why = ''; r.turn = ''; }
+      return;
+    }
     case 'deferred': { // #977
       const ph = str(e.phase);
       const nums = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : []);
@@ -167,13 +194,13 @@ export function foldEvent(b: Board, e: JournalEvent): void {
     case 'pass': {
       const p = num(e.pass);
       if (p !== null && p > b.passes) b.passes = p;
-      b.end = null;
+      if (!(b.end && p !== null && b.end.pass === p)) b.end = null; // the pass that ended the run closes with its own `pass` event, written AFTER `end settled`: the counts stay
       return;
     }
     case 'end': {
       const phase = str(e.phase);
-      if (phase === 'settled') b.end = { at: ts, exit: num(e.exit), merged: num(e.merged), parked: num(e.parked), reason: str(e.reason) };
-      else if (phase === 'exit') b.end = { at: ts, exit: num(e.exit), merged: b.end?.merged ?? null, parked: b.end?.parked ?? null, reason: b.end?.reason || str(e.reason) };
+      if (phase === 'settled') { b.end = { at: ts, exit: num(e.exit), merged: num(e.merged), parked: num(e.parked), reason: str(e.reason), pass: num(e.pass) }; reconcileSettled(b, ts); settleTurns(b); }
+      else if (phase === 'exit') { b.end = { at: ts, exit: num(e.exit), merged: b.end?.merged ?? null, parked: b.end?.parked ?? null, reason: b.end?.reason || str(e.reason), pass: num(e.pass) }; settleTurns(b); }
       return;
     }
     default:
@@ -219,7 +246,7 @@ export interface BoardView {
   end: Board['end'];
 }
 
-const ORDER: Record<TicketState, number> = { started: 0, nominated: 1, planned: 2, parked: 3, merged: 4 };
+const ORDER: Record<TicketState, number> = { started: 0, nominated: 1, planned: 2, parked: 3, merged: 4, dropped: 5 };
 
 /** The dashboard: rows sorted by what needs looking at (in progress, in review, planned, parked, merged), stable inside a state, with the tiles' counts. */
 export function boardView(b: Board, titles: Record<string, string>): BoardView {

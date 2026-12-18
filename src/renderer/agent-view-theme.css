@@ -3780,6 +3780,7 @@ h6.av-md-h {
 .av-noagent-state-started { color: var(--av-warn); }
 .av-noagent-state-parked { color: var(--av-error); }
 .av-noagent-state-planned { color: var(--av-text-dim); }
+.av-noagent-state-dropped { color: var(--av-text-dim); }
 .av-noagent-details { border-top: 1px solid var(--av-hairline); }
 .av-noagent-details > summary { padding: 10px 16px; cursor: pointer; font-size: var(--av-fs-small); color: var(--av-text-dim); }
 .av-noagent-log {

@@ -4,7 +4,7 @@ import { useStore } from '../store';
 import { ago, lineTone, splitStamp, type BoardRow, type LogView, type NoAgentPaneData, type TicketState } from '../../shared/noagent-pane';
 
 const REFRESH_MS = 3000; // the cadence App.tsx already polls `runScriptStatus` at for a no-agent workspace
-const STATE_LABEL: Record<TicketState, string> = { merged: 'merged', nominated: 'in review', started: 'in progress', parked: 'parked', planned: 'planned' };
+const STATE_LABEL: Record<TicketState, string> = { merged: 'merged', nominated: 'in review', started: 'in progress', parked: 'parked', planned: 'planned', dropped: 'dropped' };
 
 function LogLines({ log, tail }: { log: LogView; tail: boolean }) {
   const ref = useRef<HTMLDivElement>(null);

@@ -65,7 +65,7 @@ export const MUTANTS = [
   ['M37-choice-verb-not-journaled', CC, [["  journalFromVerb(homeOf(deps.env), r.run, 'cli:choice',", "  void (homeOf(deps.env), r.run, 'cli:choice',"]]],
   ['M38-open-point-raise-not-journaled', CP, [["  if (fresh) journalFromVerb(homeOf(deps.env), r.run, 'cli:open-point',", "  if (false as boolean) journalFromVerb(homeOf(deps.env), r.run, 'cli:open-point',"]]],
   ['M39-open-point-decide-not-journaled', CP, [["    journalFromVerb(homeOf(deps.env), r.run, 'cli:open-point', { kind: 'point-decide',", "    void ({ kind: 'point-decide',"]]],
-  ['M40-state-set-not-journaled', CS, [["    journalStateSet(homeOf(deps.env), r.run, ticket, patch, deps.env.ORCHESTRA_WS_ID?.trim() || null, deps.now());", '']]],
+  ['M40-state-set-not-journaled', CS, [["    journalStateSet(homeOf(deps.env), r.run, ticket, patch, deps.env.ORCHESTRA_WS_ID?.trim() || null, deps.now(), { before: stateBefore, after: next });", '']]],
   ['M41-human-pause-not-journaled', CS, [["      if (which[0] === '--pause') journalRunPause(", "      if (false as boolean) journalRunPause("]]],
   ['M42-record-verb-not-journaled', CR, [["  journalRecord(homeOf(deps.env), r.run, prevState!, next, ticket, input, deps.now());", '']]],
   ['M43-empty-resume-journaled', JO, [["  if (what === 'resume' && detail?.wasPaused === false) return; // nothing was lifted\n", '']]],
