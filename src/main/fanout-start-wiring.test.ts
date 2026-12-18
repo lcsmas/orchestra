@@ -13,7 +13,7 @@ test('dispatchAgentSpawnRequest asks handSpawnRefusalFor right after the name ch
   const head = src.slice(src.indexOf('export async function dispatchAgentSpawnRequest('), src.indexOf('): Promise<SpawnResult> {', src.indexOf('export async function dispatchAgentSpawnRequest(')));
   assert.match(head, /opts: \{ viaFanoutStart\?: boolean \} = \{\}/);
   const body = bodyOf(src, 'export async function dispatchAgentSpawnRequest(');
-  const iName = body.indexOf('checkSpawnName(input.name)');
+  const iName = body.indexOf('checkSpawnName(input.name,');
   const iHand = body.indexOf('handSpawnRefusalFor(orchestraHome(), fromWs ? resolveWaveRunId(fromWs) : input.from, checked.name, opts.viaFanoutStart === true)');
   const iDispatch = body.indexOf('return dispatchSpawnRequest(');
   assert.ok(iName >= 0 && iHand > iName && iDispatch > iHand, 'name check → hand-spawn refusal → dispatch');
