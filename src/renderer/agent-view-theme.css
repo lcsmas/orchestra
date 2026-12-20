@@ -105,6 +105,12 @@
   /* Type — CC's rhythm scaled down a notch: 13px prose, generous line-height,
      a system mono stack for code (claude.ai ships no custom mono). Prose stays
      Inter. */
+  /* INKS — one job each (prototype/transcript-inks, variant C4). body: the running text, a step softer than
+     --av-text; strong: bold + headings, full white, so emphasis is a LUMINANCE step; code: identifiers, on a light
+     chip of their own hue. Links keep --av-assistant, second-rank text --av-text-dim. All ≥ 4.5:1 on --av-surface. */
+  --av-ink-body: #bfc6d2;
+  --av-ink-strong: #ffffff;
+  --av-ink-code: #e0b56c;
   --av-fs-caption: 10px;
   --av-fs-small: 11px;
   --av-fs-body: 13px;
@@ -141,6 +147,7 @@
   --av-add: #137a43; --av-add-bg: rgba(23, 138, 76, 0.12);
   --av-remove: #c62828; --av-remove-bg: rgba(198, 40, 40, 0.09);
   --av-error: #c93737; --av-error-bg: rgba(201, 55, 55, 0.08); --av-error-border: rgba(201, 55, 55, 0.38);
+  --av-ink-body: #364152; --av-ink-strong: #0b1220; --av-ink-code: #8a5300;
   --av-warn: #a56a12; --av-code-bg: rgba(20, 30, 50, 0.05); --av-code-border: rgba(20, 30, 50, 0.09);
   --av-glow: rgba(47, 111, 224, 0.14);
   --av-focus-border: rgba(47, 111, 224, 0.75); --av-focus-ring: rgba(47, 111, 224, 0.22);
@@ -172,7 +179,8 @@
    frame. (Its inline height/position are the virtualization contract; only
    width/padding are ours to set.) The per-message `--av-measure` cap below still
    keeps assistant prose to a readable line length inside this full-width lane. */
-.av-message-list-inner { max-width: none; margin: 0; padding: 0 8px; }
+/* `--av-col` is the human's column setting (transcript-density.ts): `none` = full width, else a centred column. */
+.av-message-list-inner { max-width: var(--av-col, none); margin: 0 auto; padding: 0 8px; }
 
 /* Follow-mode pill — floats over the bottom of the transcript when follow has
    been released, so "the view stopped following" is visible rather than silent,
@@ -291,7 +299,7 @@
   border-radius: var(--radius-sm, 6px);
   background: transparent;
   color: var(--av-text);
-  font-size: var(--av-fs-body);
+  font-size: var(--av-prose, var(--av-fs-body)); /* --av-prose: the human's text-size setting */
   line-height: var(--av-lh-prose);
   --av-rail: var(--av-assistant);
 }
@@ -315,7 +323,7 @@
    indicator and the turn footer, so nothing is lost by dropping it. */
 .av-message-assistant::before { display: none; }
 /* Reclaim the rail's left inset now that the assistant spine is gone. */
-.av-message-assistant { padding-left: 2px; }
+.av-message-assistant { padding-left: 2px; color: var(--av-ink-body); }
 
 /* USER turn — a distinct, self-sized bubble the reader instantly reads as
    "mine" (Claude-Code-app style), told apart from the agent by SHAPE and TINT
@@ -386,85 +394,67 @@
  * MARKDOWN prose — reading-tuned type
  * ==========================================================================*/
 
-.av-md { font-size: var(--av-fs-body); line-height: 1.65; }
+.av-md { font-size: var(--av-prose, var(--av-fs-body)); line-height: 1.65; }
 .av-md-p { margin: 0 0 0.8em; }
 .av-md-p:last-child { margin-bottom: 0; }
 
-/* Headings — a REAL type scale.
- *
- * Every level used to render at the single `--av-fs-h` (15px), so an h1, an h2
- * and an h3 were pixel-identical and a document's structure was invisible
- * against 13px body text. Each level now gets its own size/weight, with h5/h6
- * switching to a dimmer uppercase label rather than shrinking into illegibility.
- * Shared properties live on `.av-md-h`; per-level rules are tag-qualified, which
- * also keeps specificity above the defaults layer. */
+/* Headings — a REAL type scale, in em so it follows the text-size setting (a fixed-px h3 ended up SMALLER than
+ * 16px prose). h5/h6 are dimmer uppercase labels rather than shrinking into illegibility. Shared properties live
+ * on `.av-md-h`; per-level rules are tag-qualified, which also keeps specificity above the defaults layer. */
 .av-md-h {
   font-weight: 650;
   line-height: 1.28;
   letter-spacing: -0.014em;
-  color: var(--av-text);
+  color: var(--av-ink-strong);
 }
-h1.av-md-h { font-size: 19px; font-weight: 680; margin: 1.5em 0 0.55em; letter-spacing: -0.022em; }
-/* h2 is the main section break: a hairline that fades OUT of the accent, so
-   sections are scannable without shouting. */
+h1.av-md-h { font-size: 1.45em; margin: 1.3em 0 0.5em; letter-spacing: -0.022em; }
+/* h2 is the main section break: a plain hairline under it. */
 h2.av-md-h {
-  font-size: 16px; font-weight: 670; margin: 1.75em 0 0.6em; letter-spacing: -0.017em;
+  font-size: 1.22em; margin: 1.5em 0 0.6em; letter-spacing: -0.017em;
   padding-bottom: 0.4em;
-  border-bottom: 1px solid transparent;
-  border-image: linear-gradient(90deg,
-      color-mix(in srgb, var(--av-assistant) 55%, transparent) 0%,
-      var(--av-hairline) 42%,
-      transparent 100%) 1;
+  border-bottom: 1px solid var(--av-hairline);
 }
-/* h3 carries a small accent tick instead of a rule — enough to anchor a
-   subsection without competing with the h2 band above it. */
+/* h3 carries a small tick instead of a rule. */
 h3.av-md-h {
-  font-size: 14px; font-weight: 660; margin: 1.5em 0 0.62em;
+  font-size: 1.08em; margin: 1.4em 0 0.6em;
   display: flex; align-items: baseline; gap: 0.5em;
 }
 h3.av-md-h::before {
   content: ''; flex: 0 0 auto;
   width: 3px; height: 0.82em; border-radius: 2px;
-  background: color-mix(in srgb, var(--av-assistant) 70%, transparent);
+  background: var(--av-hairline-strong);
   transform: translateY(0.04em);
 }
-h4.av-md-h { font-size: 13px; font-weight: 660; margin: 1.35em 0 0.5em; }
-/* h5/h6 are uppercase LABELS — they need a touch more air beneath them than
-   their small size suggests, or they collide with the text they introduce. */
+h4.av-md-h { font-size: 1em; margin: 1.35em 0 0.5em; }
 h5.av-md-h {
-  font-size: 12px; font-weight: 650; margin: 1.3em 0 0.45em;
+  font-size: 0.86em; margin: 1.3em 0 0.45em;
   color: var(--av-text-dim); text-transform: uppercase; letter-spacing: 0.06em;
 }
 h6.av-md-h {
-  font-size: 11px; font-weight: 640; margin: 1.25em 0 0.42em;
+  font-size: 0.8em; margin: 1.25em 0 0.42em;
   color: var(--av-text-faint); text-transform: uppercase; letter-spacing: 0.07em;
 }
 .av-md-h:first-child { margin-top: 0.1em; }
 
 .av-md-ul, .av-md-ol { margin: 0.4em 0 0.85em; padding-left: 1.35em; }
-.av-md-ul li, .av-md-ol li { margin: 0.26em 0; padding-left: 0.1em; }
-/* Accent-tinted markers so a list reads as structure, not grey mush. Nested
-   levels fall back to the faint ink so depth still de-emphasises. */
-.av-md-ul li::marker { color: color-mix(in srgb, var(--av-assistant) 62%, transparent); }
-.av-md-ol li::marker {
-  color: color-mix(in srgb, var(--av-assistant) 70%, transparent);
-  font-weight: 640; font-size: 0.92em;
-}
-.av-md-ul ul li::marker, .av-md-ol ul li::marker { color: var(--av-text-faint); }
+.av-md-ul li, .av-md-ol li { margin: 0.7em 0; padding-left: 0.1em; }
+.av-md li li { margin: 0.3em 0; }
+.av-md-ul li::marker { color: var(--av-text-faint); }
+.av-md-ol li::marker { color: var(--av-text-dim); font-weight: 640; font-size: 0.92em; }
 .av-md-ul ul, .av-md-ol ol, .av-md-ul ol, .av-md-ol ul { margin: 0.26em 0 0.1em; }
-/* Blockquote: an accent rail over a tint that fades out to the right, so it
-   reads as a called-out aside rather than an indented paragraph. */
+/* A block inside an item (its continuation paragraph, a code block, a table) keeps a little air. */
+.av-md li > .av-md-p { margin-bottom: 0.4em; }
+.av-md li > .av-code-block, .av-md li > .av-md-table-wrap { margin: 0.5em 0; }
+/* Blockquote: second-rank text behind a plain rail. */
 .av-md-quote {
-  margin: 0.95em 0; padding: 0.55em 0.9em 0.55em 1.05em;
-  border-left: 2px solid color-mix(in srgb, var(--av-assistant) 60%, transparent);
-  border-radius: 0 8px 8px 0;
+  margin: 0.95em 0; padding: 0.3em 0.9em;
+  border-left: 2px solid var(--av-hairline-strong);
   color: var(--av-text-dim);
-  background: linear-gradient(90deg,
-    color-mix(in srgb, var(--av-assistant) 7%, transparent) 0%,
-    transparent 68%);
 }
 .av-md-quote p { margin-bottom: 0.45em; }
 .av-md-quote p:last-child { margin-bottom: 0; }
+/* The « → » line of a list item (markdown-arrows.ts makes it a quote inside the item): a dim sub-line. */
+.av-md li > .av-md-quote { margin: 0.15em 0 0; padding: 0 0 0 0.9em; }
 /* A centred fade reads softer than a full-width flat line. */
 .av-md-hr {
   border: none; height: 1px; margin: 1.7em 0;
@@ -473,28 +463,21 @@ h6.av-md-h {
     var(--av-hairline-strong) 82%, transparent 100%);
 }
 .av-md-code-inline {
-  font-family: var(--av-mono); font-size: 0.86em; font-weight: 600; padding: 0.14em 0.42em;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--av-assistant) 11%, var(--av-code-bg));
-  border: 1px solid color-mix(in srgb, var(--av-assistant) 20%, var(--av-code-border));
-  color: color-mix(in srgb, var(--av-assistant) 30%, var(--av-text));
+  font-family: var(--av-mono); font-size: 0.9em; font-weight: 500; padding: 0.1em 0.38em;
+  border-radius: 4px; border: none;
+  background: color-mix(in srgb, var(--av-ink-code) 10%, transparent);
+  color: var(--av-ink-code);
 }
-.av-md-link {
-  color: var(--av-assistant); text-decoration: underline; text-underline-offset: 3px;
-  text-decoration-thickness: 1px;
-  text-decoration-color: color-mix(in srgb, var(--av-assistant) 45%, transparent);
-  border-bottom: none;
-  transition: text-decoration-color 140ms var(--av-ease);
-}
-.av-md-link:hover { text-decoration-color: var(--av-assistant); }
-/* Bold leans a touch toward the accent so emphasis pops out of the paragraph.
-   Kept at 16% — enough to read as deliberate, low enough that it stays body
-   text rather than looking like a link (which is a full-accent underline). */
-.av-md-strong {
-  font-weight: 670;
-  color: color-mix(in srgb, var(--av-assistant) 16%, var(--av-text));
-}
-.av-md-em { font-style: italic; color: var(--av-text-dim); }
+.av-md-link { color: var(--av-assistant); text-decoration: none; }
+.av-md-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.av-md-link .av-md-code-inline { color: inherit; }
+.av-md-strong { font-weight: 650; color: var(--av-ink-strong); }
+/* The app sets `font-synthesis: none` and its first font has no italic face: without this an *emphasis* is upright. */
+.av-md em { font-style: italic; font-synthesis: style; }
+.av-md img { max-width: 100%; height: auto; border-radius: 6px; vertical-align: middle; }
+/* Footnotes: remark's own « Footnotes » heading is for screen readers; the section reads as small print. */
+.av-md .footnotes { margin-top: 1.4em; padding-top: 0.6em; border-top: 1px solid var(--av-hairline); font-size: 0.9em; color: var(--av-text-dim); }
+.av-md .footnotes > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 /* ============================================================================
  * STREAMING CURSOR — terminal cadence, terminal blue
@@ -828,7 +811,7 @@ h6.av-md-h {
 }
 .av-md-table {
   border-collapse: collapse; width: max-content; max-width: 100%;
-  font-size: var(--av-fs-small, inherit); line-height: 1.5;
+  font-size: 0.92em; line-height: 1.5;
 }
 .av-md-table th, .av-md-table td {
   border-right: 1px solid var(--av-hairline-faint);
@@ -838,7 +821,7 @@ h6.av-md-h {
 .av-md-table th:last-child, .av-md-table td:last-child { border-right: none; }
 .av-md-table tr:last-child td { border-bottom: none; }
 .av-md-table th {
-  background: var(--av-surface-raised); color: var(--av-text);
+  background: var(--av-surface-raised); color: var(--av-ink-strong);
   font-weight: 650; letter-spacing: -0.005em;
   border-bottom-color: var(--av-hairline);
 }
@@ -846,7 +829,7 @@ h6.av-md-h {
   background: color-mix(in srgb, var(--av-surface-raised) 40%, transparent);
 }
 /* GFM strikethrough. */
-.av-md-del { color: var(--av-text-faint); text-decoration: line-through; }
+.av-md-del { color: var(--av-text-dim); text-decoration: line-through; }
 /* GFM task-list checkboxes render as disabled inputs; keep them inline + calm. */
 .av-md li input[type='checkbox'] { margin: 0 0.4em 0 0; vertical-align: middle; }
 .av-md li:has(> input[type='checkbox']) { list-style: none; margin-left: -1.1em; }

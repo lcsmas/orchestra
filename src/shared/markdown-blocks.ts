@@ -35,8 +35,18 @@
  * are exactly such points — a new top-level block can always start there, and
  * remark parses a block the same whether or not the text after it exists. The
  * one construct that changes meaning across a blank line is the fenced block,
- * which we handle explicitly. (A "setext" heading — text then `===` — and a
- * loose-list item are unaffected: they contain no blank line within the unit.)
+ * which we handle explicitly. (A "setext" heading — text then `===` — is
+ * unaffected: it contains no blank line within the unit.)
+ *
+ * A LIST is the other one: an item may hold a blank line followed by an indented
+ * continuation (a paragraph, a fenced block), and a "loose" list separates its
+ * items with blank lines. Split there and the continuation is parsed alone —
+ * outside its item, or as an indented code block showing its own backticks. So a
+ * blank line does not end a block that holds a list item when the next line is
+ * indented or is another list item.
+ *
+ * Reference definitions (`[id]: url`, footnotes) resolve only inside ONE parse, so
+ * a finished text that carries one is a single block (`partitionStreamingMarkdown`).
  */
 
 /** True if `line` opens or closes a fenced code block (``` or ~~~), returning
@@ -48,6 +58,11 @@ function fenceMarker(line: string): { char: '`' | '~'; len: number } | null {
   const run = m[1];
   return { char: run[0] as '`' | '~', len: run.length };
 }
+
+/** A list item line: `- x`, `* x`, `+ x`, `1. x`, `1) x`, at any indentation. */
+const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
+/** A reference or footnote definition: `[id]: …` / `[^id]: …`. */
+const DEFINITION = /^ {0,3}\[[^\]\n]+\]:/m;
 
 /**
  * Split `text` into top-level markdown blocks, fence-aware.
@@ -74,6 +89,8 @@ export function splitMarkdownBlocks(text: string): string[] {
   // Whether we've seen content in the current block since the last boundary —
   // guards against emitting empty leading blocks from leading blank lines.
   let sawContent = false;
+  // Whether the current block holds a list item — a blank line then keeps the list's continuation with it.
+  let inList = false;
 
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i];
@@ -118,10 +135,13 @@ export function splitMarkdownBlocks(text: string): string[] {
           j++;
         }
         i = j - 1; // consumed the blank run
-        if (j < rawLines.length) {
+        const next = rawLines[j];
+        const continuesList = inList && next !== undefined && (/^[ \t]/.test(next) || LIST_ITEM.test(next));
+        if (j < rawLines.length && !continuesList) {
           blocks.push(current);
           current = '';
           sawContent = false;
+          inList = false;
         }
         // else: trailing blank lines at EOF — keep them on `current`, flushed below.
       }
@@ -129,6 +149,7 @@ export function splitMarkdownBlocks(text: string): string[] {
     }
 
     // Ordinary content line.
+    if (LIST_ITEM.test(line)) inList = true;
     current += withNl;
     sawContent = true;
   }
@@ -152,6 +173,7 @@ export function partitionStreamingMarkdown(
   text: string,
   done: boolean,
 ): { stable: string[]; active: string } {
+  if (done && DEFINITION.test(text)) return { stable: [text], active: '' };
   const blocks = splitMarkdownBlocks(text);
   if (done) return { stable: blocks, active: '' };
   if (blocks.length === 0) return { stable: [], active: '' };

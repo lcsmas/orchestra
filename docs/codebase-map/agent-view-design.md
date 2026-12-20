@@ -33,6 +33,33 @@ runs collapse to a muted one-line summary.
 > Companion to `docs/plans/sdk-structured-agent-view.md` (Phase 5). The theme
 > file's header comment carries the design thesis (the **turn rail** signature).
 
+## Inks and reading settings
+
+Picked from the prototype branch `prototype/transcript-inks` (variant C4). Agent prose uses **five inks, one job
+each**, so emphasis is a luminance step and colour means something: `--av-ink-body` (the running text of
+`.av-message-assistant`, a step softer than `--av-text`), `--av-ink-strong` (bold, headings, table headers — full
+white), `--av-ink-code` (inline code, on a 10% chip of its own hue, no border), `--av-assistant` (links, no
+underline until hover) and `--av-text-dim` (second-rank text: quotes, the « → » sub-line). Dark and light values
+live in the two `.av-view` token blocks of `agent-view-theme.css`; every dark ink is ≥ 5.4:1 on `--av-surface`.
+
+**The « → » sub-line.** `arrowSublines` (`src/shared/markdown-arrows.ts`, unit-tested) turns the indented « → »
+line of a list item into a quote inside the item — fence-aware, list items only — and `MarkdownView.tsx` applies
+it to each block's source; `.av-md li > .av-md-quote` styles it as a dim sub-line.
+
+**Two settings, in the sidebar's « Aa » window** (`SidebarAppearanceSettings.tsx`, section « Conversation »):
+text size (12–17px, default 14) and column width (600–1550px, or Full = the default). `transcript-density.ts`
+mirrors `sidebar-density.ts` (localStorage `orchestra.transcriptDensity`, clamp + snap, unit-tested);
+`StructuredView.tsx` puts `--av-prose` / `--av-col` inline on `.av-view`, read by `.av-message`, `.av-md`
+(font-size) and `.av-message-list-inner` (max-width, centred). Headings and tables are sized in `em` so they
+follow the setting (a fixed-px h3 was smaller than 16px prose).
+
+**Markdown rendering rules worth knowing:** `.av-md em` re-enables `font-synthesis: style` (the app sets `none`
+and Geist has no italic face — emphasis rendered upright); `.av-md img` is bounded to the lane; remark's
+« Footnotes » heading is visually hidden. `splitMarkdownBlocks` (`src/shared/markdown-blocks.ts`) keeps a list's
+continuation (indented paragraph, fenced block, the next item of a loose list) in the list's block, and a finished
+text holding a reference/footnote definition renders as ONE block — split apart, the step's code block left its
+item, a nested fence showed its backticks, and `[text][ref]` stayed raw.
+
 ## Theming — dark unconditional, light explicit
 
 Dark is the UNCONDITIONAL default and matches the app exactly. The OS
@@ -46,7 +73,7 @@ attribute (MutationObserver) and switches the Shiki code theme between
 dark/light live.
 
 What we adopted from **Claude Code desktop** is its TYPE and LAYOUT, not its
-palette: 16px prose, 13px small/code, generous line-height; **code content uses
+palette: prose at the human's text-size setting (14px by default — see **Inks and reading settings**), generous line-height; **code content uses
 a system mono stack** (`--av-mono`, claude.ai ships no custom mono) while chrome
 microlabels keep JetBrains (`--font-mono`); framed/striped GFM tables; the card
 rhythm. Prose stays **Inter** (we do not bundle Anthropic Sans).
@@ -361,18 +388,10 @@ rendered by `ItemSlot` inside the user turn's row. `.av-turn-divider +
 Markdown
 (`markdown.tsx`): `.av-md`, `.av-md-{p,h,ul,ol,quote,hr,code-inline,link,strong,em}`.
 
-**Heading scale.** All six levels share the `.av-md-h` class, but the size ladder
-is **tag-qualified** (`h1.av-md-h` … `h6.av-md-h`) in both
-`agent-view-defaults.css:41` (bare sizes) and `agent-view-theme.css:326` (the real
-scale + accent treatment). Before this, every level rendered at the single
-`--av-fs-h` (15px), so h1/h2/h3 were pixel-identical and document structure was
-invisible. Scale: 19/16/14/13px, with h5–h6 as dimmed uppercase labels (12/11px).
-Accent treatments, all `color-mix`-ed off `--av-assistant` so they follow the
-light theme automatically: h2 has a `border-image` hairline that fades out of the
-accent, h3 a 3px accent tick via `::before` (the h3 rule is `display:flex` to lay
-it out), list `::marker`s are accent-tinted (nested levels fall back to faint),
-`.av-md-quote` is an accent rail over a fading tint, and `.av-md-code-inline` /
-`.av-md-strong` carry a light accent tint.
+**Heading scale.** All six levels share the `.av-md-h` class; the size ladder is **tag-qualified**
+(`h1.av-md-h` … `h6.av-md-h`) in `agent-view-defaults.css` (bare px sizes) and `agent-view-theme.css` (the real
+scale, in `em`: 1.45 / 1.22 / 1.08 / 1 / 0.86 / 0.8, h5–h6 as dimmed uppercase labels). h2 has a plain hairline
+under it, h3 a 3px tick via `::before` (the h3 rule is `display:flex` to lay it out); list markers are grey.
 
 Thinking (`ThinkingIndicator.tsx`): `.av-thinking` > `.av-thinking-dots` >
 `.av-thinking-dot` ×3 + `.av-thinking-label`. (Indicator, not a text panel —
