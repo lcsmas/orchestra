@@ -1,0 +1,89 @@
+/* PROTOTYPE — throwaway. Variant layers over the REAL agent-view CSS, keyed on .av-view[data-proto]. */
+
+/* ── fake app chrome (so the pane is judged at its real place and width) ── */
+html, body, #root { height: 100%; margin: 0; }
+.proto-app { display: flex; height: 100%; background: var(--bg, #0f1216); }
+.proto-sidebar { flex: none; width: 280px; border-right: 1px solid var(--border, #242a33); padding: 12px 10px; color: var(--text-dim, #8b95a7); font-size: 12px; }
+.proto-sidebar-title { font-weight: 650; color: var(--text, #e6e9ef); margin: 2px 6px 12px; }
+.proto-ws { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; }
+.proto-ws.is-active { background: var(--bg-4, #222933); color: var(--text, #e6e9ef); }
+.proto-ws-dot { width: 7px; height: 7px; border-radius: 50%; background: #7ee787; }
+.proto-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.proto-toolbar { flex: none; height: 38px; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--border, #242a33); color: var(--text-dim, #8b95a7); font-size: 12px; }
+.proto-pane > .av-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--av-surface); inset: auto; visibility: visible; }
+.proto-pane .av-message-list { flex: 1; min-height: 0; overflow-y: auto; }
+.proto-composer { flex: none; margin: 0 20px 64px; padding: 14px 16px; border: 1px solid var(--av-hairline-strong); border-radius: 14px; color: var(--av-text-faint); font-size: 13px; }
+
+.proto-switcher {
+  position: fixed; bottom: 14px; left: 50%; translate: -50% 0; z-index: 1000;
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px;
+  background: #f5d90a; color: #111; border-radius: 999px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  font: 600 13px/1.2 system-ui, sans-serif;
+}
+.proto-switcher button { all: unset; cursor: pointer; width: 28px; height: 28px; border-radius: 50%; text-align: center; background: rgba(0, 0, 0, 0.12); }
+.proto-switcher button:hover { background: rgba(0, 0, 0, 0.25); }
+.proto-switcher-label { display: flex; flex-direction: column; align-items: center; min-width: 250px; }
+.proto-switcher label { display: flex; flex-direction: column; align-items: center; font-size: 11px; padding-right: 8px; }
+.proto-switcher input[type='range'] { width: 110px; accent-color: #111; }
+.proto-switcher-label small { font-weight: 500; font-size: 11px; opacity: 0.75; }
+
+/* ── the two settings (every variant, A included) ── */
+.av-view[data-proto] .av-message-list-inner { max-width: var(--proto-col, none); margin: 0 auto; }
+
+.proto-switcher button.proto-doc { width: auto; padding: 0 12px; border-radius: 999px; font-size: 11px; }
+
+/* ════ INKS — every non-A variant. Five inks with one job each; a variant only picks the code hue. ════
+   body    the running text, one step softer than white
+   strong  emphasis and headings: full white, so bold is a LUMINANCE step, not a colour
+   code    identifiers: coloured mono text, no box
+   link    where you can click
+   dim     second-rank text: the « → » sub-line, quotes, italics */
+[data-ink] {
+  --ink-body: #bfc6d2; --ink-strong: #ffffff; --ink-dim: #8b95a7; --ink-link: #6ea8ff;
+  --ink-code: #e0b56c; --ink-code-bg: transparent; --ink-code-pad: 0;
+}
+[data-proto='C2'] { --ink-code: #7fd6b8; }
+[data-proto='C3'] { --ink-code: #c3a6f7; }
+[data-proto='C4'] { --ink-code-bg: color-mix(in srgb, var(--ink-code) 10%, transparent); --ink-code-pad: 0.1em 0.38em; }
+
+[data-ink] .av-message-assistant { color: var(--ink-body); }
+[data-ink] .av-md-strong, [data-ink] .av-md-h, [data-ink] .av-md-table th { color: var(--ink-strong); font-weight: 650; }
+[data-ink] h5.av-md-h, [data-ink] h6.av-md-h { color: var(--ink-dim); }
+[data-ink] .av-md-em { color: inherit; }
+[data-ink] .av-md-code-inline {
+  background: var(--ink-code-bg); border: none; border-radius: 4px; padding: var(--ink-code-pad);
+  color: var(--ink-code); font-weight: 500; font-size: 0.9em;
+}
+[data-ink] .av-md-link { color: var(--ink-link); text-decoration: none; }
+[data-ink] .av-md-link:hover { text-decoration: underline; }
+[data-ink] .av-md-link .av-md-code-inline { color: inherit; }
+[data-ink] .av-md-ul li::marker { color: var(--av-text-faint); }
+[data-ink] .av-md-ol li::marker { color: var(--ink-dim); }
+[data-ink] .av-md-ul li, [data-ink] .av-md-ol li { margin: 0.7em 0; }
+[data-ink] .av-md li li { margin: 0.3em 0; }
+[data-ink] .av-md-quote { border-left: 2px solid var(--av-hairline-strong); border-radius: 0; background: none; color: var(--ink-dim); }
+[data-ink] li > .av-md-quote { margin: 0.15em 0 0; padding: 0 0 0 0.9em; }
+[data-ink] h2.av-md-h { border-image: none; border-bottom-color: var(--av-hairline); }
+[data-ink] h3.av-md-h::before { background: var(--av-hairline-strong); }
+
+/* ── markdown defects found on the « tout le markdown » page (fixed for every non-A variant) ── */
+/* italics never showed: the first font (Geist) has no italic face and the app sets font-synthesis: none */
+[data-ink] .av-md em { font-synthesis: style; font-style: italic; }
+/* headings, tables and code followed fixed px sizes: at prose 16px an h3 (14px) was SMALLER than the text */
+[data-ink] h1.av-md-h { font-size: 1.45em; }
+[data-ink] h2.av-md-h { font-size: 1.22em; }
+[data-ink] h3.av-md-h { font-size: 1.08em; }
+[data-ink] h4.av-md-h { font-size: 1em; }
+[data-ink] h5.av-md-h { font-size: 0.86em; }
+[data-ink] h6.av-md-h { font-size: 0.8em; }
+[data-ink] .av-md-table { font-size: 0.92em; }
+[data-ink] .av-md .av-code-block pre, [data-ink] .av-md .av-code-block code { font-size: 0.9em; }
+/* an image had no bound: a wide one overflowed the lane */
+[data-ink] .av-md img { max-width: 100%; height: auto; border-radius: 6px; vertical-align: middle; }
+/* a block inside a list item (code, table, quote) sat flush against the item's text */
+[data-ink] .av-md li > .av-code-block, [data-ink] .av-md li > .av-md-table-wrap { margin: 0.5em 0; }
+[data-ink] .av-md li > .av-md-p { margin-bottom: 0.4em; }
+[data-ink] .av-md del { color: var(--ink-dim); }
+/* footnotes: remark's own « Footnotes » h2 is meant for screen readers only; the section reads as small print */
+[data-ink] .av-md .footnotes { margin-top: 1.4em; padding-top: 0.6em; border-top: 1px solid var(--av-hairline); font-size: 0.9em; color: var(--ink-dim); }
+[data-ink] .av-md .footnotes > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

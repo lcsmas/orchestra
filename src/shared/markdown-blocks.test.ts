@@ -151,3 +151,38 @@ test('round-trip holds across assorted inputs', () => {
   ];
   for (const s of samples) roundtrip(s);
 });
+
+// ── A list keeps its continuation ────────────────────────────────────────────
+test('a list item keeps its fenced block after a blank line', () => {
+  const t = '1. step\n\n   ```bash\n   pnpm x\n   ```\n\n2. next\n\nafter\n';
+  assert.deepEqual(splitMarkdownBlocks(t), ['1. step\n\n   ```bash\n   pnpm x\n   ```\n\n2. next\n\n', 'after\n']);
+  roundtrip(t);
+});
+
+test('a list item keeps its continuation paragraph; an unindented paragraph ends the list', () => {
+  const t = '- a\n\n  still a\n\nnot a\n';
+  assert.deepEqual(splitMarkdownBlocks(t), ['- a\n\n  still a\n\n', 'not a\n']);
+  roundtrip(t);
+});
+
+test('a loose list is one block', () => {
+  const t = '- a\n\n- b\n\n- c\n';
+  assert.deepEqual(splitMarkdownBlocks(t), [t]);
+});
+
+test('a nested fence indented past 3 spaces stays with its list', () => {
+  const t = '- a\n  - b\n\n    ```ts\n    x\n\n    y\n    ```\n\nend\n';
+  assert.deepEqual(splitMarkdownBlocks(t).length, 2);
+  roundtrip(t);
+});
+
+test('an indented line after a plain paragraph still splits', () => {
+  const t = 'para\n\n    code\n';
+  assert.deepEqual(splitMarkdownBlocks(t), ['para\n\n', '    code\n']);
+});
+
+test('partition: a finished text with a reference definition is one block', () => {
+  const t = 'see [x][r]\n\n[r]: https://e.com\n';
+  assert.deepEqual(partitionStreamingMarkdown(t, true), { stable: [t], active: '' });
+  assert.equal(partitionStreamingMarkdown(t, false).stable.length, 1);
+});
