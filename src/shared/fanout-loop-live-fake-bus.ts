@@ -15,7 +15,7 @@ export function fakeBus(d: Dummy, run: string, home: string): { cli: Cli; host: 
   const out = (stdout: string, code = 0, stderr = ''): Promise<ExecResult> => Promise.resolve({ code, stdout, stderr });
   const cli: Cli = async (args) => {
     calls.push(args);
-    const [a, b] = args;
+    const [a, b] = args[0] === 'bus' ? args.slice(1) : args; // the grammar spelling `bus check`
     if (a === 'fanout' && b === 'start') { if (fail.start) return fail.start; const r = await d.fleet.start(); return out(`${JSON.stringify(r)}\n`, r.failed.length ? 2 : 0); }
     if (a === 'fanout' && b === 'review') { const t = readState(stateFile(home, run))!.tickets[args[2]]; await d.fleet.spawnReviewer(args[2], t.head!); return out(`${args[2]}: asking Orchestra for its reviewer\n`); }
     if (a === 'run' && b === 'status') return out(`${JSON.stringify({ runId: run, runExists: true, pause: d.world.paused ? { runId: run, pausedAt: d.world.pauseSince, pausedBy: d.world.pauseBy, mode: 'hard', trapAt: null, resumeStartedAt: null } : null, inherited: false, bilan: [], lastPause: null, reprise: null, stillPausedBy: null })}\n`); // #idle: `orchestra run status --json`

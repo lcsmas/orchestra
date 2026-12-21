@@ -39,7 +39,7 @@ async function compose(sc: Scenario, o: { wake?: boolean; wrapForge?: (f: ForgeP
   const readNow = () => readState(stateFile(home, run));
   const host: Host = async (body) => body.op === 'transcripts' && o.transcripts ? ((dirs) => (dirs ? { ok: true, op: 'transcripts', dirs } : { ok: false, error: 'host cannot say' }))(o.transcripts(body.ids as string[])) : bus.host(body);
   const checkedAt: number[] = []; // the virtual time of each `check` the loop made (#823: when a mail is read)
-  const cli: Cli = async (args) => { if (args[0] === 'check') checkedAt.push(w.t); return bus.cli(args); };
+  const cli: Cli = async (args) => { if (args[1] === 'check') checkedAt.push(w.t); return bus.cli(args); };
   const fleet = await createLiveFleet({ run, caller: run, cli, host, readState: readNow, costOf: o.transcripts ? liveCostOf({ run, caller: run, host, readState: readNow }) : d.fleet.costOf });
   const sleep = async (ms: number): Promise<void> => { await d.sleep(ms); fake.advance(ms); };
   const logs: string[] = [];

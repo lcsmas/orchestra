@@ -400,14 +400,14 @@ test('live fleet: a lot not acked (a kill, a failed message) is READ AGAIN by th
   await h.fleet.start();
   h.world.post('ask', wsOf(h, 'T1'), 'T1', 'Q?');
   assert.equal((await h.fleet.mail()).length, 1);
-  assert.equal(h.bus.calls.filter((c) => c[0] === 'ack').length, 0, 'mail() never acks');
+  assert.equal(h.bus.calls.filter((c) => c[1] === 'ack').length, 0, 'mail() never acks');
   const again = await createLiveFleet({ run: 'fl', caller: 'fl', cli: h.bus.cli, host: (await fleetHarness('live')).bus.host, readState: () => readState(stateFile(h.home, h.run)) }); // a restarted loop = a new port on the same bus
   const m = await again.mail();
   assert.deepEqual(m.map((x) => [x.kind, x.body]), [['ask', 'Q?']], 'the killed loop never acked it: the next one reads it');
   await again.ack(m[0].seq - 1);
-  assert.equal(h.bus.calls.filter((c) => c[0] === 'ack').length, 0, 'an ack below the lot\'s last message acks nothing');
+  assert.equal(h.bus.calls.filter((c) => c[1] === 'ack').length, 0, 'an ack below the lot\'s last message acks nothing');
   await again.ack(m[0].seq);
-  assert.equal(h.bus.calls.filter((c) => c[0] === 'ack').length, 1);
+  assert.equal(h.bus.calls.filter((c) => c[1] === 'ack').length, 1);
   assert.deepEqual(await again.mail(), []);
 });
 test('live fleet: a refusal of the shipped verb ([start-caller]) is a SeatRefusal the loop ends on (exit 2), a crash of the verb is not', async () => {
@@ -610,7 +610,7 @@ test('live forge: a check linked to a whole run (no job id) has no step count â€
 test('live fleet: a transient CLI failure (exit 1) is retried, a refusal (exit 2) is not', async () => {
   const h = await fleetHarness('live');
   let fails = 1;
-  const flaky: Cli = async (a) => (a[0] === 'check' && fails-- > 0 ? { code: 1, stdout: '', stderr: 'busy' } : h.bus.cli(a));
+  const flaky: Cli = async (a) => (a[1] === 'check' && fails-- > 0 ? { code: 1, stdout: '', stderr: 'busy' } : h.bus.cli(a));
   const waits: number[] = [];
   const f = await createLiveFleet({ run: 'fl', caller: 'fl', cli: flaky, host: h.bus.host, readState: () => readState(stateFile(h.home, h.run)), sleep: async (ms) => { waits.push(ms); } });
   assert.deepEqual(await f.mail(), []);
