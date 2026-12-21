@@ -118,7 +118,7 @@ test('N1 a Boucle DIFFÉRÉE killed while it waits (a beat and a deferred.json, 
   assert.match(w.posts[0].body.split('\n')[1], /^No ticket merged or parked\.$/);
   assert.equal((await reap(t0 + 9 * LOOP_DEAD_MS)).length, 0);
   assert.equal(w.posts.length, 1);
-  assert.deepEqual(w.closed, [run]);
+  assert.deepEqual(w.closed, [], 'the bus run is NOT closed: a relaunched Boucle différée never reopens one (no state, no `begin`)');
 });
 
 test('N1 a RELEASED deferral (the vague has started) with no state yet is not « waiting »: the reaper leaves it alone', async () => {

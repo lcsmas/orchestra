@@ -75,7 +75,7 @@ export async function reapDeadLoops(deps: ReapDeps): Promise<Reaped[]> {
         const d = readDeferred(deps.home, run);
         if (!d || d.released || readEndNotice(deps.home, run)) continue;
         const why = `no beat for ${Math.round(silentMs / 60_000)} min`;
-        const r0 = await endRunMembers(run, deps, { kind: 'loop-dead', reason: why, waiting: true });
+        const r0 = await endRunMembers(run, { ...deps, closeRun: undefined }, { kind: 'loop-dead', reason: why, waiting: true }); // the bus run stays open: a relaunched différée has no state, hence no `begin` to reopen it
         deps.log?.(`fanout run ${run}: its loop stopped beating ${Math.round(silentMs / 60_000)} min ago while it waited for its conditions — run ended`);
         out.push({ run, silentMs, ...r0 });
         continue;

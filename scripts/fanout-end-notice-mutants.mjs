@@ -33,6 +33,7 @@ export const MUTANTS = [
   ['M11-deferred-told-again-and-again', RE, [['if (!d || d.released || readEndNotice(deps.home, run)) continue;', 'if (!d || d.released) continue;']]],
   ['M12-a-live-deferral-is-reaped', RE, [['if (!(silentMs >= (deps.deadMs ?? LOOP_DEAD_MS))) continue;', 'if (false as boolean) continue;']]],
   ['M13-the-reaper-no-longer-ends-the-state-less', RE, [["      if (!st) { // #1014:", "      if (false as boolean) { // #1014:"]]],
+  ['M13b-state-less-reap-closes-the-bus-run', RE, [['endRunMembers(run, { ...deps, closeRun: undefined },', 'endRunMembers(run, deps,']]],
   ['M14-cli-never-tells', CL, [["try { await host({ op: 'notice',", "try { await Promise.resolve({ op: 'notice',"]]],
   ['M15-cli-tells-an-unvouched-caller', CL, [["if (!host || !caller || args.includes('--scenario')) return;", "if (!host || args.includes('--scenario')) return;"]]],
   ['M16-cli-tells-for-the-dummy', CL, [["if (!host || !caller || args.includes('--scenario')) return;", 'if (!host || !caller) return;']]],
