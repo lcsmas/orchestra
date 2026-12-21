@@ -852,7 +852,7 @@ async function teardownWorkspace(ws: Workspace, opts: DeleteOptions = {}): Promi
   // Hard delete: the agent session is stopped above; now the Run/nvim terminals, then the user's archive script (best-effort),
   // the git worktree and the leftover `logs/<id>.log` (the pre-#233 agent-PTY log — nothing writes it now). The archive script
   // runs BEFORE worktree removal so it can still see the files / cwd.
-  await stopNoAgentCommand(id); // #612: a no-agent workspace's detached command (no-op for any other)
+  await stopNoAgentCommand(id, 'deleted'); // #612: a no-agent workspace's detached command (no-op for any other)
   stopPty(`${id}:run`);
   stopPty(`${id}:nvim`);
   removeAgentTmpDir(id);
@@ -1084,7 +1084,7 @@ export async function pruneOrphanedWorkspaces(): Promise<void> {
         }
       }
 
-      await stopNoAgentCommand(ws.id); // #612: its detached command would otherwise keep running in a deleted cwd
+      await stopNoAgentCommand(ws.id, 'deleted'); // #612: its detached command would otherwise keep running in a deleted cwd
       closeRunsOf([ws.id]); // #437: an out-of-band removal (worktree gone) is a delete too
       await store.removeWorkspace(ws.id);
       expireBusAsksForDeleted(ws.id);

@@ -10,8 +10,8 @@ export const EVENT_KINDS = [
   'deliver-refused', 'merge', 'adopt', 'pause', 'lift', 'park', 'unpark', 'reopen', 'pr-open', 'head', 'nominate',
   'mail', 'answer', 'choice', 'idle', 'idle-read', 'deliver', 'working', 'delivery-wait', 'receipt', 'refusal', 'subagent-model-refused', 'ci-rerun', 'ci-missing', 'flaky', 'start-check', 'stall-wait-start', 'stall-wait-end', 'deferred', 'pass', 'skip', 'error', 'diverge', 'state', 'end', 'command',
 ] as const;
-/** #756 — the kinds the HOST writes into the journal (the Reprise: `pause-record` per lifted Pause, `resume-turn` per member it restarted): not emitted by a loop step, so outside the loop-site enumeration. */
-export const HOST_EVENT_KINDS = ['pause-record', 'resume-turn'] as const;
+/** #756 — the kinds the HOST writes into the journal (the Reprise: `pause-record` per lifted Pause, `resume-turn` per member it restarted; #1014: `end-notice` per Avis de fin de boucle): not emitted by a loop step, so outside the loop-site enumeration. */
+export const HOST_EVENT_KINDS = ['pause-record', 'resume-turn', 'end-notice'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number] | (typeof HOST_EVENT_KINDS)[number];
 export type EventValue = string | number | boolean | null | string[] | number[];
 /** The fields every reader may rely on, plus any short scalar the kind needs (`count`, `n`, `by`, `code`…). */

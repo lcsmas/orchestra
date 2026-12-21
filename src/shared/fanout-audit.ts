@@ -76,6 +76,8 @@ export interface AuditSummary {
   release?: { events: number; members: number; archived: number; left: number; failed: number; /** ended by the host's reaper (the loop died without its own release) */ reaped: number; /** exits that kept the members on purpose (a pause, exit 4) */ kept: number };
   /** #788 follow-up — the PRs the loop (or the host's reaper) closed at the end of a run that did not merge everything (`end` / `close-prs`): events, PRs closed, PRs it could not close, events by the reaper; present ONLY when the journal holds one */
   closedPrs?: { events: number; closed: number; failed: number; reaped: number };
+  /** #1014 — the Avis de fin de boucle (`end-notice`): how many were journaled, by outcome (`sent` to the launcher / `no-recipient` / `failed`), and who got it. Present ONLY when the journal holds one. */
+  endNotice?: { total: number; sent: number; noRecipient: number; failed: number; to: string | null };
   /** #788 rule 4 — tokens and turns of each member AFTER the release (must be 0); present ONLY when the run was released and the verb could read it */
   afterEnd?: AfterEnd;
 }
@@ -168,6 +170,7 @@ export function summarize(i: AuditInput): AuditSummary {
       case 'point-decide': s.points.decided++; break;
       case 'follow-up': s.points.followUps++; break;
       case 'pause-record': { const h = (s.hostPauses ??= { total: 0, byMotive: {}, ms: 0, members: 0, interrupted: 0, spans: [] }); const ms = Number(e.durationMs) || 0; h.total++; inc(h.byMotive, str(e.motive) || '?'); h.ms += ms; h.members += Number(e.members) || 0; h.interrupted += Number(e.interrupted) || 0; h.spans.push({ since: str(e.since), motive: str(e.motive) || '?', ms, members: Number(e.members) || 0, interrupted: Number(e.interrupted) || 0 }); break; }
+      case 'end-notice': { const n = (s.endNotice ??= { total: 0, sent: 0, noRecipient: 0, failed: 0, to: null }); n.total++; if (e.outcome === 'sent') { n.sent++; n.to = str(e.to) || n.to; } else if (e.outcome === 'no-recipient') n.noRecipient++; else n.failed++; break; }
       case 'resume-turn': { const r = (s.resumeTurns ??= { total: 0, byOutcome: {} }); r.total++; inc(r.byOutcome, str(e.outcome) || '?'); break; }
       case 'idle-read': { const r = (s.idleReads ??= { total: 0, byReason: {} }); r.total++; inc(r.byReason, str(e.reason) || '?'); break; }
       case 'pause': { s.pauses.total++; const by = str(e.by) || '?'; inc(s.pauses.byWho, by); open.set(by, e); break; }
@@ -259,6 +262,7 @@ export function describe(e: LoopEvent): string {
     case 'pause': return `PAUSE by ${str(e.by)}${e.actor ? ` (${str(e.actor)})` : ''} — ${str(e.reason)}${e.check ? ` check ${str(e.check)}` : ''}${e.detail ? ` — ${str(e.detail)}` : ''}`;
     case 'pause-record': return `HOST PAUSE (${str(e.motive)}, ${str(e.mode)}) since ${str(e.since)} lasted ${mins(Number(e.durationMs) || 0)} — ${str(e.members)} member(s), ${str(e.interrupted)} interrupted`; // #756
     case 'deferred': return str(e.phase) === 'start' ? `DEFERRED ${str(e.reason)} — waits for ${[e.notBefore ? `not before ${str(e.notBefore)}` : '', Array.isArray(e.afterClosed) && (e.afterClosed as unknown[]).length ? `closed: ${(e.afterClosed as unknown[]).map((n) => `#${String(n)}`).join(', ')}` : ''].filter(Boolean).join(' + ')}` : str(e.phase) === 'release' ? `DEFERRED released after ${mins(Number(e.waitedMs) || 0)} — the vague starts` : `DEFERRED check — still waiting for ${str(e.waiting)}`; // #977
+    case 'end-notice': return `END NOTICE ${str(e.outcome)}${e.to ? ` to ${str(e.to)}` : ''} (${str(e.how)})`; // #1014
     case 'resume-turn': return `resume turn for ${str(e.actor)} after the Pause: ${str(e.outcome)}`; // #756
     case 'idle-read': return `${str(e.actor)} read idle: ${str(e.reason)}${e.containers ? ` (${str(e.containers)} container(s))` : ''}`; // #756
     case 'lift': return `LIFT by ${str(e.by)}${e.waitedMs ? ` after ${mins(Number(e.waitedMs))}` : ''}`;
@@ -307,6 +311,7 @@ export function renderSummary(s: AuditSummary, title: string, ticketScope = fals
   if (!ticketScope) L.push(`  journal-write-failed  ${s.journalWriteFailed.count}${s.journalWriteFailed.count ? ` event(s) are MISSING from this journal (${s.journalWriteFailed.saidInJournal} of them said in it); last: ${s.journalWriteFailed.last ?? '?'} at ${s.journalWriteFailed.at ?? '?'}` : ''}`);
   if (!ticketScope) L.push(`  end           ${s.exit === null ? 'no exit event (the run is still going, or was killed)' : `exit ${s.exit}${s.endReason ? ` — ${s.endReason}` : ''}`}`);
   if (!ticketScope && s.release) L.push(`  release       ${s.release.archived} of ${s.release.members} member(s) stopped at the exit${s.release.left ? `, ${s.release.left} STILL LIVE (the rule: none)` : ''}${s.release.failed ? `, the host could not release in ${s.release.failed} exit(s)` : ''}${s.release.reaped ? `, ${s.release.reaped} run(s) ended by the host because their loop died` : ''}${s.release.kept ? `, ${s.release.kept} exit(s) kept the members (paused)` : ''}`);
+  if (!ticketScope && s.endNotice) L.push(`  end notice    ${s.endNotice.sent ? `sent to ${s.endNotice.to ?? '?'}${s.endNotice.sent > 1 ? ` (${s.endNotice.sent} times: relaunched)` : ''}` : s.endNotice.noRecipient ? 'no launcher to tell' : 'NOT sent (the bus refused it)'}${s.endNotice.failed && s.endNotice.sent ? `, ${s.endNotice.failed} attempt(s) failed` : ''}`);
   if (!ticketScope && s.closedPrs) L.push(`  closed PRs    ${s.closedPrs.closed} open PR(s) closed at the end, branches kept${s.closedPrs.failed ? `, ${s.closedPrs.failed} COULD NOT be closed` : ''}${s.closedPrs.reaped ? ` (${s.closedPrs.reaped} run(s) by the host's reaper)` : ''}`);
   if (!ticketScope && s.afterEnd) L.push(`  after the end ${s.afterEnd.tokens} token(s), ${s.afterEnd.turns} turn(s) of ${s.afterEnd.members} member(s) after ${s.afterEnd.at} (the rule: 0)${s.afterEnd.stillLive.length ? `; STILL LIVE: ${s.afterEnd.stillLive.join(', ')}` : ''}${s.afterEnd.unmeasured.length ? `; unmeasured (no transcript read): ${s.afterEnd.unmeasured.join(', ')}` : ''}${Object.entries(s.afterEnd.byMember).filter(([, v]) => v.tokens + v.turns > 0).map(([ws, v]) => `\n                ${ws}: ${v.tokens} token(s), ${v.turns} turn(s)`).join('')}`);
   L.push(`  tickets       ${s.tickets.total}: merged ${s.tickets.merged}, parked ${s.tickets.parked}, other ${s.tickets.other}`);

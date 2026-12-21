@@ -11,6 +11,7 @@ import { PLAN_REPO } from '../shared/fanout-plan-brief.ts';
 import { homeOf, parseArgs, type FanoutDeps, type RunResult } from './fanout-state.ts';
 import type { Host } from '../shared/fanout-loop-live-fleet.ts';
 import { runLive } from './fanout-run-live.ts';
+import { clearEndNotice } from '../shared/fanout-loop-end-notice.ts';
 
 export const RUN_USAGE = `usage: orchestra fanout run [--run <id>] [--tickets a,b,c | --plan <plan.json>] [--repo <owner/name>] [--scenario <scenario.json>] [--no-tree-check] [--start-check] [--minor-policy <legacy|refuse|spec|demonstrated>] [--not-before "<date>"] [--after-closed <issue>[,<issue>]] [--criteria-tests] [--prompt-orders] [--watch-min <n>] [--ci-missing-min <n>] [--deadline <state>=<min>,…]
   With --tickets and no --plan, the plan agent is spawned (the shipped \`fanout plan\`, #625) and its accepted plan awaited before anything starts.
@@ -35,9 +36,17 @@ export const RUN_USAGE = `usage: orchestra fanout run [--run <id>] [--tickets a,
 const runReportText = (r: { merged: string[]; parked: Array<{ ticket: string; cause: string; reason: string }>; choices: unknown[]; irreversible?: Array<{ ticket: string; question: string; answer: string }>; moves: { reconnects: { total: number } | null; extraReviewRounds: { total: number } } }): string =>
   `${(r.irreversible ?? []).length ? `IRREVERSIBLE (run by hand): ${(r.irreversible ?? []).map((c) => `${c.ticket} ${c.answer}`).join(' | ')}\n` : ''}merged ${r.merged.length}${r.merged.length ? ` (${r.merged.join(', ')})` : ''} · parked ${r.parked.length}${r.parked.map((p) => ` ${p.ticket} [${p.cause}] ${p.reason}`).join(';')} · choices ${r.choices.length} · re-connects ${r.moves.reconnects?.total ?? 'not measured'} · extra review rounds ${r.moves.extraReviewRounds.total}\n`; // #649: the per-ticket counts are in the JSON report (`moves`)
 
+/** #1014 — a launch refused before any loop exists leaves no state and no run for the host to end: the command tells its launcher itself (the host op `notice`, the refusal's text; the host vouches the caller and sends it once per end). Never throws. */
+async function tellRefusal(args: string[], deps: FanoutDeps, host: Host | undefined, e: Error): Promise<void> {
+  const caller = (deps.vouchedCaller ?? '').trim();
+  if (!host || !caller || args.includes('--scenario')) return;
+  try { await host({ op: 'notice', run: caller, from: caller, key: deps.env.ORCHESTRA_SESSION_KEY?.trim() || undefined, reason: e.message.slice(0, 300) }); } catch { /* the refusal itself is the exit; a lost notice never changes it */ }
+}
+
 export async function runFanoutRun(args: string[], deps: FanoutDeps, host?: Host): Promise<RunResult> {
   try {
     if (args.includes('--help') || args.includes('-h')) return { code: 0, stdout: `${RUN_USAGE}\n`, stderr: '' };
+    if (host && deps.vouchedCaller?.trim() && !args.includes('--scenario')) clearEndNotice(homeOf(deps.env), deps.vouchedCaller.trim()); // #1014: this launch is a new run — its end is a new end to tell
     const p = parseArgs(args, ['--run', '--tickets', '--plan', '--scenario', '--minor-policy', '--watch-min', '--ci-missing-min', '--ci-wait-min', '--deadline', '--repo', '--not-before', '--after-closed'], ['--start-check', '--no-tree-check', '--criteria-tests', '--prompt-orders']);
     if (p.pos.length) throw new FanoutStateError(`unexpected argument ${p.pos[0]} (fanout run takes only flags; orchestra fanout run --help)`);
     if (p.vals['--tickets'] !== undefined && p.vals['--plan'] !== undefined) throw new SeatRefusal('run-plan-ambiguous', 'pass --tickets OR --plan, not both');
@@ -86,8 +95,8 @@ export async function runFanoutRun(args: string[], deps: FanoutDeps, host?: Host
     const out = { exit: result.exit, passes: result.passes, ...(result.reason ? { reason: result.reason } : {}), report: result.report, dummy: { run, events: d.world.events.length, violations: d.violations } };
     return { code: result.exit, stdout: `${JSON.stringify(out)}\n`, stderr: `${d.log.join('\n')}\n${runReportText(result.report)}${d.violations.length ? `JUDGE: ${d.violations.length} violation(s): ${d.violations.map((v) => v.rule).join(', ')}\n` : 'JUDGE: clean\n'}` };
   } catch (e) {
-    if (e instanceof SeatRefusal) return { code: 2, stdout: '', stderr: `${e.message}\n` };
-    if (e instanceof FanoutStateError) return { code: 1, stdout: '', stderr: `${e.message}\n` };
+    if (e instanceof SeatRefusal) { await tellRefusal(args, deps, host, e); return { code: 2, stdout: '', stderr: `${e.message}\n` }; }
+    if (e instanceof FanoutStateError) { await tellRefusal(args, deps, host, e); return { code: 1, stdout: '', stderr: `${e.message}\n` }; }
     throw e;
   }
 }

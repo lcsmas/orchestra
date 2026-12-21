@@ -257,6 +257,14 @@ agent. Its row shows the phase `différée` and what it waits for. Settled with 
 user 2026-12-18.
 _Avoid_: vague différée (the vague does not exist yet), job, timer, cron
 
+**Avis de fin de boucle** (loop end notice):
+The mail the agent that launched a Boucle receives when it stops for good:
+everything merged, tickets parked, refused before starting, crashed, or stopped
+by the human. It says how the Boucle ended and which tickets merged or parked.
+A pause is not an end and sends none; a Boucle the human launched has no agent
+to tell. Settled with the user 2026-12-21.
+_Avoid_: relance, worker_done
+
 **Exception**:
 A point where the Boucle cannot go on by rule, so it calls the Gestionnaire.
 Never ends in a question to a human.

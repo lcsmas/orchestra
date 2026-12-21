@@ -192,8 +192,8 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
       const p = st.pause;
       return p ? { by: p.pausedBy ?? null, since: typeof p.pausedAt === 'number' ? p.pausedAt : 0, resuming: typeof p.resumeStartedAt === 'number' } : null;
     },
-    async endRun() { // #788 rule 1: the host stops every member of the run and marks it ended on the bus
-      const r = await deps.host({ op: 'end', run: deps.run, from: deps.caller, key: deps.key });
+    async endRun(how) { // #788 rule 1: the host stops every member of the run and marks it ended on the bus; #1014: it tells the launcher how (exit + reason)
+      const r = await deps.host({ op: 'end', run: deps.run, from: deps.caller, key: deps.key, ...(how ? { exit: how.exit, reason: how.reason.slice(0, 300) } : {}) });
       if (!r.ok) throw new FanoutStateError(`the host could not end the run: ${String(r.error ?? 'no answer')}`);
       return (Array.isArray(r.members) ? r.members : []) as EndedMember[];
     },

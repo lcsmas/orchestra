@@ -46,7 +46,7 @@ export interface FleetPort {
   /** #628 — end the ticket's implementer ON PURPOSE (its branch stays): the next `start()` puts a fresh one on the same branch. */
   replace(ticket: string): Promise<void>;
   /** #788 rule 1 — the run is over (any exit): the host stops EVERY member of it (sessions stopped, workspaces archived — transcripts and branches kept) and marks the run ended on the bus, so no wake can reach one. Answers every recorded member with its transcript directory and whether it is STILL live (must be none). Absent = a port that cannot (the dummy of an older scenario). */
-  endRun?(): Promise<EndedMember[]>;
+  endRun?(how?: { exit: number; reason: string }): Promise<EndedMember[]>; // #1014: `how` = the exit and its reason — the host's Avis de fin de boucle says them
   /** #788 — the run is led again (a rerun after a pause / park): the host reopens the run `endRun` marked ended. Absent = a port with nothing to reopen. */
   beginRun?(): Promise<void>;
   /** idle-rule — end the ticket's recorded REVIEWER on purpose (a silent one that is alive): the next `spawnReviewer` finds it gone and replaces it, as for a dead one. Absent = a port that cannot. */

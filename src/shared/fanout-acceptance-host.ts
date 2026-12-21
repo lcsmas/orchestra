@@ -11,6 +11,7 @@ import { dispatchPlan, dispatchPlanRelease, type PlanHostDeps, type PlanHostResu
 import { startRun, type StartDeps, type StartResult } from './fanout-start.ts';
 import type { EndedMember } from './fanout-loop-ports.ts';
 import { endRunMembers } from './fanout-loop-reaper.ts';
+import { sendEndNotice, type EndHow, type NoticeOutcome } from './fanout-loop-end-notice.ts';
 import { acceptanceBranch, acceptorBrief, acceptorName, amendedStatusText, claimAcceptor, frozenRecipients, frozenStatusText, settleAcceptor } from './fanout-acceptance.ts';
 
 /** #747 — what the member reads first in an order delivered as its prompt: this is NOT mail (nothing to check, nothing to ack). */
@@ -76,6 +77,8 @@ export interface AcceptanceHostDeps {
   /** #788 rule 1 — mark the run ENDED on the bus (the wake sweep reads it: mail of a closed run wakes nobody) / open it again for a rerun. Absent = the run is not marked (the members are still archived). */
   closeRun?: (run: string) => void;
   reopenRun?: (run: string) => void;
+  /** #1014 — the live workspace that launched the run's Boucle (its parent); null = none. Absent = no Avis de fin de boucle is sent from this host. */
+  parentOf?: (run: string) => string | null;
   /** Post a bus status to `to` (in ITS run); throws when it cannot. */
   post: (i: { to: string; sender: string; body: string }) => void;
 }
@@ -91,11 +94,18 @@ export type AcceptanceHostResult =
   | { ok: true; op: 'last-answer'; answers: Record<string, string | null> } // #731: what each asked workspace last said (the loop's one explicit re-order quotes it)
   | { ok: true; op: 'order'; delivered: Record<string, string> } // #747: per asked workspace — `sent` | `held` | `failed` | `dead` (not live) | `refused` (not a member of the run)
   | { ok: true; op: 'end'; members: EndedMember[]; closed: boolean } // #788: every member of the ended run, archived (or not), and whether the bus run is marked ended
+  | { ok: true; op: 'notice'; outcome: NoticeOutcome } // #1014: the Avis de fin de boucle of a `fanout run` refused before any loop existed
   | { ok: true; op: 'begin'; reopened: boolean } // #788: the run is led again
   | { ok: true; op: 'release'; released: string[] } // #628: the implementers archived (the Boucle replaces them)
   | Extract<PlanHostResult, { ok: true }> // #604: `fanout plan`
   | { ok: true; op: 'frozen' | 'amended'; notified: string[]; failed: Array<{ id: string; error: string }>; note?: string }
   | { ok: false; error: string };
+
+/** #1014 — the Avis de fin de boucle of THIS host (null = not wired); the reaper in the app builds the same one. */
+export function noticeOf(deps: Pick<AcceptanceHostDeps, 'home' | 'now' | 'parentOf' | 'post'>): ((run: string, how: EndHow) => NoticeOutcome) | undefined {
+  const parentOf = deps.parentOf;
+  return parentOf ? (run, how) => sendEndNotice({ home: deps.home, now: deps.now, parentOf, post: deps.post }, run, how) : undefined;
+}
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 
@@ -132,7 +142,7 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
       const result = await startRun(run, vouched ? caller : undefined, { orphanImplementer: deps.orphanImplementer, prepareTicketBranch: deps.prepareTicketBranch, worktreeRepo: deps.worktreeRepo, refExists: deps.refExists, home: deps.home, now: deps.now, implementerLive: deps.implementerLive, repoPath: ({ run: r, ticket: tk, repo }) => deps.repoPath({ run: r, ticket: tk, from: str(input.from), repo, implementer: null }), spawn: spawnImplementer });
       return { ok: true, op: 'start', result };
     }
-    if (input.op === 'end' || input.op === 'begin' || input.op === 'live' || input.op === 'transcripts' || input.op === 'release' || input.op === 'last-answer' || input.op === 'order') { // #614: the Boucle's two host-only facts. Read-only, but still the run's coordinator's: vouched by the host like `start`, and only for workspaces of THIS run's state
+    if (input.op === 'end' || input.op === 'notice' || input.op === 'begin' || input.op === 'live' || input.op === 'transcripts' || input.op === 'release' || input.op === 'last-answer' || input.op === 'order') { // #614: the Boucle's two host-only facts. Read-only, but still the run's coordinator's: vouched by the host like `start`, and only for workspaces of THIS run's state
       const caller = str(input.from);
       if (!caller || caller !== run || !deps.vouches || !deps.vouches(caller, str(input.key))) return { ok: false, error: `[${input.op}-caller] the host could not vouch that the caller is the run's coordinator (${run})` };
       const asked = Array.isArray(input.ids) ? (input.ids as unknown[]).filter((x): x is string => typeof x === 'string') : [];
@@ -144,8 +154,14 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
       }
       if (input.op === 'end') { // #788 rule 1: the loop's run is over (any exit but a pause) — every member recorded in the state is stopped (archived: transcript and branch stay), then the run is marked ended on the bus
         if (!deps.archive) return { ok: false, error: 'this host does not archive agents (end is not wired)' };
-        const r = await endRunMembers(run, { home: deps.home, isLive: deps.isLive ?? deps.isWorkspace, archive: deps.archive, transcriptDirOf: deps.transcriptDirOf, closeRun: deps.closeRun });
+        const how: EndHow = { kind: 'exit', exit: typeof input.exit === 'number' && Number.isInteger(input.exit) ? input.exit : null, reason: typeof input.reason === 'string' ? input.reason : '' }; // #1014: the loop says how it ended; a pause (4) never calls `end`
+        const r = await endRunMembers(run, { home: deps.home, isLive: deps.isLive ?? deps.isWorkspace, archive: deps.archive, transcriptDirOf: deps.transcriptDirOf, closeRun: deps.closeRun, notice: noticeOf(deps) }, how);
         return { ok: true, op: 'end', members: r.members, closed: r.closed };
+      }
+      if (input.op === 'notice') { // #1014: the command was refused before any loop existed (no state, no run to end): it tells its launcher itself, with the refusal's reason
+        const send = noticeOf(deps);
+        if (!send) return { ok: false, error: 'this host does not send end notices (notice is not wired)' };
+        return { ok: true, op: 'notice', outcome: send(run, { kind: 'refused', reason: typeof input.reason === 'string' ? input.reason : 'refused' }) };
       }
       if (input.op === 'release') { // #628: only an IMPLEMENTER of this run's state (idle-rule: or a ticket's recorded REVIEWER), only a live one: its branch stays, `fanout start` puts a fresh agent on it
         if (!deps.archive) return { ok: false, error: 'this host does not archive agents (release is not wired)' };

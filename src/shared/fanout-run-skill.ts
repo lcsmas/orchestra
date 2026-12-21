@@ -48,5 +48,13 @@ Done when: spawn printed the new workspace — its id is the run id.
 
 ## 4. Report
 
-Two lines to the user: the workspace name and run id; how to follow it (its sidebar row, \`orchestra fanout audit <run>\`). Then end your turn: the loop alone reads the run's mail, so you neither wait on it nor message its members.
+Two lines to the user: the workspace name and run id; how to follow it (its sidebar row, \`orchestra fanout audit <run>\`). Then end your turn: the loop alone reads the run's mail, so you do not wait on it and do not message its members. When the Boucle stops, the host tells you (§ 5).
+
+## 5. The Avis de fin de boucle
+
+When the Boucle stops for good — everything merged, tickets parked, refused (before or after it started), crashed, or stopped by the human — the host sends you ONE \`status\` mail from the Boucle, and wakes you for it like any mail: three lines (how it ended · the tickets merged and parked · \`orchestra fanout audit <run>\`). A pause is no end: no mail. A Boucle whose loop was killed still sends it, up to 20 minutes late (the host's reaper notices).
+
+On receipt: read \`orchestra fanout audit <run>\`, give the human a short report (what merged, what parked and why, what is theirs to decide), then stop. You relaunch nothing, touch no parked ticket and message no member unless the human asks.
+
+Done when: the human has the report and you have ended your turn.
 `;

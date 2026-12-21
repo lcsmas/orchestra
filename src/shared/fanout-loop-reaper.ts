@@ -7,6 +7,8 @@ import { closeRunPrs, type CloseResult } from './fanout-loop-close-prs.ts';
 import { appendEvent, eventsFile } from './fanout-loop-events.ts';
 import { readBeat, readLoopState, updateLoopState, withLoop } from './fanout-loop-side.ts';
 import { pausedOf, stateFile } from './fanout-state.ts';
+import { readEndNotice, type EndHow } from './fanout-loop-end-notice.ts';
+import { readDeferred } from './fanout-loop-deferred.ts';
 
 export interface EndRunDeps {
   home: string;
@@ -16,6 +18,8 @@ export interface EndRunDeps {
   transcriptDirOf?: (id: string) => string | null;
   /** mark the run ended on the bus (the wake sweep reads it); absent = not marked (the members are still archived) */
   closeRun?: (run: string) => void;
+  /** #1014 — the Avis de fin de boucle: tell the Boucle's launcher how it ended (once per end; never throws). Absent = nobody is told. */
+  notice?: (run: string, how: EndHow) => void;
 }
 
 /** Every implementer / reviewer the run's state records, with its role and ticket. */
@@ -28,8 +32,8 @@ export function membersOfRun(home: string, run: string): Map<string, { role: 'im
   return who;
 }
 
-/** #788 rule 1 — stop every member of the run (a member the host could not archive is reported STILL LIVE), then close the run on the bus. */
-export async function endRunMembers(run: string, deps: EndRunDeps): Promise<{ members: EndedMember[]; closed: boolean }> {
+/** #788 rule 1 — stop every member of the run (a member the host could not archive is reported STILL LIVE), then close the run on the bus, then tell the Boucle's launcher (#1014, `how`). */
+export async function endRunMembers(run: string, deps: EndRunDeps, how?: EndHow): Promise<{ members: EndedMember[]; closed: boolean }> {
   const members: EndedMember[] = [];
   for (const [ws, w] of membersOfRun(deps.home, run)) {
     let archived = false;
@@ -38,6 +42,7 @@ export async function endRunMembers(run: string, deps: EndRunDeps): Promise<{ me
   }
   let closed = false;
   if (deps.closeRun) { try { deps.closeRun(run); closed = true; } catch { /* the members are archived: nothing can be woken */ } }
+  if (how && deps.notice) { try { deps.notice(run, how); } catch { /* an end is never held up by its notice */ } } // #1014: the ONE point every end goes through
   return { members, closed };
 }
 
@@ -64,10 +69,19 @@ export async function reapDeadLoops(deps: ReapDeps): Promise<Reaped[]> {
       const beat = readBeat(deps.home, run);
       if (!beat || beat.paused) continue;
       const st = readLoopState(deps.home, run);
-      if (!st || st.loop.ended || pausedOf(st)) continue;
       const silentMs = deps.now() - Date.parse(beat.at);
       if (!(silentMs >= (deps.deadMs ?? LOOP_DEAD_MS))) continue;
-      const r = await endRunMembers(run, deps);
+      if (!st) { // #1014: a Boucle différée killed while it waited has a beat and a `deferred.json` but no state yet — told once (the mark), nothing to release
+        const d = readDeferred(deps.home, run);
+        if (!d || d.released || readEndNotice(deps.home, run)) continue;
+        const why = `no beat for ${Math.round(silentMs / 60_000)} min`;
+        const r0 = await endRunMembers(run, deps, { kind: 'loop-dead', reason: why, waiting: true });
+        deps.log?.(`fanout run ${run}: its loop stopped beating ${Math.round(silentMs / 60_000)} min ago while it waited for its conditions — run ended`);
+        out.push({ run, silentMs, ...r0 });
+        continue;
+      }
+      if (st.loop.ended || pausedOf(st)) continue;
+      const r = await endRunMembers(run, deps, { kind: 'loop-dead', reason: `no beat for ${Math.round(silentMs / 60_000)} min` });
       const at = new Date(deps.now()).toISOString();
       const left = r.members.filter((m) => m.live).map((m) => m.ws);
       try { appendEvent(eventsFile(deps.home, run), { kind: 'end', phase: 'release', reason: `loop-dead: no beat for ${Math.round(silentMs / 60_000)} min`, exit: -1, members: r.members.length, released: r.members.filter((m) => m.archived).map((m) => m.ws), left, ts: at, pass: null, step: 'reaper' }, true); } catch { /* the journal is evidence, not a gate */ }

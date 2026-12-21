@@ -6,6 +6,8 @@ import { closeRunsCoordinatedBy, reopenRunsCoordinatedBy } from './bus-run-close
 import { LOOP_REAP_EVERY_MS, reapDeadLoops } from '../shared/fanout-loop-reaper.ts';
 import { createLiveForge } from '../shared/fanout-loop-live-forge.ts';
 import { log } from './logger';
+import { endNoticeDeps, launcherOf } from './fanout-end-notice-host.ts';
+import { noticeOf } from '../shared/fanout-acceptance-host.ts';
 import { orchestraHome } from './platform/index.ts';
 import { store } from './store';
 import { detectRemoteUrl, refResolves } from './git';
@@ -146,6 +148,7 @@ const productionDeps: AcceptanceHostDeps = {
     if (!db) throw new Error('the bus is not open');
     send(db, { runId: resolveWaveRunId(ws), sender, recipient: to, kind: 'status', body });
   },
+  parentOf: launcherOf, // #1014: the Avis de fin de boucle goes to the Boucle's live parent, nobody else
 };
 
 /** #788 — a loop that was killed never ran its own release: at app start and every 10 min the host ends the runs whose loop stopped beating for 10 min (not paused, not ended) — archives their members, closes them on the bus, journals it. */
@@ -159,6 +162,7 @@ export function startFanoutLoopReaper(): void {
       isLive: (id) => { const w = store.getWorkspace(id); return w !== undefined && !w.archived; },
       archive: (id) => archiveWorkspace(id), transcriptDirOf: (id) => { const w = store.getWorkspace(id); return w ? transcriptDirOfWorkspace(w) : null; },
       closeRun: (run) => { const db = getBus(); if (db) closeRunsCoordinatedBy(db, [run]); },
+      notice: noticeOf(endNoticeDeps()), // #1014: a dead loop's launcher is told once (the mark), a stopped Boucle's already was
       // #788 follow-up: `gh` from the coordinator's checkout (the run's repo, `st.repo` when it names one) closes the dead loop's open PRs
       forgeOf: (run, repo) => { const cwd = store.getWorkspace(run)?.repoPath; return cwd || repo ? createLiveForge({ gh: (args) => new Promise((resolve) => execFile('gh', args, { cwd: cwd || undefined, timeout: 60_000, maxBuffer: 1 << 20 }, (err, stdout, stderr) => resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout: String(stdout), stderr: String(stderr) }))), ...(repo ? { repo } : {}) }) : null; },
       log: (l) => log.info(l),

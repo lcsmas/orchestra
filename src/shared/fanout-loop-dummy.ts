@@ -811,12 +811,12 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
     async ack(upTo) { w.ackMail(upTo); },
     async spawnReviewer(ticket, head) { return w.spawnReviewer(ticket, head); },
     async costOf(ticket) { return { tokens: 1000 * w.events.filter((e) => e.ticket === ticket).length }; },
-    async endRun(): Promise<EndedMember[]> { // #788 rule 1: the host stops every member of the ended run (archived; the branch stays) and marks the run ended
+    async endRun(how?: { exit: number; reason: string }): Promise<EndedMember[]> { // #788 rule 1: the host stops every member of the ended run (archived; the branch stays) and marks the run ended
       const out: EndedMember[] = [];
       for (const [ws, a] of [...w.impls]) { w.impls.delete(ws); out.push({ ws, role: 'implementer', ticket: a.ticket, dir: null, archived: true, live: false }); }
       for (const [ws, r] of [...w.revs]) { w.revs.delete(ws); out.push({ ws, role: 'reviewer', ticket: r.ticket, dir: null, archived: true, live: false }); }
       w.ended = true;
-      w.ev('run-ended', undefined, { released: out.length });
+      w.ev('run-ended', undefined, { released: out.length, ...(how ? { exit: how.exit, reason: how.reason } : {}) }); // #1014: what the loop told the host
       return out;
     },
     async beginRun() { w.ended = false; w.ev('run-begun', undefined, {}); },

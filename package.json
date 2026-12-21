@@ -156,6 +156,7 @@
     "test:fanout-approval-carry-mutants": "node scripts/fanout-approval-carry-mutants.mjs",
     "test:fanout-run-end-mutants": "node scripts/fanout-run-end-mutants.mjs",
     "test:fanout-close-prs-mutants": "node scripts/fanout-close-prs-mutants.mjs",
+    "test:fanout-end-notice-mutants": "node scripts/fanout-end-notice-mutants.mjs",
     "test:fanout-ladder-mutants": "node scripts/fanout-ladder-mutants.mjs --part 1/8",
     "test:fanout-ladder-mutants-2": "node scripts/fanout-ladder-mutants.mjs --part 2/8",
     "test:fanout-ladder-mutants-3": "node scripts/fanout-ladder-mutants.mjs --part 3/8",

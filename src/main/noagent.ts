@@ -10,6 +10,7 @@ import { agentCliBinDir } from './cli-shim.ts';
 import path from 'node:path';
 import { runIdOf } from '../shared/run-position.ts';
 import { scoped } from './logger.ts';
+import { noticeBoucleStopped } from './fanout-end-notice-host.ts';
 
 const nlog = scoped('noagent');
 
@@ -49,10 +50,14 @@ export async function dispatchNoAgentStart(msg: Record<string, unknown>): Promis
   }
 }
 
-/** Stop the command of `id` if it has one (delete / archive). Best effort, never throws. */
-export async function stopNoAgentCommand(id: string): Promise<void> {
+/** Stop the command of `id` if it has one (delete / archive). Best effort, never throws. #1014: the human's stop of a RUNNING Boucle never reaches the loop's own end, so its launcher is told here (`by`), before the record can go. */
+export async function stopNoAgentCommand(id: string, by: 'archived' | 'deleted' = 'archived'): Promise<void> {
   try {
-    if (store.getWorkspace(id)?.noAgent === true) await noAgentRunner().stop(id);
+    if (store.getWorkspace(id)?.noAgent === true) {
+      const wasRunning = noAgentRunner().running(id);
+      await noAgentRunner().stop(id);
+      noticeBoucleStopped(id, by, wasRunning);
+    }
   } catch (e) {
     nlog.warn(`could not stop the no-agent command of ${id}`, e);
   }

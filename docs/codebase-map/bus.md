@@ -3023,3 +3023,7 @@ The CLI fires **no `Stop` / `StopFailure` hook** for a turn an API error ended (
 - **Liveness**: `MemberLivenessState.erroredSince` (roster → sweep → `decideEscalation`) — an errored member is never `running` / `fleet-active`, its silence runs from the error, not from the activity stamp.
 - **Gateway incident**: transient errors of one account across ≥ 2 sessions = ONE incident (toast + journal: account, count, first, last), a new one after a 30-min gap.
 - Rig: `pnpm run test:turn-error-retry-mutants` (33 mutants + 2 equivalent); tests `src/shared/turn-error-retry.test.ts`, `src/main/turn-error-retry.test.ts`.
+
+## The Avis de fin de boucle is an ordinary `status` mail (#1014)
+
+A Boucle's end is told to its launcher (the Boucle's live parent) by ONE `status` row from the Boucle to the parent, filed in the PARENT's run (`runIdOf(parent)`, `postEndNotice` in `src/main/fanout-end-notice-host.ts`) — not a Relance, not a `worker_done`, no new kind: the Réveil delivers it like any status to an idle reader. The Boucle's own run is closed (`closeRunsCoordinatedBy`) by the same end, which does not touch the parent's. Rules, sender points, once-per-end mark and journal: `docs/codebase-map/git.md` § #1014.

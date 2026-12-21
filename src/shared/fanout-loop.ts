@@ -2,6 +2,7 @@
 // Disposable by design (decision 12): every pass re-reads the state, git and the forge; the only thing carried between passes is the stall clock. The #606 / #607 / #608 steps are stubs here (see `stepCorrections`, `stepCi`,
 // `stepReconcile`): they fill their step, never reorder `LOOP_STEPS`.
 import { closeRunPrs } from './fanout-loop-close-prs.ts';
+import { clearEndNotice } from './fanout-loop-end-notice.ts';
 import type { FleetPort, ForgePort, ForgeStatus, GitPort } from './fanout-loop-ports.ts';
 import { readLoopState, updateLoopState, withLoop, writeBeat, type LoopState } from './fanout-loop-side.ts';
 import { applyPlan, type Plan } from './fanout-plan.ts';
@@ -1120,7 +1121,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
   const deps: LoopDeps = { ...deps0, log: (line) => deps0.log(`${deps0.now()} ${line}`), fleet: wrapFleet(deps0.fleet, { home: deps0.home, run: deps0.run, now: () => deps0.now(), pass: () => passes, state: () => readLoopState(deps0.home, deps0.run) }) }; // #701: every line of the log carries its time; #747: every `fleet.wake` is journaled (`deliver`)
   const waits = new Map<string, string>();
   /** #788 rule 1 — the run is over, whatever the exit: the host stops every member (archived, transcripts and branches kept) and marks the run ended; what it did is journaled (`end` / `release`) and kept in loop.json (`ended`) for the audit's after-end count. Never throws: a host that cannot is said in the journal, the exit stays. */
-  const endMembers = async (exit: number, reason: string): Promise<void> => {
+  const endMembers = async (exit: number, reason: string, told: number = exit): Promise<void> => { // `told` = the exit the process returns (#1014: the Avis de fin de boucle says THAT one)
     if (exit === 4) { // a pause is made to be resumed: the members and their context stay, the run stays open; the beat says « paused on purpose » so the host's reaper leaves it alone
       try { writeBeat(deps.home, deps.run, deps.now(), true); } catch { /* the beat is the host's evidence, not a gate */ }
       try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'kept', reason: `paused: members kept (${reason})`.slice(0, 200), exit, ts: deps.now(), pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
@@ -1133,7 +1134,7 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     if (!deps.fleet.endRun) { await closePrs(); return; }
     let members: Awaited<ReturnType<NonNullable<FleetPort['endRun']>>> = [];
     let failed: string | null = null;
-    try { members = await deps.fleet.endRun(); } catch (e) { failed = e instanceof Error ? e.message : String(e); }
+    try { members = await deps.fleet.endRun({ exit: told, reason }); } catch (e) { failed = e instanceof Error ? e.message : String(e); }
     const at = deps.now();
     const left = members.filter((m) => m.live).map((m) => m.ws);
     try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'release', reason: failed ? `release-failed: ${failed}`.slice(0, 200) : reason.slice(0, 200), exit, members: members.length, released: members.filter((m) => m.archived).map((m) => m.ws), left, ts: at, pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
@@ -1148,10 +1149,12 @@ export async function runLoop(deps0: LoopDeps): Promise<LoopResult> {
     try { appendEvent(eventsFile(deps.home, deps.run), { kind: 'end', phase: 'exit', reason: reason ? reason.slice(0, 200) : exit === 0 ? 'all-settled' : 'exit', exit, passes, ts: deps.now(), pass: passes, step: 'finish' }, true); } catch { /* the journal is evidence, not a gate */ }
     const report0 = buildReport(s, await collectCosts(s, (t) => deps.fleet.costOf(t)), s.loop.reconnects);
     const report = s.loop.ciNoReport ? { ...report0, ciNoReport: true as const } : report0; // #929: a criterion read no-report — the report says so first // story 21: the cost per ticket is READ from the transcripts, not left null
-    await endMembers(exit, reason ?? (exit === 0 ? 'all-settled' : 'exit')); // #788 rule 1: any exit releases the members
     // a finished run with nothing parked exits through the report's own rule (0, or 1 when nothing merged at all)
-    return { exit: exit === 0 ? reportExit(report) === 1 ? 1 : 0 : exit, report, passes, ...(reason ? { reason } : {}) };
+    const returned = exit === 0 ? reportExit(report) === 1 ? 1 : 0 : exit;
+    await endMembers(exit, reason ?? (exit === 0 ? 'all-settled' : 'exit'), returned); // #788 rule 1: any exit releases the members
+    return { exit: returned, report, passes, ...(reason ? { reason } : {}) };
   };
+  clearEndNotice(deps.home, deps.run); // #1014: a run that starts again has a new end to tell
   if (readLoopState(deps.home, deps.run)?.loop.ended) { // #788: a run led again (after a pause / a park): its members are new, the run is open again
     try { await deps.fleet.beginRun?.(); } catch (e) { deps.log(`could not reopen the run on the host: ${e instanceof Error ? e.message : String(e)}`); }
     updateLoopState(deps.home, deps.run, (cur) => { const { ended: _e, ...rest } = cur!.loop; return withLoop(cur!, rest); });

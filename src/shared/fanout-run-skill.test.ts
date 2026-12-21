@@ -60,3 +60,13 @@ test('#977 a deferred launch uses the Boucle\'s own flags, never a shell wait lo
   assert.match(FANOUT_RUN_SKILL, /\*\*Never\*\* a shell wait loop/);
   assert.match(FANOUT_RUN_SKILL, /différée/);
 });
+
+test('#1014 the launcher is told a notice will come, what it says, and what to do with it: read the audit, short report, stop — relaunch nothing, touch no parked ticket', () => {
+  assert.match(FANOUT_RUN_SKILL, /## 5\. The Avis de fin de boucle/);
+  assert.match(FANOUT_RUN_SKILL, /the host sends you ONE `status` mail/);
+  assert.match(FANOUT_RUN_SKILL, /A pause is no end: no mail/);
+  assert.match(FANOUT_RUN_SKILL, /read `orchestra fanout audit <run>`, give the human a short report/);
+  assert.match(FANOUT_RUN_SKILL, /relaunch nothing, touch no parked ticket and message no member unless the human asks/);
+  assert.doesNotMatch(FANOUT_RUN_SKILL, /you neither wait on it/, 'the old « never told » line is gone');
+  assert.match(FANOUT_RUN_SKILL, /When the Boucle stops, the host tells you \(§ 5\)/);
+});
