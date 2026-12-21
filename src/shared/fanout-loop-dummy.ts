@@ -842,7 +842,7 @@ export function buildDummy(i: { home: string; run: string; scenario: Scenario; t
   const git: GitPort = {
     async head(branch) { return w.localHeads.get(branch) ?? w.branches.get(branch) ?? null; },
     async remoteHead(branch) { return w.localOnly.has(branch) ? null : w.branches.get(branch) ?? null; }, // #1004: what the remote holds (the real port's ls-remote)
-    async ownPatchEmpty(head: string, target: string) { return w.ownPatch(head, target).length === 0; },
+    async ownPatchEmpty(head: string, target: string) { return w.resolve(head) ? w.ownPatch(head, target).length === 0 : null; }, // an unknown commit is unreadable, never empty
     async tree(s) { return w.commits.get(w.resolve(s) ?? '')?.tree ?? null; },
     async isMerged(branch, base) { return w.contains(branch, base); },
     async emptyBranch(branch, base) { const h = w.resolve(base)!; const had = w.branches.get(branch); if (had && w.commits.get(had)?.tree === w.commits.get(h)?.tree && w.contains(h, had)) return { head: had }; const c = w.commit([h], `${branch}:empty`, 'start-check'); w.commits.get(c)!.tree = w.commits.get(h)!.tree; w.branches.set(branch, c); return { head: c }; }, // as the live port: ONE empty commit over the base (same tree) — a PR can open on it, unlike on the base itself (#744)
