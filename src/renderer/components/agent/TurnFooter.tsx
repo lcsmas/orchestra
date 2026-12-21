@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from 'react';
 import type { AgentSession, AgentTurnEndEvent } from '../../../shared/types';
-import { describeContextGauge, type ContextUsage } from '../../../shared/context-usage';
+import { describeContextGauge, GAUGE_SEGMENTS, type ContextUsage } from '../../../shared/context-usage';
 import { ContextBreakdownPanel } from './ContextBreakdownPanel';
 
 /** k/M token formatter, mirroring AccountBadge.formatTokens for consistency. */
@@ -109,8 +109,8 @@ export function TurnFooter({ session }: { session: AgentSession | undefined }) {
 }
 
 /**
- * The context strip's readout: last-turn cost + the context gauge, at caption
- * weight, rendered UNDER the composer card rather than in a bordered deck row.
+ * The control line's readout (#1009): last-turn cost + the context gauge,
+ * docked right on the line under the composer card.
  *
  * Same data as {@link TurnFooter} (which is no longer mounted — the deck bar it
  * lived in was folded into the composer card). Kept in this file so the
@@ -143,7 +143,7 @@ export function StripStats({ session }: { session: AgentSession | undefined }) {
   return (
     <>
       {typeof turn?.costUsd === 'number' && (
-        <span className="av-strip-item" title={costDetail}>
+        <span className="av-trail-cost" title={costDetail}>
           {formatCost(turn.costUsd)}
         </span>
       )}
@@ -197,11 +197,12 @@ function ContextGauge({
   const cls = `av-turn-stat av-turn-context av-turn-context-${view.level}`;
   const body = (
     <>
-      <span className="av-turn-stat-value">{view.label}</span>
-      <span className="av-turn-stat-label">used</span>
       <span className="av-turn-context-bar" aria-hidden="true">
-        <span className="av-turn-context-fill" style={{ width: `${view.fillPct}%` }} />
+        {Array.from({ length: GAUGE_SEGMENTS }, (_, i) => (
+          <span key={i} className="av-turn-context-seg" data-on={i < view.segments ? '1' : '0'} />
+        ))}
       </span>
+      <span className="av-turn-stat-value">{view.label}</span>
     </>
   );
 

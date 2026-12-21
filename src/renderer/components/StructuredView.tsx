@@ -35,6 +35,7 @@ import { scoped } from '../log';
 import { WorkspaceAccountBadge } from './AccountBadge';
 import { CmComposer, type CmComposerHandle } from './agent/CmComposer';
 import { QueueTray } from './agent/QueueTray';
+import { ComposerMoreMenu } from './agent/ComposerMoreMenu';
 import { BootStallRow } from './BootStall';
 import { NoAgentPane } from './NoAgentPane';
 import { InboxTray } from './agent/InboxTray';
@@ -53,7 +54,6 @@ import {
   type VoiceHotkey,
 } from '../voice-hotkey-pref';
 import {
-  isScratchLike,
   type AgentImage,
   type AgentSession,
   type AgentSkillInfo,
@@ -355,9 +355,8 @@ export function StructuredView({ workspaceId, isActive }: Props) {
       {!noAgent && (
         <>
           <UsageWarningStrip warning={session?.usageWarning} />
-          {/* The model/mode controls and the ambient cost/context/branch readout are
-              passed INTO the composer: they render as the card's bottom row and the
-              caption strip beneath it, so the whole send surface is one frame. */}
+          {/* The model/mode controls are passed INTO the composer, which renders
+              them as the caption line under its card (#1009). */}
           <Composer
             session={session}
             workspaceId={workspaceId}
@@ -372,7 +371,6 @@ export function StructuredView({ workspaceId, isActive }: Props) {
                 onOpenMcp={() => setMcpOpen(true)}
               />
             }
-            strip={<ContextStrip session={session} workspaceId={workspaceId} />}
           />
         </>
       )}
@@ -994,20 +992,12 @@ function PermissionSlot({
   );
 }
 
-// ── Session controls + turn footer (A4) ──────────────────────────────────────
+// ── Session controls (#1009) ─────────────────────────────────────────────────
 //
-// One horizontal deck bar sharing a single y-axis: interrupt (left) + the rich
-// cost/token/duration/error turn footer (TurnFooter, middle) + the account badge
-// and model / permission-mode switches (AgentControls, right). Previously these
-// stacked as two rows; collapsing them reclaims a row of vertical space at the
-// bottom.
-//
-// The account badge answers "which login is this agent spending?" right where
-// the cost/token figures are read — the SDK session's CLAUDE_CONFIG_DIR comes
-// from exactly this pin (agent-sdk.ts buildSdkEnv). It's the same migratable
-// control as the sidebar's, so clicking it moves the workspace to another
-// account (auto-stops the session; the next send restarts it under the new
-// login).
+// The caption line UNDER the composer card: model / effort / permission menus
+// and the MCP chip, then — docked right — last-turn cost, the context gauge and
+// the « ⋯ » menu holding the rarely-touched session controls (Remote control,
+// the account badge: the same migratable control as the sidebar's).
 
 function SessionControls({
   session,
@@ -1030,64 +1020,17 @@ function SessionControls({
         wsPermissionMode={ws?.sdkPermissionMode}
         wsEffort={ws?.sdkEffort}
       />
-      <RemoteControl workspaceId={workspaceId} session={session} />
       {/* MCP health chip — renders ONLY when a server needs attention. */}
       <McpIndicator session={session} onOpen={onOpenMcp} />
-      <span className="av-deck-account" title="Account this agent runs as — click to migrate">
-        <WorkspaceAccountBadge workspaceId={workspaceId} migratable />
+      <span className="av-composer-trail">
+        <StripStats session={session} />
+        <ComposerMoreMenu live={!!session?.remoteControl?.active}>
+          <RemoteControl workspaceId={workspaceId} session={session} />
+          <span className="av-deck-account" title="Account this agent runs as — click to migrate">
+            <WorkspaceAccountBadge workspaceId={workspaceId} migratable />
+          </span>
+        </ComposerMoreMenu>
       </span>
-    </div>
-  );
-}
-
-// ── Context strip ────────────────────────────────────────────────────────────
-//
-// The quiet caption-weight line UNDER the composer card: which worktree this
-// message will change, how much context is left, and the branch. It answers
-// "what am I about to touch?" at the moment of sending — the app toolbar's
-// branch chip is correct but sits at the opposite end of the window from the
-// send button, so it isn't read at decision time.
-//
-// Deliberately NOT interactive (the toolbar's BranchPicker remains the one
-// place branches are switched): duplicating that control here would give two
-// writers for one piece of state. This is a readout.
-
-function ContextStrip({
-  session,
-  workspaceId,
-}: {
-  session: AgentSession | undefined;
-  workspaceId: string;
-}) {
-  const ws = useStore((s) => s.workspaces.find((w) => w.id === workspaceId));
-  if (!ws) return null;
-  // Scratch/orchestrator workspaces have no repo: `branch` is a display label
-  // and worktreePath is empty (see types.ts Workspace.kind), so show neither
-  // rather than render an empty chip.
-  const isGit = !isScratchLike(ws) && !!ws.worktreePath;
-  const folder = ws.worktreePath ? ws.worktreePath.split('/').filter(Boolean).pop() : '';
-  return (
-    <div className="av-strip">
-      {isGit && folder && (
-        <span className="av-strip-item" title={ws.worktreePath}>
-          <span className="av-strip-glyph" aria-hidden="true">
-            🗀
-          </span>
-          {folder}
-        </span>
-      )}
-      <StripStats session={session} />
-      {isGit && (
-        <span
-          className="av-strip-branch"
-          title={ws.baseBranch ? `${ws.branch} — base: ${ws.baseBranch}` : ws.branch}
-        >
-          <span className="av-strip-glyph" aria-hidden="true">
-            ⑂
-          </span>
-          {ws.branch}
-        </span>
-      )}
     </div>
   );
 }
@@ -1105,7 +1048,6 @@ function Composer({
   workspaceId,
   isActive,
   bar,
-  strip,
   handleRef,
   mcpOpen,
   setMcpOpen,
@@ -1117,12 +1059,10 @@ function Composer({
    *  health chip in the controls bar opens it too, not just `/mcp` submit. */
   mcpOpen: boolean;
   setMcpOpen: (open: boolean) => void;
-  /** Control chrome docked into the card's bottom row (model / effort /
-   *  permission menus, remote control, account badge). Passed in rather than
-   *  rendered here so the composer stays a pure input concern. */
+  /** The control line under the card (model / effort / permission menus,
+   *  cost + context gauge, the ⋯ menu). Passed in so the composer stays a pure
+   *  input concern. */
   bar?: React.ReactNode;
-  /** Ambient readout under the card (worktree · cost · context · branch). */
-  strip?: React.ReactNode;
   /** Imperative handle the parent uses to PREFILL the input — the edit-and-retry
    *  half of a rewind puts the undone message's text back for editing. The
    *  composer owns its text state, so this is the seam rather than lifting it. */
@@ -1694,6 +1634,7 @@ function Composer({
             </div>
           </div>
         )}
+        <div className="av-composer-row">
         <div className="av-composer-stack">
           {bashMode && (
             <span className="av-composer-bash-chip" aria-hidden="true">
@@ -1809,41 +1750,9 @@ function Composer({
             }}
           />
         </div>
-        {/* The control bar is docked INSIDE the card (bottom row) rather than
-            rendered as its own bordered deck above it: the model / effort /
-            permission menus govern the message being composed, so they belong
-            to the same surface as the input. `bar` carries SessionControls +
-            the send button. */}
-        <div className="av-composer-bar">
-          {bashMode ? (
-            <span className="av-composer-bar-note">
-              Runs locally in the worktree · output shared with the agent
-            </span>
-          ) : (
-            bar
-          )}
-          {/* Vim chip — a per-user switch beside the model / effort / permission
-              chips, which is what vim mode is. It DOUBLES as the mode indicator
-              (`-- INSERT --` / `-- NORMAL --` / `-- VISUAL --`), so enabling vim
-              costs no extra UI; with vim off it reads a quiet `vim`. `order:5`
-              keeps it after the docked chrome (interrupt 1 · menus 2 · remote 3
-              · account 4) and before the send button (9). */}
-          <button
-            type="button"
-            className="av-composer-vim"
-            data-on={vimEnabled ? '1' : '0'}
-            data-mode={vimMode ? vimMode.toUpperCase() : undefined}
-            onClick={toggleVim}
-            aria-pressed={vimEnabled}
-            aria-label={vimEnabled ? 'Disable vim keybindings' : 'Enable vim keybindings'}
-            title={
-              vimEnabled
-                ? `vim ${vimMode?.toUpperCase() ?? ''} — click to disable vim keybindings`
-                : 'Enable vim keybindings'
-            }
-          >
-            {vimChipLabel(vimEnabled ? vimMode : null)}
-          </button>
+          {/* Mic + send sit IN the card, beside the text (#1009): the card holds
+              only what makes the message. */}
+          <div className="av-composer-actions">
           {voice.available && !bashMode && (
             <>
               {rebinding ? (
@@ -1860,8 +1769,10 @@ function Composer({
               <button
                 type="button"
                 className="av-composer-mic"
-                data-state={voice.micState === 'dictate' ? 'rec' : undefined}
-                data-held={voice.micState === 'dictate' && voice.held ? '1' : undefined}
+                // 'edit' = an instruction is being heard (Ctrl+Shift+M — the hotkey
+                // is the only way in since #1009 dropped its button): amber, not red.
+                data-state={voice.micState === 'dictate' ? 'rec' : voice.micState === 'edit' ? 'edit' : undefined}
+                data-held={voice.micState !== 'idle' && voice.held ? '1' : undefined}
                 onClick={(e) => {
                   if (e.shiftKey) {
                     setRebinding(true);
@@ -1892,30 +1803,6 @@ function Composer({
                 >
                   <rect x="6" y="1.5" width="4" height="8" rx="2" />
                   <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className="av-composer-mic av-composer-voice-edit"
-                data-state={voice.micState === 'edit' ? 'rec' : undefined}
-                data-held={voice.micState === 'edit' && voice.held ? '1' : undefined}
-                onClick={() => voice.toggle('edit')}
-                aria-pressed={voice.micState === 'edit'}
-                aria-label="Edit by voice"
-                title="Edit by voice — HOLD Ctrl+Shift+M and speak an instruction (or tap to latch). Select text first, else the last utterance is the target"
-              >
-                <svg
-                  width="17"
-                  height="17"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M11.5 2.5l2 2L6 12l-2.7.7.7-2.7z" />
                 </svg>
               </button>
             </>
@@ -1987,9 +1874,37 @@ function Composer({
               </svg>
             )}
           </button>
+          </div>
         </div>
       </div>
-      {strip}
+      {/* The control line UNDER the card: vim, then the menus + readouts. */}
+      <div className="av-composer-bar">
+          {/* Vim chip — a per-user switch that DOUBLES as the mode indicator
+              (`-- INSERT --` / `-- NORMAL --` / `-- VISUAL --`); leads the line. */}
+          <button
+            type="button"
+            className="av-composer-vim"
+            data-on={vimEnabled ? '1' : '0'}
+            data-mode={vimMode ? vimMode.toUpperCase() : undefined}
+            onClick={toggleVim}
+            aria-pressed={vimEnabled}
+            aria-label={vimEnabled ? 'Disable vim keybindings' : 'Enable vim keybindings'}
+            title={
+              vimEnabled
+                ? `vim ${vimMode?.toUpperCase() ?? ''} — click to disable vim keybindings`
+                : 'Enable vim keybindings'
+            }
+          >
+            {vimChipLabel(vimEnabled ? vimMode : null)}
+          </button>
+        {bashMode ? (
+          <span className="av-composer-bar-note">
+            Runs locally in the worktree · output shared with the agent
+          </span>
+        ) : (
+          bar
+        )}
+      </div>
     </div>
   );
 }

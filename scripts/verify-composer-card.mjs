@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Drive the built Orchestra renderer and verify the UNIFIED COMPOSER CARD:
-//   - the deck bar is folded INSIDE the composer field (one frame, not two)
+// Drive the built Orchestra renderer and verify the BARE COMPOSER CARD (#1009):
+//   - the card holds only the input + mic + send; the control line sits UNDER it
 //   - the send button is a 28px circle with no text label
-//   - the context strip renders under the card (worktree · cost · % · branch)
+//   - the line ends with cost · 12-segment context gauge · the ⋯ menu
 //   - bash mode rings the whole card and turns the send button purple
 //
 // Both halves per the `verify` skill: computed-style/geometry assertions AND
@@ -16,7 +16,7 @@ import { writeFileSync } from 'node:fs';
 
 const PORT = process.argv[2] || '9347';
 const OUT = process.argv[3] || '/tmp/av-verify';
-const WS_ID = 'ws-verify';
+const WS_ID = process.env.VERIFY_WS_ID || 'ws-verify';
 
 let nextId = 1;
 const pending = new Map();
@@ -64,7 +64,7 @@ function check(label, ok, detail) {
 async function main() {
   // ── connect ───────────────────────────────────────────────────────────────
   const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-  const page = targets.find((t) => t.type === 'page');
+  const page = targets.find((t) => t.type === 'page' && t.url.includes('dist/index.html'));
   if (!page) throw new Error('no page target');
   console.log(`target: ${page.url}`);
 
@@ -103,7 +103,7 @@ async function main() {
   const viewOk = await evaluate(`!!document.querySelector('.av-view .av-composer')`);
   if (!viewOk) throw new Error('composer never rendered — aborting (instrument, not subject)');
 
-  // ── STRUCTURE: one card, not two stacked frames ───────────────────────────
+  // ── STRUCTURE: a bare card, the control line under it ───────────────────────────
   console.log('\n[structure]');
   const struct = await evaluate(`(() => {
     const field = document.querySelector('.av-composer-field');
@@ -115,6 +115,10 @@ async function main() {
     return {
       barInsideField: !!(field && bar && field.contains(bar)),
       menusInsideField: !!(field && menus && field.contains(menus)),
+      menusInBar: !!(bar && menus && bar.contains(menus)),
+      barAfterField: !!(bar && field && (field.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      sendInsideField: !!field?.contains(document.querySelector('.av-composer-send')),
+      barBorderTop: cs(bar)?.borderTopWidth ?? null,
       deckDisplay: cs(deck)?.display ?? null,
       // The old layout had a SECOND bordered surface above the field.
       deckBorderTop: cs(deck)?.borderTopWidth ?? null,
@@ -125,14 +129,15 @@ async function main() {
       stripAfterField: !!(strip && field && (field.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING)),
     };
   })()`);
-  check('control bar is INSIDE the composer field', struct.barInsideField);
-  check('model/permission menus are inside the field', struct.menusInsideField);
+  check('control line is UNDER the card, not inside it', !struct.barInsideField && struct.barAfterField);
+  check('model/permission menus are on the control line', struct.menusInBar && !struct.menusInsideField);
+  check('send lives in the card', struct.sendInsideField);
+  check('control line is borderless', struct.barBorderTop === '0px', struct.barBorderTop);
   check('deck bar dissolved (display:contents)', struct.deckDisplay === 'contents', struct.deckDisplay);
   check('deck bar has no border of its own', struct.deckBorderTop === '0px', `border-top=${struct.deckBorderTop}`);
   check('deck bar has no background of its own',
     struct.deckBg === 'rgba(0, 0, 0, 0)', struct.deckBg);
-  check('field is a column (text row over control row)', struct.fieldDir === 'column', struct.fieldDir);
-  check('context strip renders after the card', struct.stripExists && struct.stripAfterField);
+  check('the folder / branch strip is gone', !struct.stripExists);
 
   // ── SEND BUTTON: circular, icon-only ──────────────────────────────────────
   console.log('\n[send button]');
@@ -186,7 +191,7 @@ async function main() {
       const cls = typeof e.className === 'string' ? e.className : '';
       // The send button is INTENTIONALLY a filled circle; dots/indicators are
       // meant to be coloured marks, not chrome.
-      if (cls.includes(SEND) || /-dot\\b/.test(cls)) continue;
+      if (cls.includes(SEND) || /-dot\\b/.test(cls) || cls.includes('av-turn-context-seg')) continue;
       const cs = getComputedStyle(e);
       // A BOX border is chrome; the account chip's single border-left divider
       // is not (borderTopWidth stays 0px there), so key on the top edge only.
@@ -206,34 +211,31 @@ async function main() {
     chips.length === 0,
     chips.length ? JSON.stringify(chips) : 'all flat');
 
-  // ── STRIP CONTENT ─────────────────────────────────────────────────────────
-  console.log('\n[context strip]');
+  // ── TRAIL: cost · gauge · ⋯ ───────────────────────────────────────────────
+  console.log('\n[control line trail]');
   const strip = await evaluate(`(() => {
-    const s = document.querySelector('.av-strip');
+    const s = document.querySelector('.av-composer-trail');
     if (!s) return null;
-    const cs = getComputedStyle(s);
-    const branch = s.querySelector('.av-strip-branch');
     const gauge = s.querySelector('.av-turn-context');
+    const q = (x) => document.querySelector(x);
+    const shown = (x) => !!q(x) && q(x).getBoundingClientRect().width > 0;
     return {
       text: s.innerText.replace(/\\s+/g, ' ').trim(),
-      fontSize: cs.fontSize,
-      color: cs.color,
-      branchText: branch?.innerText.trim() ?? null,
-      branchRight: branch ? Math.round(branch.getBoundingClientRect().right) : null,
-      stripRight: Math.round(s.getBoundingClientRect().right),
+      trailRight: Math.round(s.getBoundingClientRect().right),
+      barRight: Math.round(q('.av-composer-bar').getBoundingClientRect().right),
       gaugePct: gauge?.querySelector('.av-turn-stat-value')?.textContent ?? null,
-      gaugeLabelHidden: gauge ? getComputedStyle(gauge.querySelector('.av-turn-stat-label')).display === 'none' : null,
-      barW: gauge ? Math.round(gauge.querySelector('.av-turn-context-bar').getBoundingClientRect().width) : null,
+      segs: gauge ? gauge.querySelectorAll('.av-turn-context-seg').length : null,
+      lit: gauge ? gauge.querySelectorAll('.av-turn-context-seg[data-on="1"]').length : null,
+      more: shown('.av-more-trigger'), rc: shown('.av-rc'), account: shown('.av-deck-account'),
+      voiceEdit: !!q('.av-composer-voice-edit'),
     };
   })()`);
-  check('strip shows the branch', !!strip.branchText, strip.branchText);
-  check('branch docks right', strip.branchRight !== null && strip.stripRight - strip.branchRight <= 14,
-    `gap=${strip.stripRight - strip.branchRight}px`);
-  check('strip is caption weight (11px)', strip.fontSize === '11px', strip.fontSize);
+  check('trail docks right', strip.barRight - strip.trailRight <= 6, `gap=${strip.barRight - strip.trailRight}px`);
   check('context gauge shows 34%', strip.gaugePct === '34%', strip.gaugePct);
-  check('gauge "used" label hidden at strip scale', strip.gaugeLabelHidden === true);
-  check('gauge bar is 40px', strip.barW === 40, `${strip.barW}px`);
-  check('strip carries the cost', strip.text.includes('$0.42'), strip.text);
+  check('gauge lights 4 of 12 segments', strip.segs === 12 && strip.lit === 4, `${strip.lit}/${strip.segs}`);
+  check('trail carries the cost', strip.text.includes('$0.42'), strip.text);
+  check('⋯ is shown; remote control + account stay inside it', strip.more && !strip.rc && !strip.account);
+  check('no voice-edit button', !strip.voiceEdit);
 
   // ── TYPED STATE: send enables ─────────────────────────────────────────────
   console.log('\n[typed]');
@@ -353,8 +355,6 @@ async function main() {
   // Interrupt used to lead the row (order:1). It now sits at the TRAILING edge
   // beside send (order:8) so the vim mode indicator can own the left edge and
   // stay put across idle→running.
-  check('interrupt docks beside send', run.interruptToSendGap !== null && run.interruptToSendGap < 40,
-    `gap=${run.interruptToSendGap}px`);
   check('vim indicator keeps the left edge while running',
     run.vimChipLeft !== null && run.interruptFirst !== null && run.vimChipLeft < run.interruptFirst,
     `vim x=${run.vimChipLeft}, interrupt x=${run.interruptFirst}`);
@@ -376,7 +376,7 @@ async function main() {
     for (const e of bar.querySelectorAll('*')) {
       if (e.offsetParent === null) continue;
       const cls = typeof e.className === 'string' ? e.className : '';
-      if (cls.includes('av-composer-send') || /-dot\\b/.test(cls)) continue;
+      if (cls.includes('av-composer-send') || /-dot\\b/.test(cls) || cls.includes('av-turn-context-seg')) continue;
       const cs = getComputedStyle(e);
       const border = cs.borderTopWidth !== '0px';
       const shadow = cs.boxShadow !== 'none';
@@ -428,23 +428,20 @@ async function main() {
   check('interrupt hides again once stopped', afterEsc.interruptShown === false);
   check('send reverts to the SEND glyph', afterEsc.sendPath === 'M8 13V3', afterEsc.sendPath);
 
-  // ── NO REGRESSION: nothing overlaps, card is above the strip ──────────────
+  // ── NO REGRESSION: nothing overlaps, card is above the control line ──────────────
   console.log('\n[layout sanity]');
   const geo = await evaluate(`(() => {
     const f = document.querySelector('.av-composer-field').getBoundingClientRect();
-    const s = document.querySelector('.av-strip').getBoundingClientRect();
     const bar = document.querySelector('.av-composer-bar').getBoundingClientRect();
     const list = document.querySelector('.av-message-list')?.getBoundingClientRect();
     return {
-      stripBelowCard: s.top >= f.bottom - 1,
-      barInsideCard: bar.top >= f.top - 1 && bar.bottom <= f.bottom + 1,
+      barBelowCard: bar.top >= f.bottom - 1,
       cardBelowList: list ? f.top >= list.bottom - 1 : null,
       cardH: Math.round(f.height), barH: Math.round(bar.height),
-      inViewport: f.bottom <= window.innerHeight + 1,
+      inViewport: bar.bottom <= window.innerHeight + 1,
     };
   })()`);
-  check('strip sits below the card', geo.stripBelowCard);
-  check('control row is inside the card', geo.barInsideCard);
+  check('control line sits below the card', geo.barBelowCard);
   check('card does not overlap the transcript', geo.cardBelowList !== false);
   check('composer fits the viewport', geo.inViewport, `cardH=${geo.cardH} barH=${geo.barH}`);
 

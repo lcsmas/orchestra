@@ -384,6 +384,7 @@ test('gauge: a known window renders a percentage', () => {
   assert.equal(v.label, '37%');
   assert.equal(v.source, 'live');
   assert.equal(v.fillPct, 37);
+  assert.equal(v.segments, 4, '37% of 12 segments');
   assert.match(v.title, /73k of 200k tokens in use/);
 });
 

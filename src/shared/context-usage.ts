@@ -587,6 +587,8 @@ export interface ContextGaugeView {
    *  but an over-limit session must still READ past 100% (see below). 0 when the
    *  window is unknown — there is no track position to represent. */
   fillPct: number;
+  /** Lit segments of the {@link GAUGE_SEGMENTS}-segment meter (#1009); any use lights one. */
+  segments: number;
   /** Hover text, self-contained so a stale tooltip cannot imply a window we
    *  never measured. */
   title: string;
@@ -620,6 +622,9 @@ function formatTokensShort(n: number): string {
   return `${m < 10 ? m.toFixed(1) : Math.round(m)}M`;
 }
 
+/** Segments in the composer's context meter. */
+export const GAUGE_SEGMENTS = 12;
+
 export function describeContextGauge(
   usage: ContextUsage | undefined,
   turn: TurnEndContextFields | undefined,
@@ -640,6 +645,7 @@ export function describeContextGauge(
     label: usedPct == null ? formatTokensShort(used) : `${usedPct}%`,
     level,
     fillPct,
+    segments: fillPct > 0 ? Math.max(1, Math.round((fillPct / 100) * GAUGE_SEGMENTS)) : 0,
     title:
       window != null && window > 0
         ? `Context: ${formatTokensShort(used)} of ${formatTokensShort(window)} tokens in use${
