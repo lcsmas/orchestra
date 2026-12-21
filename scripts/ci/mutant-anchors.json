@@ -96,6 +96,9 @@
   "scripts/fanout-conflicting-mutants.mjs": {
    "check": "own"
   },
+  "scripts/fanout-nomination-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/fanout-approval-carry-mutants.mjs": {
    "check": "own"
   },

@@ -18,7 +18,7 @@ const ST = 'src/shared/fanout-state.ts', LP = 'src/shared/fanout-loop.ts', PT = 
 export const MUTANTS = [
   // rule 1 — an empty follow-up is never adopted as merged; it gets an order to push work, then the point settles as "nothing to change"
   ['M01-follow-up-adopted-by-ancestry', ST, [["status !== 'started' && status !== 'parked' && !followUp) return true;", "status !== 'started' && status !== 'parked') return true;"]]],
-  ['M02-empty-head-nominated', LP, [["if (headChanged && (await deps.git.isMerged(head, s.target))) {", "if (false as boolean) {"]]],
+  ['M02-empty-head-nominated', LP, [["if (headChanged && (await headHoldsNothing(deps, head, s.target))) {", "if (false as boolean) {"]]],
   ['M03-no-order-to-push-work', EM, [["await deps.fleet.wake(impl, renderEmptyHeadOrder(", "void (impl, renderEmptyHeadOrder("]]],
   ['M04-orders-never-bounded', EM, [["export const EMPTY_HEAD_ORDERS = 2;", "export const EMPTY_HEAD_ORDERS = 99;"]]],
   ['M05-claim-never-reaches-a-reviewer', LP, [["if (!t.head || (!t.pr && !emptyClaimPoints(ctx.st(), id).length)) return;", "if (!t.head || !t.pr) return;"]]],

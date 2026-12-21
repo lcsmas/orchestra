@@ -114,6 +114,25 @@ export function createLiveGit(deps: LiveGitDeps): GitPort {
       const [pa, pb] = [await own(ca), await own(cb)];
       return pa === null || pb === null ? null : comparePatches(pa, pb);
     },
+    async remoteHead(branch) { // #1004: the remote's word — the pass's one ls-remote (fresh when no pass is open), the object fetched so the tree / merge-base reads that follow can see it; unreadable THROWS, absent = not pushed
+      if (!SAFE.test(branch)) return null;
+      if (!scoped) forget();
+      const known = await remoteHeads();
+      if (!known) throw new FanoutStateError(`git ls-remote ${remote} failed: the remote head of ${branch} is unknown`);
+      const sha = known.get(branch);
+      if (!sha) return null;
+      await refresh(branch);
+      if (!(await verify(sha))) throw new FanoutStateError(`the remote head ${sha.slice(0, 12)} of ${branch} is not readable here after a fetch`);
+      return sha;
+    },
+    async ownPatchEmpty(head, target) { // #1004: the head's tree IS its merge-base's with the target — it holds only the target (a merge of it) over what it was cut from
+      const [c, t] = [await resolve(head), await resolve(target)];
+      if (!c || !t) return null;
+      const mb = await out(['merge-base', t, c]);
+      if (!mb || !SHA.test(mb)) return null;
+      const [a, b] = [await out(['rev-parse', '--verify', '--quiet', `${mb}^{tree}`]), await out(['rev-parse', '--verify', '--quiet', `${c}^{tree}`])];
+      return a && b && SHA.test(a) && SHA.test(b) ? a === b : null;
+    },
     beginPass() { scoped = true; forget(); },
     async twin(branch) { // #683: the remote's word (ls-remote), never a stale tracking ref
       const ls = await deps.git(['ls-remote', '--heads', remote]);

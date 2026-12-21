@@ -108,6 +108,10 @@ export interface GitPort {
   twin?(branch: string): Promise<string | null>;
   /** #930 — the ticket's OWN patch (`merge-base(target, head)..head`) of head `a` against head `b`, both read against the CURRENT target: `same` = the lines changed are the same (only the base moved: a clean merge of the target), otherwise `interdiff` names the lines that moved. null = git could not read one of them (never read as « same »). Absent = a port that cannot: no approval is carried. */
   patchCompare?(a: string, b: string, target: string): Promise<{ same: boolean; interdiff: string } | null>;
+  /** #1004 — the head `branch` has ON THE REMOTE (the pass's one `ls-remote`, the object fetched), null = the branch is not pushed there. THROWS when the remote cannot be read (unknown is never « not pushed »). Absent = a port that cannot say: the local head is read as before. */
+  remoteHead?(branch: string): Promise<string | null>;
+  /** #1004 — does `head` hold NO change of its own over `target` (its tree is its merge-base's: only the target merged in)? null = git could not read it (never read as empty). Absent = a port that cannot: only a head contained in the target is empty. */
+  ownPatchEmpty?(head: string, target: string): Promise<boolean | null>;
   /** #823 — a new pass starts: what the port read of the remote in the last one is forgotten. Within a pass a branch is fetched at most once, and only when the remote's sha differs from the tracking ref (ONE `ls-remote` per pass). A port that never hears of a pass keeps no cache (today's behaviour). */
   beginPass?(): void;
 }

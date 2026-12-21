@@ -20,7 +20,8 @@ import { stepContainers } from './fanout-loop-containers.ts';
 import { stepCiMissing } from './fanout-loop-ci-missing.ts';
 import { gateCiClaims } from './fanout-loop-ci-claims.ts';
 import { ciPreHeld, stepCiPreRead } from './fanout-loop-ci-preread.ts';
-import { stepEmptyHeads } from './fanout-loop-empty.ts';
+import { headHoldsNothing, stepEmptyHeads } from './fanout-loop-empty.ts';
+import { isHeadSignal, isTransientOpenFailure, renderOpenRefusedOrder } from './fanout-loop-nomination.ts';
 import { awaitDeferral, resolveDeferral } from './fanout-loop-deferred.ts';
 import { busWakePending, noteDeliveryWait, orderUnread, wrapFleet } from './fanout-loop-deliver.ts';
 import { idleEvent, idleNote, idleNow, lastAnswerOf, outcomeEvent, owedAgent, renderReorder, startedAfter, wakeOutcome, withPreface } from './fanout-loop-idle.ts';
@@ -418,9 +419,10 @@ export async function stepMail(ctx: LoopCtx): Promise<void> {
         markDone(m.seq);
         ctx.did(`answered ${ticket ?? m.sender}'s question with the fixed answer`, { kind: 'answer', ticket: ticket ?? m.sender, rule: 'reversible-default', reason: 'fixed-answer', actor: m.sender, seq: m.seq });
       } else if ((m.kind === 'status' || m.kind === 'worker_done') && ticket && s.tickets[ticket]?.implementer === m.sender) {
-        ctx.signals.add(ticket);
+        const sig = isHeadSignal(s, ticket, m); // #1004: with no head yet only a mail that NAMES a nomination makes one readable — a status / memory warning is a sign of life (noted above) and nothing more
+        if (sig) ctx.signals.add(ticket);
         const fixed = m.kind === 'status' && isFixedStatus(m.body); // #751: « fixed » — read by `stepRereads` (a new head consumes it; an unchanged one is a re-read of the same head)
-        ctx.update((x) => ({ ...x, loop: { ...x.loop, signalled: { ...x.loop.signalled, [ticket]: true as const }, said: { ...x.loop.said, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', body: loopClip(m.body, 600) } }, ...(fixed ? { fixed: { ...x.loop.fixed, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', note: loopClip(m.body.replace(/^(?:[^\s:]+:\s*)?fixed\s*[—-]?\s*/i, ''), 200) } } } : {}), handled: { ...x.loop.handled, [m.seq]: 'done' as const } } })); // durable before the ack: the mail is gone once acked
+        ctx.update((x) => ({ ...x, loop: { ...x.loop, ...(sig ? { signalled: { ...x.loop.signalled, [ticket]: true as const } } : {}), said: { ...x.loop.said, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', body: loopClip(m.body, 600) } }, ...(fixed ? { fixed: { ...x.loop.fixed, [ticket]: { at: deps.now(), head: x.tickets[ticket]?.head ?? '', note: loopClip(m.body.replace(/^(?:[^\s:]+:\s*)?fixed\s*[—-]?\s*/i, ''), 200) } } } : {}), handled: { ...x.loop.handled, [m.seq]: 'done' as const } } })); // durable before the ack: the mail is gone once acked
       } else markDone(m.seq);
     });
     if (!ok) failed.push(m.seq);
@@ -443,8 +445,15 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
     let head = t.head;
     let read = false; // a signalled ticket whose head git showed: its signal is spent when this iteration ends
     const nom = s.loop.nominated?.[id]; // #724: `fanout nominate` wrote its record: a signal whether or not its ping reached the mail
-    if (ctx.signals.has(id) || s.loop.signalled[id] || (nom && (!t.head || !loopSameSha(nom.head, t.head)))) { const h = await deps.git.head(t.branch); if (h) { head = h; read = true; } }
     const spend = (): void => { if (read) ctx.update((x) => { const { [id]: _g, ...rest } = x.loop.signalled; return { ...x, loop: { ...x.loop, signalled: rest } }; }); };
+    if (ctx.signals.has(id) || s.loop.signalled[id] || (nom && (!t.head || !loopSameSha(nom.head, t.head)))) {
+      const h = deps.git.remoteHead ? await deps.git.remoteHead(t.branch) : await deps.git.head(t.branch); // #1004: the REMOTE's head (what the forge shows), never an unpushed local one
+      if (h) { head = h; read = true; } else if (deps.git.remoteHead && (await deps.git.head(t.branch))) {
+        read = true; spend(); // the branch is not on the remote: nothing to nominate, the signal is spent (a pushed head comes with `fanout nominate`, which reads the remote itself)
+        ctx.note(`${id}: its branch ${t.branch} is not on the remote — nothing to nominate yet`, { kind: 'skip', ticket: id, reason: 'not-pushed' });
+        return;
+      }
+    }
     if (!head) return;
     const builtOn = { ...t.builtOn };
     const builtOnTree = { ...t.builtOnTree };
@@ -459,7 +468,7 @@ export async function stepNominations(ctx: LoopCtx): Promise<void> {
     }
     const headChanged = !t.head || !loopSameSha(head, t.head);
     if (!headChanged && s.loop.emptyHeads?.[id]?.claim) { spend(); return; } // #744: the recorded head is the empty one its reviewer is verifying — never nominated
-    if (headChanged && (await deps.git.isMerged(head, s.target))) { // #744: a head already in the target holds no commit of its own — never nominated (no PR can open on it, reconcile must not read it as merged): the implementer is ordered to push work (`stepEmptyHeads`)
+    if (headChanged && (await headHoldsNothing(deps, head, s.target))) { // #744: a head already in the target holds no commit of its own (#1004: nor one that is only the target merged in) — never nominated (no PR can open on it, reconcile must not read it as merged): the implementer is ordered to push work (`stepEmptyHeads`)
       const carries = !!t.followUpOf && t.status === 'started' && openPointsOpen(s).some((p) => p.followUp === id); // a follow-up that carries an open point and pushed nothing is CLAIMING « nothing to change »: its head is recorded (no PR can open on it) and a REVIEWER verifies the claim (`stepReview`)
       ctx.note(`${id}: ${head.slice(0, 12)} is already in ${s.target} — ${carries ? 'no commit of its own: the claim « nothing to change » goes to a reviewer' : 'nothing to nominate (no commit of its own)'}`, { kind: 'skip', ticket: id, reason: carries ? 'empty-head-claim' : 'empty-head', head: head12(head) });
       if (!s.loop.emptyHeads?.[id] || !loopSameSha(s.loop.emptyHeads[id].head, head)) {
@@ -528,9 +537,9 @@ export async function stepNominateOrders(ctx: LoopCtx): Promise<void> {
     const ws = t.implementer;
     if (!ws || !t.branch || t.pr || t.status !== 'started' || !deps.fleet.live(ws)) return;
     if (Object.keys(s.loop.asked[id] ?? {}).length || ctx.signals.has(id) || s.loop.signalled[id]) return;
-    const head = await deps.git.head(t.branch);
+    const head = deps.git.remoteHead ? await deps.git.remoteHead(t.branch) : await deps.git.head(t.branch); // #1004: « pushed » is the remote's word
     const base = await deps.git.head(s.target);
-    if (!head || !base || (await deps.git.isMerged(head, base))) return; // nothing pushed beyond the target
+    if (!head || !base || (await headHoldsNothing(deps, head, s.target))) return; // nothing pushed beyond the target (or only the target merged in)
     if (t.head && loopSameSha(t.head, head)) return; // the loop already holds this head
     if (s.loop.nominated?.[id] && loopSameSha(s.loop.nominated[id].head, head)) return;
     const upstreams = t.dependsOn.filter((u) => !ticketMerged(s, u));
@@ -548,13 +557,47 @@ export async function stepNominateOrders(ctx: LoopCtx): Promise<void> {
   });
 }
 
+/** #1004 — `gh pr create` refused a head for a reason waiting does not cure (an unpushed head, « No commits between »): the refusal is recorded (the ladder reads the turn as the implementer's: ask → replace → park), and ONE order tells the idle implementer to push (owedAgent: re-order, then replace). Never a silent wait. */
+async function orderOpenRefused(ctx: LoopCtx, id: string, error: string): Promise<void> {
+  const { deps } = ctx;
+  const s = ctx.st();
+  const t = s.tickets[id];
+  const head = t.head!;
+  const ws = t.implementer;
+  const prev = s.loop.openRefused?.[id];
+  if (!prev || !loopSameSha(prev.head, head)) {
+    ctx.update((x) => withLoop(x, { ...x.loop, openRefused: { ...x.loop.openRefused, [id]: { head, error: loopClip(error, 240), at: deps.now() } } }));
+    ctx.note(`${id}: the forge refuses to open a PR for ${head.slice(0, 12)} — ${loopClip(error, 160)}`, { kind: 'skip', ticket: id, reason: 'pr-create-refused', head: head12(head), error: loopClip(error, 160) });
+  }
+  if (!ws || !t.branch || !deps.fleet.live(ws)) return; // `start` puts a fresh implementer on the branch; the order follows next pass
+  const key = `open:${id}:${head}:${ws}`;
+  const wake = (preface?: string): Promise<unknown> => deps.fleet.wake(ws, withPreface(preface, renderOpenRefusedOrder({ ticket: id, branch: t.branch!, head, error: loopClip(error, 240) })));
+  if (!s.loop.idle[key]) {
+    const idle = idleNow(ctx, ws);
+    if (idle === null) return; // running: no order on top of a turn
+    await wake();
+    ctx.update((x) => withLoop(x, { ...x.loop, idle: { ...x.loop.idle, [key]: { wokenAt: deps.now() } } }));
+    ctx.did(`${id}: ordered ${ws} to push — the forge refuses a PR for ${head.slice(0, 12)}`, { kind: 'order', order: 'push', ticket: id, actor: ws, head: head12(head), reason: 'pr-create-refused', n: 1 });
+    return;
+  }
+  await owedAgent(ctx, { key, ws, ticket: id, role: 'implementer', order: 'push', head, what: `a pushed head the forge accepts a PR for (${id})`, wake, replace: async () => { await releaseImplementer(ctx, id, 'idle'); } });
+}
+
 /** One PR per ticket (idempotent per branch). */
 export async function stepOpen(ctx: LoopCtx): Promise<void> {
   const { deps } = ctx;
   for (const id of activeTickets(ctx.st())) await ctx.guard(`${id} open`, async () => {
     const t = ctx.st().tickets[id];
     if ((t.status !== 'nominated' && t.status !== 'gated') || !t.head || !t.branch || t.pr) return;
-    const { n } = await deps.forge.openPr({ branch: t.branch, base: ctx.st().target, title: `${id}${t.spec ? `: ${t.spec}` : ''}`.slice(0, 120) });
+    let n: number;
+    try { ({ n } = await deps.forge.openPr({ branch: t.branch, base: ctx.st().target, title: `${id}${t.spec ? `: ${t.spec}` : ''}`.slice(0, 120) })); } catch (e) {
+      if (e instanceof SeatRefusal || e instanceof LoopKilled) throw e; // a process death / a refusal is never a forge answer
+      const why = e instanceof Error ? e.message : String(e);
+      if (isTransientOpenFailure(why)) throw e; // network / 5xx / rate limit: retried next pass (the guard says so)
+      await orderOpenRefused(ctx, id, why); // #1004: GitHub refuses THIS head — waiting never cures it: the implementer owns the push
+      return;
+    }
+    if (ctx.st().loop.openRefused?.[id]) ctx.update((x) => { const { [id]: _r, ...rest } = x.loop.openRefused ?? {}; return withLoop(x, { ...x.loop, openRefused: rest }); });
     ctx.update((x) => withLoop(applyTicketPatch(x, id, { pr: n }, deps.now()), x.loop));
     ctx.did(`opened PR #${n} for ${id}`, { kind: 'pr-open', ticket: id, reason: 'nominated', pr: n, head: head12(t.head) });
   });
@@ -1029,6 +1072,8 @@ export function turnClassify(s: LoopState, id: string, live: (ws: string) => boo
   }
   if (!t.pr) {
     const up = t.dependsOn.filter((u) => !ticketMerged(s, u));
+    const or = s.loop.openRefused?.[id];
+    if ((t.status === 'nominated' || t.status === 'gated') && or && loopSameSha(or.head, t.head)) return at('order', `the implementer ${t.implementer} (push: the forge refuses a PR for this head — ${or.error.slice(0, 80)})`); // #1004
     if (t.status === 'nominated' || t.status === 'gated') return at('open-pr', 'the loop (opens the PR)');
     if (!up.length) return at('nomination', 'the implementer (nomination)');
     const unreviewed = up.filter((u) => !upstreamApproved(s, u));

@@ -208,6 +208,7 @@ const EFFECT_SITES: Record<string, number> = {
   'fanout-loop.ts#stepOpen:forge.openPr': 1,
   'fanout-loop.ts#stepConnect:fleet.wake': 2,
   'fanout-loop.ts#orderImplementer:fleet.wake': 1,
+  'fanout-loop.ts#orderOpenRefused:fleet.wake': 1, // #1004: the PUSH order (journaled as an `order` event by the same closure; `owedAgent` journals its re-order / replace)
   'fanout-loop.ts#orderImplementer:fleet.replace': 1,
   'fanout-loop.ts#releaseImplementer:fleet.replace': 1,
   'fanout-loop.ts#stepDeliver:forge.merge': 1,
