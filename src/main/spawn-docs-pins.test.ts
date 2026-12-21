@@ -93,6 +93,6 @@ test('CLI help: the spawn usage line and the --name entry carry the flag and the
 
 test('README: the Spawn bullet and the CLI table line both show --name', () => {
   const readme = read('README.md');
-  assert.match(readme, /^- \*\*Spawn\*\* — .*`orchestra spawn --name [^`]*--task/m);
-  assert.match(readme, /^orchestra spawn --name <name> --task <text>/m);
+  assert.match(readme, /^- \*\*Spawn\*\* — .*`orchestra workspace spawn --name [^`]*--task/m);
+  assert.match(readme, /^orchestra workspace spawn --name <name> --task <text>/m);
 });
