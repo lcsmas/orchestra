@@ -36,7 +36,7 @@ const OLD = VERB_ROUTES;
 const names = Object.keys(OLD).sort((a, b) => b.length - a.length);
 const OLD_CALL = new RegExp(`(?<![\\w-])orchestra (${names.join('|')})(?![\\w-])`, 'g');
 /** An argv ARRAY handed to the CLI (`cli(ctx, ws, ['send', …])`, `[CLI, 'check']`, `runCli(['ack'…])`): no `orchestra` word in front, so the text form misses it. */
-const ARGV_CALL = new RegExp(`(?:\\b(?:cli|orch|cliAs|cliOut|runCli|runElectronCli|callCli|handCli|retried)\\w*\\s*\\(?[^\\n\\[;]{0,90}?\\[\\s*(?:[\\w.$]+,\\s*)?|\\[\\s*(?:CLI|cli|CLI_PATH|cliPath),\\s*)['"\`](${names.join('|')})['"\`]\\s*[,\\]]`, 'g');
+const ARGV_CALL = new RegExp(`(?:\\b(?:cli|orch|cliAs|cliOut|runCli|runElectronCli|callCli|handCli|retried)\\w*\\s*\\(?[^\\n\\[;]{0,90}?\\[\\s*(?:[\\w.$]+,\\s*)?|\\[\\s*(?:CLI|cli|CLI_PATH|cliPath),\\s*|\\b(?:cli|orch|cliAs|cliOut|runCli)\\s*\\(\\s*)['"\`](${names.join('|')})['"\`]\\s*[,\\]]`, 'g');
 
 const refsDir = path.join(root, 'src/shared/verified-fanout-refs');
 const files = [...GENERATED_TEXT_SOURCES, ...(fs.existsSync(refsDir) ? fs.readdirSync(refsDir).filter((n) => n.endsWith('.md')).sort().map((n) => `src/shared/verified-fanout-refs/${n}`) : [])];

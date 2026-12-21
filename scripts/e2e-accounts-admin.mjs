@@ -66,27 +66,23 @@ const json = (r) => { try { return JSON.parse(r.stdout); } catch { return null; 
 const arms = [];
 const arm = (name, star, ok, detail = {}) => arms.push({ arm: name, star, ok: !!ok, ...detail });
 
-// ---- accounts add / list / set
-const addMc = await cli('accounts', 'add', '--label', 'mc', '--config-dir', path.join(home, 'cfg-mc'), '--output', 'json');
+// ---- accounts add / set (#905: `account list` / `repo list` are the registry's reads now, another contract — not this rig's)
+const addMc = await cli('account', 'add', '--label', 'mc', '--config-dir', path.join(home, 'cfg-mc'), '--output', 'json');
 const mcId = json(addMc)?.account?.id;
 arm('add', false, addMc.code === 0 && mcId && store.accounts.some((a) => a.id === mcId && a.label === 'mc'), { code: addMc.code });
-const addPerso = await cli('accounts', 'add', '--label', 'perso', '--config-dir', path.join(home, 'cfg-perso'), '--inherit-from', 'mc', '--output', 'json');
+const addPerso = await cli('account', 'add', '--label', 'perso', '--config-dir', path.join(home, 'cfg-perso'), '--inherit-from', 'mc', '--output', 'json');
 arm('add_second', false, addPerso.code === 0 && store.accounts.length === 2, { code: addPerso.code });
-const dup = await cli('accounts', 'add', '--label', 'MC', '--config-dir', path.join(home, 'cfg-other'), '--output', 'json');
+const dup = await cli('account', 'add', '--label', 'MC', '--config-dir', path.join(home, 'cfg-other'), '--output', 'json');
 arm('add_duplicate_label', true, dup.code === 5 && json(dup)?.reason === 'duplicate-label' && store.accounts.length === 2, { code: dup.code });
-const list = await cli('accounts', 'list', '--output', 'json');
-arm('list', false, list.code === 0 && json(list)?.accounts?.length === 2 && json(list).accounts.every((a) => Array.isArray(a.envNames)), { code: list.code });
-const listHuman = await cli('accounts');
-arm('list_human', false, listHuman.code === 0 && /mc/.test(listHuman.stdout) && /perso/.test(listHuman.stdout));
-const set = await cli('accounts', 'set', 'perso', '--label', 'personal', '--scratch-default', '--output', 'json');
+const set = await cli('account', 'set', 'perso', '--label', 'personal', '--scratch-default', '--output', 'json');
 arm('set', false, set.code === 0 && store.accounts.find((a) => a.label === 'personal')?.scratchDefault === true, { code: set.code });
 arm('scratch_default_single', true, store.accounts.filter((a) => a.scratchDefault).length === 1);
-await cli('accounts', 'set', 'personal', '--label', 'perso');
-arm('unknown_account', true, (await cli('accounts', 'set', 'ghost', '--label', 'x', '--output', 'json')).code === 4);
+await cli('account', 'set', 'personal', '--label', 'perso');
+arm('unknown_account', true, (await cli('account', 'set', 'ghost', '--label', 'x', '--output', 'json')).code === 4);
 
 // ---- env set: the template only
-const envSet = await cli('accounts', 'env', 'set', 'mc', 'ANTHROPIC_API_KEY', '--from-env', 'POOL_KEY', '--output', 'json');
-await cli('accounts', 'env', 'set', 'mc', 'ANTHROPIC_BASE_URL', '--from-env', 'POOL_URL');
+const envSet = await cli('account', 'env', 'set', 'mc', 'ANTHROPIC_API_KEY', '--from-env', 'POOL_KEY', '--output', 'json');
+await cli('account', 'env', 'set', 'mc', 'ANTHROPIC_BASE_URL', '--from-env', 'POOL_URL');
 const mcEnv = store.accounts.find((a) => a.id === mcId)?.env;
 arm('env_set', false, envSet.code === 0 && mcEnv?.ANTHROPIC_API_KEY === '${POOL_KEY}' && mcEnv?.ANTHROPIC_BASE_URL === '${POOL_URL}', { env: mcEnv });
 arm('env_literal', true, Object.values(store.accounts.flatMap((a) => Object.values(a.env ?? {}))).every((v) => /^\$\{[A-Z_]+\}$/.test(v)) && !storeText().includes(SECRET));
@@ -94,12 +90,12 @@ arm('env_literal', true, Object.values(store.accounts.flatMap((a) => Object.valu
 // ---- secrets as arguments: refused, nothing changes
 const before = sha(storeText());
 const secretCases = [
-  ['accounts', 'env', 'set', 'mc', 'ANTHROPIC_API_KEY', SECRET],
-  ['accounts', 'env', 'set', 'mc', 'ANTHROPIC_API_KEY', `ANTHROPIC_API_KEY=${SECRET}`],
-  ['accounts', 'env', 'set', 'mc', 'ANTHROPIC_API_KEY', '--value', SECRET],
-  ['accounts', 'env', 'set', 'mc', 'ANTHROPIC_API_KEY', '--from-env', SECRET],
-  ['accounts', 'add', '--label', 'x', '--config-dir', path.join(home, 'x'), '--api-key', SECRET],
-  ['accounts', 'set', 'mc', `--label=${SECRET}`],
+  ['account', 'env', 'set', 'mc', 'ANTHROPIC_API_KEY', SECRET],
+  ['account', 'env', 'set', 'mc', 'ANTHROPIC_API_KEY', `ANTHROPIC_API_KEY=${SECRET}`],
+  ['account', 'env', 'set', 'mc', 'ANTHROPIC_API_KEY', '--value', SECRET],
+  ['account', 'env', 'set', 'mc', 'ANTHROPIC_API_KEY', '--from-env', SECRET],
+  ['account', 'add', '--label', 'x', '--config-dir', path.join(home, 'x'), '--api-key', SECRET],
+  ['account', 'set', 'mc', `--label=${SECRET}`],
 ];
 const secretRuns = [];
 for (const c of secretCases) secretRuns.push(await cli(...c, '--output', 'json'));
@@ -115,74 +111,70 @@ arm('secret_raw_route', true, rawReq.ok === false && rawReq.reason === 'secret-i
 const envPath = path.join(home, 'mc.env');
 fs.writeFileSync(envPath, `POOL_KEY=${SECRET}\nPOOL_URL=${URL_SECRET}\n`);
 fs.chmodSync(envPath, 0o644);
-const efBad = await cli('accounts', 'env-file', 'mc', envPath, '--output', 'json');
+const efBad = await cli('account', 'env-file', 'mc', envPath, '--output', 'json');
 arm('envfile_mode', true, efBad.code === 3 && json(efBad)?.reason === 'env-file-mode' && !store.accounts.find((a) => a.id === mcId)?.envFile && !efBad.stdout.includes('RIGSECRET'), { code: efBad.code });
 fs.chmodSync(envPath, 0o600);
-const efOk = await cli('accounts', 'env-file', 'mc', envPath, '--output', 'json');
+const efOk = await cli('account', 'env-file', 'mc', envPath, '--output', 'json');
 arm('env_file', false, efOk.code === 0 && store.accounts.find((a) => a.id === mcId)?.envFile === envPath && JSON.stringify(json(efOk)?.names) === JSON.stringify(['POOL_KEY', 'POOL_URL']) && !efOk.stdout.includes('RIGSECRET'), { code: efOk.code });
-const efMissing = await cli('accounts', 'env-file', 'mc', path.join(home, 'nope.env'), '--output', 'json');
+const efMissing = await cli('account', 'env-file', 'mc', path.join(home, 'nope.env'), '--output', 'json');
 arm('envfile_missing', true, efMissing.code === 3 && json(efMissing)?.reason === 'env-file-missing');
 
 // ---- env show / check
-const show = await cli('accounts', 'env', 'show', 'mc', '--output', 'json');
+const show = await cli('account', 'env', 'show', 'mc', '--output', 'json');
 arm('env_show', false, show.code === 0 && json(show)?.env?.length === 2 && json(show).env.every((e) => e.resolved) && !show.stdout.includes('RIGSECRET') && !show.stdout.includes('gateway-rigsecret'));
-const showH = await cli('accounts', 'env', 'show', 'mc');
+const showH = await cli('account', 'env', 'show', 'mc');
 arm('env_show_human', false, showH.code === 0 && /ANTHROPIC_API_KEY/.test(showH.stdout) && !/RIGSECRET/.test(showH.stdout));
-const chk = await cli('accounts', 'check', 'mc', '--output', 'json');
+const chk = await cli('account', 'check', 'mc', '--output', 'json');
 const chkJ = json(chk)?.check;
 arm('check_ok', false, chk.code === 0 && chkJ?.credential === 'api-key' && chkJ?.baseUrl === 'custom' && !chk.stdout.includes('RIGSECRET') && !chk.stdout.includes('gateway-rigsecret'), { code: chk.code });
-const chkH = await cli('accounts', 'check', 'mc');
+const chkH = await cli('account', 'check', 'mc');
 arm('check_human', false, chkH.code === 0 && /credential: api-key/.test(chkH.stdout) && !/RIGSECRET/.test(chkH.stdout));
 fs.writeFileSync(envPath, `POOL_URL=${URL_SECRET}\n`, { mode: 0o600 }); // the key variable is gone
-const chkUnres = await cli('accounts', 'check', 'mc', '--output', 'json');
+const chkUnres = await cli('account', 'check', 'mc', '--output', 'json');
 arm('check_unresolved', true, chkUnres.code === 6 && json(chkUnres)?.reason === 'unresolved-template' && /POOL_KEY/.test(json(chkUnres)?.error ?? ''), { code: chkUnres.code });
 fs.writeFileSync(envPath, `POOL_KEY=${SECRET}\nPOOL_URL=${URL_SECRET}\n`, { mode: 0o600 });
 fs.chmodSync(envPath, 0o644);
-const chkMode = await cli('accounts', 'check', 'mc', '--output', 'json');
+const chkMode = await cli('account', 'check', 'mc', '--output', 'json');
 arm('check_fail_closed', true, chkMode.code === 3 && json(chkMode)?.reason === 'env-file-mode' && json(chkMode)?.check?.credential !== 'api-key', { code: chkMode.code });
 fs.chmodSync(envPath, 0o600);
-const chkNone = await cli('accounts', 'check', 'perso', '--output', 'json');
+const chkNone = await cli('account', 'check', 'perso', '--output', 'json');
 arm('check_no_credential', true, chkNone.code === 6 && json(chkNone)?.reason === 'no-credential', { code: chkNone.code });
 fs.mkdirSync(path.join(home, 'cfg-perso'), { recursive: true });
 fs.writeFileSync(path.join(home, 'cfg-perso', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'tok-not-printed', expiresAt: 9e15 } }));
-const chkOauth = await cli('accounts', 'check', 'perso', '--output', 'json');
+const chkOauth = await cli('account', 'check', 'perso', '--output', 'json');
 arm('check_oauth', false, chkOauth.code === 0 && json(chkOauth)?.check?.credential === 'oauth' && !chkOauth.stdout.includes('tok-not-printed'), { code: chkOauth.code });
 
 // ---- env unset
-const unset = await cli('accounts', 'env', 'unset', 'mc', 'ANTHROPIC_BASE_URL', '--output', 'json');
+const unset = await cli('account', 'env', 'unset', 'mc', 'ANTHROPIC_BASE_URL', '--output', 'json');
 arm('env_unset', false, unset.code === 0 && !('ANTHROPIC_BASE_URL' in (store.accounts.find((a) => a.id === mcId)?.env ?? {})));
 
 // ---- login
-const noUi = await cli('accounts', 'login', 'perso', '--output', 'json');
+const noUi = await cli('account', 'login', 'perso', '--output', 'json');
 arm('login_no_ui', true, noUi.code === 1 && json(noUi)?.reason === 'no-ui' && /open Orchestra/.test(String(json(noUi)?.message ?? json(noUi)?.error ?? noUi.stdout + noUi.stderr)) && !broadcasts.some((b) => b[0] === 'accounts:loginRequest'));
 hasUi = true;
-const login = await cli('accounts', 'login', 'perso', '--output', 'json');
+const login = await cli('account', 'login', 'perso', '--output', 'json');
 arm('login', false, login.code === 0 && broadcasts.some((b) => b[0] === 'accounts:loginRequest' && b[1] === store.accounts.find((a) => a.label === 'perso').id));
 
 // ---- repos
 const repoDir = path.join(home, 'repo');
 fs.mkdirSync(repoDir, { recursive: true });
 await store.addRepo({ path: repoDir, name: 'repo', defaultBranch: 'main' });
-const setA = await cli('repos', 'set-account', 'repo', 'mc', '--output', 'json');
+const setA = await cli('repo', 'set-account', 'repo', 'mc', '--output', 'json');
 arm('repos_set_account', false, setA.code === 0 && store.repos.find((r) => r.path === repoDir)?.accountId === mcId, { code: setA.code });
-const rl = await cli('repos', 'list', '--output', 'json');
-arm('repos_list', false, rl.code === 0 && json(rl)?.repos?.[0]?.accountLabel === 'mc');
-const rlH = await cli('repos');
-arm('repos_list_human', false, rlH.code === 0 && /repo\s+mc/.test(rlH.stdout));
-arm('repos_unknown', true, (await cli('repos', 'set-account', 'ghost', 'mc', '--output', 'json')).code === 4 && (await cli('repos', 'set-account', 'repo', 'ghost', '--output', 'json')).code === 4);
+arm('repos_unknown', true, (await cli('repo', 'set-account', 'ghost', 'mc', '--output', 'json')).code === 4 && (await cli('repo', 'set-account', 'repo', 'ghost', '--output', 'json')).code === 4);
 
 // ---- remove: refused while used
-const rmRepo = await cli('accounts', 'remove', 'mc', '--output', 'json');
+const rmRepo = await cli('account', 'remove', 'mc', '--output', 'json');
 arm('remove_in_use_repo', true, rmRepo.code === 5 && json(rmRepo)?.reason === 'in-use' && store.accounts.some((a) => a.id === mcId));
-await cli('repos', 'set-account', 'repo', '--default');
+await cli('repo', 'set-account', 'repo', '--default');
 arm('repos_default', false, !store.repos.find((r) => r.path === repoDir)?.accountId);
 await store.upsertWorkspace({ id: 'ws-pinned', name: 'repo · b', repoPath: repoDir, worktreePath: path.join(home, 'wt'), branch: 'b', baseBranch: 'main', createdAt: 1, status: 'idle', agent: 'claude', accountId: mcId });
-const rmWs = await cli('accounts', 'remove', 'mc', '--output', 'json');
+const rmWs = await cli('account', 'remove', 'mc', '--output', 'json');
 arm('remove_in_use_workspace', true, rmWs.code === 5 && json(rmWs)?.reason === 'in-use' && store.accounts.some((a) => a.id === mcId));
 await store.upsertWorkspace({ ...store.getWorkspace('ws-pinned'), accountId: undefined });
 await secrets.setAccountApiKey(mcId, 'KEYSTORE-ENTRY');
 const keyedBefore = (await secrets.accountApiKeyIds()).includes(mcId);
-const rm = await cli('accounts', 'remove', 'mc', '--output', 'json');
+const rm = await cli('account', 'remove', 'mc', '--output', 'json');
 arm('remove', false, rm.code === 0 && !store.accounts.some((a) => a.id === mcId), { code: rm.code });
 arm('remove_prunes_keystore', true, keyedBefore && !(await secrets.accountApiKeyIds()).includes(mcId));
 
