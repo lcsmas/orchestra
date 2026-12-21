@@ -29,6 +29,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { buildRenderItems, type RenderItem } from '../../shared/agent-render-items';
+import { transcriptVars, useTranscriptDensity } from '../transcript-density';
 import { createMeasurePassGuard } from '../../shared/measure-pass-guard';
 import { scoped } from '../log';
 import { WorkspaceAccountBadge } from './AccountBadge';
@@ -317,9 +318,10 @@ export function StructuredView({ workspaceId, isActive }: Props) {
       });
   }, [alreadyBackfilled, workspaceId, injectEvent, applyHistory]);
 
+  const transcript = useTranscriptDensity();
   return (
     <RewindContext.Provider value={rewindApi}>
-    <div className={`av-view ${isActive ? 'active' : ''}`} data-workspace={workspaceId}>
+    <div className={`av-view ${isActive ? 'active' : ''}`} data-workspace={workspaceId} style={transcriptVars(transcript) as React.CSSProperties}>
       {/* Toolbar toggle for the Background tasks panel — only shown once the
           session has spawned at least one task. Mirrors Claude Desktop's panel
           affordance; the running count rides as a badge. */}

@@ -7,6 +7,7 @@ import remend from 'remend';
 import { CodeBlock } from './CodeBlock';
 import { partitionStreamingMarkdown } from '../../../shared/markdown-blocks';
 import { splitReply } from '../../../shared/reply-segments';
+import { arrowSublines } from '../../../shared/markdown-arrows';
 import { BlocPending } from './BlocFrame';
 import { BlocSlot } from './BlocSlot';
 
@@ -153,7 +154,8 @@ function MarkdownBlockImpl({ text, done }: Props) {
   // Note this is an INLINE-only fix: CommonMark already handles unterminated
   // BLOCK constructs correctly (an unclosed ```fence``` and a partial GFM table
   // both parse fine), so `remend` deliberately leaves those alone.
-  const source = useMemo(() => (done ? text : remend(text)), [text, done]);
+  // A list item's « → » line is turned into a quote inside the item (styled as a dim sub-line) — see markdown-arrows.ts.
+  const source = useMemo(() => arrowSublines(done ? text : remend(text)), [text, done]);
 
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={components}>
