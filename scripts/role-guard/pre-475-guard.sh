@@ -125,7 +125,7 @@ cmd="$(printf '%s' "$input" | sed -E 's/"(transcript_path|cwd)": *"[^"]*"//g' | 
 chk() { printf '%s' "$cmd" | grep -qE -- "$1"; }
 # A command that works INSIDE a scratch clone (cd/-C into scratch) may rebase/merge/reset/commit there — a verifier gates a combined
 # tip in one. Never a push: the clone's origin is the real remote. Only the TABLE's rules (the first n_table) are lifted; this
-# module's own rules (gh pr merge, orchestra delete, the chain rule) always apply.
+# module's own rules (gh pr merge, orchestra workspace delete, the chain rule) always apply.
 in_scratch=0
 if [ "$edit_mode" != own-worktree ] && chk '(cd|-C)[[:space:]]+\\?["'"'"']?(/tmp/|/var/tmp/|~/\.orchestra(-dev)?/agent-tmp/|\$HOME/\.orchestra(-dev)?/agent-tmp/|\$\{?TMPDIR\}?|'"$(printf '%s' "$HOME" | sed 's/[][\.*^$+?(){}|]/\\&/g')"'/\.orchestra(-dev)?/agent-tmp/)' && ! chk '(^|[;&|({]|\$\(|(^|[[:space:]])(then|do|else|elif)[[:space:]]|(-c|eval)[[:space:]]+\\?["'\'']|ssh[[:space:]]+[^[:space:]]+[[:space:]]+\\?["'\''])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((sudo|command|exec|time|nohup|env)[[:space:]]+(-[a-zA-Z-]+[[:space:]]+)*|timeout[[:space:]]+(-[a-zA-Z-]+[[:space:]]+)*[0-9.]+[smhd]?[[:space:]]+)*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*(/[^[:space:]]*/)?git[[:space:]]+((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+)*push([[:space:]]|$)'; then in_scratch=1; fi
 i=0

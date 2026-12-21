@@ -77,14 +77,13 @@ function driveCli(args: string[], replySrc: string, env: Record<string, string> 
   const marker = out.indexOf('__ENVELOPE__');
   assert.notEqual(marker, -1, `stub runner produced no envelope:\n${out}`);
   const o = JSON.parse(out.slice(marker + '__ENVELOPE__'.length)) as StubOutcome;
-  o.seen = o.seen.filter((x) => x.__url !== '/aliasCall'); // #902: the old name announces itself to the host (cli-aliases.test.ts owns that)
   return o;
 }
 
 const OK = "return { ok: true, branch: body.branch };";
 
 test('rename sends the caller identity: from = ORCHESTRA_WS_ID, beside the target id and branch', needsBuild, () => {
-  const r = driveCli(['rename', 'child-1', 'impl-better-381'], OK, { ORCHESTRA_WS_ID: 'parent-1' });
+  const r = driveCli(['workspace', 'rename', 'child-1', 'impl-better-381'], OK, { ORCHESTRA_WS_ID: 'parent-1' });
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.seen.length, 1);
   assert.equal(r.seen[0].__url, '/rename');
@@ -95,32 +94,32 @@ test('rename sends the caller identity: from = ORCHESTRA_WS_ID, beside the targe
 });
 
 test('a self-rename sends from === id (the child asking about itself)', needsBuild, () => {
-  const r = driveCli(['rename', 'child-1', 'x-y-z'], OK, { ORCHESTRA_WS_ID: 'child-1' });
+  const r = driveCli(['workspace', 'rename', 'child-1', 'x-y-z'], OK, { ORCHESTRA_WS_ID: 'child-1' });
   assert.equal(r.seen[0].from, 'child-1');
   assert.equal(r.seen[0].id, 'child-1');
 });
 
 test('no ORCHESTRA_WS_ID (a plain shell): no `from` key at all => the app sees an unknown caller', needsBuild, () => {
-  const r = driveCli(['rename', 'child-1', 'x-y-z'], OK);
+  const r = driveCli(['workspace', 'rename', 'child-1', 'x-y-z'], OK);
   assert.equal(r.code, 0, r.stderr);
   assert.equal('from' in r.seen[0], false);
 });
 
 test('a keeper born before #233 (WS_ID withheld, only the IDENTITY var): from falls back to it', needsBuild, () => {
-  const r = driveCli(['rename', 'child-1', 'x-y-z'], OK, { ORCHESTRA_WS_ID_IDENTITY: 'child-1' });
+  const r = driveCli(['workspace', 'rename', 'child-1', 'x-y-z'], OK, { ORCHESTRA_WS_ID_IDENTITY: 'child-1' });
   assert.equal(r.seen[0].from, 'child-1');
 });
 
 test('a refusal ("named by your parent") exits non-zero with the app\'s text on stderr and NO Renamed line', needsBuild, () => {
   const text = 'named by your parent (ops-nommage-parent-380) — ask them to run `orchestra workspace rename`';
-  const r = driveCli(['rename', 'child-1', 'mine'], `return { ok: false, error: ${JSON.stringify(text)} };`, { ORCHESTRA_WS_ID: 'child-1' });
+  const r = driveCli(['workspace', 'rename', 'child-1', 'mine'], `return { ok: false, error: ${JSON.stringify(text)} };`, { ORCHESTRA_WS_ID: 'child-1' });
   assert.notEqual(r.code, 0);
   assert.match(r.stderr, /named by your parent \(ops-nommage-parent-380\) — ask them to run `orchestra workspace rename`/);
   assert.doesNotMatch(r.stdout, /Renamed/);
 });
 
 test('missing arguments are refused before the socket (usage), nothing is sent', needsBuild, () => {
-  const r = driveCli(['rename', 'child-1'], OK, { ORCHESTRA_WS_ID: 'child-1' });
+  const r = driveCli(['workspace', 'rename', 'child-1'], OK, { ORCHESTRA_WS_ID: 'child-1' });
   assert.notEqual(r.code, 0);
   assert.match(r.stderr, /usage: orchestra workspace rename <id> <branch>/);
   assert.equal(r.seen.length, 0);

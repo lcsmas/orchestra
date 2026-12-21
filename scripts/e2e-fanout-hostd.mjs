@@ -3,7 +3,7 @@
 // Real: the BUILT CLI, the host, the store, the bus, git worktrees, the detached command of a no-agent workspace, the Pause trap + Reprise sweep, the reaper. The ONLY fake: the agents (the SDK delivery seam records each turn;
 // the Pause finds the members mid-turn — HOSTD_FORGE_MIDTURN). Each arm is the executable test of ONE acceptance criterion of #845, with its must-FAIL arm (the same step with NO host fails / does nothing).
 //   c1_pass_with_host      criterion 1  the REAL `orchestra fanout run` (live ports, `gh` stubbed to fail) is vouched and takes pass 1; an order reaches the member as its PROMPT; its `fanout choice` is accepted (vouched); the journal advances — and with no host the same pass fails (`refusing to run`, `unreachable`, record refused)
-//   c2_start_restart       criterion 2  `/noagent/start` + `orchestra restart` start / restart the loop's command, no app anywhere — and with no host nothing starts
+//   c2_start_restart       criterion 2  `/noagent/start` + `orchestra agent restart` start / restart the loop's command, no app anywhere — and with no host nothing starts
 //   c3_pause_reprise       criterion 3  a host Pause then its Reprise: each interrupted member gets ONE resume turn — and with no host the Reprise gives none (until a host runs)
 //   c4_reaper              criterion 4  a killed loop (its beat 11 min old) is ended by the host's reaper at its start: run ended, members archived — a live loop is not; with no host nothing ends
 //   c5_cold_restart        criterion 5  the host killed and started COLD mid-run: the same command is vouched again, the loop's next call and a member's vouched verb succeed — with the keys lost they do not
@@ -190,23 +190,23 @@ await arm('c2_start_restart', async () => {
   check('the_command_carries_the_hosts_vouched_identity_(ws_key_sock)', [started.ws, started.hasKey, started.sock, started.run], [RUN, true, hostSock(), RUN]);
   const id1 = await job({ route: '/identity', body: {} });
   check('the_host_vouches_the_command_as_its_runs_coordinator', [id1.ok, id1.runId], [true, RUN]);
-  // restart of a command that died: `orchestra restart` is the daemon's /noagent/start (#640)
+  // restart of a command that died: `orchestra agent restart` is the daemon's /noagent/start (#640)
   const pid0 = rec().pid;
   await killCommand();
   check('killed_the_command_is_gone', cmdAlive(), false);
-  const r1 = orch(['restart', RUN]);
+  const r1 = orch(['agent', 'restart', RUN]);
   check('restart_rc0', r1.code, 0);
   await waitFor(() => cmdAlive(), 15_000, 'the restarted command');
   check('restart_started_a_NEW_process', rec().pid !== pid0, true);
   const pid1 = rec().pid;
-  const again = orch(['restart', RUN]);
+  const again = orch(['agent', 'restart', RUN]);
   check('a_second_restart_while_alive_reuses_it_(same_pid)', [again.code, rec().pid], [0, pid1]);
   const id2 = await waitFor(async () => { const r = await job({ route: '/identity', body: {} }); return r.ok ? r : null; }, 20_000, 'the restarted command to be vouched');
   check('the_restarted_command_is_vouched_too', [id2.ok, id2.runId], [true, RUN]);
   // MUST-FAIL: no host → the same restart starts nothing
   await killCommand();
   await stopHost();
-  const none = orch(['restart', RUN]);
+  const none = orch(['agent', 'restart', RUN]);
   check('no_host_restart_fails_loudly_rc', none.code !== 0, true);
   check('no_host_restart_started_nothing', cmdAlive(), false);
   await boot();

@@ -88,7 +88,7 @@ before(() => {
     path.join(bin, 'shim.mjs'),
     `import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-const [verb, wsid, name] = process.argv.slice(2);
+const [, verb, wsid, name] = process.argv.slice(2);
 fs.appendFileSync(process.env.SHIM_LOG, [process.env.ORCHESTRA_WS_ID, process.env.ORCHESTRA_WS_ID_IDENTITY, verb, wsid, name].join('|') + '\\n');
 const LATE_FILE = process.env.SHIM_STORE + '.late';
 if (process.env.SHIM_LATE_ID && wsid !== process.env.SHIM_LATE_ID && fs.existsSync(LATE_FILE)) {
@@ -914,6 +914,6 @@ test('the script has no filesystem write of its own: it applies through the CLI 
   resetStore();
   const src = fs.readFileSync(SCRIPT, 'utf8');
   assert.doesNotMatch(src, /writeFile|appendFile|renameSync|copyFile|unlink|rmSync|mkdirSync/, 'no filesystem write in the script');
-  assert.match(src, /spawnSync\('orchestra', \['rename', step\.id, step\.to\]/);
+  assert.match(src, /spawnSync\('orchestra', \['workspace', 'rename', step\.id, step\.to\]/);
   assert.match(src, /ORCHESTRA_WS_ID: step\.asParent/);
 });

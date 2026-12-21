@@ -92,7 +92,7 @@ try {
     if (implBranch && !pushedHead) {
       g('checkout', '-q', '-B', implBranch, 'main'); fs.writeFileSync(path.join(work, `${implBranch}.txt`), `${tag}\n`); g('add', '.'); g('commit', '-q', '-m', `T1 ${tag}`); g('push', '-q', '-f', 'origin', implBranch);
       pushedHead = g('rev-parse', 'HEAD'); g('checkout', '-q', 'main');
-      const m = run(process.execPath, [CLI, 'send', '--type', 'status', `T1 nominated ${implBranch}`], work, envFor('ws-impl', KEYS['ws-impl']));
+      const m = run(process.execPath, [CLI, 'bus', 'send', '--type', 'status', `T1 nominated ${implBranch}`], work, envFor('ws-impl', KEYS['ws-impl']));
       check('the scripted implementer mailed `status` through the real CLI on the real bus', m.code === 0, m.stderr);
     }
     if (pushedHead && !prNumber) {

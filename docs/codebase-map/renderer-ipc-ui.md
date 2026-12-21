@@ -418,7 +418,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   dead (its modal is gated on a truthy `repoPath`). The durable guard is in the
   main process: `createWorkspace` (`workspaces.ts:369`) throws on a falsy
   `repoPath`, covering every caller including IPC, not just this UI.
-- **Status note**: the agent-authored one-liner (`orchestra status` →
+- **Status note**: the agent-authored one-liner (`orchestra workspace status` →
   `Workspace.statusText`) renders as a muted single-line `.ws-status-note`
   under the branch name on both the scratch/orchestrator and repo row
   templates; the tooltip (`statusNoteTitle`) carries the full text plus

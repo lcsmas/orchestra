@@ -71,7 +71,7 @@ function send(home: string, runId: string | null, extraArgs: string[] = []): Cli
   try {
     const stdout = execFileSync(
       process.execPath,
-      [CLI, 'send', '--type', 'status', ...extraArgs, 'body-155'],
+      [CLI, 'bus', 'send', '--type', 'status', ...extraArgs, 'body-155'],
       { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 },
     );
     return { code: 0, stdout, stderr: '' };
@@ -204,7 +204,7 @@ test('#460 a leftover .orchestra/bus-run-stale file is ignored: the send is judg
     ORCHESTRA_NO_AUTOSTART: '1',
   };
   delete env.ORCHESTRA_SESSION_KEY; // a keyless shell: the env is its identity
-  const stdout = execFileSync(process.execPath, [CLI, 'send', '--type', 'status', 'body-155'], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
+  const stdout = execFileSync(process.execPath, [CLI, 'bus', 'send', '--type', 'status', 'body-155'], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
   assert.doesNotMatch(stdout, /stale run/);
   assert.equal(messageCount(home), 1, 'the marker no longer refuses: the row landed');
 });

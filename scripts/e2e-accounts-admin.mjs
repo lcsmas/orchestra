@@ -1,4 +1,4 @@
-// #762 — `orchestra accounts …` / `orchestra repos …` END TO END on a SCRATCH home: the BUILT CLI (dist-electron/cli.js) → a unix socket serving the REAL
+// #762 — `orchestra account …` / `orchestra repo …` END TO END on a SCRATCH home: the BUILT CLI (dist-electron/cli.js) → a unix socket serving the REAL
 // `/accountsAdmin` dispatcher (dispatchAccountsAdmin) → the REAL store + keystore. No app, no claude, no network; never the user's accounts.
 // Run (after `pnpm run build:cli`): node --experimental-strip-types --import ./scripts/.r2-register.mjs scripts/e2e-accounts-admin.mjs [tree]  → one JSON, RC 0 = all arms ok
 //   add / set / remove / env set / env unset / env show / env-file / login / check / repos list / repos set-account: each exit code + stdout + the store.json it left

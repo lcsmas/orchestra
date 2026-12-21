@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // #612 rig — the COMMAND of a no-agent workspace (stands in for `orchestra fanout run`, #605): every NA_POLL_MS it asks the host who it is (POST /identity with the
-// env the host gave it), reads its lot (`orchestra check --ack-previous`) and runs the jobs the rig drops in NA_OUT/jobs — each job is an `orchestra …` argv run
+// env the host gave it), reads its lot (`orchestra bus check --ack-previous`) and runs the jobs the rig drops in NA_OUT/jobs — each job is an `orchestra …` argv run
 // with THIS process's identity (so a verb is vouched, or refused, exactly as for a real command). Logs: ident.jsonl, reads.jsonl, jobs/<n>.out.json.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -37,7 +37,7 @@ for (;;) {
   append('ident.jsonl', { t, ok: id.ok === true, code: id.ok ? 'ok' : id.code, runId: id.runId ?? null });
   if (t - lastCheck >= CHECK_EVERY) {
     lastCheck = t;
-    const r = cli(['check', '--ack-previous']);
+    const r = cli(['bus', 'check', '--ack-previous']);
     let seqs = null, lot = null;
     try { const j = JSON.parse(r.stdout); seqs = (j.messages ?? []).map((m) => m.sequence); lot = j.lot ?? null; } catch { /* not JSON */ }
     append('reads.jsonl', { t, rc: r.code, lot, seqs, err: r.code ? `${r.stderr}`.slice(0, 160) : undefined });

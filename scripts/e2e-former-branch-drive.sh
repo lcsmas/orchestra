@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #384 G6 drive — a BUILT Orchestra in its OWN headless sway shows `ex-<previous>` in the sidebar tooltip (both row render
-# paths) and in `orchestra peers`, and the field survives an app restart. Driver: scripts/e2e-former-branch-drive.mjs.
+# paths) and in `orchestra workspace peers`, and the field survives an app restart. Driver: scripts/e2e-former-branch-drive.mjs.
 # Usage: scripts/e2e-former-branch-drive.sh <app-dir>     (<app-dir> = a BUILT checkout: pnpm run build:bus-abi && pnpm run build:bundles)
 # Containment (own sway, marker-verified, `env -i` allowlist) is e2e-contained-rig.sh's; the app runs on a SCRATCH account dir
 # under a fake HOME — the invoker's live config dir is only ever snapshotted before/after, never handed to the app.

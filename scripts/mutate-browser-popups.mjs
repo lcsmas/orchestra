@@ -136,7 +136,7 @@ export const MUTANTS = [
   [BP, 'hidePanel leaves the child windows up', '  setPopupWindowsVisible(wsId, false);\n', ''],
   [BP, 'showPanel never brings the child windows back', '  setPopupWindowsVisible(wsId, true);\n', ''],
   [BP, 'a refusal logs the full URL (tokens)', 'url=${origin}`', 'url=${d.url}`'],
-  [WS, 'a socket / bulk delete leaves the workspace\'s browser panel (and popup windows)', '  destroyBrowserPanel(id); // #396: every delete path (socket `orchestra delete`, bulk, repo removal) — its tabs and popup windows must not outlive it\n', ''],
+  [WS, 'a socket / bulk delete leaves the workspace\'s browser panel (and popup windows)', '  destroyBrowserPanel(id); // #396: every delete path (socket `orchestra workspace delete`, bulk, repo removal) — its tabs and popup windows must not outlive it\n', ''],
 ];
 
 // `--check`: the static anchor proof (no test run, nothing written): every mutant's find-string must occur EXACTLY ONCE in the current source — run after a merge / rebase moved lines.

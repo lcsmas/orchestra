@@ -76,14 +76,14 @@ test('rule 4 — after the ACK, « ended without the owed action » counts again
 function live(host: (b: Record<string, unknown>) => Promise<Record<string, unknown>>, promptOrders?: boolean) {
   const sent: string[][] = [], hostCalls: Array<Record<string, unknown>> = [];
   let seq = 40;
-  return { sent, hostCalls, make: () => createLiveFleet({ run: 'r', caller: 'c', key: 'k', ...(promptOrders === undefined ? {} : { promptOrders }), cli: async (a) => { sent.push(a); return { code: 0, stdout: a[0] === 'send' ? `${++seq}\n` : '{}', stderr: '' }; }, host: async (b) => { hostCalls.push(b); return host(b); }, readState: () => ({ tickets: { T: { implementer: 'w1' } } }) as never }) };
+  return { sent, hostCalls, make: () => createLiveFleet({ run: 'r', caller: 'c', key: 'k', ...(promptOrders === undefined ? {} : { promptOrders }), cli: async (a) => { sent.push(a); return { code: 0, stdout: a[1] === 'send' ? `${++seq}\n` : '{}', stderr: '' }; }, host: async (b) => { hostCalls.push(b); return host(b); }, readState: () => ({ tickets: { T: { implementer: 'w1' } } }) as never }) };
 }
 test('rule 5 — by default every order is a BUS message: the host\'s `order` op is never asked, the delivery carries the message sequence', async () => {
   const h = live(async (b) => (b.op === 'order' ? { ok: true, delivered: { w1: 'sent' } } : { ok: true, op: 'live', live: ['w1'], idle: { w1: 1000 } }));
   const f = await h.make();
   assert.deepEqual(await f.wake('w1', 'CONNECT T1 abc'), { path: 'bus', ok: true, seq: 41 });
   assert.deepEqual(await f.wake('w1', 'SYNC T1'), { path: 'bus', ok: true, seq: 42 });
-  assert.deepEqual(h.sent, [['send', '--type', 'status', '--to', 'w1', '--', 'CONNECT T1 abc'], ['send', '--type', 'status', '--to', 'w1', '--', 'SYNC T1']]);
+  assert.deepEqual(h.sent, [['bus', 'send', '--type', 'status', '--to', 'w1', '--', 'CONNECT T1 abc'], ['bus', 'send', '--type', 'status', '--to', 'w1', '--', 'SYNC T1']]);
   assert.equal(h.hostCalls.filter((c) => c.op === 'order').length, 0, 'the prompt path is off');
 });
 test('rule 5 — the switch ON restores #747\'s prompt path (op `order` first, the bus as the fallback)', async () => {

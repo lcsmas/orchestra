@@ -171,7 +171,7 @@ async function runExercise(name) {
     if (HOST_ROLE === 'hostd' && HOST_CLIENT === 'none') fs.writeFileSync(path.join(rig.H, 'userData', 'orchestra', 'secrets.json'), JSON.stringify({ accountApiKeys: { [ACCT_B]: { value: B_KEY, enc: false } }, accountBaseUrls: { [ACCT_B]: { value: api.url, enc: false } } }), { mode: 0o600 });
     app = await launchApp(rig, { extraEnv: name === 'memhog-app' ? { ORCHESTRA_MEMORY_SCOPE_PREFIX: MH_UNIT_PREFIX } : {}, hostRole: { role: HOST_ROLE, client: HOST_CLIENT } });
     await sleep(3000);
-    const who = await app.cli(spec.lead, ['whoami'], { run: spec.lead });
+    const who = await app.cli(spec.lead, ['workspace', 'whoami'], { run: spec.lead });
     check(null, 'cli_speaks_control', who.out.length > 0, `whoami rc=${who.code}`);
     // account B = an API-key account saved through the app's own IPC (keystore); its usage probe `POST <baseUrl>/v1/messages max_tokens:1` is answered by the fake API with quota headers
     const k = app.human ? 'saved' : await app.cdp.eval(`window.orchestra.saveAccountApiKey(${JSON.stringify(ACCT_B)}, ${JSON.stringify(B_KEY)}).then(() => window.orchestra.saveAccountBaseUrl(${JSON.stringify(ACCT_B)}, ${JSON.stringify(api.url)})).then(() => 'saved')`).catch((e) => `ERR ${e}`);
@@ -268,7 +268,7 @@ async function runExercise(name) {
       const msgsOf = async (w) => (await Q('SELECT sequence, kind, recipient, body, created_at FROM messages WHERE sender = ? AND sequence > ? ORDER BY sequence', w.id, seq0)) ?? [];
       // the member's row and the coordinator's escalation reach the kill count (the keeper's kernel-log lookup + delivery take a moment)
       await waitFor(async () => { for (const w of wk) { const d = delta(w); if (d && (rowsOf(w).length < d || (await msgsOf(w)).filter((x) => x.kind === 'escalation').length < d)) return false; } return true; }, 45000, 1000);
-      // the coordinator READS: the scripted OPS is woken by the escalation, runs `orchestra check` and acks (the REAL relève) — wait for every escalation to lie in an acked lot
+      // the coordinator READS: the scripted OPS is woken by the escalation, runs `orchestra bus check` and acks (the REAL relève) — wait for every escalation to lie in an acked lot
       const escSeqs = async () => (await Q("SELECT sequence FROM messages WHERE kind = 'escalation' AND recipient = ? AND sequence > ?", spec.ops, seq0))?.map((x) => x.sequence) ?? [];
       const lotsOps = async () => (await Q('SELECT from_seq, to_seq, acked_at FROM deliveries WHERE reader = ?', spec.ops)) ?? [];
       await waitFor(async () => { const e = await escSeqs(); return e.length > 0 && readByCoordinator(e, await lotsOps()) === e.length; }, 90000, 1000);
@@ -336,7 +336,7 @@ async function runExercise(name) {
     }
     /** wake attempts to EVERY worker + a polling window: any request / process / session change after the trap and before the Reprise is a member that restarted ON ITS OWN */
     async function holdWindow(cyc, c, tTrapDone, idPre, carrierRun) {
-      const probeResults = await Promise.all(spec.workers.map(async (w) => { const r = await app.cli(spec.ops, ['send', '--type', 'status', '--to', w.id, `hold probe ${name} c${c}`], { run: spec.ops }); return `${w.k}:rc${r.code}`; }));
+      const probeResults = await Promise.all(spec.workers.map(async (w) => { const r = await app.cli(spec.ops, ['bus', 'send', '--type', 'status', '--to', w.id, `hold probe ${name} c${c}`], { run: spec.ops }); return `${w.k}:rc${r.code}`; }));
       const probes = probeResults.filter((x) => x.endsWith('rc0')).length;
       const tHold0 = Date.now();
       const procEvents = [];
@@ -503,7 +503,7 @@ async function runExercise(name) {
       }
       if (INJECT === 'orphan-tool' || INJECT === 'app-git') check(cyc, 'inject_is_observable', hold.legacySeen === true, `the injected ${INJECT} process was seen by the LEGACY classifier during the hold (${hold.legacySeen}) — an injection nobody can see proves nothing`);
       if (lim) {
-        const mg = await app.cli(spec.ops, ['migrate-account', lim.qw.id, ACCT_B], { run: spec.ops });   // the simulated account switch: from here the limited member is NOT limited
+        const mg = await app.cli(spec.ops, ['account', 'migrate', lim.qw.id, ACCT_B], { run: spec.ops });   // the simulated account switch: from here the limited member is NOT limited
         check(cyc, 'migrate_account_accepted', mg.code === 0, `rc=${mg.code} ${(mg.out + mg.err).replace(/\n/g, ' | ').slice(0, 120)}`);
         const rM = await runRow(spec.lead);
         check(cyc, 'manual_pause_never_auto_resumed_after_switch', !!rM && rM.paused_at !== null && rM.resume_started_at === null, `after the switch: lead paused_at=${rM?.paused_at} resume_started=${rM?.resume_started_at} (a manual Pause is lifted only by \`run resume\`)`);
@@ -547,7 +547,7 @@ async function runExercise(name) {
       const hold = await holdWindow(cyc, c, tTrap ?? Date.now(), idPre, spec.lead);
       hold.tTrapDone = tTrap ?? Date.now();
       if (lim) {
-        const mg = await app.cli(spec.ops, ['migrate-account', lim.qw.id, ACCT_B], { run: spec.ops });   // the simulated account switch: from here the limited member is NOT limited
+        const mg = await app.cli(spec.ops, ['account', 'migrate', lim.qw.id, ACCT_B], { run: spec.ops });   // the simulated account switch: from here the limited member is NOT limited
         check(cyc, 'migrate_account_accepted', mg.code === 0, `rc=${mg.code} ${(mg.out + mg.err).replace(/\n/g, ' | ').slice(0, 120)}`);
         const rM = await runRow(spec.lead);
         check(cyc, 'manual_douce_never_auto_resumed_after_switch', !!rM && rM.paused_at !== null && rM.resume_started_at === null, `after the switch: lead paused_at=${rM?.paused_at} resume_started=${rM?.resume_started_at} (a manual Pause is lifted only by \`run resume\`)`);
@@ -583,7 +583,7 @@ async function runExercise(name) {
       check(cyc, 'still_paused_after_a_tick_account_still_limited', !!rStill && rStill.paused_at === paused.paused_at && rStill.resume_started_at === null, `after ${DWELL_S} s (> 1 tick of 20 s) with the account still limited: paused_at same=${rStill?.paused_at === paused.paused_at} resume_started=${rStill?.resume_started_at}`);
       const probes0 = usageProbeHits.length;
       const tM = Date.now();
-      const mg = await app.cli(spec.ops, ['migrate-account', qw.id, ACCT_B], { run: spec.ops });   // the simulated account switch
+      const mg = await app.cli(spec.ops, ['account', 'migrate', qw.id, ACCT_B], { run: spec.ops });   // the simulated account switch
       check(cyc, 'migrate_account_accepted', mg.code === 0, `rc=${mg.code} ${(mg.out + mg.err).replace(/\n/g, ' | ').slice(0, 120)}`);
       const resumed = await waitFor(async () => { const r = await runRow(spec.ops); return r && (r.resume_started_at || r.paused_at === null) ? r : null; }, 60000, 250);
       const lat = resumed ? ((resumed.resume_started_at ?? Date.now()) - tM) / 1000 : null;

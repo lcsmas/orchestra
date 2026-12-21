@@ -1,5 +1,5 @@
 // #903 — the must-FAIL mutants of the closed CLI surface (spec #890). Each NEUTERS one exported function by NAME (TypeScript AST, no anchor text to go stale) in a COPY of the source tree
-// (the driver never touches the working tree); the clause it guards in scripts/e2e-cli-grammar.mjs must turn red, alone. Names: refuseSelfApproval (#897), refuseArgvSecret (#899), recordAliasCall (#902), appendCallJournal (#904).
+// (the driver never touches the working tree); the clause it guards in scripts/e2e-cli-grammar.mjs must turn red, alone. Names: refuseSelfApproval (#897), refuseArgvSecret (#899), renamedVerbMessage (#905), appendCallJournal (#904).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -10,7 +10,7 @@ export const MUTANTS = [
   { id: 'self-approval', clause: 'self_approval', file: 'src/main/cli-self-approval.ts', fn: 'refuseSelfApproval', body: 'return null;' },
   { id: 'argv-secret', clause: 'argv_secret', file: 'src/shared/cli-secret-args.ts', fn: 'refuseArgvSecret', body: 'return null;', cli: true }, // the refusal lives in the CLI front (settings-cmd.ts): the CLI bundle is rebuilt from the mutant tree
   { id: 'journal', clause: 'journal', file: 'src/main/call-journal.ts', fn: 'appendCallJournal', body: 'return;' },
-  { id: 'alias-counter', clause: 'alias_counter', file: 'src/main/cli-alias-host.ts', fn: 'recordAliasCall', body: 'return;' },
+  { id: 'old-name-message', clause: 'old_name_refused', file: 'src/shared/cli-verb-routes.ts', fn: 'renamedVerbMessage', body: "return 'unknown command';", cli: true }, // the refusal text lives in the CLI bundle: it names no new form
 ];
 
 /** `text` with the body of top-level function `fn` replaced by `body`. Throws unless exactly one such declaration (a stale name is REFUSED, never a silent no-op). */

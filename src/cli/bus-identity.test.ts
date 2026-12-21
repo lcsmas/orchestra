@@ -131,7 +131,7 @@ function orchestra(rig: Rig, args: string[], o: { sock?: string; key?: string | 
 }
 
 const send = (rig: Rig, body: string, o?: Parameters<typeof orchestra>[2]): Promise<Cli> =>
-  orchestra(rig, ['send', '--type', 'status', '--to', LEAD, body], o);
+  orchestra(rig, ['bus', 'send', '--type', 'status', '--to', LEAD, body], o);
 const rowRun = (home: string, body: string): string | null =>
   withDb(home, (db) => (db.prepare('SELECT run_id FROM messages WHERE body=?').get(body) as { run_id: string } | undefined)?.run_id ?? null);
 const noKeyLeak = (r: Cli): void => {
@@ -156,7 +156,7 @@ test('HOST-RUN: check and ack read the live run too (a lot sent to the NEW run i
   seedRuns(rig.home);
   withDb(rig.home, (db) => bus.send(db, { runId: NEW_RUN, sender: LEAD, kind: 'status', body: 'for-the-new-run', recipient: OPS }));
   const host = await startHost(t, hostSaying({ ok: true, runId: NEW_RUN, generation: null }));
-  const c = await orchestra(rig, ['check', '--json'], { sock: host.sock });
+  const c = await orchestra(rig, ['bus', 'check', '--json'], { sock: host.sock });
   assert.equal(c.code, 0, c.stderr);
   assert.match(c.stdout, /for-the-new-run/, 'master reads the OLD run and sees nothing');
   noKeyLeak(c);
@@ -189,7 +189,7 @@ test('SUPERSEDED: check (with its own ack) and ack are refused too — a zombie 
   seedRuns(rig.home);
   withDb(rig.home, (db) => bus.send(db, { runId: OLD_RUN, sender: LEAD, kind: 'status', body: 'mail', recipient: OPS }));
   const host = await startHost(t, hostSaying({ ok: false, code: 'superseded', error: 'superseded' }));
-  for (const args of [['check', '--json'], ['check', '--ack-previous'], ['ack', '1'], ['token']]) {
+  for (const args of [['bus', 'check', '--json'], ['bus', 'check', '--ack-previous'], ['bus', 'ack', '1'], ['bus', 'token']]) {
     const r = await orchestra(rig, args, { sock: host.sock });
     assert.equal(r.code, 1, `${args.join(' ')} must be refused (master: rc 0): ${r.stdout}${r.stderr}`);
     assert.match(r.stderr, /superseded/);
@@ -206,7 +206,7 @@ test('#460 no host at all (and none startable): a keyed send is REFUSED naming t
   assert.equal(s.code, 1, `the send must be refused: ${s.stdout}`);
   assert.match(s.stderr, /host does not answer/);
   assert.equal(rowRun(rig.home, 'blocked-379'), null, 'nothing landed in the baked (old) run');
-  for (const args of [['check', '--json'], ['ack', '1']]) {
+  for (const args of [['bus', 'check', '--json'], ['bus', 'ack', '1']]) {
     const r = await orchestra(rig, args);
     assert.equal(r.code, 1, `${args.join(' ')} reads the live run from the host only: ${r.stdout}`);
     assert.match(r.stderr, /host does not answer/);
@@ -259,7 +259,7 @@ test('a keyless session (pre-#379 keeper, plain shell) never asks the host and k
 test('verbs that never read the run do not ask the host (peers, whoami, status keep their cost)', needsBuild, async (t) => {
   const rig = freshRig(t);
   const host = await startHost(t, hostSaying({ ok: true, runId: NEW_RUN, generation: null }));
-  await orchestra(rig, ['peers'], { sock: host.sock });
+  await orchestra(rig, ['workspace', 'peers'], { sock: host.sock });
   assert.equal(identityCalls(host), 0);
 });
 

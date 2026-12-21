@@ -1,4 +1,4 @@
-// #382 (vague #380) — `orchestra spawn --name` end to end on a BUILT Orchestra inside the contained rig's own headless sway.
+// #382 (vague #380) — `orchestra workspace spawn --name` end to end on a BUILT Orchestra inside the contained rig's own headless sway.
 // The REAL claude CLI (structured session, real SessionStart/UserPromptSubmit hooks) runs against a LOCAL FAKE Anthropic API — zero tokens.
 //   ctl/*      app identity (target url + served bundle md5 + version), scratch env, the account PIN (id / configDir), live-config hashes
 //   refuse/*   built cli.js against the live socket: no name / unknown rôle → rc 1, convention restated, NOTHING created (workspaces, branches);
@@ -177,7 +177,7 @@ try {
   const before = { ws: (await wsList()).length, branches: branches() };
   const shotPre = saveShot('01-sidebar-before-spawn.png', await cdp.shot());
   const preRows = await rowTexts();
-  const refusals = [['no --name', ['spawn', '--task', 'x']], ['unknown rôle', ['spawn', '--name', 'fix-checkout-typo', '--task', 'x']], ['rôle without object', ['spawn', '--name', 'impl-', '--task', 'x']]];
+  const refusals = [['no --name', ['workspace', 'spawn', '--task', 'x']], ['unknown rôle', ['workspace', 'spawn', '--name', 'fix-checkout-typo', '--task', 'x']], ['rôle without object', ['workspace', 'spawn', '--name', 'impl-', '--task', 'x']]];
   const CONV = '<rôle>-<objet en mots humains>[-<ticket>]';
   for (const [label, args] of refusals) {
     const r = orch(args);
@@ -191,7 +191,7 @@ try {
   clause('refuse/nothing-created', afterRefusals.ws === before.ws && JSON.stringify(afterRefusals.branches) === JSON.stringify(before.branches), `workspaces ${before.ws} -> ${afterRefusals.ws}; branches ${before.branches.join(',')} -> ${afterRefusals.branches.join(',')}`);
 
   // ── a named spawn ──
-  const sp = orch(['spawn', '--name', 'impl-x-1', '--task', `${CHILD} — reply ok and stop.`]);
+  const sp = orch(['workspace', 'spawn', '--name', 'impl-x-1', '--task', `${CHILD} — reply ok and stop.`]);
   const spM = /^Spawned (\S+) on branch (\S+)$/m.exec(sp.stdout);
   clause('named/cli-prints-final-branch', sp.code === 0 && spM && spM[2] === 'impl-x-1', `rc ${sp.code}, stdout «${sp.stdout.trim()}», stderr «${sp.stderr.trim().slice(0, 120)}»`);
   const childId = spM?.[1];
@@ -209,9 +209,9 @@ try {
   saveShot('02-sidebar-after-named-spawn.png', await cdp.shot());
 
   // collision + detached
-  const sp2 = orch(['spawn', '--name', 'impl-x-1', '--task', 'collision — reply ok and stop.']);
+  const sp2 = orch(['workspace', 'spawn', '--name', 'impl-x-1', '--task', 'collision — reply ok and stop.']);
   clause('named/collision-suffixed-final-branch-printed', sp2.code === 0 && /on branch impl-x-1-2$/m.test(sp2.stdout), `stdout «${sp2.stdout.trim()}»`);
-  const sp3 = orch(['spawn', '--detached', '--name', 'explo-detached-y', '--task', 'detached — reply ok and stop.']);
+  const sp3 = orch(['workspace', 'spawn', '--detached', '--name', 'explo-detached-y', '--task', 'detached — reply ok and stop.']);
   const id3 = /^Spawned (\S+) on branch (\S+)$/m.exec(sp3.stdout)?.[1];
   const rec3 = (await wsList()).find((w) => w.id === id3);
   clause('named/detached-keeps-the-namer', sp3.code === 0 && rec3 && rec3.branch === 'explo-detached-y' && rec3.parentId === null && rec3.namedByParent === 'ws-ops', JSON.stringify(rec3));
@@ -245,7 +245,7 @@ try {
   const afterPromote = (await wsList()).find((w) => w.id === childId);
   clause('promote/keeps-the-name', pr.code !== 0 && afterPromote.branch === 'impl-x-1' && afterPromote.namedByParent === 'ws-ops' && (await rowTexts()).includes('impl-x-1'), `promote rc ${pr.code} «${pr.stdout.trim().slice(0, 100)}»; record ${JSON.stringify(afterPromote)}`);
   const oldPids = cliPids(childId);
-  const rs = orch(['restart', childId]);
+  const rs = orch(['agent', 'restart', childId]);
   const newPids = await waitFor(() => { const p = cliPids(childId); return p.length && !p.some((x) => oldPids.includes(x)) ? p : null; }, 60000, 'a new child CLI process after restart').catch(() => null);
   clause('promote/restarted-session-still-branch-auto-0', !!newPids && newPids.every((p) => branchAutoOf(p) === '0'), `restart rc ${rs.code} «${rs.stdout.trim().slice(0, 100)}»; old pids ${oldPids.join(',')} -> new ${newPids?.join(',')} BRANCH_AUTO=${newPids?.map(branchAutoOf).join(',')}`);
   await cdp.eval(`window.orchestra.agentSdkSend(${JSON.stringify(childId)}, ${JSON.stringify(`${CHILD3} — third prompt after promote + restart, reply ok and stop.`)})`);

@@ -120,7 +120,7 @@ test('#433 app start: every live top-level workspace without a run gets its miss
   const w = world(t);
   const storeBefore = fs.readFileSync(w.storeFile);
   // Failing control (the unfixed state): a lone top-level agent cannot send — its run has no row.
-  const before = cli(w, T1, T1, ['send', '--type', 'status', 'hi']);
+  const before = cli(w, T1, T1, ['bus', 'send', '--type', 'status', 'hi']);
   assert.equal(before.code, 1, `run-less top-level must be refused before the sweep: ${before.stdout}`);
   assert.match(before.stderr, /has no row in the bus 'runs' table/);
   assert.equal(rows(w), 0);
@@ -138,7 +138,7 @@ test('#433 app start: every live top-level workspace without a run gets its miss
   assert.ok(storeBefore.equals(fs.readFileSync(w.storeFile)), 'the sweep never touches the workspace store (no session is restarted)');
 
   // The SAME baked env as before (a session that started before the update) now reaches the bus.
-  const after = cli(w, T1, T1, ['send', '--type', 'status', 'hi']);
+  const after = cli(w, T1, T1, ['bus', 'send', '--type', 'status', 'hi']);
   assert.equal(after.code, 0, after.stderr);
   assert.equal(rows(w), 1);
   assert.deepEqual(w.warns, []);
@@ -160,7 +160,7 @@ test('#433 a new top-level workspace has its run + frozen switches BEFORE its fi
   const row = maybeStartRunAtAnchor(w.deps, computeAnchorInfo(nodes.get(T2)!, lookup));
   assert.equal(row?.id, T2);
   assert.deepEqual(runFlags(w.db, T2), LIVE);
-  const first = cli(w, T2, T2, ['send', '--type', 'status', 'first turn']);
+  const first = cli(w, T2, T2, ['bus', 'send', '--type', 'status', 'first turn']);
   assert.equal(first.code, 0, first.stderr);
   // A plain child of a plain parent has no run of its OWN (#434: it gets one at its first spawn) — it is a member of its parent's run.
   const kid = computeAnchorInfo(nodes.get(KID)!, lookup);
@@ -171,10 +171,10 @@ test('#433 a new top-level workspace has its run + frozen switches BEFORE its fi
 test('#433 no verb falls back to a run id without a row: no env + no --run is refused, `default` is just an unknown run', needsBuild, (t) => {
   const w = world(t);
   sweep(w);
-  const noRun = cli(w, T1, null, ['send', '--type', 'status', 'x']);
+  const noRun = cli(w, T1, null, ['bus', 'send', '--type', 'status', 'x']);
   assert.equal(noRun.code, 1);
   assert.match(noRun.stderr, /no run to act on/);
-  const dflt = cli(w, T1, null, ['send', '--type', 'status', '--run', 'default', 'x']);
+  const dflt = cli(w, T1, null, ['bus', 'send', '--type', 'status', '--run', 'default', 'x']);
   assert.equal(dflt.code, 1);
   assert.match(dflt.stderr, /has no row in the bus 'runs' table/);
   assert.equal(rows(w), 0, 'nothing written under a made-up run');
@@ -182,7 +182,7 @@ test('#433 no verb falls back to a run id without a row: no env + no --run is re
   const hold = cli(w, T1, null, ['run', 'hold']);
   assert.equal(hold.code, 1);
   assert.match(hold.stderr, /no run to act on/);
-  const st = cli(w, T1, null, ['bus-status']);
+  const st = cli(w, T1, null, ['bus', 'status']);
   assert.equal(st.code, 1);
   assert.match(st.stderr, /no run to act on/);
   assert.equal(getRun(w.db, 'default'), null, 'no `default` run is ever created');
@@ -203,7 +203,7 @@ function busStatus(w: World, ws: string, run: string): Promise<Out> {
   return new Promise((resolve) => {
     server.listen(sock, () => {
       const env = { ...cliEnv(w, ws, run), ORCHESTRA_SOCK: sock };
-      execFile(process.execPath, [CLI, 'bus-status'], { env, timeout: 30_000 }, (err, stdout, stderr) => {
+      execFile(process.execPath, [CLI, 'bus', 'status'], { env, timeout: 30_000 }, (err, stdout, stderr) => {
         server.close();
         resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout, stderr });
       });

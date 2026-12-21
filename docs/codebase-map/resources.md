@@ -260,7 +260,7 @@ back above 7 = threshold + 1 GB margin) and a **memory Pause** below 3 (lifts ab
   Admission / reopen, one label row each — 1 GB is ~14 px on a 32 GB scale), two GB inputs committed on blur/Enter (both fields travel
   together: a pair is only valid as a pair), the toggle, an inline error row; polls `memoryGuard()` every 2 s while open. Pure view logic
   (`guardChip`, `gaugeModel`, `planThresholdCommit`, `parseGbInput`): `src/shared/memory-guard-view.ts`.
-- **Visibility**: `/busStatus` (`hooks-server.ts`) returns `memoryGuard: <snapshot>`; `orchestra bus-status` prints one
+- **Visibility**: `/busStatus` (`hooks-server.ts`) returns `memoryGuard: <snapshot>`; `orchestra bus status` prints one
   `memory:` line (`cli/index.ts`; absent from an older app → no line). Host-wide, not run-scoped. **D1 (ledger #329):** the snapshot's `pause` only
   means "due NOW" — it reads `none` once memory recovered above the critical level while the Pause stays in force until the Admission threshold, and after an app restart — so the line used to print
   `memory Pause none` under a Pause in force. `/busStatus` now also returns `memoryPausedRuns` (`memoryPausedRunViews`, `pause-memory.ts`: the runs paused RIGHT NOW with the epoch-matched memory motive, Reprise-under-way included) and

@@ -5,7 +5,7 @@
 // ORCHESTRA_HOME / HOME, the REAL slack-bot / acces-mobile processes + `claude` CLI against a FAKE Slack (src/slack-bot/fake-slack.ts) and a scripted fake Anthropic API. Every `SC-ARM <name> PASS|FAIL`.
 //   slack        criterion 1  a fake-Slack demande starts a workspace and is answered in the thread — no app, no window
 //   phone        criterion 2  `/api/workspaces` lists and `/api/send` reaches the member as the human — no app
-//   update       criterion 3  the update monitor ticked (`orchestra bus-status` reads « available ») — the strip's state a client reads on its next attach
+//   update       criterion 3  the update monitor ticked (`orchestra bus status` reads « available ») — the strip's state a client reads on its next attach
 //   off          criterion 4  every setting off ⇒ no sidecar process, nothing connects, `bus-status` says off
 //   stopstart    criterion 4+5 stop the daemon ⇒ the SAME slack + phone steps fail (must-FAIL), nothing left running; start it ⇒ both answer again
 //   locked       criterion 5  Slack tokens stored but undecryptable (a keyring that is not open) ⇒ no process, `bus-status` reads « jetons Slack manquants »
@@ -135,7 +135,7 @@ async function inner() {
   const sidecarProcs = (W, file) => { const needle = path.join(W.rig.H, 'bin', file); const out = []; for (const d of fs.readdirSync('/proc')) { if (!/^\d+$/.test(d)) continue; try { if (fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').split('\0').includes(needle)) out.push(Number(d)); } catch { /* gone */ } } return out; };
   const slackProcs = (W) => sidecarProcs(W, 'slack-bot.js');
   const phoneProcs = (W) => sidecarProcs(W, 'acces-mobile.js');
-  const busStatus = async (W) => (await W.cli(W.spec.lead, ['bus-status'], { run: W.spec.lead })).out;
+  const busStatus = async (W) => (await W.cli(W.spec.lead, ['bus', 'status'], { run: W.spec.lead })).out;
   const storeWorkspaceIds = (W) => { try { return JSON.parse(rd(path.join(W.rig.H, 'userData/orchestra/store.json'))).workspaces.map((w) => w.id); } catch { return []; } };
   /** the phone's HTTP over its 0600 unix socket, with the Tailscale identity + token a real client sends */
   const phoneReq = (W, method, p, body) => new Promise((resolve) => {

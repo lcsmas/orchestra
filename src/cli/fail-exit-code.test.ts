@@ -77,7 +77,7 @@ function runCli(args: string[]): { code: number; stdout: string; stderr: string 
 const needsBuild = { skip: BUILT ? false : 'dist-electron/cli.js not built — run `pnpm run build:cli`' };
 
 test('a usage error exits 1 (fail() reached BEFORE any socket call)', needsBuild, () => {
-  const r = runCli(['set-repo']);
+  const r = runCli(['workspace', 'set-repo']);
   assert.equal(r.code, 1, 'missing id must exit 1');
   assert.match(r.stderr, /usage: orchestra workspace set-repo/);
 });
@@ -90,7 +90,7 @@ test('an unknown command exits 1', needsBuild, () => {
 // THE REGRESSION ITSELF. A command that reaches the socket and cannot complete
 // must exit NON-ZERO. Before the fix this exited 0 on the packaged build.
 test('set-repo: a refusal reached THROUGH the socket path exits non-zero', needsBuild, () => {
-  const r = runCli(['set-repo', 'some-id', '/not/a/registered/repo']);
+  const r = runCli(['workspace', 'set-repo', 'some-id', '/not/a/registered/repo']);
   assert.notEqual(r.code, 0, 'a refusal must never exit 0 — scripts gate on $?');
   assert.equal(r.code, 1);
 });
@@ -99,7 +99,7 @@ test('set-repo: a refusal reached THROUGH the socket path exits non-zero', needs
 // "Cleared repo grouping for undefined". stdout must carry NO success sentence
 // when the command failed.
 test('set-repo: a failed call prints no success line and no "undefined"', needsBuild, () => {
-  const r = runCli(['set-repo', 'some-id', '/not/a/registered/repo']);
+  const r = runCli(['workspace', 'set-repo', 'some-id', '/not/a/registered/repo']);
   assert.doesNotMatch(r.stdout, /Grouped|Cleared repo grouping/,
     'a failed call must not print a success sentence');
   assert.doesNotMatch(r.stdout + r.stderr, /undefined/,
@@ -110,9 +110,9 @@ test('set-repo: a failed call prints no success line and no "undefined"', needsB
 // set-repo, so pinning only that one would let the class survive being fixed.
 for (const args of [
   ['promote', 'some-id'],
-  ['attach', 'some-id', 'some-parent'],
-  ['set-base', 'some-id', 'some-branch'],
-  ['detach', 'some-id'],
+  ['workspace', 'attach', 'some-id', 'some-parent'],
+  ['workspace', 'set-base', 'some-id', 'some-branch'],
+  ['workspace', 'detach', 'some-id'],
 ]) {
   test(`${args[0]}: a refusal through the socket path exits non-zero`, needsBuild, () => {
     const r = runCli(args);
@@ -147,13 +147,13 @@ for (const args of [
 // Codes: 0 landed · 1 could not check · 2 not landed.
 
 test('verify-landed: a usage error exits 1, not the not-landed code 2', needsBuild, () => {
-  const r = runCli(['verify-landed']);
+  const r = runCli(['workspace', 'verify-landed']);
   assert.equal(r.code, 1, 'a usage error must be the ERROR code, never the verdict code');
   assert.match(r.stderr, /usage: orchestra workspace verify-landed/);
 });
 
 test('verify-landed: an unreachable socket exits 1 (error), never 2', needsBuild, () => {
-  const r = runCli(['verify-landed', 'some-id']);
+  const r = runCli(['workspace', 'verify-landed', 'some-id']);
   assert.equal(r.code, 1, 'could-not-check must stay 1 so it is distinguishable from NOT LANDED');
   assert.notEqual(r.code, 2, 'an error must never masquerade as a NOT LANDED verdict');
 });
@@ -163,7 +163,7 @@ test('verify-landed: an unreachable socket exits 1 (error), never 2', needsBuild
 // reach `exitWith` at all. It would still catch a regression that let one
 // command's output leak into another's under node.
 test('verify-landed: a failed call never prints another command\'s output', needsBuild, () => {
-  const r = runCli(['verify-landed', 'some-id']);
+  const r = runCli(['workspace', 'verify-landed', 'some-id']);
   assert.doesNotMatch(r.stdout, /orchestrator\s+(yes|no)|kind\s+worktree/,
     'output of the following switch case leaked — the exit did not terminate the command');
   assert.doesNotMatch(r.stdout + r.stderr, /undefined/);

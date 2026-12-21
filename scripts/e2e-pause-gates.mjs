@@ -174,7 +174,7 @@ const rec = (k, v) => { out[k] = v; return v; };
 
 // ═════════════════════════════════════════════════════════════════════════════
 if (ARM === 'spawn') {
-  // rows 20/21 — `orchestra spawn` from inside a paused run (or under a paused ancestor run) is refused BEFORE the worktree exists.
+  // rows 20/21 — `orchestra workspace spawn` from inside a paused run (or under a paused ancestor run) is refused BEFORE the worktree exists.
   Math.random = () => 0; // every random branch name is 'brave-otter': the three spawns below COLLIDE on purpose (a birthday collision of 32×32 names reddened CI twice, #780)
   useFakeSeam();
   await seedFleet();
@@ -244,7 +244,7 @@ if (ARM === 'spawn') {
 
 // ═════════════════════════════════════════════════════════════════════════════
 } else if (ARM === 'restart') {
-  // rows 5/6/7 — `orchestra restart` and the re-parent restart are refused BEFORE any stop; the toolbar Restart (HUMAN) is not.
+  // rows 5/6/7 — `orchestra agent restart` and the re-parent restart are refused BEFORE any stop; the toolbar Restart (HUMAN) is not.
   useFakeSeam({ hasSession: (id) => id === 'ws-m1' });
   await seedFleet();
   await store.upsertWorkspace({ ...ws('ws-m1'), sdkSessionId: 'sess-m1', hasInput: true });
@@ -259,7 +259,7 @@ if (ARM === 'spawn') {
   // HUMAN: the toolbar Restart proceeds (it reaches sdkRestart → a fresh fake session)
   const tb = rec('toolbar', await dispatchRestartRequest({ id: 'ws-m1', fresh: false, trigger: 'toolbar' }));
   rec('spawnedByToolbar', factoryCalls - spawnsBefore);
-  // a KEPT child that still owes its opening brief (the retryOpeningTask route): `orchestra restart` refused, the toolbar's retry is HUMAN
+  // a KEPT child that still owes its opening brief (the retryOpeningTask route): `orchestra agent restart` refused, the toolbar's retry is HUMAN
   await store.upsertWorkspace({ ...ws('ws-m2'), lastTask: 'OWED-BRIEF' });
   const owedCli = rec('owedCli', await dispatchRestartRequest({ id: 'ws-m2', fresh: false, trigger: 'cli' }));
   rec('owedStartsAfterCli', calls.start.filter((c) => c.wsId === 'ws-m2').length);
@@ -481,7 +481,7 @@ if (ARM === 'spawn') {
 // ═════════════════════════════════════════════════════════════════════════════
 } else if (ARM === 'restart_real') {
   // the toolbar Restart (HUMAN) of a kept child that owes its opening brief, over the REAL seam in a paused run: DRR → retryOpeningTask →
-  // startWorkspaceAgentHeadless → sdkStartAndDeliverResult → seam.start → sdkWake → sdkSend (origin human the whole way). `orchestra restart` is refused.
+  // startWorkspaceAgentHeadless → sdkStartAndDeliverResult → seam.start → sdkWake → sdkSend (origin human the whole way). `orchestra agent restart` is refused.
   await seedFleet();
   const { dispatchRestartRequest } = await import(`${REPO}/src/main/restart-workspace.ts`);
   await store.upsertWorkspace({ ...ws('ws-m2'), lastTask: 'OWED-BRIEF-REAL' });

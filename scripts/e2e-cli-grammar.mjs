@@ -60,7 +60,6 @@ if (role === 'hostd') {
   }
 }
 const { dispatchCallRequest } = await import(`${TREE}/src/main/call-route-host.ts`);
-const { dispatchAliasCall, aliasCallsView } = await import(`${TREE}/src/main/cli-alias-host.ts`);
 const { registerSessionKey } = await import(`${TREE}/src/main/session-identity-host.ts`);
 const { CLI_REGISTRY } = await import(`${TREE}/src/shared/cli-registry.ts`);
 const { renderNounHelp, renderVerbHelp, renderGrammarOverview } = await import(`${TREE}/src/shared/cli-grammar.ts`);
@@ -73,7 +72,7 @@ const server = http.createServer((req, res) => {
   req.on('data', (c) => { data += c; });
   req.on('end', async () => {
     let out = {};
-    try { out = req.url === '/call' ? await dispatchCallRequest(JSON.parse(data || '{}')) : req.url === '/aliasCall' ? dispatchAliasCall(JSON.parse(data || '{}')) : {}; } catch (e) { out = { ok: false, error: String(e?.message ?? e) }; }
+    try { out = req.url === '/call' ? await dispatchCallRequest(JSON.parse(data || '{}')) : {}; } catch (e) { out = { ok: false, error: String(e?.message ?? e) }; }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(out));
   });
@@ -110,11 +109,11 @@ async function run(args, { env, method, outcome = 'ok', read = false } = {}) {
   const top = await cli(['--help']);
   const noun = await cli(['workspace', '--help']);
   const verbs = CLI_REGISTRY.filter((e) => e.noun === 'workspace');
-  const verbHelp = await cli(['workspace', 'rename', '--help']);
+  const verbHelp = await cli(['workspace', 'archive', '--help']);
   clause('help',
     top.code === 0 && top.stdout.includes(renderGrammarOverview()) && /^\s+workspace\s/m.test(top.stdout) && /^\s+log\s/m.test(top.stdout) &&
     noun.code === 0 && noun.stdout.startsWith(renderNounHelp('workspace')) && verbs.every((e) => noun.stdout.includes(e.verb) && noun.stdout.includes(e.help)) &&
-    verbHelp.code === 0 && verbHelp.stdout === renderVerbHelp('workspace', 'rename') && /<target>\s+workspace \(required\)/.test(verbHelp.stdout) && /<name>\s+string \(required\)/.test(verbHelp.stdout),
+    verbHelp.code === 0 && verbHelp.stdout === renderVerbHelp('workspace', 'archive') && /<target>\s+workspace \(required\)/.test(verbHelp.stdout),
     { verbs: verbs.length });
 }
 
@@ -149,8 +148,10 @@ clause('archive', arcId.code === 0 && archivedById && unarcBranch.code === 0 && 
   { byId: archivedById, byBranch: unarchivedByBranch, byHandle: archivedByHandle });
 
 // ── rename
-const ren = await run(['workspace', 'rename', a8, 'grammar-renamed'], { method: 'renameBranch' });
-clause('rename', ren.code === 0 && ws(A.id)?.branch === 'grammar-renamed', { branch: ws(A.id)?.branch, stderr: ren.stderr.slice(0, 200) });
+// #905: `workspace rename` is the legacy #383 verb (the caller's authority), so the registry's renameBranch is driven on /call directly.
+const before_ren = journal().length;
+const ren = await new Promise((resolve) => { const req = http.request({ socketPath: sock, path: '/call', method: 'POST' }, (res) => { let d = ''; res.on('data', (c) => (d += c)); res.on('end', () => resolve(JSON.parse(d))); }); req.end(JSON.stringify({ method: 'renameBranch', args: ['grammar-renamed'], target: A.id })); });
+clause('rename', ren.ok === true && journal().length === before_ren + 1 && ws(A.id)?.branch === 'grammar-renamed', { branch: ws(A.id)?.branch, error: String(ren.error ?? '').slice(0, 200) });
 
 // ── reorder
 const idsBefore = store.workspaces.map((w) => w.id);
@@ -227,9 +228,9 @@ const jsonOk = [];
 for (const c of jsonCmds) { const r = await cli(c); let one = false; try { JSON.parse(r.stdout); one = r.stdout.trim().split('\n').length === 1 || r.stdout.trim().startsWith('['); } catch { /* not JSON */ } jsonOk.push(r.code === 0 && one); }
 const failJson = await cli(['workspace', 'archive', 'nope-nope', '--json']);
 const failText = await cli(['workspace', 'bogus-verb']);
-const failUsage = await cli(['workspace', 'rename', A.id]);
+const failUsage = await cli(['workspace', 'reorder']);
 const noHost = await new Promise((resolve) => execFile(process.execPath, [CLI, 'workspace', 'list'], { env: { PATH: process.env.PATH, HOME: home, ORCHESTRA_HOME: path.join(home, 'nowhere'), ORCHESTRA_SOCK: path.join(home, 'gone.sock'), ORCHESTRA_NO_HOSTD_START: '1' }, cwd: home, encoding: 'utf8', timeout: 30_000 }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr })));
-clause('json', jsonOk.every(Boolean) && failJson.code !== 0 && failJson.stderr.trim().length > 0 && failJson.stdout === '' && failText.code !== 0 && /unknown verb/.test(failText.stderr) && failUsage.code !== 0 && /<name>/.test(failUsage.stderr) && noHost.code !== 0 && noHost.stderr.trim().length > 0,
+clause('json', jsonOk.every(Boolean) && failJson.code !== 0 && failJson.stderr.trim().length > 0 && failJson.stdout === '' && failText.code !== 0 && /unknown verb/.test(failText.stderr) && failUsage.code !== 0 && /<workspaces>/.test(failUsage.stderr) && noHost.code !== 0 && noHost.stderr.trim().length > 0,
   { jsonOk, failJson: failJson.code, noHost: noHost.code });
 
 // ── journal (criterion 5): one line per write (time, host-resolved caller, method, target, ok/refused + reason), none per read
@@ -360,20 +361,17 @@ clause('fleet_reads', readOk.every((r) => r.ok), { readOk: readOk.filter((r) => 
     { code: viaStdin.code, stderr: viaStdin.stderr.slice(0, 160), lines: lines2.length });
 }
 
-// ── alias_counter (#902, c-alias-counter): an OLD verb name prints the renamed hint on stderr and moves the host's per-old-name counter (what `bus-status` prints) by exactly one per call; the new spelling counts nothing
+// ── old_name_refused (#905): an OLD verb name is an unknown command naming the new form, and reaches the host with NOTHING (no /call, no counter); the new spelling runs
 {
-  const count = (n) => aliasCallsView().find((v) => v.name === n)?.count ?? 0;
-  const c0 = count('repos');
-  const old1 = await cli(['repos', 'list', '--json']);
-  const c1 = count('repos');
-  const old2 = await cli(['repos', 'list', '--json']);
-  const c2 = count('repos');
+  const before = journal().length;
+  const old1 = await cli(['repos', 'list', '--json']); // old-name-ok: the refused name is the arm
+  const old2 = await cli(['repos', '--help']); // old-name-ok
   const fresh = await cli(['repo', 'list', '--json']);
-  const c3 = count('repos');
-  clause('alias_counter',
-    /renamed: use orchestra repo/.test(old1.stderr) && c1 === c0 + 1 && /renamed: use orchestra repo/.test(old2.stderr) && c2 === c0 + 2 &&
-    fresh.code === 0 && !/renamed:/.test(fresh.stderr) && c3 === c2, // the OLD code path itself (its own routes) is #902's rig: this rig serves /call + /aliasCall only
-    { c0, c1, c2, c3, hint: old1.stderr.slice(0, 120), oldCode: old1.code, freshCode: fresh.code });
+  clause('old_name_refused',
+    old1.code !== 0 && /^unknown command: repos$/m.test(old1.stderr) && /renamed: use orchestra repo list/.test(old1.stderr) && old1.stdout === '' &&
+    old2.code !== 0 && /renamed: use orchestra repo/.test(old2.stderr) &&
+    fresh.code === 0 && !/renamed:/.test(fresh.stderr) && journal().length === before, // a read journals nothing; the refused old names reached no host route
+    { before, after: journal().length, hint: old1.stderr.slice(0, 120), oldCode: old1.code, freshCode: fresh.code });
 }
 
 // ── zero tokens

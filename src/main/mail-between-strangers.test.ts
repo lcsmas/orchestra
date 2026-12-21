@@ -100,17 +100,17 @@ test('#436 two parentless agents: a status is filed in the RECIPIENT\'s run and 
   await sweepBusWake();
   assert.equal(wakes.length, 0, 'control: with no mail the sweep wakes nobody (the instrument can say "no wake")');
 
-  const seq = seqOf(cli(w, A, ['send', '--type', 'status', '--to', B, 'hello B']));
+  const seq = seqOf(cli(w, A, ['bus', 'send', '--type', 'status', '--to', B, 'hello B']));
   assert.deepEqual(rows(w).map((r) => [r.run_id, r.sender, r.recipient, r.kind, r.body]), [[B, A, B, 'status', 'hello B']], 'filed in B\'s run, not A\'s');
   await sweepBusWake();
   assert.equal(wokenFor(wakes, B), 1, 'B is woken');
   assert.equal(wokenFor(wakes, A), 0, 'the sender is not');
   assert.deepEqual(wakeOrderRuns(wakes.find((x) => x.reader === B)!.text), [B], 'the order names B\'s run');
-  const chk = cli(w, B, ['check']);
+  const chk = cli(w, B, ['bus', 'check']);
   assert.equal(chk.code, 0, chk.stderr);
   assert.deepEqual((JSON.parse(chk.stdout).messages as { sender: string; body: string; sequence: number }[]).map((m) => [m.sender, m.body, m.sequence]), [[A, 'hello B', seq]], 'B reads it with a plain check');
 
-  seqOf(cli(w, B, ['send', '--type', 'status', '--to', A, 'hello A'])); // no --run gymnastics either way
+  seqOf(cli(w, B, ['bus', 'send', '--type', 'status', '--to', A, 'hello A'])); // no --run gymnastics either way
   assert.equal(rows(w)[1].run_id, A, 'the reply is filed in A\'s run');
   await sweepBusWake();
   assert.equal(wokenFor(wakes, A), 1, 'A is woken by the reply');
@@ -119,16 +119,16 @@ test('#436 two parentless agents: a status is filed in the RECIPIENT\'s run and 
 test('#436 an ask between two parentless agents wakes the recipient; the cross-run answer clears the ask (no endless re-wake)', needsBuild, async (t) => {
   const w = world(t);
   const wakes = wakeRig(w);
-  const q = seqOf(cli(w, A, ['ask', '--to', B, 'ship or hold?']));
+  const q = seqOf(cli(w, A, ['bus', 'ask', '--to', B, 'ship or hold?']));
   assert.deepEqual(rows(w).map((r) => [r.run_id, r.kind, r.recipient]), [[B, 'question', B]], 'the question is filed in B\'s run');
   await sweepBusWake();
   assert.equal(wokenFor(wakes, B), 1, 'B is woken for the ask');
-  const lot = JSON.parse(cli(w, B, ['check']).stdout) as { lot: number };
-  assert.equal(cli(w, B, ['ack', String(lot.lot)]).code, 0);
+  const lot = JSON.parse(cli(w, B, ['bus', 'check']).stdout) as { lot: number };
+  assert.equal(cli(w, B, ['bus', 'ack', String(lot.lot)]).code, 0);
   const pending = () => readPendingReaders(w.db, [{ reader: B, runId: B }])[0];
   assert.equal(pending().pending, true, 'control: acked but UNANSWERED — B stays pending (the re-wake-until-answered arm is live across the two runs)');
 
-  seqOf(cli(w, B, ['send', '--type', 'status', '--to', A, '--thread', String(q), 'ship']));
+  seqOf(cli(w, B, ['bus', 'send', '--type', 'status', '--to', A, '--thread', String(q), 'ship']));
   const answer = rows(w)[1];
   assert.deepEqual([answer.run_id, answer.thread_id, answer.recipient], [A, String(q), A], 'the answer sits in the ASKER\'s run (the only one A reads)');
   assert.equal(pending().pending, false, 'the answer clears the ask although it sits in another run');
@@ -140,35 +140,35 @@ test('#436 an ask between two parentless agents wakes the recipient; the cross-r
 test('#436 an outside agent (and a sibling vague\'s member) writes to a member of a vague and wakes it', needsBuild, async (t) => {
   const w = world(t);
   const wakes = wakeRig(w);
-  seqOf(cli(w, X, ['send', '--type', 'status', '--to', M, 'from outside']));
-  seqOf(cli(w, M2, ['ask', '--to', M, 'from the sibling vague']));
+  seqOf(cli(w, X, ['bus', 'send', '--type', 'status', '--to', M, 'from outside']));
+  seqOf(cli(w, M2, ['bus', 'ask', '--to', M, 'from the sibling vague']));
   assert.deepEqual(rows(w).map((r) => [r.run_id, r.sender, r.kind]), [[OPS, X, 'status'], [OPS, M2, 'question']], 'both filed in M\'s vague (OPS run)');
   await sweepBusWake();
   assert.equal(wokenFor(wakes, M), 1, 'M is woken');
   assert.deepEqual(wakeOrderRuns(wakes.find((x) => x.reader === M)!.text), [OPS], 'the order names the vague run');
-  const got = JSON.parse(cli(w, M, ['check']).stdout) as { messages: { sender: string }[] };
+  const got = JSON.parse(cli(w, M, ['bus', 'check']).stdout) as { messages: { sender: string }[] };
   assert.deepEqual(got.messages.map((m) => m.sender), [X, M2]);
 });
 
 test('#436 a dispatch or a decision gate to an agent outside the sender\'s related runs is refused with the reason; so is any other kind', needsBuild, (t) => {
   const w = world(t);
   const refused = (o: Out, re: RegExp) => { assert.equal(o.code, 1, `expected a refusal, got rc ${o.code}: ${o.stdout}`); assert.match(o.stderr, re); };
-  refused(cli(w, X, ['send', '--type', 'dispatch', '--to', M, 'do this']), /a dispatch to .*outside your related runs.*only a coordinator gives or withdraws the right to act/is);
-  refused(cli(w, M2, ['send', '--type', 'dispatch', '--to', M, 'do this']), /outside your related runs/); // sibling vagues
-  refused(cli(w, A, ['send', '--type', 'dispatch', '--to', B, 'do this']), /only a coordinator gives or withdraws the right to act/i);
+  refused(cli(w, X, ['bus', 'send', '--type', 'dispatch', '--to', M, 'do this']), /a dispatch to .*outside your related runs.*only a coordinator gives or withdraws the right to act/is);
+  refused(cli(w, M2, ['bus', 'send', '--type', 'dispatch', '--to', M, 'do this']), /outside your related runs/); // sibling vagues
+  refused(cli(w, A, ['bus', 'send', '--type', 'dispatch', '--to', B, 'do this']), /only a coordinator gives or withdraws the right to act/i);
   refused(cli(w, X, ['gate', 'open', '--to', M, 'may I?']), /a decision gate to .*outside your related runs.*right to act/is);
-  refused(cli(w, X, ['send', '--type', 'escalation', '--to', M, 'urgent']), /only a status or an ask reaches an agent outside/i);
-  refused(cli(w, X, ['send', '--type', 'worker_done', '--to', M, 'done']), /only a status or an ask reaches an agent outside/i);
+  refused(cli(w, X, ['bus', 'send', '--type', 'escalation', '--to', M, 'urgent']), /only a status or an ask reaches an agent outside/i);
+  refused(cli(w, X, ['bus', 'send', '--type', 'worker_done', '--to', M, 'done']), /only a status or an ask reaches an agent outside/i);
   assert.equal(rows(w).length, 0, 'nothing was written');
   assert.equal(count(w, 'decision_gates'), 0, 'no gate row');
   assert.equal(count(w, 'dispatch_capabilities'), 0, 'no capability minted');
   // The refusal names the way through, and that way works.
-  assert.equal(cli(w, X, ['send', '--type', 'status', '--to', M, 'status instead']).code, 0);
+  assert.equal(cli(w, X, ['bus', 'send', '--type', 'status', '--to', M, 'status instead']).code, 0);
 });
 
 test('#436 a recipient whose run has no row yet is refused loudly (nothing would wake it)', needsBuild, (t) => {
   const w = world(t);
-  const r = cli(w, A, ['send', '--type', 'status', '--to', C, 'anyone?']);
+  const r = cli(w, A, ['bus', 'send', '--type', 'status', '--to', C, 'anyone?']);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /has no row on the bus yet/);
   assert.equal(rows(w).length, 0);
@@ -177,11 +177,11 @@ test('#436 a recipient whose run has no row yet is refused loudly (nothing would
 test('#436 inside an existing fleet mail is unchanged: filed in the SENDER\'s run, dispatch and gate to related agents still work', needsBuild, async (t) => {
   const w = world(t);
   const wakes = wakeRig(w);
-  seqOf(cli(w, OPS, ['send', '--type', 'status', '--to', LEAD, 'digest']));
-  const d = cli(w, LEAD, ['send', '--type', 'dispatch', '--to', OPS, 'brief']);
+  seqOf(cli(w, OPS, ['bus', 'send', '--type', 'status', '--to', LEAD, 'digest']));
+  const d = cli(w, LEAD, ['bus', 'send', '--type', 'dispatch', '--to', OPS, 'brief']);
   assert.equal(d.code, 0, d.stderr);
   assert.equal(d.stdout.trim().split('\n').length, 2, 'a dispatch still prints its sequence and mints its capability token');
-  seqOf(cli(w, M, ['send', '--type', 'status', '--to', OPS, 'progress']));
+  seqOf(cli(w, M, ['bus', 'send', '--type', 'status', '--to', OPS, 'progress']));
   const g = cli(w, LEAD, ['gate', 'open', '--to', OPS, 'rule on this']);
   assert.equal(g.code, 0, g.stderr);
   assert.deepEqual(rows(w).map((r) => [r.run_id, r.sender, r.kind]), [[OPS, OPS, 'status'], [LEAD, LEAD, 'dispatch'], [OPS, M, 'status']], 'each row sits in its sender\'s run');
@@ -192,34 +192,34 @@ test('#436 inside an existing fleet mail is unchanged: filed in the SENDER\'s ru
 
 test('#436 inside a fleet "answered" is unchanged: only a reply in the question\'s own run clears an ask (a related run does not; a run outside the reader\'s related set does)', needsBuild, (t) => {
   const w = world(t);
-  const q = seqOf(cli(w, LEAD, ['ask', '--to', OPS, 'which branch?']));
+  const q = seqOf(cli(w, LEAD, ['bus', 'ask', '--to', OPS, 'which branch?']));
   assert.equal(rows(w)[0].run_id, LEAD, 'in-fleet: filed in the sender\'s run');
-  const lot = JSON.parse(cli(w, OPS, ['check', '--run', LEAD]).stdout) as { lot: number };
-  assert.equal(cli(w, OPS, ['ack', '--run', LEAD, String(lot.lot)]).code, 0);
+  const lot = JSON.parse(cli(w, OPS, ['bus', 'check', '--run', LEAD]).stdout) as { lot: number };
+  assert.equal(cli(w, OPS, ['bus', 'ack', '--run', LEAD, String(lot.lot)]).code, 0);
   const pending = () => readPendingReaders(w.db, [{ reader: OPS, runId: OPS }])[0].pending;
   assert.equal(pending(), true, 'control: acked, unanswered');
-  seqOf(cli(w, OPS, ['send', '--type', 'status', '--to', LEAD, '--thread', String(q), 'main'])); // filed in OPS\'s run — related, not the question's
+  seqOf(cli(w, OPS, ['bus', 'send', '--type', 'status', '--to', LEAD, '--thread', String(q), 'main'])); // filed in OPS\'s run — related, not the question's
   assert.equal(pending(), true, 'a reply in a RELATED run other than the question\'s does not clear it — as before #436');
-  seqOf(cli(w, OPS, ['send', '--type', 'status', '--run', LEAD, '--to', LEAD, '--thread', String(q), 'main']));
+  seqOf(cli(w, OPS, ['bus', 'send', '--type', 'status', '--run', LEAD, '--to', LEAD, '--thread', String(q), 'main']));
   assert.equal(pending(), false, 'a reply in the question\'s own run clears it — as before #436');
 });
 
 test('#436 `--run` / `--as` cannot move the judgement: a stranger claiming the recipient\'s (or an ancestor) run still cannot dispatch or open a gate (review M1)', needsBuild, (t) => {
   const w = world(t);
-  const d = cli(w, LEAD, ['send', '--type', 'dispatch', '--to', OPS, 'real brief']);
+  const d = cli(w, LEAD, ['bus', 'send', '--type', 'dispatch', '--to', OPS, 'real brief']);
   assert.equal(d.code, 0, d.stderr);
   const base = rows(w).length;
   const caps = () => w.db.prepare("SELECT state FROM dispatch_capabilities ORDER BY dispatch_seq").all() as { state: string }[];
   assert.deepEqual(caps().map((c) => c.state), ['active'], 'control: LEAD\'s capability is active');
   const refused = (o: Out) => { assert.equal(o.code, 1, `expected a refusal, got rc ${o.code}: ${o.stdout}`); assert.match(o.stderr, /outside your related runs/); };
-  refused(cli(w, X, ['send', '--run', LEAD, '--type', 'dispatch', '--to', OPS, 'hijack']));   // an ancestor run of the recipient
-  refused(cli(w, X, ['send', '--run', OPS, '--type', 'dispatch', '--to', OPS, 'hijack']));    // the recipient's own run
-  refused(cli(w, X, ['send', '--as', LEAD, '--type', 'dispatch', '--to', OPS, 'hijack']));    // a spoofed sender handle
+  refused(cli(w, X, ['bus', 'send', '--run', LEAD, '--type', 'dispatch', '--to', OPS, 'hijack']));   // an ancestor run of the recipient
+  refused(cli(w, X, ['bus', 'send', '--run', OPS, '--type', 'dispatch', '--to', OPS, 'hijack']));    // the recipient's own run
+  refused(cli(w, X, ['bus', 'send', '--as', LEAD, '--type', 'dispatch', '--to', OPS, 'hijack']));    // a spoofed sender handle
   refused(cli(w, X, ['gate', 'open', '--run', OPS, '--to', M, 'hijack?']));
   assert.equal(rows(w).length, base, 'nothing written');
   assert.deepEqual(caps().map((c) => c.state), ['active'], 'LEAD\'s capability was not superseded');
   assert.equal(count(w, 'decision_gates'), 0);
   // Controls: a related sender keeps using --run as before (OPS answering into the LEAD run), and a stranger's `--run` status still lands in the recipient\'s run.
-  assert.equal(cli(w, OPS, ['send', '--run', LEAD, '--type', 'status', '--to', LEAD, 'ok']).code, 0);
-  assert.equal(cli(w, X, ['send', '--run', OPS, '--type', 'status', '--to', M, 'fyi']).code, 0);
+  assert.equal(cli(w, OPS, ['bus', 'send', '--run', LEAD, '--type', 'status', '--to', LEAD, 'ok']).code, 0);
+  assert.equal(cli(w, X, ['bus', 'send', '--run', OPS, '--type', 'status', '--to', M, 'fyi']).code, 0);
 });

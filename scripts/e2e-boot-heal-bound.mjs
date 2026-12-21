@@ -171,7 +171,7 @@ sdk.__setQueryFactoryForTests(({ prompt }) => {
 });
 
 function countEscalations() {
-  // What the coordinator's `orchestra check` would surface: escalation rows in
+  // What the coordinator's `orchestra bus check` would surface: escalation rows in
   // the run addressed to the coordinator, about our member.
   const rows = db
     .prepare(`SELECT body FROM messages WHERE run_id=? AND kind='escalation' AND recipient=? AND sender=?`)

@@ -110,7 +110,7 @@ function busStatus(w: World, ws: string, run: string): Promise<Out> {
   });
   return new Promise((resolve) => {
     server.listen(sock, () => {
-      execFile(process.execPath, [CLI, 'bus-status'], { env: { ...cliEnv(w, ws, run), ORCHESTRA_SOCK: sock }, timeout: 30_000 }, (err, stdout, stderr) => {
+      execFile(process.execPath, [CLI, 'bus', 'status'], { env: { ...cliEnv(w, ws, run), ORCHESTRA_SOCK: sock }, timeout: 30_000 }, (err, stdout, stderr) => {
         server.close();
         resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout, stderr });
       });
@@ -123,12 +123,12 @@ function busStatus(w: World, ws: string, run: string): Promise<Out> {
 test('#437 archive: the run closes; send / ask / gate open / gate resolve into it are REFUSED naming it, nothing inserted; check still reads', needsBuild, async (t) => {
   const w = world(t);
   // Failing control (the unfixed state = a run that is still open): the same calls LAND, so the refusals below prove the close.
-  assert.equal(cli(w, W, OPS, ['send', '--type', 'status', 'before']).code, 0);
+  assert.equal(cli(w, W, OPS, ['bus', 'send', '--type', 'status', 'before']).code, 0);
   const gateOut = cli(w, W, OPS, ['gate', 'open', '--to', LEAD, 'proceed?']);
   assert.equal(gateOut.code, 0, gateOut.stderr);
   const gateId = gateOut.stdout.trim();
-  assert.equal(cli(w, W, OPS, ['ask', '--to', LEAD, 'a question?']).code, 0);
-  const lot = cli(w, W, OPS, ['check']); // an unread lot sits in the run's history
+  assert.equal(cli(w, W, OPS, ['bus', 'ask', '--to', LEAD, 'a question?']).code, 0);
+  const lot = cli(w, W, OPS, ['bus', 'check']); // an unread lot sits in the run's history
   assert.equal(lot.code, 0, lot.stderr);
 
   // ARCHIVE the coordinator (archiveWorkspace closes per workspace of the subtree: OPS coordinates a run, W / W2 coordinate none).
@@ -141,11 +141,11 @@ test('#437 archive: the run closes; send / ask / gate open / gate resolve into i
   const before = bus(w);
 
   // The member's OWN mail (its baked run is the closed one): refused, names the run, nothing inserted.
-  refused(cli(w, W, OPS, ['send', '--type', 'status', 'after']), OPS);
-  refused(cli(w, W, OPS, ['ask', '--to', LEAD, 'still there?']), OPS);
+  refused(cli(w, W, OPS, ['bus', 'send', '--type', 'status', 'after']), OPS);
+  refused(cli(w, W, OPS, ['bus', 'ask', '--to', LEAD, 'still there?']), OPS);
   refused(cli(w, W, OPS, ['gate', 'open', '--to', LEAD, 'now?']), OPS);
   // Mail from an OPEN run TO a member of the closed one: refused on the recipient's run (W is live; its run is OPS).
-  for (const verb of [['send', '--type', 'status', '--to', W, 'hi'], ['ask', '--to', W, 'hi?'], ['gate', 'open', '--to', W, 'hi?']]) {
+  for (const verb of [['bus', 'send', '--type', 'status', '--to', W, 'hi'], ['bus', 'ask', '--to', W, 'hi?'], ['gate', 'open', '--to', W, 'hi?']]) {
     refused(cli(w, LEAD, LEAD, verb), OPS);
   }
   // A ruling on a gate that sits in the closed run: refused, the gate stays open, no re-wake message is parked.
@@ -154,10 +154,10 @@ test('#437 archive: the run closes; send / ask / gate open / gate resolve into i
   assert.deepEqual(bus(w), before, 'REFUSED, NOT PARKED: not one row was inserted by any of the 8 refused calls');
 
   // Reading is never blocked: the member still reads its unread lot of the closed run.
-  assert.equal(cli(w, W, OPS, ['check', '--run', OPS]).code, 0);
+  assert.equal(cli(w, W, OPS, ['bus', 'check', '--run', OPS]).code, 0);
   // An unrelated open run is untouched (the guard is per run, not global).
-  assert.equal(cli(w, T1, T1, ['send', '--type', 'status', 'alive']).code, 0);
-  assert.equal(cli(w, LEAD, LEAD, ['send', '--type', 'status', 'lead alive']).code, 0);
+  assert.equal(cli(w, T1, T1, ['bus', 'send', '--type', 'status', 'alive']).code, 0);
+  assert.equal(cli(w, LEAD, LEAD, ['bus', 'send', '--type', 'status', 'lead alive']).code, 0);
 
   // bus-status says so.
   const st = await busStatus(w, W, OPS);
@@ -169,11 +169,11 @@ test('#437 archive: the run closes; send / ask / gate open / gate resolve into i
 
 test('#437 delete: the run closes; a former member (its coordinator gone) is refused naming the closed run until its own mission starts', needsBuild, (t) => {
   const w = world(t);
-  assert.equal(cli(w, W, OPS, ['send', '--type', 'status', 'before']).code, 0);
+  assert.equal(cli(w, W, OPS, ['bus', 'send', '--type', 'status', 'before']).code, 0);
   writeStore(w, {}, [OPS]); // OPS deleted from the store: W's parent link now dangles
   assert.deepEqual(closeRunsCoordinatedBy(w.db, [OPS]), [OPS]);
   const before = bus(w);
-  refused(cli(w, W, OPS, ['send', '--type', 'status', 'orphaned']), OPS);
+  refused(cli(w, W, OPS, ['bus', 'send', '--type', 'status', 'orphaned']), OPS);
   assert.deepEqual(bus(w), before);
 
   // The #433 sweep never re-creates the closed run, and gives the now-top-level W its own mission (a new, open run).
@@ -182,30 +182,30 @@ test('#437 delete: the run closes; a former member (its coordinator gone) is ref
   assert.deepEqual(startRunsForParentless(deps, [...nodes.values()], (id) => nodes.get(id)).sort(), [W, W2].sort());
   assert.equal(count(w, 'runs'), before.runs + 2, 'the closed OPS row is untouched: exactly the two new missions were added');
   assert.notEqual(closedAt(w, OPS), null, 'still closed after the sweep');
-  assert.equal(cli(w, W, W, ['send', '--type', 'status', 'new run']).code, 0, 'restarted, W speaks in its OWN mission');
+  assert.equal(cli(w, W, W, ['bus', 'send', '--type', 'status', 'new run']).code, 0, 'restarted, W speaks in its OWN mission');
 });
 
 // ─── unarchive reopens the SAME run ───────────────────────────────────────────────────────────────────────────────────────────
 
 test('#437 unarchive REOPENS the same run: history, unread mail, frozen switches kept; no new run is minted; the member can send again', needsBuild, (t) => {
   const w = world(t);
-  assert.equal(cli(w, LEAD, OPS, ['send', '--type', 'dispatch', '--to', W, 'do the thing']).code, 0, 'unread mail for W sits in the OPS run');
+  assert.equal(cli(w, LEAD, OPS, ['bus', 'send', '--type', 'dispatch', '--to', W, 'do the thing']).code, 0, 'unread mail for W sits in the OPS run');
   const created = (w.db.prepare('SELECT created_at AS c FROM runs WHERE id = ?').get(OPS) as { c: number }).c;
   const flags = serializeSwitches(runFlags(w.db, OPS));
   const hist = bus(w);
 
   closeRunsCoordinatedBy(w.db, [OPS]);
-  refused(cli(w, W, OPS, ['send', '--type', 'status', 'closed']), OPS);
+  refused(cli(w, W, OPS, ['bus', 'send', '--type', 'status', 'closed']), OPS);
 
   assert.deepEqual(reopenRunsCoordinatedBy(w.db, [OPS, W, W2]), [OPS]);
   assert.equal(closedAt(w, OPS), null);
   assert.equal((w.db.prepare('SELECT created_at AS c FROM runs WHERE id = ?').get(OPS) as { c: number }).c, created, 'same row: birth time kept');
   assert.equal(serializeSwitches(runFlags(w.db, OPS)), flags, 'frozen switches untouched (wake stays OFF as frozen)');
   assert.deepEqual(bus(w), hist, 'no run minted, no message lost');
-  const checked = cli(w, W, OPS, ['check']);
+  const checked = cli(w, W, OPS, ['bus', 'check']);
   assert.equal(checked.code, 0, checked.stderr);
   assert.match(checked.stdout, /do the thing/, 'the unread mail of before the archive is still there');
-  assert.equal(cli(w, W, OPS, ['send', '--type', 'status', 'back']).code, 0, 'the member sends into the reopened run');
+  assert.equal(cli(w, W, OPS, ['bus', 'send', '--type', 'status', 'back']).code, 0, 'the member sends into the reopened run');
   assert.deepEqual(reopenRunsCoordinatedBy(w.db, [OPS]), [], 'reopen is idempotent');
   assert.deepEqual(closeRunsCoordinatedBy(w.db, [OPS]), [OPS]);
   const firstClose = closedAt(w, OPS);
@@ -241,7 +241,7 @@ test('#437 app start: a run is closed iff its coordinator is archived or gone; t
   assert.equal(count(w, 'runs'), rowsBefore, 'reconcile never creates a row');
   assert.deepEqual(reconcileRunClosure(w.db, stateOf), { closed: [], reopened: [] }, 'idempotent');
   assert.deepEqual(startRunsForParentless(deps, live, (id) => nodes.get(id)), [], 'and the sweep still creates nothing');
-  assert.equal(cli(w, T1, T1, ['send', '--type', 'status', 'hi']).code, 0);
+  assert.equal(cli(w, T1, T1, ['bus', 'send', '--type', 'status', 'hi']).code, 0);
   assert.deepEqual([...closedRunIds(w.db)].sort(), [GONE, OPS].sort());
 });
 

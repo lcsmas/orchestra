@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #382 — `orchestra spawn --name` end-to-end on a BUILT Orchestra under its OWN headless sway (scripts/e2e-contained-rig.sh, `env -i`
+# #382 — `orchestra workspace spawn --name` end-to-end on a BUILT Orchestra under its OWN headless sway (scripts/e2e-contained-rig.sh, `env -i`
 # allowlist), the real claude CLI against a LOCAL FAKE Anthropic API. Driver: scripts/e2e-spawn-name.mjs.
 # Usage: scripts/e2e-spawn-name.sh <app-dir> [--out <dir>]   (build first: pnpm run build:bundles && pnpm run build:bus-abi)
 set -euo pipefail

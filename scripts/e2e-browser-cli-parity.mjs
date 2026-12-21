@@ -841,6 +841,7 @@ const ARM_FNS6 = {
       clause(A, 'dblclick', dc.code === 0 && (await read(`document.getElementById('dblout').textContent`)) === 'dbl', show(dc));
       const hv = await cli(ctx, W1, ['hover', r.dbl ?? '@e0']);
       clause(A, 'hover', hv.code === 0 && (await read(`document.getElementById('hovout').textContent`)) === 'hovered', show(hv));
+      // old-name-ok: `orchestra browser check` (a browser verb, not the bus one)
       const ck = await cli(ctx, W1, ['check', r.chk ?? '@e0']);
       const on = await read(`document.getElementById('chk').checked`);
       const uc = await cli(ctx, W1, ['uncheck', r.chk ?? '@e0']);

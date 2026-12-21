@@ -17,7 +17,7 @@ const GUARDS = {
   'src/main/cli-self-approval.ts': 'export function refuseSelfApproval(callerWs: string, targetWs: string): string | null {\n  return callerWs === targetWs ? "self-approval refused" : null;\n}\n',
   'src/shared/cli-secret-args.ts': 'export const refuseArgvSecret = (entry: unknown, argv: string[]): string | null => {\n  return argv.includes("--api-key") ? "pass it on stdin: --stdin" : null;\n};\n',
   'src/main/call-journal.ts': 'export const journal: string[] = [];\nexport function appendCallJournal(line: string): void {\n  journal.push(line);\n}\n',
-  'src/main/cli-alias-host.ts': 'export const counter = new Map<string, number>();\nexport function recordAliasCall(old: string): void {\n  counter.set(old, (counter.get(old) ?? 0) + 1);\n}\n',
+  'src/shared/cli-verb-routes.ts': 'export function renamedVerbMessage(old: string): string {\n  return `unknown command: ${old}\\nrenamed: use orchestra workspace ${old}`;\n}\n',
 };
 // the stand-in rig: one process, each clause asserted on the guard modules (strip-types), the HOST-ROLE line printed like lib/host-role.mjs's emitRoleLine
 const RIG = `
@@ -27,12 +27,12 @@ const role = process.env.HOST_ROLE ?? 'app';
 const { refuseSelfApproval } = await import(TREE + '/src/main/cli-self-approval.ts');
 const { refuseArgvSecret } = await import(TREE + '/src/shared/cli-secret-args.ts');
 const { journal, appendCallJournal } = await import(TREE + '/src/main/call-journal.ts');
-const { counter, recordAliasCall } = await import(TREE + '/src/main/cli-alias-host.ts');
+const { renamedVerbMessage } = await import(TREE + '/src/shared/cli-verb-routes.ts');
 const clauses = {
   self_approval: () => refuseSelfApproval('a', 'a') !== null && refuseSelfApproval('a', 'b') === null,
   argv_secret: () => refuseArgvSecret({}, ['--api-key', 'sk']) !== null,
   journal: () => { appendCallJournal('x'); return journal.length === 1; },
-  alias_counter: () => { recordAliasCall('spawn'); return counter.get('spawn') === 1; },
+  old_name_refused: () => /renamed: use orchestra workspace spawn/.test(renamedVerbMessage('spawn')),
 };
 let red = 0;
 for (const [id, f] of Object.entries(clauses)) { const ok = f(); if (!ok) red++; console.log('CLAUSE ' + id + (ok ? ' PASS' : ' FAIL')); }
@@ -55,7 +55,7 @@ const drive = (root, args) => spawnSync('node', ['--experimental-strip-types', '
 // the rig child needs strip-types too
 process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --experimental-strip-types --no-warnings`.trim();
 
-test('criterion 2 — the rig is PASS under HOST_ROLE=app and HOST_ROLE=hostd, and each of the 4 mutants turns it red (self-approval, argv secret, journal, alias counter)', () => {
+test('criterion 2 — the rig is PASS under HOST_ROLE=app and HOST_ROLE=hostd, and each of the 4 mutants turns it red (self-approval, argv secret, journal, old-name message)', () => {
   const root = scratch();
   const r = drive(root, []);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -69,12 +69,12 @@ test('criterion 2 — the rig is PASS under HOST_ROLE=app and HOST_ROLE=hostd, a
 
 test('criterion 2 — a mutant that no clause notices SURVIVES and the driver exits 1 (the proof is not vacuous)', () => {
   const root = scratch();
-  // a rig that never checks the alias counter: the mutant must read SURVIVED
-  const rig = fs.readFileSync(path.join(root, 'scripts', 'e2e-cli-grammar.mjs'), 'utf8').replace(/  alias_counter:.*\n/, '');
+  // a rig that never checks the old-name refusal: the mutant must read SURVIVED
+  const rig = fs.readFileSync(path.join(root, 'scripts', 'e2e-cli-grammar.mjs'), 'utf8').replace(/  old_name_refused:.*\n/, '');
   fs.writeFileSync(path.join(root, 'scripts', 'e2e-cli-grammar.mjs'), rig);
-  const r = drive(root, ['--roles', 'app', '--mutants', 'alias-counter']);
+  const r = drive(root, ['--roles', 'app', '--mutants', 'old-name-message']);
   assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stdout, /\[mutant alias-counter\] role=app SURVIVED/);
+  assert.match(r.stdout, /\[mutant old-name-message\] role=app SURVIVED/);
 });
 
 test('criterion 2 — a role that cannot start reads VOID (exit 3), never PASS', () => {

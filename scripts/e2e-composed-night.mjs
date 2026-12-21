@@ -443,7 +443,7 @@ await arm('n1_starts_held', async () => {
   check('queue_is_in_arrival_order', admMod ? admMod.listHeldStarts().map((h) => [h.wsId, h.kind]) : [], [[sp.id, 'spawn'], ['ws-m2', 'restart'], ['ws-sub', 'restart']]);
   const peers = await workspaces.dispatchPeersRequest({ from: 'ws-ops' });
   check('peers_marks_the_held_spawn_with_since', [peers.peers.find((p) => p.id === sp.id)?.heldForMemory?.kind ?? null, peers.peers.find((p) => p.id === sp.id)?.heldForMemory?.since === sp.held?.since], ['spawn', true]);
-  const bs = await cliOut(['bus-status']);
+  const bs = await cliOut(['bus', 'status']);
   check('the_ops_sees_it_in_bus_status_the_cli', [/memory: .*admission HELD since \d{4}-/.test(bs), /held starts: 3 held for memory, release order — /.test(bs)], [true, true]);
 });
 
@@ -541,7 +541,7 @@ await arm('n5_memory_pause', async () => {
   check('the_held_reveil_is_neither_lost_nor_failed', [pendingWake('ws-m3'), wake.busWakeCounters().failed - failedBefore], [true, 0]);
   await sleep(1200);
   check('still_one_escalation_row_the_critical_crossing_writes_none', escalationRows().length, 1);
-  const bs = await cliOut(['bus-status']);
+  const bs = await cliOut(['bus', 'status']);
   check('bus_status_says_the_memory_pause_is_in_effect', /memory: .*memory Pause IN EFFECT (on \d+ run\(s\) \([^)]*\) )?since \d{4}-/.test(bs), true);
 });
 
@@ -567,7 +567,7 @@ await arm('n6_pause_containers', async () => {
   const a6 = await monitorTick();
   check('the_memory_the_pause_freed_leaves_the_accounting_running_containers_only', accRows(a6), [['ws-m1', 1, 100], ['ws-off1', 1, 100]]);
   check('the_unattributed_strays_are_still_listed_and_were_never_stopped', [a6 ? [...a6.unattributed.ids].sort() : null, st['c-stray'], st['c-other'], dockerEvents.some((e) => /c-stray|c-other/.test(e))], [['c-other', 'c-stray'], 'running', 'running', false]);
-  const bs6 = await cliOut(['bus-status']);
+  const bs6 = await cliOut(['bus', 'status']);
   check('bus_status_prints_the_containers_line_attributed_and_unattributed', /^containers: 2 attributed \(.+\) · 2 unattributed \(.*rig-other \(orphan of ws-ghost\).*rig-stray.*\) — never touched$/m.test(bs6), true);
   // hysteresis: memory recovers a little (5.5 GB) but NOT above the Admission threshold — the Pause is not liftable yet
   const startsBefore6 = dockerEvents.filter((e) => e.startsWith('start ')).length;
@@ -650,7 +650,7 @@ await arm('n8_release_order', async () => {
   const rs = calls.start.slice(base).map((c) => c.readsAt);
   check('a_fresh_reading_before_each_release', rs.length > 1 && rs.every((x, i) => i === 0 || x > rs[i - 1]), true);
   check('queue_drained', admMod ? admMod.listHeldStarts().length : -1, 0);
-  const bs = await cliOut(['bus-status']);
+  const bs = await cliOut(['bus', 'status']);
   check('bus_status_no_longer_lists_held_starts', /held starts:/.test(bs), false);
   check('still_one_escalation_row_the_episode_ended_with_it', escalationRows().length, 1);
 });
@@ -707,7 +707,7 @@ await arm('n10_third_episode', async () => {
   check('the_third_row_names_the_paused_run_and_both_thresholds', [/Memory guard — episode 3 /.test(b2), /memory Pause on run\(s\) ws-ops/.test(b2), /and below the CRITICAL threshold \(3\.00 GB\) at 2\.50 GB/.test(b2), /memory Pause IN EFFECT\./.test(b2), /You need not act: the host releases the held starts and lifts its own memory Pause/.test(b2)], [true, true, true, true, true]);
   check('the_earlier_rows_are_untouched', [rows[0]?.body, rows[1]?.body], [world.row1.body, world.row2.body]);
   check('the_third_row_says_the_unattributed_count_was_not_measured_never_zero', [/unattributed containers not measured \(Docker unreachable\)/.test(b2), /\b0 unattributed container/.test(b2)], [true, false]);
-  check('bus_status_says_docker_unavailable_not_measured', /^containers: Docker unavailable — not measured$/m.test(await cliOut(['bus-status'])), true);
+  check('bus_status_says_docker_unavailable_not_measured', /^containers: Docker unavailable — not measured$/m.test(await cliOut(['bus', 'status'])), true);
   docker.down = false;
   const a10b = await monitorTick();
   check('docker_reachable_again_the_accounting_measures_again', [a10b?.docker ?? null, a10b ? a10b.unattributed.ids.length : null], ['ok', 2]);

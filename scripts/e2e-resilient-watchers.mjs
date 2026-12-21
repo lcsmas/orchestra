@@ -194,7 +194,7 @@ const newestInput = () => {
 const cliFresh = fs.existsSync(CLI) && fs.statSync(CLI).mtimeMs >= newestInput();
 const cliOut = () => new Promise((resolve) => {
   if (!fs.existsSync(CLI)) { resolve('NO CLI BUNDLE'); return; }
-  const p = spawn(process.execPath, [CLI, 'bus-status'], { env: { PATH: process.env.PATH, HOME: SCRATCH, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_SOCK: hooks.getHookSocketPath(), ORCHESTRA_WS_ID: 'ws-ops', ORCHESTRA_RUN_ID: 'ws-ops' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [CLI, 'bus', 'status'], { env: { PATH: process.env.PATH, HOME: SCRATCH, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_SOCK: hooks.getHookSocketPath(), ORCHESTRA_WS_ID: 'ws-ops', ORCHESTRA_RUN_ID: 'ws-ops' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let so = ''; p.stdout.on('data', (c) => (so += c)); p.stderr.on('data', (c) => (so += c)); p.on('close', () => resolve(so));
 });
 const watchersBlock = async () => {
@@ -248,7 +248,7 @@ function stopAll() {
 
 // ── the five live paths: a WRITE (as another process would) and the effect an operator / a member SEES ──
 async function until(pred, ms) { const s = Date.now(); while (Date.now() - s < ms) { if (await pred()) return Date.now() - s; await sleep(15); } return (await pred()) ? Date.now() - s : null; }
-/** The member READS and ACKS its mail (as `orchestra check` + `ack` would) — the Réveil engine does not re-wake a reader whose earlier mail is still unread. */
+/** The member READS and ACKS its mail (as `orchestra bus check` + `ack` would) — the Réveil engine does not re-wake a reader whose earlier mail is still unread. */
 function memberAcks() { const c = cliDb(); try { const lot = busMod.check(c, 'ws-ops', 'ws-m1'); if (lot?.delivery) busMod.ack(c, 'ws-ops', 'ws-m1', lot.delivery.id ?? lot.delivery.lot_id); } finally { c.close(); } }
 const paths = {
   pause_ui: {

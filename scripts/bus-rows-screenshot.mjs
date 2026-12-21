@@ -73,7 +73,7 @@ import { foldDelivery } from ${JSON.stringify(path.join(repoRoot, 'src/shared/bu
 
 const WAKE_HEADER = 'lot pending — run the check command(s) below, then ack each lot:';
 const wakeMsg = { id: 'w1', role: 'user', done: true,
-  text: [WAKE_HEADER, 'orchestra check --run wave-g-canary', 'orchestra check --run lead-ancestor'].join('\\n') };
+  text: [WAKE_HEADER, 'orchestra bus check --run wave-g-canary', 'orchestra bus check --run lead-ancestor'].join('\\n') };
 
 const CHECK = {
   run: 'wave-g-canary', reader: 'ops-g', lot: 312, replay: false, from: 41, to: 43, count: 2,

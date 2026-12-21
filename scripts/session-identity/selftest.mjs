@@ -37,7 +37,7 @@ const GOOD = {
     ...base(), genBefore: 1, genAfterRestart: 2, midCliCount: 0, registryEntryAfterBump: false, distinctKeys: true, registryHoldsNewHash: true, registryHoldsOldHash: false,
     old: envOk({ envRunId: 'M', envGeneration: '1' }),
     hostOldWindow: { ok: false, code: 'unregistered' }, hostOldAfter: { ok: false, code: 'superseded' },
-    handOld: { send: { rc: 1, stderr: 'orchestra send: refused: the host could not vouch this session' }, rowsBefore: 0, rowsAfter: 0 },
+    handOld: { send: { rc: 1, stderr: 'orchestra bus send: refused: the host could not vouch this session' }, rowsBefore: 0, rowsAfter: 0 },
     toolResults: { toolu_rw_send: ok() }, rows: [{ run_id: 'M' }],
   }),
   attach_keeps_key: () => ({

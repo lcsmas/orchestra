@@ -1,10 +1,10 @@
 // #385 — scripts/migrate-parent-names.mjs against a BUILT Orchestra (argv[2] = app dir), inside the contained rig's own headless sway, scratch ORCHESTRA_HOME / HOME / CLAUDE_CONFIG_DIR.
 // World: a repo-less orchestrator PARENT; under it C1 (legacy spawned child, not pushed), C2 (branch on a local `origin`), C3 (ALREADY parent-named: `namedByParent`), C4 (human-pinned), an OPS (a promoted
 // worktree, a running vague) with one member W; and one human-created workspace H.
-// Flow: dry-run (writes nothing) → `--apply` through the REAL built CLI (dist-electron/cli.js, ORCHESTRA_WS_ID=<parent>) → the store, git, the sidebar and `orchestra peers` are read back → a plain-shell rename of the
+// Flow: dry-run (writes nothing) → `--apply` through the REAL built CLI (dist-electron/cli.js, ORCHESTRA_WS_ID=<parent>) → the store, git, the sidebar and `orchestra workspace peers` are read back → a plain-shell rename of the
 // parent-named child is REFUSED (why the script impersonates the parent) → a second `--apply` plans nothing → `--closed <ops>` releases the vague and its member is renamed AS the OPS → a human-pinned row refuses the run.
 // Oracles: store.json (branch / namedByParent / formerBranch / branchManuallySet) · `git branch --show-current` in the worktree · the sidebar DOM (`.ws-name` text + title) · a renderer screenshot per state ·
-// the real `orchestra peers`. Positive controls: app identity (target url ⊇ app dir, served bundle md5 == dist file), scratch env read out of the running app, app present in MY sway, live ~/.claude* untouched.
+// the real `orchestra workspace peers`. Positive controls: app identity (target url ⊇ app dir, served bundle md5 == dist file), scratch env read out of the running app, app present in MY sway, live ~/.claude* untouched.
 //
 // Usage (via scripts/e2e-migrate-parent-names.sh): <app-dir> --live-home <real $HOME> [--out dir] [--label name]
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -206,15 +206,15 @@ async function main() {
     clause('P4/tooltip-shows-ex-name', /ex-old-child-one/.test(row1.title), `row title ${JSON.stringify(row1.title)}`);
     const f1 = saveShot(`${LABEL}-p4-after-renderer.png`, await cdp.shot());
 
-    // ── P5: `orchestra peers` (the real CLI, as the human-created workspace) shows ex-… ──
-    const peers = spawnSync(path.join(world.stubDir, 'orchestra'), ['peers'], { encoding: 'utf8', env: { ...scriptEnv, ORCHESTRA_WS_ID: ids.human }, timeout: 60000 });
+    // ── P5: `orchestra workspace peers` (the real CLI, as the human-created workspace) shows ex-… ──
+    const peers = spawnSync(path.join(world.stubDir, 'orchestra'), ['workspace', 'peers'], { encoding: 'utf8', env: { ...scriptEnv, ORCHESTRA_WS_ID: ids.human }, timeout: 60000 });
     const peerLine = (peers.stdout || '').split('\n').find((l) => l.includes(ids.c1));
     clause('P5/peers-shows-ex-name', peers.status === 0 && !!peerLine && /impl-enfant-un-385/.test(peerLine) && /ex-old-child-one/.test(peerLine), `peers rc ${peers.status}; C1 line ${JSON.stringify(peerLine ?? null)}${peers.stderr ? ` stderr ${peers.stderr.slice(0, 160)}` : ''}`);
 
     // ── P5b: why the script impersonates the parent — a plain-shell human is an UNKNOWN caller and is refused on a parent-named child (#383); the same call AS the parent lands ──
     const naming = (w) => JSON.stringify([w.branch, w.namedByParent, w.formerBranch, w.branchManuallySet]);
     const same3 = () => naming(store()[ids.c3]) === naming(c3);
-    const plain = spawnSync(path.join(world.stubDir, 'orchestra'), ['rename', ids.c3, 'impl-direct-du-shell-9'], { encoding: 'utf8', env: scriptEnv, timeout: 60000 });
+    const plain = spawnSync(path.join(world.stubDir, 'orchestra'), ['workspace', 'rename', ids.c3, 'impl-direct-du-shell-9'], { encoding: 'utf8', env: scriptEnv, timeout: 60000 });
     clause('P5b/plain-shell-rename-of-a-parent-named-child-is-refused', plain.status !== 0 && /named by your parent/.test(`${plain.stderr}${plain.stdout}`) && same3(), `rc ${plain.status}; ${JSON.stringify((plain.stderr || plain.stdout).trim().slice(0, 160))}; C3 naming fields unchanged: ${same3()}`);
 
     // ── P6: idempotent ──

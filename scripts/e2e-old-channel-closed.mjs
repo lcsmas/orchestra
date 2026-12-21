@@ -156,13 +156,13 @@ const TEXT = 'please run the wave now';
 await arm('c0_control', async () => {
   check('bundle_not_stale', bundleStale, false);
   const before = turns.length, rowsBefore0 = busRowCount();
-  const r = await cli('LEAD', ['message', '--emergency', 'W1', 'EMG-ONE wake up reader']);
+  const r = await cli('LEAD', ['bus', 'message', '--emergency', 'W1', 'EMG-ONE wake up reader']);
   check('emergency_files_NOTHING_on_the_bus_(no_dispatch_row_in_the_targets_run)', busRowCount() - rowsBefore0, 0);
   check('emergency_rc0', r.code, 0);
   check('emergency_says_delivered', /Delivered \(/.test(r.out), true);
   const t = turns.slice(before).find((x) => x.wsId === 'W1');
   check('the_wedged_reader_got_the_text_in_its_session', !!t && t.text.includes('EMG-ONE wake up reader'), true);
-  check('footer_names_ONE_reply_command', !!t && t.text.includes('Reply with: orchestra bus send --type status --to LEAD "<reply>"') && !/orchestra message|legacy|delivery|— or /i.test(t.text.slice(t.text.indexOf('Reply with:'))), true);
+  check('footer_names_ONE_reply_command', !!t && t.text.includes('Reply with: orchestra bus send --type status --to LEAD "<reply>"') && !/orchestra bus message|legacy|delivery|— or /i.test(t.text.slice(t.text.indexOf('Reply with:'))), true);
   check('exactly_one_reply_footer', !!t && (t.text.match(/Reply with:/g) ?? []).length, 1);
 });
 
@@ -178,7 +178,7 @@ await arm('c1_matrix', async () => {
   ];
   for (const [name, from, to] of pairs) {
     const turnsBefore = turns.length, rowsBefore = busRowCount();
-    const r = await cli(from, ['message', to, TEXT]);
+    const r = await cli(from, ['bus', 'message', to, TEXT]);
     check(`${name}_refused_rc`, r.code !== 0, true);
     check(`${name}_prints_the_equivalent_send`, r.out.includes(sendCmd(to, TEXT)), true);
     check(`${name}_names_the_emergency_escape`, /--emergency/.test(r.out), true);
@@ -189,37 +189,37 @@ await arm('c1_matrix', async () => {
   }
   // a 9000-char text is echoed WHOLE (never silently cut), and an id with a space is quoted
   const long = `${'a'.repeat(4500)} ${'b'.repeat(4499)}`;
-  const rl = await cli('W1', ['message', 'W2', long]);
+  const rl = await cli('W1', ['bus', 'message', 'W2', long]);
   check('long_text_refused_and_echoed_whole', [rl.code !== 0, rl.out.includes(sendCmd('W2', long))], [true, true]);
-  const rq = await cli('W1', ['message', 'my agent', 'hi']);
+  const rq = await cli('W1', ['bus', 'message', 'my agent', 'hi']);
   check('an_id_with_a_space_is_quoted_in_the_printed_command', rq.out.includes("orchestra bus send --type status --to 'my agent' 'hi'"), true);
   // the printed command is the REAL verb: run it as the sender and the bus carries it (the equivalent actually works)
-  const r2 = await cli('W1', ['send', '--type', 'status', '--to', 'OPS', TEXT]);
+  const r2 = await cli('W1', ['bus', 'send', '--type', 'status', '--to', 'OPS', TEXT]);
   check('the_equivalent_send_works_rc0', r2.code, 0);
   check('and_the_bus_holds_it', db.prepare("SELECT COUNT(*) AS n FROM messages WHERE body = ? AND recipient = 'OPS'").get(TEXT).n, 1);
 });
 
 await arm('c2_broadcast', async () => {
   const turnsBefore = turns.length, rowsBefore = busRowCount();
-  const r = await cli('OPS', ['message', '--to', 'W1,W2', TEXT]);
+  const r = await cli('OPS', ['bus', 'message', '--to', 'W1,W2', TEXT]);
   check('broadcast_to_refused_rc', r.code !== 0, true);
   check('each_target_has_its_own_command', r.out.includes(sendCmd('W1', TEXT)) && r.out.includes(sendCmd('W2', TEXT)), true);
-  const r2 = await cli('OPS', ['message', '--children', TEXT]);
+  const r2 = await cli('OPS', ['bus', 'message', '--children', TEXT]);
   check('broadcast_children_refused_rc', r2.code !== 0, true);
   check('children_each_has_its_own_command', r2.out.includes(sendCmd('W1', TEXT)) && r2.out.includes(sendCmd('W2', TEXT)), true);
   check('no_turn_no_row', [turns.length - turnsBefore, busRowCount() - rowsBefore], [0, 0]);
   const rowsBeforeHalt = busRowCount();
-  const r3 = await cli('OPS', ['message', '--emergency', '--to', 'W1,W2', 'HALT-NOW']);
+  const r3 = await cli('OPS', ['bus', 'message', '--emergency', '--to', 'W1,W2', 'HALT-NOW']);
   check('emergency_broadcast_rc0', r3.code, 0);
   check('emergency_broadcast_files_nothing_on_the_bus', busRowCount() - rowsBeforeHalt, 0);
-  const stranger = await cli('STRANGER', ['message', '--emergency', 'W1', 'EMG-STRANGER']);
+  const stranger = await cli('STRANGER', ['bus', 'message', '--emergency', 'W1', 'EMG-STRANGER']);
   check('a_strangers_emergency_is_delivered_but_never_a_dispatch_in_the_targets_run', [stranger.code, db.prepare("SELECT COUNT(*) AS n FROM messages WHERE kind = 'dispatch' AND body LIKE '%EMG-STRANGER%'").get().n], [0, 0]);
   check('emergency_broadcast_reached_both', ['W1', 'W2'].every((id) => turns.some((t) => t.wsId === id && t.text.includes('HALT-NOW'))), true);
 });
 
 await arm('c3_leading_token', async () => {
   const turnsBefore = turns.length;
-  const r = await cli('W1', ['message', 'W2', '--emergency', 'not an escape']);
+  const r = await cli('W1', ['bus', 'message', 'W2', '--emergency', 'not an escape']);
   check('emergency_not_leading_is_refused', r.code !== 0, true);
   check('and_it_is_part_of_the_body', r.out.includes(sendCmd('W2', '--emergency not an escape')), true);
   check('nothing_delivered', turns.length - turnsBefore, 0);
@@ -234,12 +234,12 @@ await arm('c4_delivery_off_row', async () => {
   RUN_OF.OFFC = 'OFFC'; RUN_OF.OFFM = 'OFFC';
   const raw = db.prepare('SELECT flags FROM run_flags WHERE run_id = ?').get('OFFC').flags;
   check('fixture_row_really_carries_delivery_false', JSON.parse(raw).delivery, false);
-  const s = await cli('OFFM', ['send', '--type', 'status', '--to', 'OFFC', 'hello-from-an-old-run']);
+  const s = await cli('OFFM', ['bus', 'send', '--type', 'status', '--to', 'OFFC', 'hello-from-an-old-run']);
   check('send_on_a_delivery_off_row_rc0', [s.code, s.code === 0 ? '' : s.out.slice(0, 300)], [0, '']);
   check('the_bus_holds_the_mail', db.prepare("SELECT COUNT(*) AS n FROM messages WHERE run_id = 'OFFC' AND body = 'hello-from-an-old-run' AND recipient = 'OFFC'").get().n, 1);
-  const c = await cli('OFFC', ['check']);
+  const c = await cli('OFFC', ['bus', 'check']);
   check('the_coordinator_reads_it_by_the_bus', c.code === 0 && c.out.includes('hello-from-an-old-run'), true);
-  const st = await cli('OFFC', ['bus-status']);
+  const st = await cli('OFFC', ['bus', 'status']);
   check('bus_status_prints_the_row_without_a_delivery_switch', st.code === 0 && st.out.includes('OFFC') && !/^\s*delivery\b/m.test(st.out), true);
   check('and_the_other_switches_read_as_frozen', /liveness\s+ON/.test(st.out), true);
 });

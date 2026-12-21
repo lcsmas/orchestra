@@ -1,7 +1,7 @@
 // One session-identity arm (#379 / ADR 0008), INSIDE the session-budget containment (harness.mjs): the REAL `sdkSend` → real keeper →
 // real `claude` CLI against the local fake Anthropic API (zero tokens), the REAL hooks server on a real `$ORCHESTRA_SOCK`, the BUILT
 // `orchestra` CLI as the Bash tool's `orchestra`, a REAL bus.sqlite. The fake model is scripted to run Bash tool calls (`orchestra
-// attach` — a member adopts a child, so it owns a run —, `orchestra send`, `orchestra check`); every fact is read from ground truth (/proc, the bus db, session-keys.json, files).
+// attach` — a member adopts a child, so it owns a run —, `orchestra bus send`, `orchestra bus check`); every fact is read from ground truth (/proc, the bus db, session-keys.json, files).
 // MEASURES only — the verdict is judge.mjs. The session KEY is never printed, logged or put in a fact: only its length / sha256.
 // Last stdout line: `{"identity": {arm, facts | error}}`.
 import fs from 'node:fs';
@@ -33,7 +33,7 @@ const emitResult = (obj) => console.log(JSON.stringify({ identity: obj }));
 
 const LEAD = 'ws-si-lead';
 const MEMBER = 'ws-si-member';
-const KID = 'ws-si-kid'; // #442: the agent the member ADOPTS (`orchestra attach`) — the post-#440 way a plain member comes to own a run (promote is gone)
+const KID = 'ws-si-kid'; // #442: the agent the member ADOPTS (`orchestra workspace attach`) — the post-#440 way a plain member comes to own a run (promote is gone)
 const KEY_ENV = 'ORCHESTRA_SESSION_KEY';
 
 // ═════════════ phase "supervise": the attach arm needs TWO app processes sharing one ORCHESTRA_HOME (the keeper survives the first) ═════════════
@@ -89,26 +89,26 @@ const bash = (id, command, before) => ({ id, before, command: `${command}; rc=$?
 const hooksRef = { mod: null };
 const PLANS = {
   same_turn: [{ marker: 'PROMPT-SI-1', final: 'REPLY-SI-DONE', steps: [
-    bash('toolu_si_attach', `orchestra attach ${KID} "$ORCHESTRA_WS_ID"`),
-    bash('toolu_si_send', `orchestra send --type status --to ${LEAD} "same-turn-379"`),
+    bash('toolu_si_attach', `orchestra workspace attach ${KID} "$ORCHESTRA_WS_ID"`),
+    bash('toolu_si_send', `orchestra bus send --type status --to ${LEAD} "same-turn-379"`),
   ] }],
   app_closed: [{ marker: 'PROMPT-AC-1', final: 'REPLY-AC-DONE', steps: [
-    bash('toolu_ac_attach', `orchestra attach ${KID} "$ORCHESTRA_WS_ID"`),
+    bash('toolu_ac_attach', `orchestra workspace attach ${KID} "$ORCHESTRA_WS_ID"`),
     // The app goes away BETWEEN the attach and the next tool call (the model's next request is answered after attach's reply).
-    bash('toolu_ac_send', `orchestra send --type status --to ${LEAD} "app-closed-379"`, () => { facts.hookSock = hooksRef.mod.getHookSocketPath(); hooksRef.mod.stopHooksServer(); }),
-    bash('toolu_ac_check', 'orchestra check'),
+    bash('toolu_ac_send', `orchestra bus send --type status --to ${LEAD} "app-closed-379"`, () => { facts.hookSock = hooksRef.mod.getHookSocketPath(); hooksRef.mod.stopHooksServer(); }),
+    bash('toolu_ac_check', 'orchestra bus check'),
   ] }],
   superseded: [
     { marker: 'PROMPT-SUP-1', final: 'REPLY-SUP-1', steps: [] },
-    { marker: 'PROMPT-SUP-2', final: 'REPLY-SUP-2', steps: [bash('toolu_sup_send', `orchestra send --type status --to ${LEAD} "new-session-379"`)] },
+    { marker: 'PROMPT-SUP-2', final: 'REPLY-SUP-2', steps: [bash('toolu_sup_send', `orchestra bus send --type status --to ${LEAD} "new-session-379"`)] },
   ],
   restart_window: [
     { marker: 'PROMPT-RW-1', final: 'REPLY-RW-1', steps: [] },
-    { marker: 'PROMPT-RW-2', final: 'REPLY-RW-2', steps: [bash('toolu_rw_send', `orchestra send --type status --to ${LEAD} "successor-379"`)] },
+    { marker: 'PROMPT-RW-2', final: 'REPLY-RW-2', steps: [bash('toolu_rw_send', `orchestra bus send --type status --to ${LEAD} "successor-379"`)] },
   ],
   attach_keeps_key: [
     { marker: 'PROMPT-ATT-1', final: 'REPLY-ATT-1', steps: [] },
-    { marker: 'PROMPT-ATT-2', final: 'REPLY-ATT-2', steps: [bash('toolu_att_send', `orchestra send --type status --to ${LEAD} "attach-379"`)] },
+    { marker: 'PROMPT-ATT-2', final: 'REPLY-ATT-2', steps: [bash('toolu_att_send', `orchestra bus send --type status --to ${LEAD} "attach-379"`)] },
   ],
 }[arm];
 if (!PLANS) throw new Error(`unknown arm ${arm}`);
@@ -446,7 +446,7 @@ try {
     const oldKey = k1.key;
     const oldRun = k1.facts.envRunId;
     const oldWs = k1.facts.envWsId;
-    // A FRESH session start for the same workspace: the production `orchestra restart` path (stop + kill keeper + ensureSession).
+    // A FRESH session start for the same workspace: the production `orchestra agent restart` path (stop + kill keeper + ensureSession).
     let restartErr = null;
     for (let i = 0; i < 8; i++) {
       try { await sdk.sdkRestart(MEMBER, { fresh: false }); restartErr = null; break; } catch (e) { restartErr = String(e?.message ?? e); await sleep(500); }
@@ -465,11 +465,11 @@ try {
     facts.hostOld = pr(await hostPost(facts.sock, '/identity', { id: MEMBER, key: oldKey }));
     facts.hostNew = pr(await hostPost(facts.sock, '/identity', { id: MEMBER, key: facts.keyHolder }));
     const before = rowsLike('stale-key-379').length;
-    const oldSend = await handCli(['send', '--type', 'status', '--to', LEAD, 'stale-key-379'], { ORCHESTRA_RUN_ID: oldRun, ORCHESTRA_WS_ID: oldWs, [KEY_ENV]: oldKey });
-    const oldCheck = await handCli(['check'], { ORCHESTRA_RUN_ID: oldRun, ORCHESTRA_WS_ID: oldWs, [KEY_ENV]: oldKey });
+    const oldSend = await handCli(['bus', 'send', '--type', 'status', '--to', LEAD, 'stale-key-379'], { ORCHESTRA_RUN_ID: oldRun, ORCHESTRA_WS_ID: oldWs, [KEY_ENV]: oldKey });
+    const oldCheck = await handCli(['bus', 'check'], { ORCHESTRA_RUN_ID: oldRun, ORCHESTRA_WS_ID: oldWs, [KEY_ENV]: oldKey });
     facts.handOld = { send: oldSend, check: oldCheck, rowsBefore: before, rowsAfter: rowsLike('stale-key-379').length };
     // CONTROL (proves the hand rig reaches the live host): the NEW key with a deliberately WRONG env run must read the host's run, not the env's.
-    facts.handNew = { check: await handCli(['check'], { ORCHESTRA_RUN_ID: 'ws-si-bogus-env-run', ORCHESTRA_WS_ID: MEMBER, [KEY_ENV]: facts.keyHolder }) };
+    facts.handNew = { check: await handCli(['bus', 'check'], { ORCHESTRA_RUN_ID: 'ws-si-bogus-env-run', ORCHESTRA_WS_ID: MEMBER, [KEY_ENV]: facts.keyHolder }) };
     facts.leakExtra = { oldKeyInRegistry: fs.existsSync(REGISTRY) && fs.readFileSync(REGISTRY, 'utf8').includes(oldKey) };
   } else if (arm === 'restart_window') {
     await turn('PROMPT-RW-1 first session.');
@@ -481,7 +481,7 @@ try {
     const gen = () => busRef.coordinatorGeneration(busRef.getBus(), MEMBER);
     const pr = (r) => ({ ok: r.ok === true, code: r.code ?? null, runId: r.runId ?? null, transportError: r.transportError ?? null });
     facts.genBefore = gen();
-    // `orchestra restart --fresh` — the production path (sdkRestart): bump the generation, stop the session, start NOTHING until the next send.
+    // `orchestra agent restart --fresh` — the production path (sdkRestart): bump the generation, stop the session, start NOTHING until the next send.
     let restartErr = null;
     for (let i = 0; i < 8; i++) {
       try { await sdk.sdkRestart(MEMBER, { fresh: true }); restartErr = null; break; } catch (e) { restartErr = String(e?.message ?? e); await sleep(500); }
@@ -494,7 +494,7 @@ try {
     // INSIDE the window (the bump happened, the successor has not spawned): the replaced session's key — what a slow-to-die tool child still holds.
     facts.hostOldWindow = pr(await hostPost(facts.sock, '/identity', { id: MEMBER, key: oldKey }));
     const before = rowsLike('zombie-window-379').length;
-    const zSend = await handCli(['send', '--type', 'status', '--to', LEAD, 'zombie-window-379'], { ORCHESTRA_RUN_ID: k1.facts.envRunId, ORCHESTRA_WS_ID: k1.facts.envWsId, ORCHESTRA_COORDINATOR_GENERATION: k1.facts.envGeneration, [KEY_ENV]: oldKey });
+    const zSend = await handCli(['bus', 'send', '--type', 'status', '--to', LEAD, 'zombie-window-379'], { ORCHESTRA_RUN_ID: k1.facts.envRunId, ORCHESTRA_WS_ID: k1.facts.envWsId, ORCHESTRA_COORDINATOR_GENERATION: k1.facts.envGeneration, [KEY_ENV]: oldKey });
     facts.handOld = { send: zSend, rowsBefore: before, rowsAfter: rowsLike('zombie-window-379').length };
     await turn('PROMPT-RW-2 successor sends.');
     collectCommon('successor-379');
@@ -542,8 +542,8 @@ try {
     facts.hostLive = pr(await hostPost(facts.sock, '/identity', { id: MEMBER, key: k.key }));
     facts.hostRandom = pr(await hostPost(facts.sock, '/identity', { id: MEMBER, key: crypto.randomBytes(32).toString('hex') }));
     // K1 with a deliberately WRONG env run: the CLI must read the HOST's run (the lead's) — proof the host vouched for K1, not an env fallback.
-    facts.handLive = { check: await handCli(['check'], { ORCHESTRA_RUN_ID: 'ws-si-bogus-env-run', ORCHESTRA_WS_ID: MEMBER, [KEY_ENV]: k.key }) };
-    // The reattached session keeps working through the NEW app instance's host: the model's own `orchestra send` lands.
+    facts.handLive = { check: await handCli(['bus', 'check'], { ORCHESTRA_RUN_ID: 'ws-si-bogus-env-run', ORCHESTRA_WS_ID: MEMBER, [KEY_ENV]: k.key }) };
+    // The reattached session keeps working through the NEW app instance's host: the model's own `orchestra bus send` lands.
     await turn('PROMPT-ATT-2 second app instance sends.');
     facts.toolResults = toolResults(api);
     facts.rows = rowsLike('attach-379');

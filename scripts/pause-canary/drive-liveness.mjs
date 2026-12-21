@@ -44,10 +44,10 @@ const waitFor = async (fn, ms, step = 500) => { const t0 = Date.now(); for (;;) 
 try {
   app = await launchApp(rig);
   await sleep(3000);
-  const who = await app.cli(P, ['whoami'], { run: P });
+  const who = await app.cli(P, ['workspace', 'whoami'], { run: P });
   if (!who.out.length) throw new Error('whoami empty');
   // the parent's DISPATCH to the child (what #435's spawn records): the child's completion is accepted only with the token it mints
-  const disp = await app.cli(P, ['send', '--type', 'dispatch', '--to', C.id, 'the task of the liveness soak'], { run: P });
+  const disp = await app.cli(P, ['bus', 'send', '--type', 'dispatch', '--to', C.id, 'the task of the liveness soak'], { run: P });
   result.dispatchRc = disp.code;
   if (disp.code !== 0) throw new Error(`dispatch refused rc=${disp.code} ${(disp.out + disp.err).slice(0, 160)}`);
   await sleep(4000);

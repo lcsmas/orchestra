@@ -107,7 +107,7 @@ function driveCli(
 const reply = (sidecars: unknown) => `return ${JSON.stringify({ ok: true, busAvailable: true, counters: [], runExists: true, frozenFlags: '{}', liveFlags: '{}', ...(sidecars ? { sidecars } : {}) })};`;
 
 test('criterion 5: a locked keyring shows « jetons Slack manquants » under the sidecars block, with the host that runs them', needsBuild, () => {
-  const r = driveCli(['bus-status'], reply({ host: 'daemon', slack: { state: 'disconnected', reason: 'jetons Slack manquants' }, phone: { state: 'listening', pid: 4242, socketPath: '/run/user/1000/am.sock' }, update: { kind: 'available', installed: '2.1.310', published: '2.1.322' } }), { runIdEnv: 'wave' });
+  const r = driveCli(['bus', 'status'], reply({ host: 'daemon', slack: { state: 'disconnected', reason: 'jetons Slack manquants' }, phone: { state: 'listening', pid: 4242, socketPath: '/run/user/1000/am.sock' }, update: { kind: 'available', installed: '2.1.310', published: '2.1.322' } }), { runIdEnv: 'wave' });
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^sidecars \(hosted by the daemon\):$/m);
   assert.match(r.stdout, /^  slack: disconnected — jetons Slack manquants$/m);
@@ -116,10 +116,10 @@ test('criterion 5: a locked keyring shows « jetons Slack manquants » under the
 });
 
 test('criterion 4: sidecars with their settings off read « off » (nothing connects, no process); a host that sends no block (older build) prints none', needsBuild, () => {
-  const off = driveCli(['bus-status'], reply({ host: 'app', slack: { state: 'off' }, phone: { state: 'off' }, update: { kind: 'none' } }), { runIdEnv: 'wave' });
+  const off = driveCli(['bus', 'status'], reply({ host: 'app', slack: { state: 'off' }, phone: { state: 'off' }, update: { kind: 'none' } }), { runIdEnv: 'wave' });
   assert.match(off.stdout, /^sidecars \(hosted by the app\):$/m);
   assert.match(off.stdout, /^  slack: off$/m);
   assert.match(off.stdout, /^  phone: off$/m);
-  const older = driveCli(['bus-status'], reply(null), { runIdEnv: 'wave' });
+  const older = driveCli(['bus', 'status'], reply(null), { runIdEnv: 'wave' });
   assert.doesNotMatch(older.stdout, /sidecars/);
 });

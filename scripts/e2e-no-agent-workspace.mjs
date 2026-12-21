@@ -138,7 +138,7 @@ async function job(tag, args, env = {}, ms = 120000) {
 async function spawnNoAgent(tag, { poll = 1000, checkMs = 2000 } = {}) {
   const out = naDirs(tag);
   const cmd = `NA_OUT=${out} NA_CLI=${CLI} NA_POLL_MS=${poll} NA_CHECK_MS=${checkMs} exec ${process.execPath} ${LOOP}`;
-  const r = orch(['spawn', '--detached', '--no-agent', '--name', `boucle-${tag}`, '--run-command', cmd, '--repo', world.repo]);
+  const r = orch(['workspace', 'spawn', '--detached', '--no-agent', '--name', `boucle-${tag}`, '--run-command', cmd, '--repo', world.repo]);
   const m = /^Spawned (\S+) on branch (\S+)$/m.exec(r.stdout);
   if (m) na[tag] = { id: m[1], branch: m[2], out };
   return { r, m, out };
@@ -148,7 +148,7 @@ const cmdAlive = (tag) => { try { const r = rec(tag); return ticksOf(r.pid) === 
 const lastIdent = (tag) => jsonl(path.join(na[tag].out, 'ident.jsonl')).at(-1);
 const identAfter = (tag, t) => jsonl(path.join(na[tag].out, 'ident.jsonl')).find((e) => e.t > t && e.ok);
 const readSeqs = (tag) => jsonl(path.join(na[tag].out, 'reads.jsonl')).flatMap((e) => e.seqs ?? []);
-const sendMail = (to, body, { from = 'ws-sender', run = 'ws-sender' } = {}) => orch(['send', '--type', 'status', '--to', to, body], { ws: from, run });
+const sendMail = (to, body, { from = 'ws-sender', run = 'ws-sender' } = {}) => orch(['bus', 'send', '--type', 'status', '--to', to, body], { ws: from, run });
 function rigPids() { const out = []; for (const p of fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n))) { try { if (+p !== process.pid && environOf(p).includes(`ORCHESTRA_HOME=${world.ohome}`)) out.push(+p); } catch { /* */ } } return out; }
 /** `group` = what a service stop does (systemd KillMode=control-group): signal the app, wait for it to exit, THEN SIGKILL every process still in the app's SESSION (the rig spawned it detached, so it leads one). A command that is not setsid'd dies here. */
 const sidOf = (pid) => { try { const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return Number(s.slice(s.lastIndexOf(')') + 2).split(' ')[3]); } catch { return null; } };
@@ -179,11 +179,11 @@ try {
   // ── spawn: refusals create nothing ──
   const before = (await wsList()).length;
   const bad = [
-    ['--no-agent without --run-command', ['spawn', '--detached', '--no-agent', '--name', 'boucle-x', '--repo', world.repo], /\[noagent-no-command\]/],
-    ['--no-agent with --task', ['spawn', '--detached', '--no-agent', '--name', 'boucle-x', '--task', 'hi', '--run-command', 'true', '--repo', world.repo], /--task.*mean nothing with --no-agent/],
-    ['#976 --no-agent named ops-', ['spawn', '--detached', '--no-agent', '--name', 'ops-x', '--run-command', 'true', '--repo', world.repo], /boucle-<objet/],
-    ['#976 agent spawn named boucle-', ['spawn', '--detached', '--name', 'boucle-x', '--task', 'hi', '--repo', world.repo], /Boucle is not an agent/],
-    ['--run-command without --no-agent', ['spawn', '--detached', '--name', 'impl-x', '--task', 'hi', '--run-command', 'true', '--repo', world.repo], /--run-command belongs to --no-agent/],
+    ['--no-agent without --run-command', ['workspace', 'spawn', '--detached', '--no-agent', '--name', 'boucle-x', '--repo', world.repo], /\[noagent-no-command\]/],
+    ['--no-agent with --task', ['workspace', 'spawn', '--detached', '--no-agent', '--name', 'boucle-x', '--task', 'hi', '--run-command', 'true', '--repo', world.repo], /--task.*mean nothing with --no-agent/],
+    ['#976 --no-agent named ops-', ['workspace', 'spawn', '--detached', '--no-agent', '--name', 'ops-x', '--run-command', 'true', '--repo', world.repo], /boucle-<objet/],
+    ['#976 agent spawn named boucle-', ['workspace', 'spawn', '--detached', '--name', 'boucle-x', '--task', 'hi', '--repo', world.repo], /Boucle is not an agent/],
+    ['--run-command without --no-agent', ['workspace', 'spawn', '--detached', '--name', 'impl-x', '--task', 'hi', '--run-command', 'true', '--repo', world.repo], /--run-command belongs to --no-agent/],
   ];
   for (const [label, args, re] of bad) { const r = orch(args); clause(`spawn/refuse/${label}`, r.code === 1 && re.test(r.stderr) && /Nothing was created/.test(r.stderr), `rc ${r.code} «${r.stderr.trim().slice(0, 140)}»`); }
   const viaRoute = await post('/spawn', { noAgent: true, runCommand: '', name: 'boucle-x', repoPath: world.repo, detached: true });
@@ -219,7 +219,7 @@ try {
   const key = environOf(r0.pid).find((e) => e.startsWith('ORCHESTRA_SESSION_KEY='))?.split('=')[1];
   const forged = [['wrong key', { id: O.id, key: 'a'.repeat(64) }, 'superseded'], ['lead id + the command\'s key', { id: 'ws-lead', key }, null], ['unknown id', { id: 'ws-nobody', key }, 'unregistered']];
   for (const [label, body, want] of forged) { const r = await post('/identity', body); clause(`c1/forged/${label}`, r.ok === false && (want === null || r.code === want), JSON.stringify(r).slice(0, 140)); }
-  const who = await job('owner', ['whoami']);
+  const who = await job('owner', ['workspace', 'whoami']);
   clause('c1/whoami-as-the-command', who.code === 0 && who.stdout.includes(O.id) && /role\s+\S+/.test(who.stdout), who.stdout.split('\n').filter((l) => /^(id|role|run)\b/.test(l)).join(' | '));
   // CONTROL (the unfixed arm): the Run-script PTY of a NORMAL workspace has no identity — what a command had before #612
   await cdp.eval(`window.orchestra.runScriptStart('ws-lead', 80, 24)`);
@@ -234,13 +234,13 @@ try {
     await waitFor(() => appLog().split('\n').some((l) => l.includes(O.id) && /not being woken[^\n]*not-wakeable/.test(l)), 30000, 'the wake sweep skipping the workspace').then(() => clause('c2/not-wakeable', true, appLog().split('\n').find((l) => l.includes(O.id) && /not-wakeable/.test(l))?.slice(0, 220))).catch((e) => clause('c2/not-wakeable', false, e.message));
     await waitFor(() => readSeqs('owner').length >= 1, 30000, 'the command reading the lot').catch(() => null);
     clause('c2/command-read-the-lot', readSeqs('owner').length === 1, `sequences read by the command: ${JSON.stringify(readSeqs('owner'))}`);
-    const rr = orch(['restart', O.id]);
+    const rr = orch(['agent', 'restart', O.id]);
     clause('c2/restart-refused', rr.code !== 0 && /no agent session by design/.test(rr.stdout + rr.stderr), `rc ${rr.code} «${(rr.stdout + rr.stderr).trim().slice(0, 160)}»`);
     console.log('  … waiting 75 s (past the 60 s wake sweep) with 0 agents alive');
     await sleep(75000);
     clause('c2/zero-agent-turns', modelReqs() === reqs0 && !rigPids().some((p) => { try { return environOf(p).includes(`ORCHESTRA_WS_ID=${O.id}`) && /claude|keeper/.test(fs.readFileSync(`/proc/${p}/cmdline`, 'utf8')); } catch { return false; } }), `fake-API model requests ${reqs0} -> ${modelReqs()} over the window; no claude/keeper process of the workspace`);
     // CONTROL: the same mail to a NORMAL agent wakes it — the instrument can say "yes"
-    const mc = orch(['send', '--type', 'status', '--to', 'ws-normal', 'CONTROL mail'], { ws: 'ws-lead', run: 'ws-lead' });
+    const mc = orch(['bus', 'send', '--type', 'status', '--to', 'ws-normal', 'CONTROL mail'], { ws: 'ws-lead', run: 'ws-lead' });
     await waitFor(() => modelReqs() > reqs0, 90000, 'the control agent to take a turn').then(() => clause('c2/control/normal-agent-IS-woken', true, `send rc ${mc.code}; model requests ${reqs0} -> ${modelReqs()}`)).catch((e) => clause('c2/control/normal-agent-IS-woken', false, e.message));
 
     // ── C5: Pause ──
@@ -255,7 +255,7 @@ try {
       const r = await job('owner', a); let j = null; try { j = JSON.parse(r.stdout.trim().split('\n').at(-1)); } catch { /* */ }
       clause(`c5/paused/${v}-refused`, r.code === 2 && j?.reason === 'run-paused' && j?.detail === `run en pause — orchestra run resume --run ${O.id}` && r.stderr.includes(`run en pause — orchestra run resume --run ${O.id}`), `rc ${r.code} stdout «${r.stdout.trim().slice(0, 170)}»`);
     }
-    const sp2 = await job('owner', ['spawn', '--name', 'impl-z', '--task', 'x']);
+    const sp2 = await job('owner', ['workspace', 'spawn', '--name', 'impl-z', '--task', 'x']);
     clause('c5/paused/spawn-refused-same-text', sp2.code !== 0 && /run en pause — orchestra run resume/.test(sp2.stdout + sp2.stderr), `rc ${sp2.code} «${(sp2.stdout + sp2.stderr).trim().slice(0, 120)}»`);
     const rst = await job('owner', ['run', 'status']);
     clause('c5/paused/the-command-sees-it-and-lives', cmdBefore && alive(rec('owner').pid) && /paus/i.test(rst.stdout), `command alive ${alive(rec('owner').pid)}; its own \`run status\` says «${rst.stdout.split('\n').find((l) => /paus/i.test(l))?.trim().slice(0, 100)}»`);
@@ -264,7 +264,7 @@ try {
     for (const [v, a] of Object.entries(verbs)) { const r = await job('owner', a); clause(`c5/after-resume/${v}-not-run-paused`, !paused(r) && !/run en pause/.test(r.stdout + r.stderr), `resume rc ${rs.code}; rc ${r.code} «${(r.stdout + r.stderr).trim().slice(0, 100)}»`); }
 
     // ── caller checks (seatRecords=on) ──
-    const sp3 = orch(['spawn', '--detached', '--no-agent', '--name', 'boucle-stranger', '--run-command', `NA_OUT=${naDirs('stranger')} NA_CLI=${CLI} NA_POLL_MS=1000 NA_CHECK_MS=2000 exec ${process.execPath} ${LOOP}`, '--repo', world.repo]);
+    const sp3 = orch(['workspace', 'spawn', '--detached', '--no-agent', '--name', 'boucle-stranger', '--run-command', `NA_OUT=${naDirs('stranger')} NA_CLI=${CLI} NA_POLL_MS=1000 NA_CHECK_MS=2000 exec ${process.execPath} ${LOOP}`, '--repo', world.repo]);
     const m3 = /^Spawned (\S+) on branch (\S+)$/m.exec(sp3.stdout);
     if (m3) na.stranger = { id: m3[1], branch: m3[2], out: path.join(world.d, 'na-stranger') };
     clause('caller/stranger-spawned-with-no-display-in-the-cli-env', sp3.code === 0 && !!m3, `rc ${sp3.code} — the CLI env has no DISPLAY/WAYLAND_DISPLAY yet the app answers: NOT a false [noagent-no-display] refusal`);
@@ -318,9 +318,9 @@ try {
   const downIdent = jsonl(path.join(na.owner.out, 'ident.jsonl')).filter((e) => e.t > bn.quitAt + 1500).slice(-3);
   clause('c3/term/command-not-vouched-while-the-host-is-down', downIdent.length > 0 && downIdent.every((e) => !e.ok && e.code === 'unreachable'), `ident while down: ${downIdent.map((e) => e.code).join(',')}`);
   // display arms (app down): the clear refusal, and its control
-  const nd = orch(['spawn', '--detached', '--no-agent', '--name', 'boucle-nodisplay', '--run-command', 'true', '--repo', world.repo]);
+  const nd = orch(['workspace', 'spawn', '--detached', '--no-agent', '--name', 'boucle-nodisplay', '--run-command', 'true', '--repo', world.repo]);
   clause('display/app-down-no-display-clear-refusal', nd.code === 1 && /\[noagent-no-display\]/.test(nd.stderr) && /Nothing was created/.test(nd.stderr), `rc ${nd.code} «${nd.stderr.trim().slice(0, 200)}»`);
-  const nd2 = orch(['spawn', '--detached', '--no-agent', '--name', 'boucle-nodisplay', '--run-command', 'true', '--repo', world.repo], { env: { WAYLAND_DISPLAY: 'wayland-99' } });
+  const nd2 = orch(['workspace', 'spawn', '--detached', '--no-agent', '--name', 'boucle-nodisplay', '--run-command', 'true', '--repo', world.repo], { env: { WAYLAND_DISPLAY: 'wayland-99' } });
   clause('display/control/app-down-with-display-is-the-plain-socket-error', nd2.code === 1 && !/noagent-no-display/.test(nd2.stderr) && /could not reach|not running|socket/i.test(nd2.stderr), `rc ${nd2.code} «${nd2.stderr.trim().slice(0, 160)}»`);
   // relaunch → measure the re-vouch
   const rl = await launchApp();

@@ -44,7 +44,6 @@ import { currentMemberMemory } from './member-memory-host.ts';
 import { currentBrowserTabMemory } from './browser-tab-memory.ts';
 import { watchersStatus } from './watchers.ts';
 import { hostSidecarsView } from './host-sidecars.ts';
-import { aliasCallsView, dispatchAliasCall } from './cli-alias-host.ts';
 import { heldStartLabel } from '../shared/admission.ts';
 import { store } from './store';
 import { repriseStatusView } from './pause-reprise.ts';
@@ -521,8 +520,6 @@ export async function startHooksServer(): Promise<void> {
               slackUnreachable: slackUnreachable().map((r) => ({ ...r, label: heldStartLabel(store.getWorkspace(r.wsId), r.wsId) })),
               // #844: the opt-in sidecars the host runs (Slack bot, phone, Claude Code update) — the CLI prints the `sidecars:` block.
               sidecars: hostSidecarsView(),
-              // #902: calls per OLD verb name (the removal gate is zero for 14 days) — the CLI prints the `old verb names:` line.
-              aliasCalls: aliasCallsView(),
               ...(down ? { down } : {}),
               // #428: the vagues asleep right now (an open episode: since when, what remains, was the coordinator told); empty = none — the CLI prints no line.
               asleepVagues: asleepVagues(),
@@ -639,9 +636,6 @@ export async function startHooksServer(): Promise<void> {
           } else if (route === '/noagent/start') {
             // #612: start (or confirm) the DETACHED command of a no-agent workspace — the host mints + registers its session key, so `/identity` vouches it as the run's coordinator. Idempotent: a live command is never re-keyed.
             send(200, await dispatchNoAgentStart(msg));
-          } else if (route === '/aliasCall') {
-            // #902: `orchestra <old verb>` announces itself before it runs; the host counts it per old name (cli-alias-host.ts).
-            send(200, dispatchAliasCall(msg));
           } else if (route === '/handoff') {
             // #466: `orchestra handoff` — `{id, key, summary}`; the summary shape + the open run are checked host-side, the context ends at the turn end.
             send(200, dispatchHandoffRequest(msg));

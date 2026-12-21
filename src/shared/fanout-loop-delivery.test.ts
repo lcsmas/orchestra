@@ -154,7 +154,7 @@ test('case 1 — a host that refuses / cannot (not wired, dead member, a throw) 
     const d = await f.wake('w1', 'CONNECT T1');
     assert.equal(d?.path, 'bus');
     assert.ok(d?.ok && /^host: /.test(d.why ?? ''), JSON.stringify(d));
-    assert.deepEqual(h.sent, [['send', '--type', 'status', '--to', 'w1', '--', 'CONNECT T1']]);
+    assert.deepEqual(h.sent, [['bus', 'send', '--type', 'status', '--to', 'w1', '--', 'CONNECT T1']]);
   }
   const t = liveFleet(async (b) => { if (b.op === 'order') throw new Error('socket closed'); return { ok: true, live: ['w1'] }; });
   assert.equal((await (await t.make()).wake('w1', 'CONNECT'))?.path, 'bus');

@@ -124,16 +124,16 @@ async function driveMail() {
   if (!CLI_EXE) return { skipped: 'the exe is an AppImage — pass --cli <unpacked binary> (an AppImage re-extracts 550 MB per call)' };
   const I = manifest.ids, out = {};
   const lot = (r) => { try { return JSON.parse(r.out.split('\n').filter((l) => l.startsWith('{')).pop()); } catch { return null; } };
-  const take = (who, run) => { const c = lot(cliAs(I[who], run, ['check', '--run', run])); return c; };
+  const take = (who, run) => { const c = lot(cliAs(I[who], run, ['bus', 'check', '--run', run])); return c; };
   // parent -> child, then child -> parent, in the plain tree P ⊃ P1 (P owns a vague since the migration)
-  out.pToC = cliAs(I.P, I.P, ['send', '--type', 'status', '--to', I.P1, 'ppr-parent-to-child']);
+  out.pToC = cliAs(I.P, I.P, ['bus', 'send', '--type', 'status', '--to', I.P1, 'ppr-parent-to-child']);
   out.c1 = take('P1', I.P); out.c1body = out.c1?.messages?.map((m) => m.body) ?? null;
-  if (out.c1?.lot) out.c1ack = cliAs(I.P1, I.P, ['ack', '--run', I.P, String(out.c1.lot)]);
-  out.cToP = cliAs(I.P1, I.P, ['send', '--type', 'status', '--to', I.P, 'ppr-child-to-parent']);
+  if (out.c1?.lot) out.c1ack = cliAs(I.P1, I.P, ['bus', 'ack', '--run', I.P, String(out.c1.lot)]);
+  out.cToP = cliAs(I.P1, I.P, ['bus', 'send', '--type', 'status', '--to', I.P, 'ppr-child-to-parent']);
   out.p1 = take('P', I.P); out.p1body = out.p1?.messages?.map((m) => m.body) ?? null;
   // the delivery-OFF run Z: its unread mail is delivered ONCE by the bus (check → ack → empty)
   out.z1 = take('Z1', I.Z); out.z1body = out.z1?.messages?.map((m) => m.body) ?? null;
-  if (out.z1?.lot) out.z1ack = cliAs(I.Z1, I.Z, ['ack', '--run', I.Z, String(out.z1.lot)]);
+  if (out.z1?.lot) out.z1ack = cliAs(I.Z1, I.Z, ['bus', 'ack', '--run', I.Z, String(out.z1.lot)]);
   out.z1again = take('Z1', I.Z);
   return out;
 }

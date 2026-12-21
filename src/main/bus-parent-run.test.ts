@@ -480,12 +480,12 @@ interface Exchange {
 async function exchange(w: World, from: string, to: string, marker: string): Promise<Exchange> {
   const wakes = armWake(w, [LEAD, OPS]);
   const rowsBefore = messageCount(w);
-  const send = cli(w, from, ['send', '--type', 'status', '--to', to, marker]);
+  const send = cli(w, from, ['bus', 'send', '--type', 'status', '--to', to, marker]);
   const rows = messageCount(w) - rowsBefore;
   await sweepBusWake();
   const mine = wakes.filter((x) => x.reader === to);
   const wakeRuns = mine.length ? wakeOrderRuns(mine[0].text) : [];
-  const read = wakeRuns.map((r) => cli(w, to, ['check', '--run', r]).stdout).join('');
+  const read = wakeRuns.map((r) => cli(w, to, ['bus', 'check', '--run', r]).stdout).join('');
   return {
     send,
     read,
@@ -501,7 +501,7 @@ async function fieldWorld(t: After, topology: Topology): Promise<World> {
   w.promote(OPS);
   seedStore(w);
   // Positive control: the CLI opens THIS home's bus (an unreadable bus fails `check`).
-  const probe = cli(w, OPS, ['check']);
+  const probe = cli(w, OPS, ['bus', 'check']);
   assert.equal(probe.code, 0, `check must run in the isolated home: ${probe.stderr}`);
   return w;
 }
@@ -603,19 +603,19 @@ test('#221 F4 SOCKET branch, OLDER app (no runId): not judged — documented ske
   // MUTANT: `runId: w.runId ?? w.id` (older-app default = self) would refuse here → this arm reddens.
   const w = sibWorld(t, 'new');
   await withApp(w, false, async (sock) => {
-    const r = await cliAsync(w, LEAD, ['send', '--type', 'status', '--to', WORKER, 'x'], sock);
+    const r = await cliAsync(w, LEAD, ['bus', 'send', '--type', 'status', '--to', WORKER, 'x'], sock);
     assert.equal(r.code, 0, `older app is permissive: ${r.stderr}`);
   });
 });
 
 test('#221 F5 sibling verbs — controls: a related OPS / MEMBER, `--to human` and a SHORT handle still work (canonicalized)', async (t) => {
   const w = sibWorld(t, 'new');
-  assert.equal((await cliAsync(w, LEAD, ['ask', '--to', OPS, 'q-ops?'])).code, 0, 'ask → OPS');
-  assert.equal((await cliAsync(w, LEAD, ['ask', '--to', MEMBER, 'q-member?'])).code, 0, 'ask → member of the OPS');
+  assert.equal((await cliAsync(w, LEAD, ['bus', 'ask', '--to', OPS, 'q-ops?'])).code, 0, 'ask → OPS');
+  assert.equal((await cliAsync(w, LEAD, ['bus', 'ask', '--to', MEMBER, 'q-member?'])).code, 0, 'ask → member of the OPS');
   assert.equal((await cliAsync(w, LEAD, ['gate', 'open', '--to', 'human', 'ruling?'])).code, 0, 'gate → human');
   // `human` is a surface, not a workspace: it must NEVER go through the handle canonicalizer (which would
   // refuse it as "matches no workspace"). MUTANT: drop the `!== 'human'` skip in `ask` → rc 1 here.
-  const human = await cliAsync(w, LEAD, ['ask', '--to', 'human', 'q-human?']);
+  const human = await cliAsync(w, LEAD, ['bus', 'ask', '--to', 'human', 'q-human?']);
   assert.equal(human.code, 0, `ask → human: ${human.stderr}`);
   const hRow = w.db.prepare("SELECT recipient FROM messages WHERE body = 'q-human?'").get() as { recipient: string };
   assert.equal(hRow.recipient, 'human', 'stored as the literal surface, not a workspace id');
@@ -624,7 +624,7 @@ test('#221 F5 sibling verbs — controls: a related OPS / MEMBER, `--to human` a
   assert.equal(gshort.code, 0, gshort.stderr);
   const gRow = w.db.prepare('SELECT recipient FROM decision_gates ORDER BY id DESC LIMIT 1').get() as { recipient: string };
   assert.equal(gRow.recipient, LEAD, 'gate recipient stored as the FULL id, never the short handle');
-  const short = await cliAsync(w, OPS, ['ask', '--to', LEAD.slice(0, 8), 'q-short?']);
+  const short = await cliAsync(w, OPS, ['bus', 'ask', '--to', LEAD.slice(0, 8), 'q-short?']);
   assert.equal(short.code, 0, short.stderr);
   const row = w.db.prepare("SELECT recipient FROM messages WHERE body = 'q-short?'").get() as { recipient: string };
   assert.equal(row.recipient, LEAD, 'the short handle was canonicalized to the FULL id before the row was written');
@@ -632,8 +632,8 @@ test('#221 F5 sibling verbs — controls: a related OPS / MEMBER, `--to human` a
 
 test('#221 R3 — each verb names ITSELF in its unknown-handle refusal (ask printed "orchestra send:")', async (t) => {
   const w = sibWorld(t, 'new');
-  const s = await cliAsync(w, LEAD, ['send', '--type', 'status', '--to', 'no-such-ws', 'x']);
-  const a = await cliAsync(w, LEAD, ['ask', '--to', 'no-such-ws', 'q?']);
+  const s = await cliAsync(w, LEAD, ['bus', 'send', '--type', 'status', '--to', 'no-such-ws', 'x']);
+  const a = await cliAsync(w, LEAD, ['bus', 'ask', '--to', 'no-such-ws', 'q?']);
   const g = await cliAsync(w, LEAD, ['gate', 'open', '--to', 'no-such-ws', 'gq?']);
   for (const r of [s, a, g]) assert.equal(r.code, 1);
   assert.match(s.stderr, /^orchestra send: --to "no-such-ws" matches no workspace/);
@@ -659,15 +659,15 @@ test('#221 S — SANDBOX shape (hook socket answers unforwarded routes `{}`, no 
   await new Promise<void>((r) => srv.listen(sock, r));
   try {
     const rows0 = messageCount(w);
-    const s = await cliAsync(w, LEAD, ['send', '--type', 'status', '--to', WORKER, 'x'], sock);
-    const a = await cliAsync(w, LEAD, ['ask', '--to', WORKER, 'q?'], sock);
+    const s = await cliAsync(w, LEAD, ['bus', 'send', '--type', 'status', '--to', WORKER, 'x'], sock);
+    const a = await cliAsync(w, LEAD, ['bus', 'ask', '--to', WORKER, 'q?'], sock);
     const g = await cliAsync(w, LEAD, ['gate', 'open', '--to', WORKER, 'gq?'], sock);
     for (const r of [s, a, g]) {
       assert.equal(r.code, 1, `rc ${r.code} ${r.stdout}`);
       assert.match(r.stderr, /matches no workspace/);
     }
     assert.equal(messageCount(w) - rows0, 0, 'no row parked in the sandbox-local bus');
-    assert.equal((await cliAsync(w, LEAD, ['ask', '--to', 'human', 'q?'], sock)).code, 0, 'ask → human works in a sandbox');
+    assert.equal((await cliAsync(w, LEAD, ['bus', 'ask', '--to', 'human', 'q?'], sock)).code, 0, 'ask → human works in a sandbox');
     assert.equal((await cliAsync(w, LEAD, ['gate', 'open', '--to', 'human', 'gq?'], sock)).code, 0, 'gate → human works');
   } finally {
     await new Promise((r) => srv.close(r));

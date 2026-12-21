@@ -21,8 +21,8 @@
 #
 # THE ACTUAL CAUSE, and it is one level above the missing instruction: I NEVER
 # INVOKED THE verified-fanout SKILL. I hand-wrote the M5 brief and called
-# `orchestra spawn` seven times directly, reconstructing the brief from memory
-# and losing the parts I did not happen to recall — the `orchestra message
+# `orchestra workspace spawn` seven times directly, reconstructing the brief from memory
+# and losing the parts I did not happen to recall — the `orchestra bus message
 # <ws-id>` report-back line among them, and also the skill's requirement for a
 # DEDICATED VERIFIER gating merges, which M5 has none of.
 #

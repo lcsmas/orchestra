@@ -1,4 +1,4 @@
-import { GRAMMAR_NOTICE } from '../shared/cli-aliases.ts';
+import { GRAMMAR_NOTICE } from '../shared/cli-verb-routes.ts';
 import path from 'node:path';
 import { erroredInfoOf } from './turn-error-retry';
 import os from 'node:os';

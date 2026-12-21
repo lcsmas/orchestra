@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// #384 G6 drive — `ex-<previous>` in the sidebar tooltip (BOTH row render paths) and in `orchestra peers`, surviving a restart.
+// #384 G6 drive — `ex-<previous>` in the sidebar tooltip (BOTH row render paths) and in `orchestra workspace peers`, surviving a restart.
 // Run through scripts/e2e-former-branch-drive.sh <app-dir> (own headless sway, env -i allowlist, SCRATCH account dir, fake HOME).
 //
 // Seeded store (real git worktrees): OPS orchestrator ─ C1 (parent-named child: TREE row path) ; D1 (parent-named, detached from
 // any parent: REPO-SECTION row path) ; H1 (human-created: the negative control — a self-rename must leave NO `ex-`).
-//   C1: renamed twice by its parent through the socket (`orchestra rename`, caller = OPS)  → tooltip must show the LATEST previous
+//   C1: renamed twice by its parent through the socket (`orchestra workspace rename`, caller = OPS)  → tooltip must show the LATEST previous
 //   D1: renamed by the human in the sidebar (double-click, type, Enter)                     → "(locked) · ex-<old>"
 //   H1: renamed through the CLI as itself                                                   → nothing recorded
-// Then `orchestra peers` (caller OPS) must show the `ex` column, the app is RESTARTED over the same home, and both again hold.
+// Then `orchestra workspace peers` (caller OPS) must show the `ex` column, the app is RESTARTED over the same home, and both again hold.
 // Helpers (Cdp, containment, live-dir snapshot) are COPIED from e2e-agent-view-removal.mjs, whose review history they carry.
 
 import fs from 'node:fs';
@@ -258,21 +258,21 @@ async function main() {
     clause('render-path/c1-is-tree', pre.c1?.path === 'tree', `C1 row path=${pre.c1?.path}`);
     clause('render-path/d1-is-repo', pre.d1?.path === 'repo', `D1 row path=${pre.d1?.path}`);
     clause('pre/no-ex-in-any-tooltip', [pre.c1, pre.d1, pre.h1].every((r) => r && !r.title.includes('ex-')), [pre.c1, pre.d1, pre.h1].map((r) => `"${r?.title}"`).join(' | '));
-    const peersPre = cli(app, ID.ops, ['peers']);
+    const peersPre = cli(app, ID.ops, ['workspace', 'peers']);
     clause('pre/peers-no-ex-column', peersPre.code === 0 && !/\bex\b|ex-/.test(peersPre.stdout) && peersPre.stdout.includes(OLD.c1), `rc=${peersPre.code}\n${peersPre.stdout}`);
     SHOTS.push(['pre-rename', await shot(app, 'pre-rename')]);
     const archClosed = await app.cdp.eval(`document.querySelectorAll('.archived-list .ws-name').length`);
 
     // ── renames ──
     // C1 (tree path), twice, by its PARENT through the socket: the LATEST previous name must win.
-    let r1 = cli(app, ID.ops, ['rename', ID.c1, OLD.c1mid]);
+    let r1 = cli(app, ID.ops, ['workspace', 'rename', ID.c1, OLD.c1mid]);
     clause('rename/c1-first', r1.code === 0 && /Renamed to/.test(r1.stdout), `rc=${r1.code} ${r1.stdout.trim()} ${r1.stderr.trim()}`);
     // SOFT waits: a build without the feature must produce a named FAIL here (and every later clause), not abort the drive.
     const soft = async (what, fn, ms = 8000) => { try { await waitFor(what, fn, ms, 200); return true; } catch { return false; } };
     await waitFor('c1 renamed (row)', () => rowOf(app, OLD.c1mid), 10000, 200);
     clause('tooltip/c1-first-former-appears', await soft('c1 title shows first former', async () => (await rowOf(app, OLD.c1mid))?.title.includes(`ex-${OLD.c1}`)), `title="${(await rowOf(app, OLD.c1mid))?.title}"`);
     const midTitle = (await rowOf(app, OLD.c1mid))?.title ?? '';
-    let r2 = cli(app, ID.ops, ['rename', ID.c1, OLD.c1new]);
+    let r2 = cli(app, ID.ops, ['workspace', 'rename', ID.c1, OLD.c1new]);
     clause('rename/c1-second', r2.code === 0 && /Renamed to/.test(r2.stdout), `rc=${r2.code} ${r2.stdout.trim()} ${r2.stderr.trim()}`);
     await waitFor('c1 renamed again (row)', () => rowOf(app, OLD.c1new), 10000, 200);
     clause('tooltip/c1-latest-former-appears', await soft('c1 title shows latest former', async () => (await rowOf(app, OLD.c1new))?.title.includes(`ex-${OLD.c1mid}`)), `title="${(await rowOf(app, OLD.c1new))?.title}"`);
@@ -280,7 +280,7 @@ async function main() {
     await uiRename(app, OLD.d1, OLD.d1new);
     await waitFor('d1 renamed', () => rowOf(app, OLD.d1new), 10000, 200);
     // H1 (human-created), a self-rename through the CLI: nothing may be recorded.
-    let r3 = cli(app, ID.h1, ['rename', ID.h1, OLD.h1new]);
+    let r3 = cli(app, ID.h1, ['workspace', 'rename', ID.h1, OLD.h1new]);
     clause('rename/h1-self', r3.code === 0 && /Renamed to/.test(r3.stdout), `rc=${r3.code} ${r3.stdout.trim()} ${r3.stderr.trim()}`);
     await waitFor('h1 renamed', () => rowOf(app, OLD.h1new), 10000, 200);
     await sleep(600);
@@ -309,7 +309,7 @@ async function main() {
     // ── POST-state: store.json, peers ──
     const st = storeWs(app);
     clause('store/former-recorded', st[ID.c1].formerBranch === OLD.c1mid && st[ID.d1].formerBranch === OLD.d1 && !('formerBranch' in st[ID.h1]), `c1=${st[ID.c1].formerBranch} d1=${st[ID.d1].formerBranch} h1=${st[ID.h1].formerBranch ?? '<absent>'}`);
-    const peersPost = cli(app, ID.ops, ['peers']);
+    const peersPost = cli(app, ID.ops, ['workspace', 'peers']);
     const lines = peersPost.stdout.trimEnd().split('\n');
     const cells = (id) => (lines.find((l) => l.startsWith(id.slice(0, 8))) ?? '').split(/\s+/);
     clause('peers/ex-column-after-branch', peersPost.code === 0 && lines[0].split(/\s+/).slice(0, 3).join(' ') === 'id branch ex', `header="${lines[0]}"`);
@@ -347,7 +347,7 @@ async function main() {
     clause('restart/tooltips-persist', re.c1?.title === tipC1 && re.d1?.title === tipD1 && !re.h1?.title.includes('ex-'), `c1="${re.c1?.title}" d1="${re.d1?.title}" h1="${re.h1?.title}"`);
     const archRe = await archivedRows(app);
     clause('restart/archived-tooltip-persists', archRe.find((r) => r.text === ARCH.a1)?.title === `${ARCH.a1} · ex-${ARCH.a1former}` && archRe.find((r) => r.text === ARCH.a2)?.title === null, JSON.stringify(archRe));
-    const peersRe = cli(app, ID.ops, ['peers']);
+    const peersRe = cli(app, ID.ops, ['workspace', 'peers']);
     clause('restart/peers-persist', peersRe.code === 0 && peersRe.stdout.includes(`ex-${OLD.c1mid}`) && peersRe.stdout.includes(`ex-${OLD.d1}`), `\n${peersRe.stdout}`);
     await mouse(app, 'mouseMoved', 5, 5); await sleep(300);
     SHOTS.push(['post-restart-renderer', await shot(app, 'post-restart-renderer')]);

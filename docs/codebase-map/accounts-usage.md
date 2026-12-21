@@ -43,7 +43,7 @@ reads them transiently to query usage.
   repo's account only affects *new* workspaces.
 - **A child's account (#480, closes #477) — ONE resolver.** `resolveChildAccount`
   (`src/shared/spawn-account.ts`, pure; `spawn-account.test.ts`) decides the pin of every NEW child:
-  explicit `orchestra spawn --account <id|label|default>` > the CALLER's pinned account (when it still
+  explicit `orchestra workspace spawn --account <id|label|default>` > the CALLER's pinned account (when it still
   names a configured one) > the repo's account > default login. A caller on the default login or pinned
   to a deleted account falls through to the repo's (unchanged behaviour); an unknown/ambiguous
   `--account` is refused with nothing created. It is called ONCE, from `createWorkspace`
@@ -55,14 +55,14 @@ reads them transiently to query usage.
   special case: a new repo has no account, so the caller's wins. Restart / `--fresh` create no child.
   Grep gate `scripts/check-spawn-account-single-resolver.mjs` (+ `src/main/spawn-account-wiring.test.ts`).
   A first turn that fails with `Not logged in · Please run /login` gets ONE appended line from
-  `loginFailureHint` naming `orchestra migrate-account <id> <account>` (no restart advice: the kept-child message already carries it).
+  `loginFailureHint` naming `orchestra account migrate <id> <account>` (no restart advice: the kept-child message already carries it).
   Rig: `scripts/e2e-spawn-account-inherit.mjs [tree]` (real dispatch + store over the fake SDK seam,
   scratch home; run it against an `origin/master` worktree for the must-FAIL arm).
 - **Accounts + repo accounts from the CLI (#762).** Map: accounts live in `store.json` `accounts` (`Account`, `shared/accounts.ts:18`; `env` = `{NAME: "${VAR}"}` templates, `inherit`, new `envFile` = a PATH);
   a repo's default is `repos[].accountId`; `buildSdkEnv` (`agent-sdk.ts`) expands the templates at EVERY session start; the dialog saves through `apiHandlers.setAccounts`; `migrate-account` is the `/migrateAccount` socket route.
-  `orchestra accounts [list|add|set|remove|env set|env unset|env show|env-file|login|check]` and `orchestra repos [list|set-account]` (`cli/accounts-cmd.ts`, pure argv → request → printing) call ONE route, `/accountsAdmin`
+  `orchestra account [list|add|set|remove|env set|env unset|env show|env-file|login|check]` and `orchestra repo [list|set-account]` (`cli/accounts-cmd.ts`, pure argv → request → printing) call ONE route, `/accountsAdmin`
   (`main/accounts-admin.ts`), which plans with the pure rules of `shared/accounts-admin.ts` (named refusal + exit code: 2 usage/secret, 3 env file, 4 unknown/ambiguous, 5 conflict/in use, 6 check) and saves through `commitAccounts` —
-  the SAME path as the dialog (inherit sync, badge refresh, keystore prune), so it is live with no hand restart; a live session keeps the env it started with (`orchestra restart <id>`). Secrets: never an argument
+  the SAME path as the dialog (inherit sync, badge refresh, keystore prune), so it is live with no hand restart; a live session keeps the env it started with (`orchestra agent restart <id>`). Secrets: never an argument
   (`scanArgvForSecrets`: value flags + secret-shaped tokens, CLI and host), `env set` builds `${VAR}` itself, the env file (`account-env-file.ts`) is opened once and judged by `fstat` (regular, own uid, no group/other bit) and only
   its variable NAMES are ever reported. `accountLaunchEnv` feeds the file's variables to the templates (file wins over ambient) and FAILS CLOSED on an unreadable file (no account env, no ambient fallback).
   `accounts check` = the same `accountAgentEnv` the launch runs, no model call: api-key (+ base URL) vs OAuth login vs none; an unresolved `${VAR}` refuses (exit 6). `accounts login` broadcasts `accounts:loginRequest`; the Sidebar
@@ -110,7 +110,7 @@ reads them transiently to query usage.
   `CLAUDE_CONFIG_DIR` identically; a never-run session just has no transcript to
   move); refuses only an archived workspace. Reached from the socket
   `/migrateAccount` route, the `workspaces:migrateAccount` IPC, and the CLI
-  `orchestra migrate-account`. UI: clicking the sidebar `WorkspaceAccountBadge`
+  `orchestra account migrate`. UI: clicking the sidebar `WorkspaceAccountBadge`
   (`migratable` prop) opens `WorkspaceAccountMenu` — pick an account or "default
   login" to migrate that one workspace. The menu popover is `createPortal`'d to
   `document.body` and fixed-positioned from the trigger's rect (clamped to the

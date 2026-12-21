@@ -101,7 +101,7 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     return r;
   };
   const say = async (to: string, text: string): Promise<number | undefined> => {
-    const r = await deps.cli(['send', '--type', 'status', '--to', to, '--', text]);
+    const r = await deps.cli(['bus', 'send', '--type', 'status', '--to', to, '--', text]);
     if (r.code !== 0) throw verbError('send', r);
     const seq = Number(r.stdout.trim().split('\n')[0]); // `send` prints the message's sequence first
     return Number.isInteger(seq) && seq > 0 ? seq : undefined;
@@ -149,7 +149,7 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     send: async (to, text, _kind) => { await say(to, text); }, // the bus has no `answer` kind: the fixed answer is an ordinary status the agent reads on its next turn
     async mail() { // never acks (FleetPort.ack does): until it is acked, the same lot comes back — `check` replays an outstanding lot
       await refresh();
-      const r = await retried(['check', '--limit', String(deps.lotLimit ?? 200)]); // a plain check NEVER acks (#115)
+      const r = await retried(['bus', 'check', '--limit', String(deps.lotLimit ?? 200)]); // a plain check NEVER acks (#115)
       if (r.code !== 0) throw verbError('check', r);
       let lot: LotOut;
       try { lot = JSON.parse(r.stdout) as LotOut; } catch { throw new FanoutStateError(`orchestra bus check: not JSON: ${r.stdout.slice(0, 120)}`); }
@@ -161,7 +161,7 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     async ack(upToSeq) { // the lot is the bus's unit: acked once the loop is past its LAST message; a lower `upToSeq` (a message still failing) is remembered, so what it covers is not handed out again while the lot replays
       if (!held) return;
       if (upToSeq < held.last) { skip = Math.max(skip, upToSeq); return; }
-      const r = await deps.cli(['ack', String(held.lot)]);
+      const r = await deps.cli(['bus', 'ack', String(held.lot)]);
       if (r.code !== 0 && !/not an outstanding lot/.test(r.stderr)) throw verbError('ack', r); // an already-acked lot is fine
       held = null;
       skip = 0;

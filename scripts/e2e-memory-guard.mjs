@@ -131,9 +131,9 @@ function cli(args) {
     p.on('close', (code) => resolve({ code, stdout: so, stderr: se }));
   });
 }
-/** The `memory:` line of `orchestra bus-status`, parsed into the facts the arms assert (null = no such line). */
+/** The `memory:` line of `orchestra bus status`, parsed into the facts the arms assert (null = no such line). */
 async function memory() {
-  const r = await cli(['bus-status']);
+  const r = await cli(['bus', 'status']);
   if (r.code !== 0) return { line: null, err: `bus-status exit ${r.code}: ${r.stderr.slice(0, 200)}` };
   const line = r.stdout.split('\n').find((l) => l.startsWith('memory:')) ?? null;
   if (!line) return { line: null, err: 'no `memory:` line in bus-status output' };

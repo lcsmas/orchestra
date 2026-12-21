@@ -1,4 +1,4 @@
-// #401 — `orchestra spawn --profile` end to end on a BUILT Orchestra in the contained rig's own headless sway. The REAL claude CLI (structured
+// #401 — `orchestra workspace spawn --profile` end to end on a BUILT Orchestra in the contained rig's own headless sway. The REAL claude CLI (structured
 // session) runs against a LOCAL FAKE Anthropic API — zero tokens. The fixture site (#395: scripts/fixtures/browser-site) is the "website":
 // /signin sets a random `sid` cookie, pages/spawn-profile.html shows it in the TITLE (`who:<sid>` | `who:anon`) and on screen.
 //   a0  the parent (ws-ops, holds profile "Staging admin") signs in through ITS panel; the instrument can say "signed in" (same partition, 2nd read)

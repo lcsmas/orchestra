@@ -109,20 +109,20 @@ const base = 'ok: true, busAvailable: true, counters: [], displayRunId: body.run
 const view = (over: string) => `{ runId: "ops-run", coordinatorId: "ops-run", coordinator: "ops", since: 1700000000000, declaredAt: 1700000600000, nudgedAt: 1700000601000, unfinished: [{ wsId: "m1", label: "impl-1" }], ${over} }`;
 
 test('bus-status prints the asleep vague: since when, what remains, that the coordinator was relanced — and marks the caller\'s own run', needsBuild, () => {
-  const r = driveCli(['bus-status'], `return { ${base} asleepVagues: [${view('')}] };`, { runIdEnv: 'ops-run' });
+  const r = driveCli(['bus', 'status'], `return { ${base} asleepVagues: [${view('')}] };`, { runIdEnv: 'ops-run' });
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^vague endormie: ops \(this run\) — asleep since 2023-11-14T22:13:20Z \(\d+[hm]\d*m? ago\), 1 unfinished task \(impl-1\); coordinator relanced at 22:23:21 UTC$/m);
 });
 
 test('bus-status says the Relance is OWED when the coordinator was not reached, and another run\'s asleep vague is not marked "this run"', needsBuild, () => {
-  const r = driveCli(['bus-status'], `return { ${base} asleepVagues: [${view('nudgedAt: null,')}] };`, { runIdEnv: 'some-other-run' });
+  const r = driveCli(['bus', 'status'], `return { ${base} asleepVagues: [${view('nudgedAt: null,')}] };`, { runIdEnv: 'some-other-run' });
   assert.match(r.stdout, /^vague endormie: ops — asleep since .*coordinator NOT told yet \(Relance owed\)$/m);
   assert.doesNotMatch(r.stdout, /\(this run\)/);
 });
 
 test('a healthy fleet (no asleep vague) and an older app (no field) print NO vague line', needsBuild, () => {
   for (const extra of ['asleepVagues: [],', '']) {
-    const r = driveCli(['bus-status'], `return { ${base} ${extra} };`, { runIdEnv: 'ops-run' });
+    const r = driveCli(['bus', 'status'], `return { ${base} ${extra} };`, { runIdEnv: 'ops-run' });
     assert.equal(r.code, 0, r.stderr);
     assert.doesNotMatch(r.stdout, /vague endormie/);
   }

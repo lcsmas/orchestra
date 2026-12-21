@@ -6,11 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS, displayName, overview, suggest, wantsCommandHelp } from './help.ts';
-import { ALIAS_NOUNS, CLI_ALIASES, isOldVerb } from '../shared/cli-aliases.ts';
+import { ROUTE_NOUNS, VERB_ROUTES, isRoutedVerb } from '../shared/cli-verb-routes.ts';
 import { CLI_REGISTRY, type CliRegistryEntry } from '../shared/cli-registry.ts';
 
 /** The `usage:` head of a command: its grammar form (#902); a `*` verb (ticket/account/repo) carries its sub-verb after the noun. */
-const usageHead = (name: string): string => (CLI_ALIASES[name]?.verb === '*' ? CLI_ALIASES[name].noun : displayName(name));
+const usageHead = (name: string): string => (VERB_ROUTES[name]?.verb === '*' ? VERB_ROUTES[name].noun : displayName(name));
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(here, '..', '..', 'dist-electron', 'cli.js');
@@ -84,7 +84,7 @@ function run(args: string[]): { code: number; stdout: string; stderr: string; ho
 }
 
 test('control: a verb that acts fails against the dead socket', needsBuild, () => {
-  const r = run(['status', 'hello']);
+  const r = run(['workspace', 'status', 'hello']);
   rmSync(r.home, { recursive: true, force: true });
   assert.notEqual(r.code, 0, 'rig broken: status reached a live socket');
 });
@@ -92,7 +92,8 @@ test('control: a verb that acts fails against the dead socket', needsBuild, () =
 test('`<cmd> --help` prints that command\'s help and does nothing else', needsBuild, () => {
   for (const c of COMMANDS) {
     for (const flag of ['--help', '-h']) {
-      const r = run([c.name, flag]);
+      const star = VERB_ROUTES[c.name]?.verb === '*'; // a `*` route keeps its own sub-verb: `ticket add`, `account list`
+      const r = run([...(star ? [VERB_ROUTES[c.name].noun, c.name === 'linear' ? 'add' : 'list'] : displayName(c.name).split(' ')), flag]);
       const trace = readdirSync(r.home);
       rmSync(r.home, { recursive: true, force: true });
       assert.equal(r.code, 0, `${c.name} ${flag}: rc=${r.code} stderr=${r.stderr}`);
@@ -103,7 +104,7 @@ test('`<cmd> --help` prints that command\'s help and does nothing else', needsBu
 });
 
 test('`help <cmd>` and subcommand `--help`', needsBuild, () => {
-  for (const args of [['help', 'send'], ['gate', 'open', '--help'], ['linear', 'add', '-h']]) {
+  for (const args of [['help', 'bus', 'send'], ['gate', 'open', '--help'], ['ticket', 'add', '-h']]) {
     const r = run(args);
     rmSync(r.home, { recursive: true, force: true });
     assert.equal(r.code, 0, args.join(' '));
@@ -142,7 +143,7 @@ test('#378 `orchestra read` is retired: an unknown command, no help entry, nothi
     assert.deepEqual(trace, [], 'nothing was written');
   }
   // control: a surviving workspace verb still dispatches (it reaches the dead socket instead of "unknown command")
-  const peers = run(['peers']);
+  const peers = run(['workspace', 'peers']);
   rmSync(peers.home, { recursive: true, force: true });
   assert.notEqual(peers.code, 0, 'peers cannot reach the dead socket');
   assert.doesNotMatch(peers.stderr, /unknown command/);
@@ -160,8 +161,8 @@ test('#935: the nouns: line names every registry noun exactly once (and every al
   assert.equal(new Set(nouns).size, nouns.length, `a noun is listed twice: ${nouns.join(', ')}`);
   const registryNouns = [...new Set(CLI_REGISTRY.map((e) => e.noun)), 'log'];
   for (const n of registryNouns) assert.ok(nouns.includes(n), `registry noun "${n}" missing from the nouns: line (${nouns.join(', ')})`);
-  for (const n of ALIAS_NOUNS) assert.ok(nouns.includes(n), `alias noun "${n}" missing`);
-  for (const c of COMMANDS.filter((x) => !isOldVerb(x.name) && !x.summary.startsWith('Removed') && x.name !== 'login-url')) assert.ok(nouns.includes(c.name), `own-noun verb "${c.name}" missing`);
+  for (const n of ROUTE_NOUNS) assert.ok(nouns.includes(n), `alias noun "${n}" missing`);
+  for (const c of COMMANDS.filter((x) => !isRoutedVerb(x.name) && !x.summary.startsWith('Removed') && x.name !== 'login-url')) assert.ok(nouns.includes(c.name), `own-noun verb "${c.name}" missing`);
 });
 
 test('#935: a noun added to the registry shows up in the line with no edit to help.ts (generated, not hand-written)', () => {

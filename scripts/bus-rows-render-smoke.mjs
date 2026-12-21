@@ -8,7 +8,7 @@
 //
 // It pins, each failing in a different direction:
 //   1. WAKE collapsed  — amber bell chip line + run chip, body NOT leaked.
-//   2. WAKE expanded   — the exact ordered `orchestra check --run` commands.
+//   2. WAKE expanded   — the exact ordered `orchestra bus check --run` commands.
 //   3. DELIVERY pending — lot view, per-message grid, PENDING badge.
 //   4. DELIVERY acked   — SAME lot renders the ACKED badge (the flip).
 //   5. DELIVERY empty   — an empty lot shows "no pending", no badge, no body.
@@ -100,7 +100,7 @@ const check = (label, cond, detail = '') => {
 // The exact wake order the host builds (WAKE_ORDER_HEADER + one check line/run).
 const WAKE_HEADER = 'lot pending — run the check command(s) below, then ack each lot:';
 const wakeText = (runs) =>
-  [WAKE_HEADER, ...runs.map((r) => `orchestra check --run ${r}`)].join('\n');
+  [WAKE_HEADER, ...runs.map((r) => `orchestra bus check --run ${r}`)].join('\n');
 const wakeMsg = (runs) => ({ id: 'w1', role: 'user', text: wakeText(runs), done: true });
 
 const CHECK_OUTPUT = {
@@ -192,15 +192,15 @@ const impostor = { role: 'tool', toolUse: { name: 'Bash', input: { command: 'cat
 check('control: a non-bus Bash card is NOT a check invocation', isCheckInvocation(impostor) === false);
 check('control: and does not parse as a delivery', parseCheckOutput(impostor) === null);
 // Positive control: a real check card DOES parse.
-const realCard = { role: 'tool', toolUse: { name: 'Bash', input: { command: 'orchestra check --run wave-g-canary' } }, toolResult: { content: JSON.stringify(CHECK_OUTPUT), isError: false } };
+const realCard = { role: 'tool', toolUse: { name: 'Bash', input: { command: 'orchestra bus check --run wave-g-canary' } }, toolResult: { content: JSON.stringify(CHECK_OUTPUT), isError: false } };
 check('positive control: a real check card parses', parseCheckOutput(realCard) !== null);
 // Ack detection reads the lot id.
-check('ack detection reads the lot id', ackLotId({ role: 'tool', toolUse: { name: 'Bash', input: { command: 'orchestra ack 312' } } }) === 312);
+check('ack detection reads the lot id', ackLotId({ role: 'tool', toolUse: { name: 'Bash', input: { command: 'orchestra bus ack 312' } } }) === 312);
 // F1: a value-flag BEFORE the id — the flag value is not the lot id.
-check('F1: ack --request-id 7 312 reads lot 312 (not 7)', ackLotId({ role: 'tool', toolUse: { name: 'Bash', input: { command: 'orchestra ack --request-id 7 312' } } }) === 312);
+check('F1: ack --request-id 7 312 reads lot 312 (not 7)', ackLotId({ role: 'tool', toolUse: { name: 'Bash', input: { command: 'orchestra bus ack --request-id 7 312' } } }) === 312);
 // F2: a FAILED ack does not flip the badge (ackedLotId gates on !isError).
-check('F2: a failed ack does not close the lot', ackedLotId({ role: 'tool', toolUse: { name: 'Bash', input: { command: 'orchestra ack 312' } }, toolResult: { content: 'refused', isError: true } }) === null);
-check('F2 positive control: a successful ack closes the lot', ackedLotId({ role: 'tool', toolUse: { name: 'Bash', input: { command: 'orchestra ack 312' } }, toolResult: { content: 'acked', isError: false } }) === 312);
+check('F2: a failed ack does not close the lot', ackedLotId({ role: 'tool', toolUse: { name: 'Bash', input: { command: 'orchestra bus ack 312' } }, toolResult: { content: 'refused', isError: true } }) === null);
+check('F2 positive control: a successful ack closes the lot', ackedLotId({ role: 'tool', toolUse: { name: 'Bash', input: { command: 'orchestra bus ack 312' } }, toolResult: { content: 'acked', isError: false } }) === 312);
 
 console.log(`\n${failures === 0 ? 'PASS' : `FAIL (${failures})`}`);
 process.exit(failures === 0 ? 0 : 1);

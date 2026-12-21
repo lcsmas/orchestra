@@ -36,7 +36,7 @@ delete/archive/rename paths, none of which mean anything for a ticket.
 - **Dispatch** (`linear-tickets.ts`): `dispatchLinearAdd/List/Remove/Pin` +
   `spawnWorkspaceForTicket` + `refreshPinnedTickets`. Routes `/linearAdd`,
   `/linearList`, `/linearRemove`, `/linearPin` (`hooks-server.ts`).
-- **CLI**: `orchestra linear add <url|TEAM-123> [--repo] [--spawn] [--model]`,
+- **CLI**: `orchestra ticket add <url|TEAM-123> [--repo] [--spawn] [--model]`,
   `linear list [--mine]`, `linear rm`, `linear pin [--workspace]`.
 - **IPC**: `tickets:list`/`refresh`/`remove`/`spawn`, push channel
   `tickets:update` (wholesale replacement, like `repos:update`). Renderer polls
@@ -61,8 +61,8 @@ takes an optional `from` (the calling workspace id) and passes
 `detached: !from` to `dispatchSpawnRequest`, which nests via
 `parentId: input.detached ? undefined : input.from`
 (`main/workspaces.ts:1353`). So the two entry points differ deliberately:
-`orchestra linear add --spawn` forwards the caller's id and the new workspace
-nests under it (matching `orchestra spawn`; but it passes no `--name`/`namedBy` and keeps its key-first branch and nudge — the required spawn name is keyed on the `/spawn` route, #382 / #380 D4), while the renderer's
+`orchestra ticket add --spawn` forwards the caller's id and the new workspace
+nests under it (matching `orchestra workspace spawn`; but it passes no `--name`/`namedBy` and keeps its key-first branch and nudge — the required spawn name is keyed on the `/spawn` route, #382 / #380 D4), while the renderer's
 `spawnFromTicket` button (`main/api-handlers.ts:928`) passes no `from` and the
 workspace stays top-level — there is no calling agent to nest under. Before
 v0.5.184 the CLI path hardcoded `detached: true`, so an orchestrator's

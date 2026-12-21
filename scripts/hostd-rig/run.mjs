@@ -75,7 +75,7 @@ async function inner() {
   preflight();
   const HD = (k, v) => say(`HD ${k} ${typeof v === 'string' ? v : JSON.stringify(v)}`);
 
-  // scripted member: a wake ("lot pending") → `orchestra check`; every lot read → `orchestra ack` (an unacked lot keeps the latch)
+  // scripted member: a wake ("lot pending") → `orchestra bus check`; every lot read → `orchestra bus ack` (an unacked lot keeps the latch)
   const userTexts = (ms) => ms.filter((m) => m.role === 'user').map((m) => textOf(m.content));
   const cmdsOf = (ms) => ms.filter((m) => m.role === 'assistant' && Array.isArray(m.content)).flatMap((m) => m.content.filter((b) => b.type === 'tool_use').map((b) => String(b.input?.command ?? '')));
   const bash = (command) => ({ tool: { name: 'Bash', input: { command, description: 'hd' } } });
@@ -90,7 +90,7 @@ async function inner() {
     if (wakes > cmds.filter((c) => /orchestra (?:bus )?check/.test(c)).length) return bash('orchestra bus check --run "$ORCHESTRA_RUN_ID"');
     const tr = JSON.stringify(messages.filter((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result')));
     const pairs = [...new Set([...tr.matchAll(/\\"run\\":\\"([0-9a-f-]{36})\\",\\"reader\\":\\"[0-9a-f-]*\\",\\"lot\\":(\d+)/g)].map((x) => `${x[1]} ${x[2]}`))];
-    const un = pairs.find((pr) => !cmds.some((c) => (c.includes(`orchestra ack --run ${pr}`) || c.includes(`orchestra bus ack --run ${pr}`))));
+    const un = pairs.find((pr) => !cmds.some((c) => (c.includes(`orchestra bus ack --run ${pr}`) || c.includes(`orchestra bus ack --run ${pr}`))));
     if (un) return bash(`orchestra bus ack --run ${un}`);
     return { text: 'ok' };
   };
@@ -148,10 +148,10 @@ async function inner() {
   const hostUp = (R, ms = 60000) => waitFor(async () => { const t = rd(pointerOf(R.rig.H)); return t && fs.existsSync(t.trim()) && (await probe(t.trim())) === 'live'; }, ms, 250);
   const probe = (target) => new Promise((resolve) => { const s = net.createConnection(target); const t = setTimeout(() => { s.destroy(); resolve('unknown'); }, 2000); s.once('connect', () => { clearTimeout(t); s.destroy(); resolve('live'); }); s.once('error', (e) => { clearTimeout(t); resolve(e.code === 'ECONNREFUSED' || e.code === 'ENOENT' ? 'dead' : 'unknown'); }); });
 
-  /** One wake sample: OPS sends a row to w1; latency = the row's created_at → the fake API's first w1 request carrying the wake order after it (`orchestra check`/`lot pending`). */
+  /** One wake sample: OPS sends a row to w1; latency = the row's created_at → the fake API's first w1 request carrying the wake order after it (`orchestra bus check`/`lot pending`). */
   async function wakeSample(R, label, i, { waitMs = 60000 } = {}) {
     const before = seen.length;
-    const r = await R.cli(R.spec.ops, ['send', '--type', 'status', '--to', R.spec.workers[0].id, `hd ${label} sample ${i}`], { run: R.spec.ops });
+    const r = await R.cli(R.spec.ops, ['bus', 'send', '--type', 'status', '--to', R.spec.workers[0].id, `hd ${label} sample ${i}`], { run: R.spec.ops });
     const busr = startBusReader(R.rig, REPO);
     const row = (await busr.q('SELECT created_at FROM messages WHERE body LIKE ? ORDER BY sequence DESC LIMIT 1', `%hd ${label} sample ${i}%`))?.[0];
     busr.close();
@@ -185,7 +185,7 @@ async function inner() {
     const apps = census(R.rig).filter((p) => kindOf(p) === 'app' && !/--type=/.test(p.cmd));
     const noApp = { appProcs: apps.map((p) => p.pid), onlyTheDaemon: apps.length === 1 && apps[0].pid === hd.p.pid, swayWindowsOfDaemon: swayWindowsOf(hd.p.pid), pageTargets: !!rd(path.join(R.rig.H, 'DevToolsActivePort')) };
     HD('wake.noApp', noApp);
-    const who = await R.cli(R.spec.lead, ['whoami'], { run: R.spec.lead });
+    const who = await R.cli(R.spec.lead, ['workspace', 'whoami'], { run: R.spec.lead });
     HD('wake.cliWhoami', { rc: who.code, out: who.out.slice(0, 100), err: who.err.slice(0, 120) });
     const lat = []; for (let i = 0; i < SAMPLES; i++) lat.push(await wakeSample(R, 'wake', i));
     HD('wake.latency', { coldMs: lat[0], warmMedianMs: median(lat.slice(1)), allMs: lat, roleLine: logLines(R.rig, /hostd ready/).pop() ?? null });
@@ -208,7 +208,7 @@ async function inner() {
     if (killKeepers) { for (const id of [...k0, ...c0]) try { process.kill(Number(id.split('@')[0]), 'SIGKILL'); } catch { /* gone */ } await sleep(1500); HD(`${label}.keepersKilled`, { keepers: keepers(R.rig), claudes: claudes(R.rig) }); }
     // a row sent while NO host runs: durable; the next daemon delivers it
     const before = seen.length;
-    const r = await R.cli(R.spec.ops, ['send', '--type', 'status', '--to', R.spec.workers[0].id, `hd ${label} sent while no host`], { run: R.spec.ops });
+    const r = await R.cli(R.spec.ops, ['bus', 'send', '--type', 'status', '--to', R.spec.workers[0].id, `hd ${label} sent while no host`], { run: R.spec.ops });
     const tSent = Date.now();
     HD(`${label}.sendWithNoHost`, { rc: r.code, err: r.err.slice(0, 200) });
     hd = startProc(R, 'hostd');

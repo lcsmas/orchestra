@@ -24,7 +24,8 @@ function setup(t: { after: (fn: () => void) => void }): { cli: Cli; post: (kind:
     fail: ((m: string) => { fails.push(m); throw new Error(m); }) as BusVerbCtx['fail'],
     generation: null, fencingOn: false,
   });
-  const cli: Cli = async (args) => {
+  const cli: Cli = async (argv) => {
+    const args = argv[0] === 'bus' ? argv.slice(1) : argv; // the grammar spelling `bus check` / `bus ack`
     const out: string[] = [], fails: string[] = [];
     try {
       if (args[0] === 'check') verbCheck(ctx(out, fails), { ackPrevious: false, markdown: false, limit: Number(args[args.indexOf('--limit') + 1]) });
@@ -91,8 +92,8 @@ test('real bus: a loop killed after reading the lot reads it AGAIN (never lost);
 test('real bus: MUST-FAIL control — a reader that acks on read (`check` then `ack` at once) loses the lot of a loop killed mid-pass', async (t) => {
   const b = setup(t);
   b.post('question', 'ws-a', 'which name?');
-  const raw = JSON.parse((await b.cli(['check', '--limit', '10'])).stdout) as { lot: number };
-  await b.cli(['ack', String(raw.lot)]); // the broken protocol: ack before the work is done
+  const raw = JSON.parse((await b.cli(['bus', 'check', '--limit', '10'])).stdout) as { lot: number };
+  await b.cli(['bus', 'ack', String(raw.lot)]); // the broken protocol: ack before the work is done
   const after = await fleetOn(b.cli); // the restarted loop
   assert.deepEqual(await after.mail(), [], 'the question is gone — exactly what the live port must not do');
 });

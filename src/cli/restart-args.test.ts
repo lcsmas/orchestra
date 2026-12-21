@@ -104,14 +104,13 @@ function driveCli(args: string[], replySrc: string, wsId: string | null = 'calle
   const marker = out.indexOf('__ENVELOPE__');
   assert.notEqual(marker, -1, `stub runner produced no envelope:\n${out}`);
   const o = JSON.parse(out.slice(marker + '__ENVELOPE__'.length)) as StubOutcome;
-  o.seen = o.seen.filter((b) => !(Object.keys(b).length === 1 && 'name' in b)); // #902: the old name announces itself ({name}) to the host (cli-aliases.test.ts owns that)
   return o;
 }
 
 const OK = `return { ok: true, mode: 'wake', fresh: !!body.fresh };`;
 
 test('restart <id>: posts id with fresh=false, exits 0', needsBuild, () => {
-  const r = driveCli(['restart', 'ws-target'], OK);
+  const r = driveCli(['agent', 'restart', 'ws-target'], OK);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.seen.length, 1);
   assert.equal(r.seen[0].id, 'ws-target');
@@ -123,18 +122,18 @@ test('#228 restart output names no surface: whatever mode the reply carries, no 
   // One Agent view → the CLI no longer reports terminal vs structured. Drive it with each mode the
   // server can answer (the old CLI printed `terminal` for anything but 'structured'; 'pty' is gone, #232).
   for (const mode of ['wake', 'structured']) {
-    const r = driveCli(['restart', 'ws-target'], `return { ok: true, mode: '${mode}', fresh: !!body.fresh };`);
+    const r = driveCli(['agent', 'restart', 'ws-target'], `return { ok: true, mode: '${mode}', fresh: !!body.fresh };`);
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.stdout, 'Restarted ws-target (conversation preserved)\n', `mode=${mode}`);
     assert.doesNotMatch(r.stdout, /terminal|structured/i, `mode=${mode}`);
   }
-  const f = driveCli(['restart', 'ws-target', '--fresh'], OK);
+  const f = driveCli(['agent', 'restart', 'ws-target', '--fresh'], OK);
   assert.equal(f.stdout, 'Restarted ws-target (fresh (conversation cleared))\n');
   assert.doesNotMatch(f.stdout, /terminal|structured/i);
 });
 
 test('restart <id> --fresh: posts fresh=true (parses DISTINCTLY from the default)', needsBuild, () => {
-  const r = driveCli(['restart', 'ws-target', '--fresh'], `return { ok: true, mode: 'structured', fresh: !!body.fresh };`);
+  const r = driveCli(['agent', 'restart', 'ws-target', '--fresh'], `return { ok: true, mode: 'structured', fresh: !!body.fresh };`);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.seen[0].id, 'ws-target');
   // The discriminating pin: --fresh must flip the field, and the id must NOT be
@@ -145,21 +144,21 @@ test('restart <id> --fresh: posts fresh=true (parses DISTINCTLY from the default
 });
 
 test('--fresh before the id is also parsed (flag position-independent)', needsBuild, () => {
-  const r = driveCli(['restart', '--fresh', 'ws-target'], OK);
+  const r = driveCli(['agent', 'restart', '--fresh', 'ws-target'], OK);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.seen[0].id, 'ws-target');
   assert.equal(r.seen[0].fresh, true);
 });
 
 test('no id: defaults to ORCHESTRA_WS_ID (self-restart, like status/link)', needsBuild, () => {
-  const r = driveCli(['restart'], OK, 'caller-self');
+  const r = driveCli(['agent', 'restart'], OK, 'caller-self');
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.seen[0].id, 'caller-self');
   assert.equal(r.seen[0].fresh, false);
 });
 
 test('no id and no ORCHESTRA_WS_ID: fails DIAGNOSABLY before any socket call', needsBuild, () => {
-  const r = driveCli(['restart'], OK, null);
+  const r = driveCli(['agent', 'restart'], OK, null);
   assert.notEqual(r.code, 0);
   assert.equal(r.seen.length, 0, 'must not POST when it cannot resolve a target');
   assert.match(r.stderr, /could not determine which workspace to restart/);
@@ -167,7 +166,7 @@ test('no id and no ORCHESTRA_WS_ID: fails DIAGNOSABLY before any socket call', n
 
 test('unknown id: server ok:false surfaces the error, non-zero exit, NO stack trace', needsBuild, () => {
   const r = driveCli(
-    ['restart', 'ghost'],
+    ['agent', 'restart', 'ghost'],
     `return { ok: false, error: 'unknown workspace: ' + body.id };`,
   );
   assert.notEqual(r.code, 0, 'a refused restart must exit non-zero');
@@ -178,7 +177,7 @@ test('unknown id: server ok:false surfaces the error, non-zero exit, NO stack tr
 
 // #227 — Restart of a kept child delivers its retained task; the CLI says so instead of "conversation preserved".
 test('restart: an opening-task retry reports the task was delivered (not "conversation preserved")', needsBuild, () => {
-  const r = driveCli(['restart', 'ws-kept'], `return { ok: true, mode: 'structured', fresh: false, openingTask: true };`);
+  const r = driveCli(['agent', 'restart', 'ws-kept'], `return { ok: true, mode: 'structured', fresh: false, openingTask: true };`);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout, 'Started ws-kept — its opening task was delivered\n');
   assert.doesNotMatch(r.stdout, /conversation preserved/);
@@ -187,7 +186,7 @@ test('restart: an opening-task retry reports the task was delivered (not "conver
 // #227 F8 — a Restart whose start was NOT confirmed within the wait must say so, never "delivered".
 test('restart: a not-confirmed opening-task start prints the note instead of "its opening task was delivered"', needsBuild, () => {
   const note = 'first turn not confirmed within 20 s — started, not confirmed';
-  const r = driveCli(['restart', 'ws-kept'], `return { ok: true, mode: 'structured', fresh: false, openingTask: true, note: ${JSON.stringify(note)} };`);
+  const r = driveCli(['agent', 'restart', 'ws-kept'], `return { ok: true, mode: 'structured', fresh: false, openingTask: true, note: ${JSON.stringify(note)} };`);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout, `Started ws-kept — ${note}\n`);
   assert.doesNotMatch(r.stdout, /delivered/);
@@ -196,7 +195,7 @@ test('restart: a not-confirmed opening-task start prints the note instead of "it
 // #227 F4 — `linear add --spawn` for a child that was CREATED and KEPT but whose agent failed to start: error on stderr, non-zero exit, no "Spawned" line.
 const LINEAR_KEPT_FAILED = `return { ok: true, ticket: { identifier: 'ENG-9', title: 'probe ticket' }, workspaceId: 'ws-kept-1', branch: 'kept-branch', error: 'the agent failed to start: boom. Workspace kept-branch (ws-kept-1) was kept, stopped' };`;
 test('linear add --spawn: a kept child whose start failed exits non-zero with the error on stderr and NO success line', needsBuild, () => {
-  const r = driveCli(['linear', 'add', 'ENG-9', '--spawn'], LINEAR_KEPT_FAILED);
+  const r = driveCli(['ticket', 'add', 'ENG-9', '--spawn'], LINEAR_KEPT_FAILED);
   assert.notEqual(r.code, 0, 'a failed start must not exit 0');
   assert.match(r.stderr, /the agent failed to start: boom/);
   assert.doesNotMatch(r.stdout, /Spawned/, 'no success line for a failed start');
@@ -204,7 +203,7 @@ test('linear add --spawn: a kept child whose start failed exits non-zero with th
 });
 
 test('linear add --spawn: a clean spawn still prints the Spawned line and exits 0 (control)', needsBuild, () => {
-  const r = driveCli(['linear', 'add', 'ENG-9', '--spawn'], `return { ok: true, ticket: { identifier: 'ENG-9', title: 'probe ticket' }, workspaceId: 'ws-1', branch: 'b1' };`);
+  const r = driveCli(['ticket', 'add', 'ENG-9', '--spawn'], `return { ok: true, ticket: { identifier: 'ENG-9', title: 'probe ticket' }, workspaceId: 'ws-1', branch: 'b1' };`);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /Spawned ws-1 on branch b1/);
   assert.equal(r.stderr, '');

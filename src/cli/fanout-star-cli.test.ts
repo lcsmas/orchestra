@@ -55,13 +55,13 @@ const msgs = (r: { stdout: string }) => (JSON.parse(r.stdout) as { messages: Arr
 
 test('#724 built CLI: a fanout member\'s raw send to a peer or a broadcast exits 2 [fanout-member-send], is journaled, and writes nothing', needsBuild, (t) => {
   const home = world(t);
-  const peer = cli(home, A, LOOP, ['send', '--type', 'status', '--to', B, 'T1 merged']);
+  const peer = cli(home, A, LOOP, ['bus', 'send', '--type', 'status', '--to', B, 'T1 merged']);
   assert.equal(peer.code, 2, peer.stderr);
   assert.match(peer.stderr, /\[fanout-member-send\]/);
-  const all = cli(home, A, LOOP, ['send', '--type', 'worker_done', 'to everyone']);
+  const all = cli(home, A, LOOP, ['bus', 'send', '--type', 'worker_done', 'to everyone']);
   assert.equal(all.code, 2, all.stderr);
   assert.match(all.stderr, /\[fanout-member-send\]/);
-  assert.equal(msgs(cli(home, B, LOOP, ['check'])).length, 0, 'the peer holds nothing');
+  assert.equal(msgs(cli(home, B, LOOP, ['bus', 'check'])).length, 0, 'the peer holds nothing');
   const ev = readEvents(eventsFile(home, LOOP)).events.filter((e) => e.kind === 'refusal');
   assert.equal(ev.length, 2, 'both refusals are in the typed journal');
   assert.ok(ev.every((e) => e.reason === 'fanout-member-send' && e.actor === A));
@@ -69,18 +69,18 @@ test('#724 built CLI: a fanout member\'s raw send to a peer or a broadcast exits
 
 test('#724 built CLI: the loop gets a member\'s message (any kind); the member reads the loop\'s order and nothing else; `fanout status` is the allowed ping', needsBuild, (t) => {
   const home = world(t);
-  assert.equal(cli(home, A, LOOP, ['send', '--type', 'status', '--to', LOOP, 'progress']).code, 0);
+  assert.equal(cli(home, A, LOOP, ['bus', 'send', '--type', 'status', '--to', LOOP, 'progress']).code, 0);
   assert.equal(cli(home, A, LOOP, ['fanout', 'status', 'T2', 'pushed', 'head abc', '--run', LOOP]).code, 0);
-  assert.deepEqual(msgs(cli(home, LOOP, LOOP, ['check'])).map((m) => [m.sender, m.kind]), [[A, 'status'], [A, 'status']]);
-  assert.equal(cli(home, LOOP, LOOP, ['send', '--type', 'status', '--to', A, 'CONNECT T1 aaaa']).code, 0);
-  assert.deepEqual(msgs(cli(home, A, LOOP, ['check'])).map((m) => [m.sender, m.body]), [[LOOP, 'CONNECT T1 aaaa']]);
+  assert.deepEqual(msgs(cli(home, LOOP, LOOP, ['bus', 'check'])).map((m) => [m.sender, m.kind]), [[A, 'status'], [A, 'status']]);
+  assert.equal(cli(home, LOOP, LOOP, ['bus', 'send', '--type', 'status', '--to', A, 'CONNECT T1 aaaa']).code, 0);
+  assert.deepEqual(msgs(cli(home, A, LOOP, ['bus', 'check'])).map((m) => [m.sender, m.body]), [[LOOP, 'CONNECT T1 aaaa']]);
 });
 
 test('#724 built CLI: a run that is not a fanout run keeps its peer sends and broadcasts', needsBuild, (t) => {
   const home = world(t);
-  assert.equal(cli(home, W1, OPS, ['send', '--type', 'status', '--to', W2, 'hi']).code, 0);
-  assert.equal(cli(home, W1, OPS, ['send', '--type', 'status', 'to all']).code, 0);
-  assert.deepEqual(msgs(cli(home, W2, OPS, ['check'])).map((m) => m.body).sort(), ['hi', 'to all']);
+  assert.equal(cli(home, W1, OPS, ['bus', 'send', '--type', 'status', '--to', W2, 'hi']).code, 0);
+  assert.equal(cli(home, W1, OPS, ['bus', 'send', '--type', 'status', 'to all']).code, 0);
+  assert.deepEqual(msgs(cli(home, W2, OPS, ['bus', 'check'])).map((m) => m.body).sort(), ['hi', 'to all']);
 });
 
 test('#724 built CLI: `fanout nominate` is judged by the run\'s coordinator mark — refused [nominate-not-loop] in a run whose coordinator is an agent, past that gate in a loop run', needsBuild, (t) => {

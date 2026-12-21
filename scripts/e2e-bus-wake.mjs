@@ -242,7 +242,7 @@ if (arm.checkOnly) {
 }
 
 if (arm.ack) {
-  // The reader obeys its order, as the CLI's `orchestra check` + `orchestra ack`
+  // The reader obeys its order, as the CLI's `orchestra bus check` + `orchestra bus ack`
   // would. The ack is the READER's — nothing here acks on its behalf.
   const lot = busMod.check(db, RUN, WS_ID);
   if (!lot.delivery) { console.error('rig fault: no lot to ack'); process.exit(2); }

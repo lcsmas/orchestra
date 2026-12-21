@@ -39,7 +39,7 @@ function busStatus(down: unknown): Promise<{ code: number; stdout: string; stder
   });
   return new Promise((resolve) => {
     server.listen(sock, () => {
-      const p = spawn(process.execPath, [CLI, 'bus-status', '--run', 'r1'], { env: { PATH: process.env.PATH, HOME: dir, ORCHESTRA_HOME: dir, ORCHESTRA_SOCK: sock, ORCHESTRA_NO_AUTOSTART: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const p = spawn(process.execPath, [CLI, 'bus', 'status', '--run', 'r1'], { env: { PATH: process.env.PATH, HOME: dir, ORCHESTRA_HOME: dir, ORCHESTRA_SOCK: sock, ORCHESTRA_NO_AUTOSTART: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
       let stdout = '';
       let stderr = '';
       p.stdout.on('data', (d) => (stdout += d));

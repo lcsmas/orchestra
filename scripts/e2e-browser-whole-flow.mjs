@@ -644,7 +644,7 @@ const ARM_FNS = {
       const kids = {};
       if (isMerged(401)) {
         const rec = (id) => storeJson().workspaces.find((w) => w.id === id);
-        const spawnOne = async (name, extra) => { const r = await cli(ctx, W1, ['spawn', '--name', name, '--task', 'reply ok and stop.', ...extra], { raw: true, timeoutMs: 90000 }); const m = /^Spawned (\S+) on branch (\S+)$/m.exec(r.stdout); return { r, id: m?.[1], branch: m?.[2] }; };
+        const spawnOne = async (name, extra) => { const r = await cli(ctx, W1, ['workspace', 'spawn', '--name', name, '--task', 'reply ok and stop.', ...extra], { raw: true, timeoutMs: 90000 }); const m = /^Spawned (\S+) on branch (\S+)$/m.exec(r.stdout); return { r, id: m?.[1], branch: m?.[2] }; };
         const workerWho = async (k, tag) => { // the worker's own panel, opened by the human, shows who the fixture site thinks it is (title who:<sid>|who:anon)
           const pos = await waitFor(() => ui.eval(`(() => { const e = [...document.querySelectorAll('.ws-name')].find((x) => x.textContent.includes(${sel(k.branch)})); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`), 30000, `the sidebar row of ${k.branch}`);
           await ctx.ui.click(pos.x, pos.y); await openPane(ctx);
@@ -684,7 +684,7 @@ const ARM_FNS = {
       const carriers = isMerged(401) ? 2 : 1, workerDetached = !kids.honoured?.id || !storeJson().workspaces.find((w) => w.id === kids.honoured.id)?.browserProfileId;
       clause(A, 'deleting-the-attached-profile-detaches-and-signs-out', new RegExp(`${carriers} workspaces? use`).test(detail) && workerDetached && wsProfile(W1) === undefined && (await chipText()) !== null && !/Staging/.test((await chipText()) ?? '') && gone === 'anon' && !(storeJson().browserProfiles ?? []).some((p) => p.id === pid), `confirm detail ${JSON.stringify(detail)}; W1 record ${wsProfile(W1) ?? '<none>'}; chip ${JSON.stringify(await chipText())}; agent reads /whoami = ${JSON.stringify(gone)}; profiles on disk ${JSON.stringify(storeJson().browserProfiles ?? [])}`);
     }
-    if (!isMerged(401)) nym(A, 401, 'orchestra spawn passes a profil navigateur the parent holds (refused otherwise, worker stays ephemeral)', 'no spawn argument', 'the worker panel signed in with the passed profile; a refused pass leaves it ephemeral with a clear message');
+    if (!isMerged(401)) nym(A, 401, 'orchestra workspace spawn passes a profil navigateur the parent holds (refused otherwise, worker stays ephemeral)', 'no spawn argument', 'the worker panel signed in with the passed profile; a refused pass leaves it ephemeral with a clear message');
   },
 };
 

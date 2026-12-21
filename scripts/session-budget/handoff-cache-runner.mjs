@@ -2,7 +2,7 @@
 // agent-sdk.ts `sdkSend` ×N → the real keeper + real `claude` CLI against the local fake API (zero tokens) — with the PRODUCTION handoff host
 // (handoff-host.ts: `/handoff` dispatch with the real session-key registry + a REAL bus run row, the turn-end seam, the bound nudge,
 // `sdkRestart({fresh})`, the Relance delivery of the opening turn). The one thing played by the rig is the MODEL: when the request it receives
-// carries the host's nudge, the fake reply is the moment the agent runs `orchestra handoff` — the rig calls the production `dispatchHandoffRequest`
+// carries the host's nudge, the fake reply is the moment the agent runs `orchestra agent handoff` — the rig calls the production `dispatchHandoffRequest`
 // with the registered key (what the CLI verb would POST). SIMULATED: the API's prompt cache (fake-anthropic-api.mjs `cacheModel`). Last stdout line: `{"handoffCache": {...}}`.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,7 +61,7 @@ const api = await startFakeApi({
     if (!(rec.tools > 0)) return undefined;
     const last = lastUser(rec.messages);
     if (last.includes('[Orchestra] This context has run')) {
-      // THE MODEL'S MOVE: the nudge reaches it, it runs `orchestra handoff` (= POST /handoff {id,key,summary}) and ends its turn.
+      // THE MODEL'S MOVE: the nudge reaches it, it runs `orchestra agent handoff` (= POST /handoff {id,key,summary}) and ends its turn.
       out.nudges++;
       if (hostRef) {
         identity.registerSessionKey(WS_ID, KEY); // the rig plays the CLI, which holds the live key: a restart's fresh keeper registered its own meanwhile

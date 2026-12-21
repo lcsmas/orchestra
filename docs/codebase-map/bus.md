@@ -87,10 +87,10 @@ extend it). Tests `bus.test.ts` (rules 1+2), `bus-verbs.test.ts`.
 per reader (messages above the cursor = *not acked*, above what an outstanding lot
 showed = *new*, oldest `created_at`); `buildWakeOrder(runs, summary)` puts
 `N new message(s), M not acked, oldest at <ISO>` between the header and the
-`orchestra check --run` lines (`isWakeOrder` / `wakeOrderRuns` / coalescing accept it;
+`orchestra bus check --run` lines (`isWakeOrder` / `wakeOrderRuns` / coalescing accept it;
 a wake without it is unchanged). Tests `bus-wake-summary.test.ts`. `ackedThrough(db,
 reader, seq)` = the receipt of one message (the cursor in its run reached it).
-**A lot already shown is not re-ordered (#788 rule 2/3).** `decideWake`'s #183 bound (`REWAKE_BOUND_MS`) re-fires only while something is NEW (`wakeSummary.newCount > 0`): a lot every message of which a `check` showed (« 0 new, N not acked ») is skipped as `lot-shown` (v413 OFF-2: 338 identical wakes of one member after its run ended); no `wakeSummary` (the pure suite) keeps the bound. `buildWakeOrder` ends with `WAKE_ACK_LINE` (`orchestra ack <lot-id>`; `isWakeOrder` / `wakeOrderRuns` accept it). A run the loop ended is closed on the bus (`closed_at`, #437), so its members are pending for nobody. Tests `src/main/run-end-wake.test.ts`, `src/shared/fanout-run-end.test.ts`.
+**A lot already shown is not re-ordered (#788 rule 2/3).** `decideWake`'s #183 bound (`REWAKE_BOUND_MS`) re-fires only while something is NEW (`wakeSummary.newCount > 0`): a lot every message of which a `check` showed (« 0 new, N not acked ») is skipped as `lot-shown` (v413 OFF-2: 338 identical wakes of one member after its run ended); no `wakeSummary` (the pure suite) keeps the bound. `buildWakeOrder` ends with `WAKE_ACK_LINE` (`orchestra bus ack <lot-id>`; `isWakeOrder` / `wakeOrderRuns` accept it). A run the loop ended is closed on the bus (`closed_at`, #437), so its members are pending for nobody. Tests `src/main/run-end-wake.test.ts`, `src/shared/fanout-run-end.test.ts`.
 
 `check()` writes **no cursor**. Advancing at take time is the naive design the
 spike's must-FAIL control used, and it permanently loses a SIGKILLed reader's
@@ -312,7 +312,7 @@ old channel delivered nothing either.
 |---|---|
 | IPC `bus:divergence` | `src/main/api-handlers.ts:223` / `:476` |
 | socket `/busStatus` | `src/main/hooks-server.ts:378` |
-| `orchestra bus-status` | `src/cli/index.ts:1170` |
+| `orchestra bus status` | `src/cli/index.ts:1170` |
 
 The counters live in **main-process memory, not in the bus**: D1 says `getBus()`
 may be null at any moment, and the counter that must record "the bus was down for
@@ -354,7 +354,7 @@ reference to it here was a STRING assertion over source text while `runDispatch`
 re-implemented the wrapper by hand — so the shipped try/catch, the null-bus branch
 and the ledger write never executed, and a mutant throwing on `mirrorDispatch`'s
 FIRST LINE left the suite at 1389 pass while production would reject every
-`orchestra message` (`workspaces.ts:2789` is a bare, unguarded call). That mutant
+`orchestra bus message` (`workspaces.ts:2789` is a bare, unguarded call). That mutant
 now reddens 10 arms.
 
 Mutants seen RED: throw on `mirrorDispatch`'s first line (10 arms) · the F1
@@ -419,7 +419,7 @@ ack messages the caller has not seen. The caller asked to close the *previous*
 lot and there was none, so the fresh one is handed over unacked.
 
 `check`'s stdout is JSON by default (`CheckOutput`, `bus-verbs.ts:184`) because
-the réveil (#117) orders an agent to run `orchestra check` and parse it;
+the réveil (#117) orders an agent to run `orchestra bus check` and parse it;
 `--markdown` opts into the human render (`renderLotMarkdown` `:229`).
 
 ## `ask` writes and exits
@@ -435,7 +435,7 @@ than taken from a flag, so an ask cannot be parked under a kind no reader scans.
 `openBusForVerb` (`index.ts:661`) imports `src/main/bus.ts` **dynamically, inside
 the try**. Two reasons, both measured:
 
-- A top-level import would make every `orchestra peers`/`message` pay for
+- A top-level import would make every `orchestra workspace peers`/`message` pay for
   better-sqlite3 and, worse, die at *load* time on an ABI mismatch — turning a
   bus-only problem into a CLI that cannot run at all.
 - `require()` is **not** an ABI gate. better-sqlite3 defers the native load to
@@ -671,7 +671,7 @@ CONDITIONED on the switch state this notice announces, so a spawned agent obeys
 
 | Wire name (`busSwitchNoticeLines`) | `=OFF` → old channel authoritative | `=ON` → bus authoritative |
 |---|---|---|
-| ~~`delivery`~~ (#441: removed) | — | `send` / `check` / `ack` are the ONLY channel between agents; `orchestra message` is refused for every target (prints the equivalent `orchestra send`), only `--emergency` survives |
+| ~~`delivery`~~ (#441: removed) | — | `send` / `check` / `ack` are the ONLY channel between agents; `orchestra bus message` is refused for every target (prints the equivalent `orchestra bus send`), only `--emergency` survives |
 | `wake` | self-wakeup rule (`ScheduleWakeup`) + lead ~15-min cron | host wake (Réveil); self-wakeup retired |
 | `ask_gate` | ledger §Open-questions + one-line ping | `ask` / decision gates (`gate open`/`resolve`) |
 | `liveness` | lead 15-min heartbeat cron | host-derived escalation |
@@ -724,13 +724,13 @@ for an agent, and never acks on one's behalf.** Frozen on #108 comments 4-5.
 
 ## Why the host watches instead of the agent polling
 
-A turn that runs a blocking `orchestra check` burns against the **600s Bash cap**
+A turn that runs a blocking `orchestra bus check` burns against the **600s Bash cap**
 and reads as a hang. So the waiting lives where waiting is free — the main
 process — and what reaches the agent is an ORDER, never the message body. The
 order NAMES the run(s) to check (#134 D2): `buildWakeOrder` emits a header + one
-`orchestra check --run <r>` line per run with pending mail for the reader
+`orchestra bus check --run <r>` line per run with pending mail for the reader
 (`src/shared/bus-wake.ts`). The reader runs exactly those checks itself and acks
-each with its own `orchestra ack`.
+each with its own `orchestra bus ack`.
 
 **#162 — coalesce UNSTARTED queued wake orders at DELIVERY time.** During a long
 turn an ack mid-turn re-arms the ack-based re-wake (T117.2) while new mail fires a
@@ -826,7 +826,7 @@ ack is woken again. Keying on `deliveries.to_seq` instead would rebuild the lyin
 "Delivered" the bus exists to kill, one layer up.
 
 **Open GATES do NOT wake — deferred to #119 (LEAD §Decisions D2, ledger #123
-Q-B3).** The order a wake carries is `orchestra check`, which reads `messages`
+Q-B3).** The order a wake carries is `orchestra bus check`, which reads `messages`
 only; a `decision_gates` row has no recipient column and there is no `gate list`
 verb, so a gate can never be surfaced by the order. An earlier predicate woke on
 open gates: the reader was ordered to look where the gate is invisible, acked
@@ -858,7 +858,7 @@ would spuriously re-fire).
   (`reWakeUntilAnswered`) are excluded — they keep their effectful `cursorAtWake`
   re-arm (`src/main/bus-wake.ts:549`). **#159 ORPHAN re-arm:** when `wokeRunId` is
   no longer in the reader's related set (a TOPOLOGY change — a related mail-run
-  reparented/deleted, or a reparent around a restart; NOT a bare `orchestra restart`,
+  reparented/deleted, or a reparent around a restart; NOT a bare `orchestra agent restart`,
   which re-resolves `resolveWaveRunId` to the same run), `cursorByRun` has NO key for
   it, so `lotAxisReArmed` RE-ARMS (returns true) instead of reading the absent cursor
   as 0 — a stale high-water pointing at a run the reader left is not "not yet acked".
@@ -897,7 +897,7 @@ Closed by the orphan re-arm above; regression in `bus-wake-restart.test.ts`.
 
 **#200 COORDINATOR-RESTART re-arm — a THIRD lot/gate re-arm, keyed on the run's
 `coordinator_generation`.** The FIRE `ledger` is process-global **in-memory**
-(`src/main/bus-wake.ts`), so an `orchestra restart` of a coordinator (a SESSION
+(`src/main/bus-wake.ts`), so an `orchestra agent restart` of a coordinator (a SESSION
 restart, not an app restart) leaves the SUPERSEDED coordinator's entry in place —
 its `(wokeRunId, wokeLotSeq, lastWakeAt)`. The fresh coordinator's turn was reset,
 so its cursor never reached the pre-restart high-water: the lot axis does not
@@ -984,7 +984,7 @@ marked for a wake that never ran. The reader then STARVES on `already-woken`
 (cursor never advances because it never ran the `check`), zero served turns while
 mail piles up. This is the wave-7 live repro (ledger #170/#172): `woke through
 1107` marked the ledger, the #90-wedged turn never ran, 12 messages piled ~15 min
-under the #159 transition warn until an `orchestra restart` cleared the wedge.
+under the #159 transition warn until an `orchestra agent restart` cleared the wedge.
 
 Fix, two functions in `src/main/bus-wake.ts`: `rollbackWakeForWithdrawnOrder(reader)`
 deletes the reader's FIRE-ledger entry (same effect as the sync `failed` path) and
@@ -1077,7 +1077,7 @@ read.
 
 The pending predicate is run-scoped for the same reason (`:136`). Unscoped, a
 reader is reported pending for another run's traffic and ordered to
-`orchestra check`, which — scoped to *its* run by the CLI — returns an empty lot;
+`orchestra bus check`, which — scoped to *its* run by the CLI — returns an empty lot;
 nothing is acked, pending never clears, and the reader is woken on every sweep
 forever.
 
@@ -1290,7 +1290,7 @@ references).
   `openGatesForRecipientInRuns`, exactly like the `check` surface, so a recipient
   is not blind to a cross-run gate through `list` while `check` shows it.
 - `check` output carries a `gates: [{id, asked_by, question, opened_at}]` array
-  (always present, possibly empty) — the wake order is `orchestra check` and
+  (always present, possibly empty) — the wake order is `orchestra bus check` and
   nothing else, so a gate-woken reader must see the gate in that one verb.
 
 ### Human-directed gates — the recipient is the USER (#161)
@@ -1482,7 +1482,7 @@ Two host-derived signals, both reusing EXISTING kinds (`escalation`, `status`) �
 - **Liveness**: a level-triggered sweep DERIVES staleness from the app's own
   activity signals (the status dot's sources) and writes an `escalation` message
   row to a silent member's COORDINATOR — once per silence, cleared on activity.
-- **Phase**: every genuine `orchestra status` note CHANGE writes a `status`
+- **Phase**: every genuine `orchestra workspace status` note CHANGE writes a `status`
   message row, with NO timer (event-driven off the note write).
 
 | File | What it is |
@@ -1627,7 +1627,7 @@ is `--as` > `$ORCHESTRA_WS_ID`.
   `fence_events` row; switch OFF = COUNTED and the write proceeds); a member
   coordinates none of the chain (A6: never fenced) and is refused by D7 instead,
   leaving no fence event.
-- **Visible (F3, H1):** `orchestra bus-status` prints `hold: HELD since <iso> by
+- **Visible (F3, H1):** `orchestra bus status` prints `hold: HELD since <iso> by
   <holder>` for a held run (nothing when not held). The whole per-run part of the
   `/busStatus` reply is `busStatusRunView` (`bus-runs.ts:353`, over `runStatusView`
   `:338`), which `hooks-server.ts` calls — extracted because the Electron route is
@@ -1742,7 +1742,7 @@ module that consumes the seams below.
   (the pause's member runs by `parent_run_id` — re-pointed on attach/detach since #439, but still resolve members through the live tree / `pausedCarrierForWorkspace`), `activePauseFor` (run-row walk), `pausedCarrierForWorkspace` (live tree), `getRunPause`. A lift clears `pause_trap_at` so the next pause owes a fresh trap.
 - **Slot trap**: tests that build an old-version DB by hand-DROPping (`bus-fencing.test.ts` T128.4, `bus-mirror.test.ts` C11) must also
   drop the four pause columns + `pause_records` for `from < 9`, or the replay throws "duplicate column name".
-- **Not done here** (by design): usage-limit auto (#256), canary (#258) — the UI (#257) is in `docs/codebase-map/pause-trap.md` §UI. `orchestra bus-status` prints a `pause:` line (phase + "N/M en pause — manquent : …") only while a pause governs the run (#254; the older reply shape is unchanged when not paused). The Pause douce (#254) and the structured Reprise (#255) are in `docs/codebase-map/pause-trap.md`; while a Reprise is open `/busStatus` also carries `reprise` ("N/M repris — manquent : …" + who is still BLOCKED, #255).
+- **Not done here** (by design): usage-limit auto (#256), canary (#258) — the UI (#257) is in `docs/codebase-map/pause-trap.md` §UI. `orchestra bus status` prints a `pause:` line (phase + "N/M en pause — manquent : …") only while a pause governs the run (#254; the older reply shape is unchanged when not paused). The Pause douce (#254) and the structured Reprise (#255) are in `docs/codebase-map/pause-trap.md`; while a Reprise is open `/busStatus` also carries `reprise` ("N/M repris — manquent : …" + who is still BLOCKED, #255).
 
 Gates: `src/shared/bus-pause.test.ts`, `src/main/bus-pause.test.ts` (schema v8→v9, writer matrix, propagation, switch OFF inert, gate
 decision), `src/main/bus-pause-liveness.test.ts` (row 15, the shipped roster + real sweep, incl. an orchestrator re-parented after creation), `src/cli/run-pause.test.ts` (built CLI, app down),
@@ -1990,14 +1990,14 @@ under capability=ON; a `--cap` on a status is accepted but ignored (attribution)
 
 ### Spawn is a dispatch (#435, ADR 0012, spec #431 story 11)
 
-`orchestra spawn --task` records the task as a `dispatch` from the spawner to the new agent, minting its capability, so the child's `worker_done --cap "$(orchestra token)"` is accepted with no step from the parent. Written by the HOST in `dispatchSpawnRequest` (`workspaces.ts`) through `src/main/spawn-dispatch.ts` (platform-free, collaborators injected):
+`orchestra workspace spawn --task` records the task as a `dispatch` from the spawner to the new agent, minting its capability, so the child's `worker_done --cap "$(orchestra bus token)"` is accepted with no step from the parent. Written by the HOST in `dispatchSpawnRequest` (`workspaces.ts`) through `src/main/spawn-dispatch.ts` (platform-free, collaborators injected):
 - **Order = the guarantee:** `createWorkspace` (the first spawn makes the parent own a run, #434, and starts the child's anchor row) → `recordSpawnDispatch` → agent start, all inside `startAfterDispatch`. The dispatch is in the run the child is a member of = the spawner's own run (`runIdOf` of both must agree, else refused), sender = spawner id, recipient = child id, body = the task verbatim; `send` + `mintCapability` are ONE `db.transaction` (no dispatch without a capability, no orphan row on a failed mint).
-- **A failed write** (bus not open, run row missing/closed, mint/throw, spawner not in the store or not the run's owner) starts NO agent and removes the just-created workspace (`deleteWorkspace`); the spawn answers `{ok:false, error:"refusing to spawn: could not record the task as your dispatch (…)…"}`. A throw while gathering the inputs counts as a failed write. A teardown that itself fails answers with `id`/`branch` (kept, STOPPED, no dispatch — the error says not to restart it, delete it). A failed START after a recorded dispatch keeps the child stopped (#227) and the dispatch stays — `orchestra restart` re-delivers the task, never a second dispatch.
+- **A failed write** (bus not open, run row missing/closed, mint/throw, spawner not in the store or not the run's owner) starts NO agent and removes the just-created workspace (`deleteWorkspace`); the spawn answers `{ok:false, error:"refusing to spawn: could not record the task as your dispatch (…)…"}`. A throw while gathering the inputs counts as a failed write. A teardown that itself fails answers with `id`/`branch` (kept, STOPPED, no dispatch — the error says not to restart it, delete it). A failed START after a recorded dispatch keeps the child stopped (#227) and the dispatch stays — `orchestra agent restart` re-delivers the task, never a second dispatch.
 - **No dispatch:** no `from` (a human click: pinned-Linear, accès mobile), blank task, a sandbox child, and `--detached` (a parentless child is its own mission; a dispatch across unrelated runs is refused anyway, #436). The reply carries `dispatch: {runId, seq}` only when one was written; the CLI prints `Task recorded as your dispatch #<seq> to <id> (run <run>).`.
-- **Later dispatch by the parent = the existing supersede rule:** both rows stay in the log, the first capability becomes `superseded`, exactly one stays `active`; a token fetched before is rejected, `orchestra token` after the re-dispatch returns the live one (rotate-on-retrieve, #167). Not merged, not a double dispatch.
+- **Later dispatch by the parent = the existing supersede rule:** both rows stay in the log, the first capability becomes `superseded`, exactly one stays `active`; a token fetched before is rejected, `orchestra bus token` after the re-dispatch returns the live one (rotate-on-retrieve, #167). Not merged, not a double dispatch.
 - **Pre-acked:** the dispatch's read cursor for the child is bumped past it in the SAME transaction (the `ack()` bump, `MAX`), since the child already holds the task as its opening prompt — the wake sweep wakes nobody for it and its first `check` is empty; a LATER parent dispatch has a higher seq and wakes it as usual (pinned). Only for a brand-new child (`preAck`) AND only when no earlier unread mail is visible to it (the cursor is one high-water mark per (run, reader): a bump would hide a broadcast sent before the spawn — then the child is woken and reads both).
 - **A start never runs without the dispatch:** `startWorkspaceAgentOnce` calls `ensureOwedDispatch` once the brief is owed — a child with a (live) parent and no dispatch row in its own run OR its parent's run (it may own a run by now — spawn → held → promoted → release must start) gets it written first, in the PARENT's run (no pre-ack: it may hold unread mail), a failed write REFUSES the start (kept child after a failed teardown / a spawn killed between create and write).
-- **Owner-child:** a spawned child that itself spawned owns a run of its own (#434), but its capability sits in its coordinator's run. The CLI (`filedWithCoordinator`, `verbToken` in `bus-verbs.ts`; `memberRunForCaller` in `index.ts` reads the store file) files a `worker_done` addressed to the caller's DIRECT coordinator in the coordinator's run (a `status` keeps landing in the sender's own run, the coordinator woken naming it and reads it with `check --run <that run>` — what OPS → LEAD does today, pinned by the #221 E2E / bus-identity tests; LEAD ruling on #435, ledger #443; the generated comms skill §2b says so) (verified against that run's capability + switch, not fenced), and `orchestra token` without `--run` falls back to the coordinator's run. An explicit `--run` is honoured as named; mail to a member of the caller's own run stays in its own run; `dispatch`/gates unchanged (#436 judges them on `ownRunId`).
+- **Owner-child:** a spawned child that itself spawned owns a run of its own (#434), but its capability sits in its coordinator's run. The CLI (`filedWithCoordinator`, `verbToken` in `bus-verbs.ts`; `memberRunForCaller` in `index.ts` reads the store file) files a `worker_done` addressed to the caller's DIRECT coordinator in the coordinator's run (a `status` keeps landing in the sender's own run, the coordinator woken naming it and reads it with `check --run <that run>` — what OPS → LEAD does today, pinned by the #221 E2E / bus-identity tests; LEAD ruling on #435, ledger #443; the generated comms skill §2b says so) (verified against that run's capability + switch, not fenced), and `orchestra bus token` without `--run` falls back to the coordinator's run. An explicit `--run` is honoured as named; mail to a member of the caller's own run stays in its own run; `dispatch`/gates unchanged (#436 judges them on `ownRunId`).
 - Not fenced: the host write carries no coordinator generation (like `bus-mirror.ts`); the dispatch rides the spawner's live `/spawn` call.
 - Tests: `src/main/spawn-dispatch.test.ts` (BUILT CLI `token`/`send`/`check` vs real bus + store; failure-injection arms) · mutants `test:spawn-dispatch-mutants` (dropped, #265) (spawn-dispatch-mutants.mjs (deleted, #265)).
 
@@ -2016,7 +2016,7 @@ under capability=ON; a `--cap` on a status is accepted but ignored (attribution)
   - **#167:** `getActiveCapabilityForRecipient` (the ONE active cap for
     `(run, recipient)`, or null) and `rotateCapabilityForRecipient` (re-mint that
     cap's token IN PLACE, return the clear token, or null) — back the `orchestra
-    token` verb. See "`orchestra token`" below.
+    token` verb. See "`orchestra bus token`" below.
 
 ### The token is NEVER stored/logged/rendered in clear (T129.2)
 
@@ -2056,7 +2056,7 @@ neutrally ("superseded by a newer dispatch … or marked failed"), not "stale/hu
 yet — the "failed dispatch" half is unwired; supersede-via-redispatch is the live
 path. Do not wire a new producer until the §Open-questions Q3 ruling.
 
-### `orchestra token` — recipient-side token retrieval, ROTATE-ON-RETRIEVE (#167)
+### `orchestra bus token` — recipient-side token retrieval, ROTATE-ON-RETRIEVE (#167)
 
 The token minted at dispatch prints to the **dispatcher's** stdout only, and the
 DB holds solely its sha256 **hash** (T129.2) — so it is UNRECOVERABLE. Operationally
@@ -2065,7 +2065,7 @@ the relay, or its first token was **superseded** by a re-dispatch mid-task, and 
 had NO shipped way to obtain a valid token, so its legitimate `worker_done` was
 refused. Interim crutch: OPS manually re-relayed the latest token on every dispatch.
 
-`orchestra token` (`verbToken`, `src/cli/bus-verbs.ts`; `case 'token'`,
+`orchestra bus token` (`verbToken`, `src/cli/bus-verbs.ts`; `case 'token'`,
 `src/cli/index.ts`) is the shipped surface. Because the clear token cannot be
 re-read from the hash, retrieval **rotates**: `rotateCapabilityForRecipient`
 (`src/main/bus.ts`) finds the caller's ONE active cap for `(run, --as handle)`,
@@ -2079,7 +2079,7 @@ token — T129.2 is FULLY preserved (no new column, no schema/migration change).
 - **(a) is solved BY (b):** supersession is UNTOUCHED. A re-dispatch still
   supersedes the old cap (and a stale coordinator's re-dispatch still invalidates —
   fencing #128 gates the dispatch write), which is the mechanism's whole point.
-  The member simply runs `orchestra token` AFTER a re-dispatch to get the current
+  The member simply runs `orchestra bus token` AFTER a re-dispatch to get the current
   token, and completes with THAT. No supersession-semantics change was needed.
 - **C1 core intact:** the pre-rotate token (the dispatcher's copy, or a superseded
   one) stops hashing to the stored value, so a `worker_done` carrying it stays
@@ -2102,7 +2102,7 @@ token — T129.2 is FULLY preserved (no new column, no schema/migration change).
 no-supersede-until-complete. A re-dispatch to the same recipient supersedes the
 prior cap AT THE DISPATCH WRITE (which fencing #128 gates, so a stale coordinator's
 re-dispatch STILL invalidates — the mechanism's whole point) and the member obtains
-the refreshed token by running `orchestra token` again. "Current active cap" is
+the refreshed token by running `orchestra bus token` again. "Current active cap" is
 unambiguous: the single-outstanding invariant (`mintCapability` supersede-on-mint)
 guarantees ≤1 `active` cap per (run, recipient), so `getActiveCapabilityForRecipient`
 resolves exactly one. A fan-out of N concurrent dispatches to ONE recipient remains
@@ -2131,7 +2131,7 @@ snake wire, no remap), appended to `BUS_MECHANISMS` / `DEFAULT_BUS_SWITCHES` /
 (`run_flags.flags` is JSON read back by builds that know more mechanisms). It
 auto-appears in the startup notice (`busSwitchNoticeLines` iterates the list) and
 the settings toggles (`BusSwitchSettings` iterates the list). It is NOT wired into
-`orchestra bus-status` switch-STATE (ledger #131 Q2: the shared
+`orchestra bus status` switch-STATE (ledger #131 Q2: the shared
 `BusDivergenceReport` is touched by #128/#129/#130 and must not be edited by
 three tickets concurrently — one coordinated owner if the LEAD wants it there).
 The capability REJECTION tally is surfaced in the PANE via `BusSnapshot`'s
@@ -2146,13 +2146,13 @@ the member's keeper hosts the Docker relay that stamps `orchestra.ws` / `orchest
 Default OFF; frozen onto `run_flags.flags` at run creation; **no schema migration** (`flags` is the JSON object a later build reads back — additive, store-safe).
 Read at session start by `src/main/docker-relay-switch.ts` (`busSwitch(db, runId, 'docker_relay')` against the member's `$ORCHESTRA_RUN_ID`). Like `pause` it is not
 "the bus is authoritative", so `busSwitchNoticeLines` has its own wording (ON: your docker goes through a relay, don't override `DOCKER_HOST`; OFF: used directly).
-Auto-appears in `orchestra bus-status` flags and the Settings toggles (`BusSwitchSettings` description added). Mid-run flips never reach a running run (the freeze).
+Auto-appears in `orchestra bus status` flags and the Settings toggles (`BusSwitchSettings` description added). Mid-run flips never reach a running run (the freeze).
 
 ### The `memoryCap` switch (#320, wave H)
 
 `memoryCap` is the 10th `BusMechanism` (wire `memory_cap` — snake wire / camel key). It gates ONE thing: whether a FLEET MEMBER's keeper is launched in its own kernel memory scope with a hard limit (the Plafond mémoire — `session-keeper.md` → Plafond mémoire).
 **Live default ON since #324** (the packaged Q11 canary PASSED, ledger #329 — the LAST, separate commit of `memhog-canary-impl-h3-324`: `LIVE_SWITCH_DEFAULTS.memoryCap`, revert that commit alone to undo); `DEFAULT_BUS_SWITCHES.memoryCap` stays OFF (the safe fallback: a throwing reader, no run row, bus down — NOT a store.json that fails to parse, which loads empty and reads the live defaults). **Runs ALREADY open keep their frozen value** — a row frozen before the flip (or a key missing on it) reads OFF forever (`normalizeSwitches`), so their members keep launching UNCAPPED; only a run created after the flip freezes ON. **The AUTOMATIC mission re-freeze never touches `memoryCap`** (LEAD Q17 option A): the D1b wave-boundary re-freeze (a NEW OPS launched under a LEAD mission, `bus-run-anchor.ts`) takes every live setting EXCEPT the keys in `WAVE_REFREEZE_KEEPS_FROZEN` (`src/shared/bus-switches.ts`, today `memoryCap`), which keep the value the mission froze at creation — an already-open LEAD mission is never capped under its running fleet by its next OPS launch. The EXPLICIT `orchestra run refreeze` (`refreezeMissionRun`, no keep list) applies the live value of every key, `memoryCap` included: that is how an operator opts an open mission in. An OPS/vague row is never re-frozen at all, and `memoryCap` is not in `ONE_SWITCH_REFREEZABLE` either. Only a run created after the flip freezes the live default; the first member launched under an OPS that has no row yet creates that row from the live default (a new run). A session already started keeps what it started with (the switch is read at each session START). A human's choice (Settings → Switches, OFF) wins over the default. Frozen onto `run_flags.flags` at run creation; no schema migration. Read at each session START by `src/main/memory-cap-switch.ts` (`busSwitch(db, runId, 'memory_cap')` against the member's `$ORCHESTRA_RUN_ID`); the LEVELS (`capSoftGb`/`capHardGb`)
-are NOT frozen — they come from the Garde mémoire settings at that moment. Not "the bus is authoritative": `busSwitchNoticeLines` has its own wording. `orchestra bus-status` shows the switch row (frozen / live) AND a `memory cap:` line with the levels
+are NOT frozen — they come from the Garde mémoire settings at that moment. Not "the bus is authoritative": `busSwitchNoticeLines` has its own wording. `orchestra bus status` shows the switch row (frozen / live) AND a `memory cap:` line with the levels
 and the live member-scope count. In `ONE_SWITCH_REFREEZABLE` since #379 (a paused vague may `orchestra run refreeze --only memory_cap`, like `docker_relay`).
 
 ### Gates
@@ -2423,7 +2423,7 @@ the freeze was vacuous.
 
 ## The anchor is the NEAREST ORCHESTRATOR (D1 — NOT the tree root)
 
-> **#440 note:** "promoted" / "the capability flag" in this section and the paragraph above are HISTORICAL (#134 era). Since #434/#440 an OPS is a workspace with a parent that owns a run (`ownsRun`, set at its first spawn) — there is no promote verb and no flag; `orchestra whoami` prints the role by position.
+> **#440 note:** "promoted" / "the capability flag" in this section and the paragraph above are HISTORICAL (#134 era). Since #434/#440 an OPS is a workspace with a parent that owns a run (`ownsRun`, set at its first spawn) — there is no promote verb and no flag; `orchestra workspace whoami` prints the role by position.
 
 The topology is LEAD (long-lived orchestrator) → OPS (promoted worktree, one per
 wave) → members. If the anchor were the tree root, every wave would freeze on the
@@ -2457,7 +2457,7 @@ promote are unchanged. No schema change. Existing root-mission OPS rows are NOT 
 **plain own-anchor** (`isPlainOwnAnchor`) for a sender without a bus route, and its mirrored row
 was not filed in the parent's own run (`mirrorWouldWake`). Since every agent has a run and the
 old channel is closed (#441, `shared/message-channel-gate.ts`: `message` WITHOUT `--emergency`
-is refused for EVERY target and prints the equivalent `orchestra send --type status --to <id>
+is refused for EVERY target and prints the equivalent `orchestra bus send --type status --to <id>
 '<text>'`), `isPlainOwnAnchor`, `senderHasBusRoute` and `mirrorWouldWake` no longer exist; an
 `--emergency` poke stays the PRE-#441 poke — text into the reader's session and NOTHING on the bus
 (#441-fu: `dispatchMessageRequest` no longer calls `mirrorDispatch`; a stranger's emergency must not
@@ -2469,7 +2469,7 @@ never reads; `/resolveHandle` now carries each workspace's wave `runId` (the CLI
 it from `store.json` when the app is down) and `send` / `ask --to` / `gate open --to` all
 canonicalize the handle and pass `toRunId` → `assertRecipientReachable` treats a row-less
 recipient with `toRunId === to` (own anchor, nobody's member) like an anchored one:
-unreachable → loud refusal naming `orchestra message`. A member (`toRunId ≠ to`), a legacy
+unreachable → loud refusal naming `orchestra bus message`. A member (`toRunId ≠ to`), a legacy
 orchestrator a child run points at, `--to human`, and an older app (no `runId`) are not
 judged. Each verb names ITSELF in its unknown/ambiguous-handle refusal
 (`resolveHandle(raw, candidates, verb)`). **Sandbox:** the in-container hook socket forwards
@@ -2545,7 +2545,7 @@ coordinators.
 **Enumerators that skip a closed run:** `liveFleetRuns` (memory Pause candidates, memory alert, container window), `readPendingReaders`
 (`bus-wake.ts`: no wake for mail or a gate sitting in a closed run), `sweepBusLiveness` (members of a closed run), the Pause carrier reads
 `activePauseCarriers` / `softPausingCarriers` / `autoPausedRuns` / `memoryPausedRuns`, `memory-cap-view` (already filtered `closedAt`).
-`orchestra bus-status` prints `closed: CLOSED since …` (`runStatusView.closedAt`); the pane already rendered `closed`. NOT filtered: the
+`orchestra bus status` prints `closed: CLOSED since …` (`runStatusView.closedAt`); the pane already rendered `closed`. NOT filtered: the
 Pause CHAIN walks (`pauseChain`, `ancestorRunIds`) — a live child under a closed paused ancestor is a #438 question.
 Tests: `src/main/bus-run-close.test.ts` (built CLI vs real bus + store.json; real enumerators); mutants `test:run-close-mutants` (dropped, #265)
 (33, each guard removed → red; the archive/delete/unarchive call sites are source-pinned only — `workspaces.ts` cannot load under `node --test`).
@@ -2604,7 +2604,7 @@ explicit operator path:
 - `setWakeSwitchReader` / `setAskGateSwitchReader` →
   `(runId) => { const db = getBus(); return db ? busSwitch(db, runId, 'wake'|'ask_gate') : false; }`.
 
-## `orchestra bus-status` (#134 addition, read-only)
+## `orchestra bus status` (#134 addition, read-only)
 
 `/busStatus` accepts the CLI's resolved `runId` and returns `displayRunId` +
 `frozenFlags` (`runFlags(db, runId)`) + `liveFlags` (`getLiveSwitches()`),
@@ -2639,7 +2639,7 @@ round-trip was rejected). The innermost-run decision lives in the wake sweep
   → the reader's (OPS) run governs. `pendingRunId` separately carries the run the
   mail SITS in (the retrieval + ack run). Gates (askGate) are own-run only.
 - **The wake ORDER names the runs (D2, rules OQ3):** `buildWakeOrder(runIds)`
-  (`src/shared/bus-wake.ts`) emits the header + one `orchestra check --run <r>`
+  (`src/shared/bus-wake.ts`) emits the header + one `orchestra bus check --run <r>`
   line per run with pending mail for the reader (`ReaderPendingState.pendingRunIds`,
   the full own∪related set). `isWakeOrder`/`wakeOrderRuns` recognize/extract the
   shape. `deliverWake(reader, order)` carries it. The reader runs EXACTLY those
@@ -2708,7 +2708,7 @@ data), and `bus-status` now FLAGS the bad rows so an operator can see them.
 
 ## 1. `send` canonicalizes `--to` to a FULL workspace id
 
-The fleet types the 8-char handle (`orchestra send --to 0a5c25bb …`). Pre-#144
+The fleet types the 8-char handle (`orchestra bus send --to 0a5c25bb …`). Pre-#144
 the bus stored `recipient='0a5c25bb'`, but the wake predicate and `check` compare
 against the reader's **full uuid**, so the row never matched and the OPS was never
 woken (rows 444–448). Full-uuid probes (443, 450) woke it in ~40 s — the path
@@ -2737,7 +2737,7 @@ Ambiguous (two ids share a prefix, or two workspaces share a name) or unknown �
 `fail()` (rc≠0) naming the candidates. A full id wins even when it is a prefix of
 a longer id.
 
-**Known adjacent gap (follow-up, NOT fixed here):** `orchestra message <handle>`
+**Known adjacent gap (follow-up, NOT fixed here):** `orchestra bus message <handle>`
 has the SAME short-handle miss (`message 0524718f` fails, the full id works) —
 #144's scope is `send`/`check`/mirror/`bus-status`, so the message path is left
 for a follow-up. The resolver is reusable there.
@@ -2791,7 +2791,7 @@ aggregate counters.
 `badRecipientRows(db)` (`src/main/bus.ts`) returns every message whose recipient
 is non-null and NOT a full workspace id (`isFullWorkspaceId`,
 `src/shared/types.ts` — a v4 UUID test). `/busStatus` returns `badRecipientCount`
-+ a capped `badRecipients` sample; `orchestra bus-status` prints a WARNING block
++ a capped `badRecipients` sample; `orchestra bus status` prints a WARNING block
 when the count is > 0 (`printBadRecipients`, `src/cli/index.ts`), quiet on a clean
 bus. No existing row is rewritten — the canary rows are left as evidence.
 
@@ -2828,12 +2828,12 @@ it. The v1 schema comment (`bus.ts` `MIGRATIONS[1]`) predicted this exact
 
 ## The gate
 
-`orchestra send` now REFUSES a `run_id` absent from `runs`, in the `send` case of
+`orchestra bus send` now REFUSES a `run_id` absent from `runs`, in the `send` case of
 `src/cli/index.ts` — **after** `openBusForVerb()` (it needs the db) and **before**
 `verbSend`, so no row is ever written on refusal. It reads existence via
 `runExists` (surfaced from `openBusForVerb`, backed by `bus-runs.ts` `getRun`
 returning null for an unknown run) and fails with `unknownRunRefusalMessage`
-(`src/cli/bus-verbs.ts`), which **names the remedy**: `orchestra restart` to
+(`src/cli/bus-verbs.ts`), which **names the remedy**: `orchestra agent restart` to
 re-derive the anchor, or correct/unset `$ORCHESTRA_RUN_ID` / pass `--run`.
 
 **#496: `check --run <no runs row>` is refused too** (`unknownRunReadRefusalMessage`, same `runExists`): a read of a non-run used to return an empty batch = "nothing pending" (a handoff summary's run NAME hid a verdict for 23 min). The handoff opening now names the real run id + pending runs — `session-keeper.md` § Bus frame; rig `src/cli/handoff-verdict-interleave.test.ts`.
@@ -2919,7 +2919,7 @@ must-FAIL mutants, `--selftest` = every judge clause reddens, `--repo <tree>` = 
 
 ## Relance — a member is nudged when its Reliquats end (#427, spec #426)
 
-**What.** A **Relance** is ONE host-triggered session turn that CARRIES ITS REASON (term in `GLOSSARY.md`): unlike a Réveil (`orchestra check …`, no content) it says why; unlike an Avis de tâche it comes from the host, not the CLI.
+**What.** A **Relance** is ONE host-triggered session turn that CARRIES ITS REASON (term in `GLOSSARY.md`): unlike a Réveil (`orchestra bus check …`, no content) it says why; unlike an Avis de tâche it comes from the host, not the CLI.
 #427 is trigger 1 — a fleet member that is **idle with a dispatched, unfinished task** gets a turn when one of its **Reliquats ends** (the 2026-11-10 incident: a detached test chain finished, nothing woke the agent). The primitive
 (`buildRelance` / `isRelance`) is what #428 (the asleep vague, below) reuses; nothing of #429 (human step) is here.
 
@@ -2950,7 +2950,7 @@ Not covered: a real systemd scope (the rig feeds a fake cgroup tree from a real 
 | Sweep (effectful, everything injected) | `src/main/vague-endormie.ts` — `sweepVagues(deps)` every `VAGUE_SWEEP_MS` (30 s): per vague `stepVague` → on the first pass of an episode the coordinator is judged on FRESH facts (`deps.vague`: a turn it started meanwhile, an unwakeable or parentless coordinator holds the Relance back) and told; `nudgedAt` is marked AND persisted BEFORE the await (at most once across a crash) and cleared when the delivery is `failed` (back-off `RELANCE_RETRY_MS` doubling, **NO terminal state**: doubling back-off capped at `VAGUE_MAX_BACKOFF_MS` (10 min) for as long as it fails — a short outage must not silence the alarm — and a coordinator that becomes wakeable again is retried at once) or `held` (Admission re-enters `sweepVaguesNow`; own Admission site `relance-vague`); one delivery waits ≤ 20 s (a hung start freezes that run only, no duplicate while it hangs); `asleepVagues()` = the open episodes (bus-status); `bounds()` read per pass (#429 turns the quiet delay into a setting); `vagueCounters()`; **`deps.persist`: per run `{everSeen, quietHint, episode{since, declaredAt, nudgedAt}}`, loaded on the first pass (a corrupt file = start from nothing, a malformed record ignored), saved when it changes; `deps.rosterTrusted` (production: `store.loadedFromDisk`, the gate of every destructive pass of the app): an untrusted roster (store.json absent / corrupt ⇒ empty fallback) judges nobody and neither prunes nor saves** |
 | Persistence | `src/main/vague-endormie-store.ts` — `createVagueFileStore(file)`: `<ORCHESTRA_HOME>/vague-endormie.json`, tmp + rename; missing file = nothing known. After a restart: an episode already nudged is NOT nudged again (even if a pane was clicked); a vague that fell asleep before / during the downtime IS declared (its `everSeen`) once the launch has settled for one delay (`notBefore`, in memory) and told once, with its TRUE « since » (`quietHint`, persisted while it is quiet: after a restart every idle clock reads the launch, a participant never observed this run is read at the hint); a wave nobody ever touched is not recorded and never nudged |
 | Production wiring | `src/main/vague-endormie-host.ts` — roster deps from the store + bus, census = `censusReliquatsOf`, delivery = `relance-host.ts` `deliverRelance(…, 'relance-vague', …)`; `index.ts` starts it after `startRelanceHost()` (passing Admission's held-start predicate) and stops it before `closeBus()`; `ORCHESTRA_RELANCE=0` (the Relance family's kill switch) = never started |
-| `orchestra bus-status` | `hooks-server.ts` `/busStatus` returns `asleepVagues`; `src/cli/index.ts` prints `vague endormie: <coordinator> (this run) — asleep since <iso>Z (<n> ago), N unfinished tasks (names); coordinator relanced at HH:MM:SS UTC` (or `NOT told yet (Relance owed)` / `has no parent (human-facing): no Relance sent` / `cannot be started now` / `gave up`); no line for a healthy fleet or an older app |
+| `orchestra bus status` | `hooks-server.ts` `/busStatus` returns `asleepVagues`; `src/cli/index.ts` prints `vague endormie: <coordinator> (this run) — asleep since <iso>Z (<n> ago), N unfinished tasks (names); coordinator relanced at HH:MM:SS UTC` (or `NOT told yet (Relance owed)` / `has no parent (human-facing): no Relance sent` / `cannot be started now` / `gave up`); no line for a healthy fleet or an older app |
 
 **Decisions / traps.** A run on HOLD (`orchestra run hold`) is never asleep (deliberately parked), like a paused one. Archived workspaces are out. The delay runs from the last activity of ANYONE incl. the coordinator; an active coordinator also blocks. Hand-made workspaces under the coordinator (no `lastTask`) count as participants (their activity protects) but never as unfinished. A process that ends restarts the full 10-minute delay (so the member's own Relance, #427, wins the race). The resume signal is a real turn start, never the idle clock: `setActiveWorkspace` stamps activity on a click. Known limits (accepted): a participant waiting on an ask / gate protects without bound (the spec's wording); a member without a kernel scope (`memory_cap` off) has no census, so its detached process cannot protect (a CLI-tracked background task still does); an unreadable scope protects for one hour at most; a `ScheduleWakeup` armed in a member is invisible to the host (worst case one harmless Relance); a TOP-LEVEL coordinator is never Admission-held and never relanced anyway; a vague already asleep at the FIRST launch after the upgrade is not declared until something of it stirs; a crash between « marked » and « delivered » loses that one Relance (at most once).
 
@@ -2975,7 +2975,7 @@ Not covered: the OS toast itself (the rig's private bus has no notification daem
 # Mail between agents with no common ancestry (#436, spec #431 stories 24-26, ADR 0012)
 
 **Rule.** A `status` or an `ask` (`question`) from ANY agent to ANY other is accepted, **filed in the RECIPIENT's run** and wakes it — plain
-`orchestra send --to <handle>` / `orchestra ask --to <handle>`, no `--run`. A `dispatch`, a decision gate (`gate open --to`) and every other
+`orchestra bus send --to <handle>` / `orchestra bus ask --to <handle>`, no `--run`. A `dispatch`, a decision gate (`gate open --to`) and every other
 kind (`worker_done`, `escalation`, `handoff`, …) to an agent OUTSIDE the sender's related runs is REFUSED with a message naming the reason
 ("outside your related runs … only a coordinator gives or withdraws the right to act", or "only a status or an ask reaches …") and the way through.
 
@@ -3019,7 +3019,7 @@ The CLI fires **no `Stop` / `StopFailure` hook** for a turn an API error ended (
 
 - **Settle**: the `result is_error` branch of `consume()` (`src/main/agent-sdk.ts`) calls `settleErroredTurn` (`activity.ts`, running → idle, stop reason `error`; never for a 429 — the usage-limit path owns that) and feeds the host.
 - **Policy** `src/shared/turn-error-retry.ts` (`isTransientTurnError`: 5xx / 408 / 529 / malformed-or-empty 200 / network, never 429 or 4xx; `RETRY_BACKOFF_MS` 30 s, 2 min, 10 min; `foldIncident`); **host** `src/shared/turn-error-host.ts` (injected clock / timers / resend / escalate / journal — the dummy session and the mutant rig drive the same code); **real collaborators** `src/main/turn-error-retry.ts` (bus `escalation` row to the coordinator, 60 s re-escalation sweep, `<ORCHESTRA_HOME>/turn-errors.jsonl`: `turn-retry` / `retry-failed` / `turn-errored` / `errored-escalation` / `recovered` / `gateway-incident`), wired in `index.ts` (`configureTurnErrorRetry`, `startTurnErrorRetry`) and `agent-sdk.ts` (resend = the ordinary automatic `sdkSend`, so a Pause refuses it; `sdkSend`'s first statement `noteExternalSend` — a human / wake / peer turn supersedes the pending retry and clears ERRORED).
-- **Errored**: after the 3rd failed retry the session is ERRORED — escalated at once, then every 30 min; `orchestra peers` prints `errored since HH:MM:SSZ (API error)` (`PeerInfo.errored`).
+- **Errored**: after the 3rd failed retry the session is ERRORED — escalated at once, then every 30 min; `orchestra workspace peers` prints `errored since HH:MM:SSZ (API error)` (`PeerInfo.errored`).
 - **Liveness**: `MemberLivenessState.erroredSince` (roster → sweep → `decideEscalation`) — an errored member is never `running` / `fleet-active`, its silence runs from the error, not from the activity stamp.
 - **Gateway incident**: transient errors of one account across ≥ 2 sessions = ONE incident (toast + journal: account, count, first, last), a new one after a 30-min gap.
 - Rig: `pnpm run test:turn-error-retry-mutants` (33 mutants + 2 equivalent); tests `src/shared/turn-error-retry.test.ts`, `src/main/turn-error-retry.test.ts`.

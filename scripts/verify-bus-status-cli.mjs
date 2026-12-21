@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// T116.4, second half: `orchestra bus-status` PRINTS the divergence counters.
+// T116.4, second half: `orchestra bus status` PRINTS the divergence counters.
 //
 // ══ WHAT THIS DRIVES, AND WHAT IT DELIBERATELY DOES NOT ═════════════════════
 //
@@ -82,7 +82,7 @@ const server = http.createServer((req, res) => {
  */
 function run(extraEnv = {}) {
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [CLI, 'bus-status'], {
+    const p = spawn(process.execPath, [CLI, 'bus', 'status'], {
       env: { ...process.env, ORCHESTRA_SOCK: sock, ...extraEnv },
     });
     let out = '';

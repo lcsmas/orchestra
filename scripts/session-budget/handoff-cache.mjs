@@ -1,6 +1,6 @@
 // Handoff cache-read measurement (#466): the SAME N-turn conversation through Orchestra's real session path (sdkSend → keeper → real `claude`) against the
 // local fake API (zero tokens), WITHOUT a handoff (`baseline`: the nudge bound is off) and WITH the production handoff (`handoff`: bound K turns → the host nudges
-// once → the agent runs `orchestra handoff` → the context ends at the turn end → the summary opens a fresh session). The fake API reports `cache_read_input_tokens` from a
+// once → the agent runs `orchestra agent handoff` → the context ends at the turn end → the summary opens a fresh session). The fake API reports `cache_read_input_tokens` from a
 // SIMULATED prefix cache (fake-anthropic-api.mjs `cacheModel`: reads the longest prefix shared with the previous main request, creates the rest; no TTL; 4 chars ≈ 1 token).
 // SIMULATED: that cache and the model's replies. REAL: the session path, the CLI's request bodies, the host, the bus run row, the key registry, the restart.
 //   node scripts/session-budget/handoff-cache.mjs [--proof] [--turns N] [--bound K] [--keep-going]

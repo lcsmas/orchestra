@@ -1,5 +1,5 @@
 // #240 — an account migration must never delete a workspace's transcripts. Driven through the REAL `dispatchMigrateAccountRequest` (the
-// function behind the UI, the socket route and `orchestra migrate-account`) over a scratch HOME / ORCHESTRA_HOME / config dirs — never a live
+// function behind the UI, the socket route and `orchestra account migrate`) over a scratch HOME / ORCHESTRA_HOME / config dirs — never a live
 // `~/.claude*`. Every clause asserts the end state of the DISK + the store: all transcripts present, byte-identical, mtime-identical, in the
 // config dir of the account the workspace is now pinned to.
 //

@@ -1,5 +1,5 @@
 // #903 (CLI 9/10, spec #890) — the composed CLI rig (scripts/e2e-cli-grammar.mjs, #904) under BOTH host roles + every must-FAIL mutant.
-// Usage: node scripts/e2e-cli-surface-roles.mjs [--roles app,hostd] [--mutants self-approval,argv-secret,journal,alias-counter|none]
+// Usage: node scripts/e2e-cli-surface-roles.mjs [--roles app,hostd] [--mutants self-approval,argv-secret,journal,old-name-message|none]
 // Verdict: every role PASSes clean (its `HOST-ROLE rig=cli-grammar … verdict=PASS` line AND exit 0 — a VOID is no PASS) and every mutant, under every role, makes the rig FAIL with ITS clause red.
 // Exit 0 only then; 1 = a role red / a mutant survived; 2 = usage; 3 = VOID (a role could not start). Needs `pnpm run build:cli` first (the rig drives dist-electron/cli.js).
 import { spawnSync } from 'node:child_process';

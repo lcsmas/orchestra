@@ -518,7 +518,7 @@ try {
       p.stdout.on('data', (c) => (so += c)); p.stderr.on('data', (c) => (se += c));
       p.on('close', (code) => resolve({ code, stdout: so, stderr: se }));
     });
-    const reliquatsLine = async () => { const r = await cli(['bus-status']); return { code: r.code, line: r.stdout.split('\n').find((l) => l.startsWith('reliquats:')) ?? null, stderr: r.stderr.slice(0, 200) }; };
+    const reliquatsLine = async () => { const r = await cli(['bus', 'status']); return { code: r.code, line: r.stdout.split('\n').find((l) => l.startsWith('reliquats:')) ?? null, stderr: r.stderr.slice(0, 200) }; };
     // phase A — an UNSCOPED member only: « Reliquats not tracked »
     const scWs = WS('bs-sc');
     const plain = await startKeeper(WS('bs-pl'), { scoped: false });

@@ -60,7 +60,7 @@ git(repoDir, ['init', '-q', '-b', 'main']); fs.writeFileSync(path.join(repoDir, 
 // Fake account dirs (scratch): no credentials, never read.
 const acct = (id, label) => ({ id, label, configDir: path.join(home, `acct-${id}`) });
 await store.setAccounts([acct('vf2', 'VF Two'), acct('other', 'Other')]);
-// "the first spawn into a repo newly added with `orchestra add-repo`": the REAL add-repo route, so the repo carries NO account.
+// "the first spawn into a repo newly added with `orchestra repo add`": the REAL add-repo route, so the repo carries NO account.
 const added = await workspaces.dispatchAddRepoRequest({ path: repoDir });
 const wt = (b) => { const p = path.join(home, `wt-${b}`); git(repoDir, ['worktree', 'add', '-q', '-b', b, p]); return p; };
 const caller = (id, branch, accountId) => store.upsertWorkspace({ id, name: `repo · ${branch}`, repoPath: repoDir, worktreePath: wt(branch), branch, baseBranch: 'main', createdAt: 1, status: 'idle', agent: 'claude', ownsRun: true, branchManuallySet: true, setupStatus: 'ok', ...(accountId ? { accountId } : {}) });

@@ -69,7 +69,7 @@ const EXPECT = {
   mergeWrapper: { baseline: true, after: false },
   // #229: the loaded stylesheet still carries rules for the removed button (`.pr-link-create`, `.primed`)?
   createButtonCss: { baseline: true, after: false },
-  // #228 — `orchestra restart` of a stopped LEGACY terminal-only workspace (hasInput, no sdkSessionId). Baseline = today's PTY
+  // #228 — `orchestra agent restart` of a stopped LEGACY terminal-only workspace (hasInput, no sdkSessionId). Baseline = today's PTY
   // restart (`claude --continue` in an agent PTY, `(terminal, …)` in the CLI reply, no adoption); after = the SDK wake path
   // adopts the terminal transcript and the session resumes it in the Agent view (no PTY, reply names no surface).
   legacyRestart: {
@@ -79,9 +79,9 @@ const EXPECT = {
   // #226: does a refused sandbox agent start NAME the pause + #220? (baseline: the cryptic spawn error / silent PTY fallback)
   sandboxPaused: { baseline: false, after: true },
   // #227 — with the SDK start FORCED to fail: does the "run claude in a PTY instead" fallback still MASK it?
-  spawnOkWhenSdkFails: { baseline: true, after: false },   // `orchestra spawn` verdict (rc 0 = ok)
+  spawnOkWhenSdkFails: { baseline: true, after: false },   // `orchestra workspace spawn` verdict (rc 0 = ok)
   spawnMakesAgentPty: { baseline: true, after: false },    // the fallback starts an agent-kind PTY for the child
-  messageDelivery: { baseline: 'started', after: 'inbox' },// `orchestra message` to the stopped, unstartable child
+  messageDelivery: { baseline: 'started', after: 'inbox' },// `orchestra bus message` to the stopped, unstartable child
   messageInInbox: { baseline: false, after: true },
   queueFlushOk: { baseline: true, after: false },          // prompt-queue flush verdict
   queueKeepsPrompt: { baseline: false, after: true },      // …and whether the prompt is still queued (re-queued, not dropped)
@@ -1108,7 +1108,7 @@ async function spawnChild(ctx, task = SPAWN_TASK, extra = []) {
   const { app } = ctx;
   const known = new Set((await listWs(app)).map((w) => w.id));
   const t0 = Date.now();
-  const r = await runCli(app, ['spawn', '--name', 'impl-rig-spawn', '--task', task, '--repo', app.world.repoDir, '--detached', ...extra]);
+  const r = await runCli(app, ['workspace', 'spawn', '--name', 'impl-rig-spawn', '--task', task, '--repo', app.world.repoDir, '--detached', ...extra]);
   r.ms = Date.now() - t0;
   const fresh = (await listWs(app)).filter((w) => !known.has(w.id));
   return { r, fresh, child: fresh[0] ?? null };
@@ -1633,7 +1633,7 @@ const ARMS = [
       ctx.clause('pre-state-no-adoption-logged', !log0.includes(ADOPT) && sessionStarts(app).length === 0, `adoption line present=${log0.includes(ADOPT)}; claude SESSION starts so far=${sessionStarts(app).length} (+${stubStarts(app).length - sessionStarts(app).length} \`--version\` probe(s))`);
 
       // ── drive the REAL CLI ──
-      const r = cliRun(app, ['restart', wsId]);
+      const r = cliRun(app, ['agent', 'restart', wsId]);
       const expectReply = `Restarted ${wsId} (${want.surfaceWord ? `${want.surfaceWord}, ` : ''}conversation preserved)\n`;
       ctx.clause('cli/restart-exits-0', r.status === 0, `rc=${r.status} signal=${r.signal} stderr=${JSON.stringify(r.stderr.slice(0, 160))}`);
       ctx.clause('cli/reply', r.stdout === expectReply, `stdout=${JSON.stringify(r.stdout)} expected(${MODE})=${JSON.stringify(expectReply)} (the reply names ${want.surfaceWord ? `'${want.surfaceWord}'` : 'no surface'})`);
@@ -1699,7 +1699,7 @@ const ARMS = [
   },
   {
     name: 'legacy_restart_fresh', boots: true, ticket: '#228', boot: { legacy: true }, retiredBaseline: '#228 landed on master (f8bbec86)',
-    doc: '`orchestra restart --fresh` of the same legacy workspace NEVER adopts the terminal transcript (the conversation is being dropped): baseline = a vierge agent PTY (no --continue, no --resume); after = sdkClear (ws.sdkSessionId \'\'), no adoption logged, no session started, no agent PTY',
+    doc: '`orchestra agent restart --fresh` of the same legacy workspace NEVER adopts the terminal transcript (the conversation is being dropped): baseline = a vierge agent PTY (no --continue, no --resume); after = sdkClear (ws.sdkSessionId \'\'), no adoption logged, no session started, no agent PTY',
     async run(ctx) {
       const { app } = ctx; const w = app.world; const wsId = w.ws.id; const want = pick(EXPECT.legacyRestart);
       await runControl(ctx);
@@ -1711,7 +1711,7 @@ const ARMS = [
       ctx.clause('log/channel-alive', /loaded \d+ workspace/.test(log0), `${log0.length} bytes in logs/orchestra.log, boot line 'loaded N workspace(s)' ${/loaded \d+ workspace/.test(log0) ? 'present' : 'ABSENT — the log channel is unproven'}`);
       keeperControl(ctx);
       ctx.clause('pre-state-no-adoption-logged', !log0.includes(ADOPT) && sessionStarts(app).length === 0, `adoption line present=${log0.includes(ADOPT)}; claude SESSION starts so far=${sessionStarts(app).length}`);
-      const r = cliRun(app, ['restart', '--fresh', wsId]);
+      const r = cliRun(app, ['agent', 'restart', '--fresh', wsId]);
       const expectReply = `Restarted ${wsId} (${want.surfaceWord ? `${want.surfaceWord}, ` : ''}fresh (conversation cleared))\n`;
       ctx.clause('cli/restart-exits-0', r.status === 0, `rc=${r.status} signal=${r.signal}`);
       ctx.clause('cli/reply', r.stdout === expectReply, `stdout=${JSON.stringify(r.stdout)} expected(${MODE})=${JSON.stringify(expectReply)}`);
@@ -1993,26 +1993,26 @@ const ARMS = [
       }
 
       // ── 2. CLI restart of the same workspace: not-ok, same message ───────────────────────────
-      const rs = await runCli(app, ['restart', sbx.gone.id]);
+      const rs = await runCli(app, ['agent', 'restart', sbx.gone.id]);
       console.log(`OBSERVED  cli restart ${sbx.gone.id}: rc=${rs.rc} stdout=${JSON.stringify(oneLine(rs.stdout))} stderr=${JSON.stringify(oneLine(rs.stderr))}`);
       // baseline (measured on master): the SDK start is lazy, so `restart` reports success and the failure surfaces later as an error row.
       ctx.clause('cli-restart/not-ok', rs.rc !== null && (rs.rc !== 0) === want, `rc=${rs.rc} expected(${MODE}) ${want ? 'not-ok (a restart of a paused sandbox agent must fail)' : 'ok — the pre-pause lazy start'}; stdout=${JSON.stringify(oneLine(rs.stdout, 80))}`);
       ctx.clause('cli-restart/names-pause-and-220', namesPause(rs.stderr) === want, `names pause+#220=${namesPause(rs.stderr)} expected(${MODE})=${want} :: stderr=${oneLine(rs.stderr)}`);
       // F5: a refused restart writes NOTHING (recordRestart ran before the funnel threw). baseline (master): the lazy restart "succeeds" and records.
       const restartsPre = await restartsOf(app, sbx.gone.id);
-      const rs2 = await runCli(app, ['restart', sbx.gone.id]);
+      const rs2 = await runCli(app, ['agent', 'restart', sbx.gone.id]);
       const restartsPost = await restartsOf(app, sbx.gone.id);
       console.log(`OBSERVED  cli restart #2 ${sbx.gone.id}: rc=${rs2.rc} sdkRestarts ${restartsPre} -> ${restartsPost}`);
       ctx.clause('cli-restart/refused-restart-writes-no-state', want ? restartsPost === restartsPre : restartsPost > restartsPre, `store sdkRestarts ${restartsPre} -> ${restartsPost} expected(${MODE}) ${want ? 'unchanged' : 'grown (master records a restart that then fails)'}`);
       // F2: `--fresh` (sdkClear) never reaches the funnel — the dispatcher must refuse it too, and must not clear the session id.
-      const fr = await runCli(app, ['restart', sbx.gone.id, '--fresh']);
+      const fr = await runCli(app, ['agent', 'restart', sbx.gone.id, '--fresh']);
       const sessAfter = await app.cdp.eval(`window.orchestra.listWorkspaces().then(l => (l.find(w => w.id === ${JSON.stringify(sbx.gone.id)}) || {}).sdkSessionId)`);
       console.log(`OBSERVED  cli restart --fresh ${sbx.gone.id}: rc=${fr.rc} stdout=${JSON.stringify(oneLine(fr.stdout))} stderr=${JSON.stringify(oneLine(fr.stderr))} sdkSessionId now ${JSON.stringify(sessAfter)}`);
       ctx.clause('cli-restart-fresh/not-ok', fr.rc !== null && (fr.rc !== 0) === want, `rc=${fr.rc} expected(${MODE}) ${want ? 'not-ok' : 'ok — master clears the conversation of a workspace it cannot run'}`);
       ctx.clause('cli-restart-fresh/names-pause-and-220', namesPause(fr.stderr) === want, `names pause+#220=${namesPause(fr.stderr)} expected(${MODE})=${want} :: stderr=${oneLine(fr.stderr)}`);
       ctx.clause('cli-restart-fresh/session-id-untouched', want ? sessAfter === sbx.gone.sdkSessionId : sessAfter === '', `sdkSessionId=${JSON.stringify(sessAfter)} expected(${MODE}) ${want ? JSON.stringify(sbx.gone.sdkSessionId) : "'' (cleared)"}`);
       // F4: a LEGACY sandbox ws (hasInput, no session id) classifies to the host-aware PTY route — must be refused before the classifier.
-      const lg = await runCli(app, ['restart', sbx.legacy.id]);
+      const lg = await runCli(app, ['agent', 'restart', sbx.legacy.id]);
       console.log(`OBSERVED  cli restart legacy ${sbx.legacy.id}: rc=${lg.rc} stdout=${JSON.stringify(oneLine(lg.stdout))} stderr=${JSON.stringify(oneLine(lg.stderr))}`);
       // baseline (measured on master AFTER #228): the legacy ws is routed to the SDK wake path, whose lazy start "succeeds" (rc 0); before #228 it dialled the container (ECONNREFUSED).
       ctx.clause('cli-restart-legacy/not-ok', lg.rc !== null && (lg.rc !== 0) === want, `rc=${lg.rc} expected(${MODE}) ${want ? 'not-ok (refused before the classifier, no dial)' : 'ok — the pre-pause lazy wake'}`);
@@ -2020,7 +2020,7 @@ const ARMS = [
       // #227 merge duty (review r2 F2 of #226): a sandbox ws that still OWES its brief must be refused with the pause too — before Restart's owed-task route starts an agent for it.
       if (!want) ctx.skip('cli-restart-owed/*', "#227's owed-task Restart route does not exist on the pre-change build");
       else {
-        const ow = await runCli(app, ['restart', sbx.owed.id]);
+        const ow = await runCli(app, ['agent', 'restart', sbx.owed.id]);
         const owAfter = await app.cdp.eval(`window.orchestra.listWorkspaces().then(l => l.find(w => w.id === ${JSON.stringify(sbx.owed.id)}))`);
         console.log(`OBSERVED  cli restart owed ${sbx.owed.id}: rc=${ow.rc} stdout=${JSON.stringify(oneLine(ow.stdout))} stderr=${JSON.stringify(oneLine(ow.stderr))}`);
         ctx.clause('cli-restart-owed/not-ok', ow.rc !== null && ow.rc !== 0, `rc=${ow.rc} — a paused sandbox agent must never be started, owed brief or not`);
@@ -2037,7 +2037,7 @@ const ARMS = [
       await runControl(ctx);
       const before = await app.ptys();
       const paused = (ps) => ps.filter((p) => p.kind === 'agent' && p.workspaceId === sbx.live.id);
-      const wk = await runCli(app, ['message', '--emergency', sbx.live.id, 'AVR-WAKE-PROBE']);
+      const wk = await runCli(app, ['bus', 'message', '--emergency', sbx.live.id, 'AVR-WAKE-PROBE']);
       await sleep(ABSENCE_MS);
       const afterPs = await app.ptys();
       console.log(`OBSERVED  cli message ${sbx.live.id}: rc=${wk.rc} stdout=${JSON.stringify(oneLine(wk.stdout))} stderr=${JSON.stringify(oneLine(wk.stderr))} agent PTYs for it: before=${paused(before).length} after=${paused(afterPs).length} (${fmtP(afterPs)})`);
@@ -2085,7 +2085,7 @@ const ARMS = [
   },
   {
     name: 'spawn_failure_reported', boots: true, sdkLess: true, ticket: '#227', retiredBaseline: '#227 landed on master (5d2873db)',
-    doc: 'SDK start FORCED to fail (Agent SDK absent from the boot\'s node_modules): `orchestra spawn` returns not-ok naming the reason, the child is KEPT stopped with its task, the error shows in its Agent view, and a wake (message / prompt queue / review) never starts a PTY — baseline: the PTY fallback masks all of it',
+    doc: 'SDK start FORCED to fail (Agent SDK absent from the boot\'s node_modules): `orchestra workspace spawn` returns not-ok naming the reason, the child is KEPT stopped with its task, the error shows in its Agent view, and a wake (message / prompt queue / review) never starts a PTY — baseline: the PTY fallback masks all of it',
     async run(ctx) {
       const { app } = ctx; const okWanted = pick(EXPECT.spawnOkWhenSdkFails); const wantPty = pick(EXPECT.spawnMakesAgentPty);
       // Instrument controls: the cause is really present in THIS boot, and the resolver CAN say yes (real build).
@@ -2135,7 +2135,7 @@ const ARMS = [
       const stopAndWait = async () => { await app.cdp.eval(`window.orchestra.stopAgent?.(${JSON.stringify(child.id)})`);   // optional call: #233 deleted the wrapper (a build with no agent PTY has nothing to stop)
          await waitFor('child agent PTY gone', async () => !(await app.ptys()).some((p) => p.ptyId === child.id), 15000, 250); };
       await stopAndWait(); // baseline: kill the spawn-fallback PTY so the wake path is what runs; after: nothing to stop
-      const msg = await runCli(app, ['message', '--emergency', child.id, MSG_TEXT]);
+      const msg = await runCli(app, ['bus', 'message', '--emergency', child.id, MSG_TEXT]);
       const want = pick(EXPECT.messageDelivery);
       ctx.clause('wake/message-delivery', msg.rc === 0 && msg.stdout.includes(`Delivered (${want})`), `expected(${MODE})=Delivered (${want}); rc=${msg.rc} stdout=${JSON.stringify(msg.stdout)} stderr=${JSON.stringify(msg.stderr.slice(0, 200))}`);
       const inboxFile = path.join(app.world.fakeHome, '.orchestra', 'inbox', `${child.id}.txt`);
@@ -2174,7 +2174,7 @@ const ARMS = [
       ctx.clause('precondition/failed-start-exists-to-retry', (r.rc === 0) === okWanted && !!child, `spawn rc=${r.rc} expected(${MODE})=${okWanted ? 0 : 'non-zero'}; child=${child?.id ?? 'none'}`);
       if (okWanted || !child) { ctx.skip('restart/*', 'spawn answered ok (the PTY fallback masked the failed start) — there is no failed start to restart'); return; }
       // 1. the task has NOT reached the CLI while the start keeps failing — and Restart says so instead of going quiet
-      const still = await runCli(app, ['restart', child.id]);
+      const still = await runCli(app, ['agent', 'restart', child.id]);
       ctx.clause('restart/still-failing-is-reported', still.rc !== 0 && /restart failed/.test(still.stderr) && /claude-agent-sdk/.test(still.stderr), `rc=${still.rc} stderr=${JSON.stringify(still.stderr.slice(0, 240))}`);
       const owed = (await listWs(app)).find((w) => w.id === child.id);
       ctx.clause('restart/task-still-owed-after-failed-retry', owed?.hasInput !== true && owed?.lastTask === SPAWN_TASK, `hasInput=${owed?.hasInput} lastTask kept=${owed?.lastTask === SPAWN_TASK}`);
@@ -2217,7 +2217,7 @@ const ARMS = [
   },
   {
     name: 'spawn_init_wait', boots: true, stubScript: 'logging', ticket: '#227', retiredBaseline: '#227 landed on master (5d2873db)',
-    doc: 'D6/D7: `orchestra spawn` waits (bounded, 20 s) for the child\'s first TURN outcome — a CLI that dies before producing output (dead --model) is not-ok naming the model, a normal spawn returns at once, a silent CLI is ok WITH the not-confirmed note after the bound and its brief is not marked delivered',
+    doc: 'D6/D7: `orchestra workspace spawn` waits (bounded, 20 s) for the child\'s first TURN outcome — a CLI that dies before producing output (dead --model) is not-ok naming the model, a normal spawn returns at once, a silent CLI is ok WITH the not-confirmed note after the bound and its brief is not marked delivered',
     async run(ctx) {
       const { app } = ctx; const okOnDeath = pick(EXPECT.cliDeathSpawnOk); const wantNote = pick(EXPECT.slowInitNote);
       await runControl(ctx);
@@ -2248,7 +2248,7 @@ const ARMS = [
   },
   {
     name: 'first_turn_error_reported', boots: true, stubScript: 'logging', ticket: '#227', retiredBaseline: '#227 landed on master (5d2873db)',
-    doc: 'D7: the MEASURED real failure shape (claude 2.1.284 — init, then assistant API error + result is_error, exit 1; replayed from scripts/fixtures/real-cli-badmodel-2.1.284.jsonl): init alone is NOT success — `orchestra spawn` is not-ok naming the error, the brief stays owed (no delivered marker, session id cleared), the error shows once in the Agent view, Restart while broken is reported, and after the cause is removed Restart delivers the brief EXACTLY once',
+    doc: 'D7: the MEASURED real failure shape (claude 2.1.284 — init, then assistant API error + result is_error, exit 1; replayed from scripts/fixtures/real-cli-badmodel-2.1.284.jsonl): init alone is NOT success — `orchestra workspace spawn` is not-ok naming the error, the brief stays owed (no delivered marker, session id cleared), the error shows once in the Agent view, Restart while broken is reported, and after the cause is removed Restart delivers the brief EXACTLY once',
     async run(ctx) {
       const { app } = ctx; const okWanted = pick(EXPECT.firstTurnErrorSpawnOk);
       const TASK = `${SPAWN_TASK} realshape`; const ERR = 'Please run /login';
@@ -2283,14 +2283,14 @@ const ARMS = [
       const reloaded = await errRows();
       ctx.clause('view/error-row-survives-reload-once', reloaded === 1, `Error rows after Page.reload=${reloaded} (persisted, and not doubled)`);
       // (3) Restart while the cause remains: reported, still owed, the brief is offered again
-      const still = await runCli(app, ['restart', child.id]);
+      const still = await runCli(app, ['agent', 'restart', child.id]);
       ctx.clause('restart/still-failing-is-reported', still.rc !== 0 && /restart failed/.test(still.stderr) && still.stderr.includes(ERR), `rc=${still.rc} stderr=${JSON.stringify(still.stderr.slice(0, 260))}`);
       const w2 = (await listWs(app)).find((w) => w.id === child.id);
       ctx.clause('owed/still-owed-after-failed-retry', w2?.hasInput !== true && w2?.openingTaskDelivered !== true && !w2?.sdkSessionId && w2?.lastTask === TASK, `hasInput=${w2?.hasInput} openingTaskDelivered=${w2?.openingTaskDelivered} sdkSessionId=${JSON.stringify(w2?.sdkSessionId)}`);
       // (4) the cause is removed: Restart starts a healthy CLI and it receives the brief EXACTLY once
       removeRealShape(app);
       ctx.clause('force/cause-removed', !fs.existsSync(path.join(app.home, 'real-shape.jsonl')), 'the stub no longer replays the failure');
-      const fixed = await runCli(app, ['restart', child.id]);
+      const fixed = await runCli(app, ['agent', 'restart', child.id]);
       ctx.clause('restart/delivers-the-brief', fixed.rc === 0 && /opening task was delivered/.test(fixed.stdout), `rc=${fixed.rc} stdout=${JSON.stringify(fixed.stdout.slice(0, 200))} stderr=${JSON.stringify(fixed.stderr.slice(0, 200))}`);
       const got = await waitFor('brief reaches the healthy CLI', () => (countIn(lastLaunchLog(app), TASK) >= 1 ? countIn(lastLaunchLog(app), TASK) : null), 30000, 300).catch(() => 0);
       ctx.clause('restart/brief-reaches-the-healthy-cli', got >= 1, `the newest stub launch's stdin holds the brief ${got}x (instrument control: it CAN see it)`);
@@ -2305,7 +2305,7 @@ const ARMS = [
   },
   {
     name: 'first_turn_error_live_reported', boots: true, stubScript: 'logging', ticket: '#227', retiredBaseline: '#227 landed on master (5d2873db)',
-    doc: 'D7 / round-3 F7: the same measured failure, but the CLI STAYS ALIVE after the errored result (exits only at stdin EOF): `orchestra spawn` is not-ok AND the CLI process is STOPPED (child kept stopped — spawn\'s sdkStopIfLive is driven), and after the cause is removed Restart delivers the brief exactly once',
+    doc: 'D7 / round-3 F7: the same measured failure, but the CLI STAYS ALIVE after the errored result (exits only at stdin EOF): `orchestra workspace spawn` is not-ok AND the CLI process is STOPPED (child kept stopped — spawn\'s sdkStopIfLive is driven), and after the cause is removed Restart delivers the brief exactly once',
     async run(ctx) {
       const { app } = ctx; const okWanted = pick(EXPECT.firstTurnErrorSpawnOk);
       const TASK = `${SPAWN_TASK} realshape-live`; const ERR = 'Please run /login';
@@ -2326,7 +2326,7 @@ const ARMS = [
       ctx.clause('stopped/brief-still-owed', w?.hasInput !== true && w?.openingTaskDelivered !== true && !w?.sdkSessionId && w?.lastTask === TASK, `hasInput=${w?.hasInput} openingTaskDelivered=${w?.openingTaskDelivered} sdkSessionId=${JSON.stringify(w?.sdkSessionId)}`);
       noAgentPty(ctx, 'stopped/no-agent-pty', await app.ptys());
       removeRealShape(app);
-      const fixed = await runCli(app, ['restart', child.id]);
+      const fixed = await runCli(app, ['agent', 'restart', child.id]);
       ctx.clause('restart/delivers-the-brief', fixed.rc === 0 && /opening task was delivered/.test(fixed.stdout), `rc=${fixed.rc} stdout=${JSON.stringify(fixed.stdout.slice(0, 160))}`);
       await waitFor('brief reaches the healthy CLI', () => (countIn(lastLaunchLog(app), TASK) >= 1 ? true : null), 30000, 300).catch(() => null);
       await sleep(ABSENCE_MS);
@@ -2354,14 +2354,14 @@ const ARMS = [
       await runControl(ctx);
       const idx = (t) => stubLogText(again).indexOf(t);
       // child A: the FIRST start is a peer-message wake (not Restart)
-      const msg = await runCli(again, ['message', '--emergency', a.child.id, MSG]);
-      ctx.clause('brief/wake-starts-the-child', msg.rc === 0 && /Delivered \((started|live)\)/.test(msg.stdout), `orchestra message -> rc=${msg.rc} ${JSON.stringify(msg.stdout)}`);
+      const msg = await runCli(again, ['bus', 'message', '--emergency', a.child.id, MSG]);
+      ctx.clause('brief/wake-starts-the-child', msg.rc === 0 && /Delivered \((started|live)\)/.test(msg.stdout), `orchestra bus message -> rc=${msg.rc} ${JSON.stringify(msg.stdout)}`);
       await waitFor('wake text reaches the CLI', () => (idx(MSG) >= 0 ? true : null), 30000, 300).catch(() => null);
       await sleep(1500);
       ctx.clause('brief/wake-delivers-the-brief-once-and-first', countIn(stubLogText(again), TA) === 1 && idx(TA) >= 0 && idx(TA) < idx(MSG), `CLI received brief A ${countIn(stubLogText(again), TA)}x at ${idx(TA)}, the wake message at ${idx(MSG)} (must be 1x and brief BEFORE the message)`);
-      const restarted = await runCli(again, ['restart', a.child.id]);
+      const restarted = await runCli(again, ['agent', 'restart', a.child.id]);
       await sleep(ABSENCE_MS);
-      ctx.clause('brief/restart-after-wake-adds-no-second-brief', countIn(stubLogText(again), TA) === 1, `after \`orchestra restart\` (rc ${restarted.rc}) the CLI has received brief A ${countIn(stubLogText(again), TA)}x (must stay 1)`);
+      ctx.clause('brief/restart-after-wake-adds-no-second-brief', countIn(stubLogText(again), TA) === 1, `after \`orchestra agent restart\` (rc ${restarted.rc}) the CLI has received brief A ${countIn(stubLogText(again), TA)}x (must stay 1)`);
       // child B: the FIRST start is the composer's send
       await again.cdp.eval(`window.orchestra.agentSdkSend(${JSON.stringify(b.child.id)}, ${JSON.stringify(TYPED)})`);
       await waitFor('composer text reaches the CLI', () => (idx(TYPED) >= 0 ? true : null), 30000, 300).catch(() => null);
@@ -2823,18 +2823,18 @@ const ARMS = [
   },
   {
     name: 'sdk_seams', boots: true, ticket: '#233-fu', stubScript: 'logging', boot: { extraBranch: 'avr-other', account2: true },
-    doc: '#233 follow-up (review #233 F1): the HEALTHY SDK seams of #232, driven in the built app with NO stray PTY (identical in both modes — the clauses are controls, their mutants are the proof): `orchestra message` to a stopped workspace is `Delivered (started)` and to a live one `Delivered (live)`, both landing in the CLI\'s stdin; send-review, fix-checks and the prompt-queue flush deliver to the SDK session; /peers carries no `running` key; the toolbar Restart of a healthy workspace launches a NEW session CLI; a branch switch really checks the branch out and stops the session; migrate-account of a live workspace stops its session, re-pins, prints no `(resumed)` and starts no main-side session',
+    doc: '#233 follow-up (review #233 F1): the HEALTHY SDK seams of #232, driven in the built app with NO stray PTY (identical in both modes — the clauses are controls, their mutants are the proof): `orchestra bus message` to a stopped workspace is `Delivered (started)` and to a live one `Delivered (live)`, both landing in the CLI\'s stdin; send-review, fix-checks and the prompt-queue flush deliver to the SDK session; /peers carries no `running` key; the toolbar Restart of a healthy workspace launches a NEW session CLI; a branch switch really checks the branch out and stops the session; migrate-account of a live workspace stops its session, re-pins, prints no `(resumed)` and starts no main-side session',
     async run(ctx) {
       const { app } = ctx; const w = app.world; const wsId = w.ws.id;
       keeperControl(ctx);
       const landed = async (needle, ms = 25000) => { await waitFor(`'${needle}' reached the CLI`, () => countIn(stubLogText(app), needle) >= 1, ms, 250).catch(() => null); await sleep(400); return countIn(stubLogText(app), needle); };
       // ── message: a STOPPED workspace is woken (started), a LIVE one is delivered to (live) ──
       ctx.clause('pre/no-session-yet', sdkLaunches(app) === 0, `SDK session launches before the first message=${sdkLaunches(app)}`);
-      const m1 = await runCli(app, ['message', '--emergency', wsId, MSG_TEXT]);
+      const m1 = await runCli(app, ['bus', 'message', '--emergency', wsId, MSG_TEXT]);
       ctx.clause('message/stopped-workspace-is-woken', m1.rc === 0 && m1.stdout.includes('Delivered (started)'), `Delivered (started) wanted; rc=${m1.rc} stdout=${J(m1.stdout)} stderr=${J(m1.stderr.slice(0, 160))}`);
       ctx.clause('message/text-reached-the-session', (await landed(MSG_TEXT)) === 1, `the message text is in the session CLI's stdin ${countIn(stubLogText(app), MSG_TEXT)}x (want 1)`);
       const MSG2 = `${MSG_TEXT} again`;
-      const m2 = await runCli(app, ['message', '--emergency', wsId, MSG2]);
+      const m2 = await runCli(app, ['bus', 'message', '--emergency', wsId, MSG2]);
       ctx.clause('message/live-session-is-delivered-to', m2.rc === 0 && m2.stdout.includes('Delivered (live)') && (await landed(MSG2)) === 1, `Delivered (live) wanted; rc=${m2.rc} stdout=${J(m2.stdout)}; text in stdin ${countIn(stubLogText(app), MSG2)}x`);
       // ── /peers: no PTY-derived `running` flag ──
       const peers = await socketPost(app, '/peers', {});
@@ -2874,12 +2874,12 @@ const ARMS = [
       const stopped = await waitFor('the session CLI stopped by the switch', () => (live.length > 0 && live.every((p) => !pidAlive(p)) ? true : null), 15000, 250).catch(() => false);
       ctx.clause('branch-switch/the-live-session-is-stopped', !!stopped, `session CLI pid(s) before the switch ${J(live)} alive after=${J(live.map(pidAlive))}`);
       // ── account migration WITH a live session (the switch above stopped the last one: wake it first): the session is stopped before the transcript moves, re-pinned, no `(resumed)`, no main-side relaunch ──
-      const m3 = await runCli(app, ['message', '--emergency', wsId, `${MSG_TEXT} before the migration`]);
+      const m3 = await runCli(app, ['bus', 'message', '--emergency', wsId, `${MSG_TEXT} before the migration`]);
       const liveMg = await waitFor('a live session before the migration', () => { const p = cliProcs(app); return p.length ? p : null; }, 25000, 250).catch(() => []);
       ctx.clause('migrate/pre-a-session-is-live', m3.rc === 0 && liveMg.length > 0, `message after the switch -> rc=${m3.rc} stdout=${J(m3.stdout)}; live session CLI pid(s) ${J(liveMg)} (control: the migration below acts on a live session)`);
       await sleep(1500);
       const launches0 = sdkLaunches(app);
-      const mg = await runCli(app, ['migrate-account', wsId, 'rig-avr-2']);
+      const mg = await runCli(app, ['account', 'migrate', wsId, 'rig-avr-2']);
       await sleep(2500);
       const mgRec = (await listWs(app)).find((x) => x.id === wsId);
       ctx.clause('migrate/repinned', mg.rc === 0 && mgRec?.accountId === 'rig-avr-2', `migrate-account rc=${mg.rc} stdout=${J(mg.stdout)} stderr=${J(mg.stderr.slice(0, 160))}; ws.accountId=${J(mgRec?.accountId)}`);

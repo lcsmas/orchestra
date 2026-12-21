@@ -83,7 +83,7 @@ function orch(args) {
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 const ws = {};
-const spawnNoAgent = (tag, command) => { const r = orch(['spawn', '--detached', '--no-agent', '--name', `boucle-${tag}`, '--run-command', command, '--repo', world.repo]); const m = /^Spawned (\S+) on branch (\S+)$/m.exec(r.stdout); if (m) ws[tag] = { id: m[1], branch: m[2] }; return { r, m }; };
+const spawnNoAgent = (tag, command) => { const r = orch(['workspace', 'spawn', '--detached', '--no-agent', '--name', `boucle-${tag}`, '--run-command', command, '--repo', world.repo]); const m = /^Spawned (\S+) on branch (\S+)$/m.exec(r.stdout); if (m) ws[tag] = { id: m[1], branch: m[2] }; return { r, m }; };
 const rec = (tag) => JSON.parse(fs.readFileSync(path.join(world.ohome, 'noagent', `${ws[tag].id}.json`), 'utf8'));
 const killCommand = (tag) => { const r = rec(tag); try { process.kill(-r.pid, 'SIGKILL'); } catch { try { process.kill(r.pid, 'SIGKILL'); } catch { /* gone */ } } };
 const NOW = () => new Date().toISOString();

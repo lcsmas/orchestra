@@ -4,7 +4,7 @@
 // hook/skill files — all under a scratch ORCHESTRA_HOME. Never the live bus / store / ~/.claude*.   Run: pnpm run test:roles-position
 // ARMS (each is killed by a mutant in scripts/roles-position-mutants.mjs):
 //   S1  a store written WITH the flag loads: the flagged record owns a run (ownsRun), the key is gone in memory AND on disk after the save
-//   S2  `orchestra whoami` by position — LEAD (no parent) / OPS (parent + owns a run) / worker (parent, no run): role, run, member-of
+//   S2  `orchestra workspace whoami` by position — LEAD (no parent) / OPS (parent + owns a run) / worker (parent, no run): role, run, member-of
 //   S3  `orchestra promote <id>` and `orchestra demote <id>`: rc≠0, text names whoami + spawn, store.json + bus UNTOUCHED
 //   S4  the socket route `/promote` is gone (not `ok:true`) and changes nothing
 //   S6  (#440-fu) the standing-role sentinel follows ownership: an older store's plain parent gets the file at app start; attach of a childless link-only owner CLEARS it (an owner with children keeps it)
@@ -154,8 +154,8 @@ const cli = (ws, args) => new Promise((resolve) => {
 });
 const row = (out, key) => new RegExp(`^${key} {2,}(.*)$`, 'm').exec(out)?.[1];
 
-console.log('\nS2 — `orchestra whoami` prints the role BY POSITION and the run:');
-const [wl, wo, ww, wp, wf] = await Promise.all([LEAD, OPS, WORKER, PLAIN, FLAGGED].map((w) => cli(w, ['whoami'])));
+console.log('\nS2 — `orchestra workspace whoami` prints the role BY POSITION and the run:');
+const [wl, wo, ww, wp, wf] = await Promise.all([LEAD, OPS, WORKER, PLAIN, FLAGGED].map((w) => cli(w, ['workspace', 'whoami'])));
 check('whoami rc 0 for all four', [wl, wo, ww, wp].every((r) => r.code === 0), JSON.stringify([wl, wo, ww, wp].map((r) => [r.code, r.err.slice(0, 80)])));
 check('LEAD (no parent, the orchestrator kind): role LEAD, owns its own run', row(wl.out, 'role') === 'LEAD' && row(wl.out, 'run') === `${LEAD} (owns it)` && row(wl.out, 'member of') === undefined, wl.out);
 check('OPS (a parent + owns a run): role OPS, owns its run, a member of the LEAD\'s', row(wo.out, 'role') === 'OPS' && row(wo.out, 'run') === `${OPS} (owns it)` && row(wo.out, 'member of') === LEAD, wo.out);
@@ -173,13 +173,13 @@ for (const verb of ['promote', 'demote']) {
   for (const target of [PLAIN, WORKER, OPS]) {
     const r = await cli(WORKER, [verb, target]);
     const text = r.err + r.out;
-    check(`${verb} ${target.slice(-1)}: rc≠0 and the text says roles follow position, naming whoami + spawn`, r.code !== 0 && /follows its position in the tree/.test(text) && /orchestra whoami/.test(text) && /orchestra spawn/.test(text), JSON.stringify(r).slice(0, 240));
+    check(`${verb} ${target.slice(-1)}: rc≠0 and the text says roles follow position, naming whoami + spawn`, r.code !== 0 && /follows its position in the tree/.test(text) && /orchestra workspace whoami/.test(text) && /orchestra workspace spawn/.test(text), JSON.stringify(r).slice(0, 240));
     check(`${verb} ${target.slice(-1)}: no success line`, !/Promoted|Demoted/.test(text));
   }
 }
 check('store.json is byte-identical after the six refusals', sha(storeFile) === storeBefore);
-const afterWho = await cli(PLAIN, ['whoami']);
-check('PLAIN is still LEAD and WORKER still a worker (nothing was promoted)', row(afterWho.out, 'role') === 'LEAD' && row((await cli(WORKER, ['whoami'])).out, 'role') === 'worker');
+const afterWho = await cli(PLAIN, ['workspace', 'whoami']);
+check('PLAIN is still LEAD and WORKER still a worker (nothing was promoted)', row(afterWho.out, 'role') === 'LEAD' && row((await cli(WORKER, ['workspace', 'whoami'])).out, 'role') === 'worker');
 check('the bus holds the same run rows (nothing started)', busStat() === busBefore, `${busBefore} → ${busStat()}`);
 check('`orchestra promote --help` says it is removed', /removed/i.test((await cli(WORKER, ['promote', '--help'])).out));
 
@@ -220,11 +220,11 @@ check('control: a worker and a childless non-owner have no sentinel (the sync mu
 await mod.startRunsForOwnerWorkspaces();
 check('the app-start sync WRITES the file for the older store\'s plain parent (dual wording: it has a repo)', fs.existsSync(sentinel(OLDPARENT)) && fs.readFileSync(sentinel(OLDPARENT), 'utf8') === 'dual');
 check('…and only for it: no file appeared for a worker, a top-level non-owner or a childless owner', !fs.existsSync(sentinel(WORKER)) && !fs.existsSync(sentinel(PLAIN)) && !fs.existsSync(sentinel(OLDKID)) && !fs.existsSync(sentinel(LONELY)));
-const at1 = await cli(LINKONLY, ['attach', LINKONLY, LEAD]);
+const at1 = await cli(LINKONLY, ['workspace', 'attach', LINKONLY, LEAD]);
 check('attach of the childless link-only owner under the LEAD succeeds', at1.code === 0, JSON.stringify(at1).slice(0, 240));
-check('…it is a worker by whoami and its sentinel is CLEARED (no stale "you are an ORCHESTRATOR" reminder)', row((await cli(LINKONLY, ['whoami'])).out, 'role') === 'worker' && !fs.existsSync(sentinel(LINKONLY)), `exists=${fs.existsSync(sentinel(LINKONLY))}`);
-const at2 = await cli(KEEPER, ['attach', KEEPER, LEAD]);
-check('attach of an owner WITH a child keeps its ownership and its sentinel (control: the clear is not unconditional)', at2.code === 0 && row((await cli(KEEPER, ['whoami'])).out, 'role') === 'OPS' && fs.existsSync(sentinel(KEEPER)), JSON.stringify(at2).slice(0, 200));
+check('…it is a worker by whoami and its sentinel is CLEARED (no stale "you are an ORCHESTRATOR" reminder)', row((await cli(LINKONLY, ['workspace', 'whoami'])).out, 'role') === 'worker' && !fs.existsSync(sentinel(LINKONLY)), `exists=${fs.existsSync(sentinel(LINKONLY))}`);
+const at2 = await cli(KEEPER, ['workspace', 'attach', KEEPER, LEAD]);
+check('attach of an owner WITH a child keeps its ownership and its sentinel (control: the clear is not unconditional)', at2.code === 0 && row((await cli(KEEPER, ['workspace', 'whoami'])).out, 'role') === 'OPS' && fs.existsSync(sentinel(KEEPER)), JSON.stringify(at2).slice(0, 200));
 
 await mod.stopHooksServer();
 fs.rmSync(tmp, { recursive: true, force: true });

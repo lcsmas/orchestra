@@ -477,15 +477,15 @@ if (ARM === 'visible') {
     const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: tmpHome, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_SOCK: sock, ORCHESTRA_WS_ID: 'ws-ops', ORCHESTRA_RUN_ID: 'ws-ops' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let so = ''; p.stdout.on('data', (c) => (so += c)); p.stderr.on('data', (c) => (so += c)); p.on('close', () => resolve(so));
   });
-  const peersOut = await cli(['peers']);
+  const peersOut = await cli(['workspace', 'peers']);
   check('cli_peers_marks_it', new RegExp(`${r.id}[^\\n]*spawn HELD for memory since \\d\\d:\\d\\d:\\d\\dZ`).test(peersOut), true);
-  const bs = await cli(['bus-status']);
+  const bs = await cli(['bus', 'status']);
   check('cli_bus_status_lists_it', /held starts: 1 held for memory, release order — .*\(spawn, since \d{4}-/.test(bs), true);
   mem = 9; guard.sampleNow();
   await until(() => calls.start.length >= 1);
   await sleep(100);
-  const bs2 = await cli(['bus-status']);
-  const peers2 = await cli(['peers']);
+  const bs2 = await cli(['bus', 'status']);
+  const peers2 = await cli(['workspace', 'peers']);
   check('gone_after_release', [/held starts:/.test(bs2), /HELD for memory/.test(peers2)], [false, false]);
   verdict();
 }

@@ -152,7 +152,7 @@ test('usage text and the spawn help name --profile', needsBuild, () => {
   const bare = driveCli(['spawn'], OK);
   assert.notEqual(bare.code, 0);
   assert.match(bare.stderr, /\[--profile <id\|name>\]/);
-  const help = execFileSync(process.execPath, [CLI, 'help', 'spawn'], { encoding: 'utf8' });
+  const help = execFileSync(process.execPath, [CLI, 'help', 'workspace', 'spawn'], { encoding: 'utf8' });
   assert.match(help, /--profile <id\|name>/);
   assert.match(help, /navigation éphémère/);
 });

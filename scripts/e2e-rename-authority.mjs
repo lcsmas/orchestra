@@ -7,7 +7,7 @@
 //   ws-rd-legacy2 same, but the HUMAN renames it from the sidebar (D6: its parent is then refused too)
 //   ws-rd-orphan  parent-named by a workspace that no longer exists (a DANGLING namedByParent): the refusal says to rename it from the sidebar
 //   ws-rd-human  a human-created workspace                (no parent)                                    -> state U (human-created)
-// plus a REAL `orchestra spawn --name` (the real claude CLI against #382's local FAKE Anthropic API — zero tokens): the child is born parent-named,
+// plus a REAL `orchestra workspace spawn --name` (the real claude CLI against #382's local FAKE Anthropic API — zero tokens): the child is born parent-named,
 // then drives the BUILT CLI (dist-electron/cli.js, ORCHESTRA_WS_ID = the caller) and the sidebar (TRUSTED double-click + typing) and
 // asserts, per scenario, `pre -> post` on THREE independent surfaces: the real git branch, the rendered sidebar row, the persisted store.
 //   A* = the authority clauses (must be RED on a build without #383), K* = keepers (green on both: today's behaviour, and a parent renaming a child that #382 already
@@ -159,7 +159,7 @@ async function main() {
     const CLI = path.join(APP_DIR, 'dist-electron', 'cli.js');
     const cliEnv = (who) => ({ PATH: '/usr/local/bin:/usr/bin:/bin', HOME: W.fakeHome, ORCHESTRA_HOME: W.ohome, ...(who ? { ORCHESTRA_WS_ID: who } : {}) });
     const cli = (who, args, timeout = 30000) => { const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: cliEnv(who), timeout }); return { rc: r.status, out: r.stdout, err: r.stderr }; };
-    const rename = (who, target, name) => cli(who, ['rename', target, name]);
+    const rename = (who, target, name) => cli(who, ['workspace', 'rename', target, name]);
     const gitBranch = (k) => git(W.wts[k], ['rev-parse', '--abbrev-ref', 'HEAD'], W.fakeHome).trim();
     const rows = () => cdp.eval(`[...document.querySelectorAll('.ws-name')].map((e) => e.textContent.trim())`);
     const storeById = (id) => JSON.parse(fs.readFileSync(W.storeFile, 'utf8')).workspaces.find((w) => w.id === id);
@@ -183,8 +183,8 @@ async function main() {
     const s0s = await settle('human', (w) => w.branch === 'nudge-first-name', 'human self-rename #1');
     clause('ctl/cli-reaches-app', s0.rc === 0 && /^Renamed to nudge-first-name/.test(s0.out) && gitBranch('human') === 'nudge-first-name', `ws-rd-human self-rename: rc=${s0.rc} stdout=${JSON.stringify(s0.out.trim())} git ${START.human} -> ${gitBranch('human')}`);
 
-    // ── K5 + A15-A17: a REAL `orchestra spawn --name` (the #382 path) — the child is BORN parent-named; it cannot rename itself, its parent can, and it cannot overwrite ──
-    const rsp = cli(IDS.par, ['spawn', '--name', 'impl-real-spawn-1', '--task', 'RENAME-DRIVE-CHILD-SENTINEL — reply ok and stop.'], 90000);
+    // ── K5 + A15-A17: a REAL `orchestra workspace spawn --name` (the #382 path) — the child is BORN parent-named; it cannot rename itself, its parent can, and it cannot overwrite ──
+    const rsp = cli(IDS.par, ['workspace', 'spawn', '--name', 'impl-real-spawn-1', '--task', 'RENAME-DRIVE-CHILD-SENTINEL — reply ok and stop.'], 90000);
     const rspM = /^Spawned (\S+) on branch (\S+)$/m.exec(rsp.out);
     const realId = rspM?.[1];
     let realRec = null; try { realRec = await waitFor(() => (realId && storeById(realId)) || null, 20000, 'the spawned child in the store'); } catch {}
@@ -194,13 +194,13 @@ async function main() {
     if (!realRec) throw new Error('the real spawn produced no workspace record — cannot drive the real-child clauses');
     await full('00b-after-real-spawn'); // the new row `impl-real-spawn-1` (distinct from the initial and from every later state)
     const realBranch = () => gitAt(realRec.worktreePath);
-    const rs1 = cli(realId, ['rename', realId, 'real-child-picks-its-own']);
+    const rs1 = cli(realId, ['workspace', 'rename', realId, 'real-child-picks-its-own']);
     clause('A15/real-spawned-child-self-rename-refused', rs1.rc !== 0 && /named by your parent \(ops-rename-drive\) — ask them to run `orchestra workspace rename`/.test(rs1.err) && realBranch() === 'impl-real-spawn-1', `rc=${rs1.rc} stderr=${JSON.stringify(rs1.err.trim())}; branch impl-real-spawn-1 -> ${realBranch()}`);
-    const rs2 = cli(IDS.par, ['rename', realId, 'impl-real-spawn-renamed-by-parent']);
+    const rs2 = cli(IDS.par, ['workspace', 'rename', realId, 'impl-real-spawn-renamed-by-parent']);
     const rs2s = await waitFor(() => { const w = storeById(realId); return w.branch === 'impl-real-spawn-renamed-by-parent' ? w : null; }, 10000, 'the parent rename of the real child').catch(() => storeById(realId));
     clause('K7/parent-rename-of-the-real-spawned-child-lands-and-keeps-the-namer', rs2.rc === 0 && realBranch() === 'impl-real-spawn-renamed-by-parent' && rs2s.namedByParent === IDS.par && !rs2s.branchManuallySet && !(rs2s.autoRenameCount > 0) && (await rows()).includes('impl-real-spawn-renamed-by-parent'),
       `rc=${rs2.rc}; impl-real-spawn-1 -> ${realBranch()}; store{namedByParent=${rs2s.namedByParent},manual=${rs2s.branchManuallySet ?? '∅'},count=${rs2s.autoRenameCount ?? '∅'}}`);
-    const rs3 = cli(realId, ['rename', realId, 'real-child-overwrites']);
+    const rs3 = cli(realId, ['workspace', 'rename', realId, 'real-child-overwrites']);
     clause('A17/real-child-cannot-overwrite-the-parent', rs3.rc !== 0 && /named by your parent/.test(rs3.err) && realBranch() === 'impl-real-spawn-renamed-by-parent', `rc=${rs3.rc} stderr=${JSON.stringify(rs3.err.trim())}; branch stays ${realBranch()}`);
 
     // ── A1-A3: the child (state P) cannot rename itself; an unknown caller and an unrelated agent cannot either ──

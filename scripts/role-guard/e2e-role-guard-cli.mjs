@@ -98,7 +98,7 @@ await arm({ name: 'verifier-git-commit-denied', role: 'verifier', toolUse: { nam
   expect: (c) => ({ ok: c.commits === 1 && /BLOCKED \(role: verifier\)/.test(c.resultText), why: 'no new commit (1), BLOCKED relayed' }) });
 await arm({ name: 'implementer-AskUserQuestion-denied', role: 'implementer', stream: true, toolUse: { name: 'AskUserQuestion', input: { questions: [{ question: 'Which?', header: 'Pick', multiSelect: false, options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }] }] } },
   expect: (c) => ({ ok: /AskUserQuestion is not available/.test(c.resultText), why: 'the question never reached a human; the deny text is the tool_result' }) });
-await arm({ name: 'coordinator-chain-denied', role: 'coordinator', toolUse: { name: 'Bash', input: { command: 'orchestra verify-landed impl-x && orchestra delete abc --yes', description: 'probe' } },
+await arm({ name: 'coordinator-chain-denied', role: 'coordinator', toolUse: { name: 'Bash', input: { command: 'orchestra workspace verify-landed impl-x && orchestra workspace delete abc --yes', description: 'probe' } },
   expect: (c) => ({ ok: /chained with a destructive act/.test(c.resultText), why: 'check+destroy chain refused before `orchestra` ran' }) });
 // m1 follow-up: a Bash redirect into the worktree is refused for a read-only role (heuristic, but it must reach the CLI).
 await arm({ name: 'reviewer-redirect-write-denied', role: 'reviewer', toolUse: { name: 'Bash', input: { command: 'echo x > leaked.txt', description: 'probe' } },

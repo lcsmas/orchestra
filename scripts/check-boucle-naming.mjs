@@ -41,12 +41,12 @@ export function selfTest() {
   const put = (rel, body) => { fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true }); fs.writeFileSync(path.join(tmp, rel), body); };
   put('src/a.ts', 'const ok = "orchestra workspace spawn --no-agent --name boucle-<object> --run-command x";\n');
   put('docs/codebase-map/a.md', 'a --no-agent spawn is boucle-<object>, never ops-<object> (refused)\n');
-  put('scripts/a.mjs', "orch(['spawn', '--no-agent', '--name', 'ops-x']); // #976 refusal arm\n");
+  put('scripts/a.mjs', "orch(['workspace', 'spawn', '--no-agent', '--name', 'ops-x']); // #976 refusal arm\n");
   const clean = check(tmp);
   put('src/b.ts', 'orchestra workspace spawn --no-agent --name ops-<object> --run-command x\n');
   const shell = check(tmp);
   put('src/b.ts', 'x\n');
-  put('scripts/c.mjs', "orch(['spawn', '--detached', '--no-agent', '--name', `ops-${tag}`, '--run-command', cmd]);\n");
+  put('scripts/c.mjs', "orch(['workspace', 'spawn', '--detached', '--no-agent', '--name', `ops-${tag}`, '--run-command', cmd]);\n");
   const argv = check(tmp);
   put('scripts/c.mjs', 'x\n');
   put('docs/codebase-map/b.md', '```sh\norchestra workspace spawn --no-agent \\\n  --name ops-slack-812 --run-command x\n```\n');

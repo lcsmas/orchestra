@@ -8,7 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { CLI_REGISTRY, type CliArg } from '../shared/cli-registry.ts';
-import { CLI_ALIASES } from '../shared/cli-aliases.ts';
+import { VERB_ROUTES } from '../shared/cli-verb-routes.ts';
+
+const OLD_NAMES: Record<string, unknown> = VERB_ROUTES;
 import { runGrammarCommand } from './grammar-cmd.ts';
 import { listUnmergedCommits } from '../main/git.ts';
 
@@ -46,7 +48,7 @@ for (const e of reads) {
   });
 }
 
-// ---- 2. the verbs that predate the grammar and keep their own code (CLI_ALIASES): each is classified, so a NEW alias cannot ship unclassified.
+// ---- 2. the verbs that predate the grammar and keep their own code (VERB_ROUTES): each is classified, so a NEW verb cannot ship unclassified.
 /** Read-only legacy verbs → run through the BUILT CLI against a fake host, `--json` appended. */
 const LEGACY_READS: Record<string, { args: string[]; route: string; reply: Record<string, unknown> }> = {
   whoami: {
@@ -62,10 +64,10 @@ const SIDE_EFFECTS = new Set(['spawn', 'status', 'rename', 'set-base', 'set-repo
 /** `*` verbs: their reads are registry verbs of the noun (section 1). `verify-landed` is a read that needs a real git repo + a branch pair: NOT covered here (#933 follow-up: it still prints text under --json). */
 const COVERED_ELSEWHERE = new Set(['linear', 'accounts', 'repos', 'verify-landed']);
 
-test('#933: every old verb (CLI_ALIASES) is classified read / side-effect / covered elsewhere — a new one cannot ship unclassified', () => {
+test('#933: every switch verb (VERB_ROUTES) is classified read / side-effect / covered elsewhere — a new one cannot ship unclassified', () => {
   const known = new Set([...Object.keys(LEGACY_READS), ...SIDE_EFFECTS, ...COVERED_ELSEWHERE]);
-  assert.deepEqual(Object.keys(CLI_ALIASES).filter((k) => !known.has(k)), [], 'classify the new verb in src/cli/json-contract.test.ts (a read must be run with --json)');
-  assert.deepEqual([...known].filter((k) => !(k in CLI_ALIASES)), [], 'a classified verb is no longer an alias');
+  assert.deepEqual(Object.keys(OLD_NAMES).filter((k) => !known.has(k)), [], 'classify the new verb in src/cli/json-contract.test.ts (a read must be run with --json)');
+  assert.deepEqual([...known].filter((k) => !(k in OLD_NAMES)), [], 'a classified verb is no longer a switch verb');
 });
 
 /** A host that answers ONE route with a fixed reply on a scratch unix socket. */

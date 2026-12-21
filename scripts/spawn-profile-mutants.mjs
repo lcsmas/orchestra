@@ -1,4 +1,4 @@
-// #401 — mutate every clause of `orchestra spawn --profile` ONCE, IN PLACE, and require the tests (tier unit) / the built-app rig (tier app) to go RED.
+// #401 — mutate every clause of `orchestra workspace spawn --profile` ONCE, IN PLACE, and require the tests (tier unit) / the built-app rig (tier app) to go RED.
 // Per mutant: byte backup -> `find` must occur exactly once -> replace -> (rebuild when asked) -> run -> RED expected (rc != 0 AND the expected
 // test/clause name on a `not ok` / `FAIL` line) -> restore -> `cmp` against the backup. A control run on the UNMUTATED tree must be green first.
 // Tiers: unit (node --test) · host (Electron-free real-dispatch harness scripts/verify-spawn-profile-host.mjs, incl. the M1 TOCTOU hold) · app (built-app rig, GUI).

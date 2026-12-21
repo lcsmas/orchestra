@@ -1,4 +1,4 @@
-// #401 — the HOST half of `orchestra spawn --profile`, Electron-free (no GUI, no D-Bus): the REAL workspaces.ts / store / session-key registry /
+// #401 — the HOST half of `orchestra workspace spawn --profile`, Electron-free (no GUI, no D-Bus): the REAL workspaces.ts / store / session-key registry /
 // git over a fake SDK seam (same loader as e2e-spawn-name-human-paths.mjs). Deterministic where the GUI rig cannot be: a `post-checkout` hook inside
 // `git worktree add` HOLDS the spawn at its slowest step so the harness can change the parent's record, the profile list or the session key
 // while the child is being created — the TOCTOU window of review M1.

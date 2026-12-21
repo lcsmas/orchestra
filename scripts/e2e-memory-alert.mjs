@@ -134,14 +134,14 @@ const CLI = path.join(REPO, 'dist-electron', 'cli.js');
 if (!fs.existsSync(CLI)) verdict(false, { abort: `${CLI} not built (pnpm run build:cli)` });
 function cliCheck(handle, runId) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [CLI, 'check', '--run', runId], { env: { PATH: process.env.PATH, HOME: tmpHome, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_WS_ID: handle, ORCHESTRA_RUN_ID: runId }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [CLI, 'bus', 'check', '--run', runId], { env: { PATH: process.env.PATH, HOME: tmpHome, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_WS_ID: handle, ORCHESTRA_RUN_ID: runId }, stdio: ['ignore', 'pipe', 'pipe'] });
     let so = '';
     p.stdout.on('data', (c) => (so += c));
     p.on('close', () => { try { resolve(JSON.parse(so)); } catch { resolve({ raw: so.slice(0, 300), messages: [] }); } });
   });
 }
 const rows = () => db.prepare("SELECT run_id, sender, recipient, body FROM messages WHERE kind = 'escalation' ORDER BY sequence").all();
-const ackAll = (r) => { if (r?.lot) spawnSync(process.execPath, [CLI, 'ack', String(r.lot), '--run', 'lead'], { env: { PATH: process.env.PATH, HOME: tmpHome, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_WS_ID: 'lead', ORCHESTRA_RUN_ID: 'lead' } }); };
+const ackAll = (r) => { if (r?.lot) spawnSync(process.execPath, [CLI, 'bus', 'ack', String(r.lot), '--run', 'lead'], { env: { PATH: process.env.PATH, HOME: tmpHome, ORCHESTRA_HOME: process.env.ORCHESTRA_HOME, ORCHESTRA_WS_ID: 'lead', ORCHESTRA_RUN_ID: 'lead' } }); };
 
 try {
   if (ARM === 'oscillation') {

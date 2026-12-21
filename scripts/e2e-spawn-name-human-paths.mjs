@@ -2,7 +2,7 @@
 // Drives the REAL workspaces.ts / linear-tickets.ts / store over a fake SDK seam (like e2e-spawn-failure.mjs) against ANY source tree
 // (`<tree>` = this repo or a worktree of the base): prints one JSON of normalised workspace records, one per path. The caller diffs the
 // output of the BASE tree against the output of the tree under test — equal ⇒ no change in branch / name / nudge fields / opening task.
-//   pinned_linear_from   an agent's `orchestra linear add --spawn` (spawnWorkspaceForTicket with `from` ⇒ defaultKind 'spawned', nested)
+//   pinned_linear_from   an agent's `orchestra ticket add --spawn` (spawnWorkspaceForTicket with `from` ⇒ defaultKind 'spawned', nested)
 //   pinned_linear_human  the sidebar's « spawn from ticket » click (no `from` ⇒ 'workspace', top-level)
 //   mobile_launch        the accès mobile call, verbatim: { repoPath, task, detached:true, defaultKind:'workspace', origin:'human' }
 //   agent_named / agent_refused   (tree under test only) dispatchAgentSpawnRequest: a named spawn records the namer; a nameless one creates nothing

@@ -130,12 +130,12 @@ function cli(args, ws = null) {
   return { rc: r.status, out: (r.stdout ?? '') + (r.stderr ?? ''), stdout: r.stdout ?? '' };
 }
 const runStatus = (run = 'lead') => { const r = cli(['run', 'status', '--run', run, '--json']); try { return { ...JSON.parse(r.stdout), rc: r.rc }; } catch { return { rc: r.rc, raw: r.out }; } };
-/** The bus rows of `kind` addressed to `ws` in `run` (`orchestra check`), then ACKED: an unacked lot is REPLAYED, so a later cycle would read this cycle's rows. */
+/** The bus rows of `kind` addressed to `ws` in `run` (`orchestra bus check`), then ACKED: an unacked lot is REPLAYED, so a later cycle would read this cycle's rows. */
 const rowsFor = (run, ws, kind) => {
-  const r = cli(['check', '--run', run, '--as', ws]);
+  const r = cli(['bus', 'check', '--run', run, '--as', ws]);
   try {
     const lot = JSON.parse(r.stdout);
-    if (lot.lot !== null && lot.lot !== undefined) cli(['ack', '--run', run, '--as', ws, String(lot.lot)]);
+    if (lot.lot !== null && lot.lot !== undefined) cli(['bus', 'ack', '--run', run, '--as', ws, String(lot.lot)]);
     return (lot.messages ?? []).filter((m) => m.kind === kind);
   } catch { return []; }
 };

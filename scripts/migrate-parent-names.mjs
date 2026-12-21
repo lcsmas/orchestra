@@ -18,13 +18,13 @@
 // PREFLIGHT: the RUNNING app must be at least as new as this checkout (a release installed but the app not restarted renames WITHOUT pinning or recording the former name). Read-only: the startup
 //   banner in <home>/logs/orchestra.log, of a live process. Older refuses (rc 2) always; unknown (the log rotates at 5 MB) or dead refuses unless --assume-app-current. The plan also skips what it cannot know: a
 //   worktree whose live HEAD differs from the store (or is unreadable / not a worktree we can see), and a branch another live workspace has as its baseBranch (renaming it would dangle that workspace's Diff).
-// APPLY goes ONLY through the installed app's CLI: `orchestra rename <id> <name>` with ORCHESTRA_WS_ID=<that workspace's parentId> (D2: a rename AS the parent, so the app records
+// APPLY goes ONLY through the installed app's CLI: `orchestra workspace rename <id> <name>` with ORCHESTRA_WS_ID=<that workspace's parentId> (D2: a rename AS the parent, so the app records
 //   namedByParent + formerBranch, #383/#384) — never by editing store.json. Re-run it after each vague closes: it plans exactly that vague's members; after a full apply it plans nothing.
 //   After each rename the store (and the worktree's git HEAD, read-only) is re-read: the workspace must show the VALIDATED name, namedByParent (the existing namer, else the parent) and a former
 //   name. The FIRST row is the canary: a rename the CLI answered "Renamed to" but the store does not show recorded ABORTS the run at that row (nothing after it is touched; rc 1; re-run after fixing
 //   the cause). A CLI error alone (the git lock) is a FAILED row and the others go on — but a timeout (state UNKNOWN) or two CLI errors in a row stop the run. A pin-only re-run whose former name is unrecoverable is FORMER-LOST (rc 1), never a green APPLIED.
 //   A row is stale only when the workspace was PARENT-named differently since.
-// EXIT: 0 ok · 1 an `orchestra rename` failed / was not pinned / FORMER-LOST / the run ABORTED / an archived row WARN · 2 refused (usage, unreadable input, git unreadable, ANY rejected table row, ORCHESTRA_SOCK set, the live home without --live, the app preflight).
+// EXIT: 0 ok · 1 an `orchestra workspace rename` failed / was not pinned / FORMER-LOST / the run ABORTED / an archived row WARN · 2 refused (usage, unreadable input, git unreadable, ANY rejected table row, ORCHESTRA_SOCK set, the live home without --live, the app preflight).
 // SAFETY: it targets the app of $ORCHESTRA_HOME. The documented live run is ORCHESTRA_HOME UNSET + --live (the live app runs without ORCHESTRA_HOME: its store is the XDG one); any EXPLICIT spelling of the live
 //   home — explicit, relative, symlinked, or a copy carrying the live socket pointer — is refused outright (rc 2), EVEN WITH --live. It also refuses to run when $ORCHESTRA_SOCK is set (an agent PTY always has it) —
 //   one home for the store it reads and the app it renames in. Tests and drives use a fixture store under a scratch ORCHESTRA_HOME.
@@ -274,7 +274,7 @@ const renameTimeoutMs = Number(process.env.MIGRATE_RENAME_TIMEOUT_MS) || 60_000;
 const applied = [];
 for (const step of plan.renames) {
   attempted++;
-  const r = spawnSync('orchestra', ['rename', step.id, step.to], {
+  const r = spawnSync('orchestra', ['workspace', 'rename', step.id, step.to], {
     encoding: 'utf8',
     timeout: renameTimeoutMs,
     env: { ...process.env, ORCHESTRA_WS_ID: step.asParent, ORCHESTRA_WS_ID_IDENTITY: step.asParent },

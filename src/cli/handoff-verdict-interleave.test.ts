@@ -33,7 +33,7 @@ function check(home: string, args: string[], ownRun?: string): Cli {
   else delete env.ORCHESTRA_RUN_ID;
   delete env.ORCHESTRA_SESSION_KEY;
   try {
-    const stdout = execFileSync(process.execPath, [CLI, 'check', ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
+    const stdout = execFileSync(process.execPath, [CLI, 'bus', 'check', ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
     return { code: 0, stdout, stderr: '' };
   } catch (e) {
     const err = e as { status?: number; stdout?: string; stderr?: string };

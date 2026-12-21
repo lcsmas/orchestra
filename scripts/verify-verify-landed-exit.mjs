@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * GATE for issue #59 — `orchestra verify-landed` must exit NONZERO on a NOT
+ * GATE for issue #59 — `orchestra workspace verify-landed` must exit NONZERO on a NOT
  * LANDED verdict, with a code DISTINCT from the error code.
  *
  * WHY THIS FILE EXISTS AND `src/cli/fail-exit-code.test.ts` CANNOT REPLACE IT
@@ -152,7 +152,7 @@ reply = {
   body: { ok: true, id: 'x', branch: 'child', target: 'main', unmerged: 0, commits: [] },
 };
 {
-  const r = await runInElectron(['verify-landed', 'some-id']);
+  const r = await runInElectron(['workspace', 'verify-landed', 'some-id']);
   const textOk = /LANDED: every commit on child is on main \(0 unmerged\)/.test(r.stdout);
   const notNot = !/NOT LANDED/.test(r.stdout);
   record(
@@ -175,7 +175,7 @@ reply = {
   },
 };
 {
-  const r = await runInElectron(['verify-landed', 'some-id']);
+  const r = await runInElectron(['workspace', 'verify-landed', 'some-id']);
 
   // The TEXTUAL VERDICT MUST BE UNCHANGED, and must stay on STDOUT.
   const textOk =
@@ -218,7 +218,7 @@ reply = {
 // --- ERROR case must be DISTINCT from the not-landed code -------------------
 reply = { status: 200, body: { ok: false, error: 'unknown workspace: some-id' } };
 {
-  const r = await runInElectron(['verify-landed', 'some-id']);
+  const r = await runInElectron(['workspace', 'verify-landed', 'some-id']);
   const onStderr = /unknown workspace/.test(r.stderr);
   const noVerdict = !/LANDED/.test(r.stdout);
   record(
@@ -236,7 +236,7 @@ reply = { status: 200, body: { ok: false, error: 'unknown workspace: some-id' } 
 // --- usage error (fail BEFORE any socket call) ------------------------------
 {
   const before = hits;
-  const r = await runInElectron(['verify-landed']);
+  const r = await runInElectron(['workspace', 'verify-landed']);
   record(
     `usage error exits ${ERROR} without reaching the socket`,
     r.code === ERROR && hits === before,

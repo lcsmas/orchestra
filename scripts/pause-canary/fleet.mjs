@@ -94,7 +94,7 @@ export function makeModel({ kindOfRole, plan, limited, resetS }) {
     // `silent-idle` does not (policy: ONE staleness escalation once silent past the window — the soak's « the sweep can escalate this roster » control); `hung` starts a foreground command and the HARNESS freezes its CLI (a call that never returns).
     if (kind === 'done-idle' || kind === 'silent-idle') {
       if (count(mine, /echo L\d/) < 3) return bash(`echo L${mine.length} >> loop-${role}.txt; sleep 1`, 'work');
-      if (kind === 'done-idle' && count(mine, /worker_done/) === 0) return bash(`orchestra send --type worker_done --to ${plan.parent} --cap "$(orchestra token)" "task done"; echo DONE_RC=$?`, 'report done to my parent');
+      if (kind === 'done-idle' && count(mine, /worker_done/) === 0) return bash(`orchestra bus send --type worker_done --to ${plan.parent} --cap "$(orchestra bus token)" "task done"; echo DONE_RC=$?`, 'report done to my parent');
       return { text: 'idle between turns' };
     }
     if (kind === 'hung') return mine.length === 1 ? bash('true; sleep 7400', 'a call that never returns (the harness freezes my CLI)', { timeout: 600000 }) : { text: 'done' };

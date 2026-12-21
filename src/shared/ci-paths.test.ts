@@ -182,7 +182,7 @@ test('the repo: a shared file, an unclaimed file and `ci-full` each run every RU
     ['an unclaimed file', selectRigs(real, ['zz-unclaimed-top-level-file.xyz'])],
     ['ci-full', selectRigs(real, ['docs/a.md'], 'the ci-full label forces every rig')],
   ] as const) { assert.equal(s.mode, 'all', label); assert.equal(s.ran.length, total, label); }
-  const docs = selectRigs(real, ['docs/codebase-map/git.md', '.claude/skills/ship/SKILL.md']);
+  const docs = selectRigs(real, ['docs/agents/issue-tracker.md', '.claude/skills/ship/SKILL.md']);
   assert.equal(docs.mode, 'paths'); assert.equal(docs.ran.length, 0);
 });
 

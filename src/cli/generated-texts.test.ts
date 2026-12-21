@@ -1,8 +1,8 @@
 // #965 (follow-up of #902, spec #890) — the texts the host and the CLI GENERATE at run time name the grammar, never an old verb, so the alias counter can reach zero (#905):
 //  965.1 every generated text that tells an agent to run a command names the new form (wake order, check footer, handoff frames, refusals…);
 //  965.2 the grep gate covers every string literal of src/ (not only hooks + skills) and can FAIL (a planted old name in a plain string, a template, a nested src file);
-//  965.3 a session woken by the bus acts ONLY on the wake order → the BUILT CLI announces no old name to the host (counter stays empty), while the pre-#965 wake text does count.
-// Must-FAIL: scripts/cli-aliases-mutants.mjs (965.* mutants) puts an old name back in the wake order / the check footer / a refusal and the owning clause goes red.
+//  965.3 a session woken by the bus acts ONLY on the wake order → every command of it runs on the BUILT CLI (none is refused as a removed old name), while the pre-#965 wake text is refused (#905).
+// Must-FAIL: scripts/old-names-removed-mutants.mjs (965.* mutants) puts an old name back in the wake order / the check footer / a refusal and the owning clause goes red.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
@@ -12,8 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { CLI_ALIASES } from '../shared/cli-aliases.ts';
-import { aliasCallsView, dispatchAliasCall } from '../main/cli-alias-host.ts';
+import { isRenamedVerb } from '../shared/cli-verb-routes.ts';
 import { WAKE_ACK_LINE, WAKE_ORDER_HEADER, buildWakeOrder, isWakeOrder, wakeOrderRuns } from '../shared/bus-wake.ts';
 import { busWakeCommands } from '../shared/bus-rows.ts';
 import { composeBusFrame, composeDroppedNotice, composeNudge, composeOpeningTurn } from '../shared/handoff.ts';
@@ -36,8 +35,8 @@ after(() => fs.rmSync(home, { recursive: true, force: true }));
 /** Every `orchestra <word> …` a text tells to run: [first word, rest of the command line]. */
 const commandsIn = (text: string): Array<{ cmd: string; first: string }> =>
   [...text.matchAll(/(?<![\w-])orchestra ([a-z][a-z-]*)((?: [a-z<][\w<>=./:-]*)*)/g)].map((m) => ({ cmd: m[0], first: m[1] }));
-/** The old verb names a text calls (a first word that is a CLI_ALIASES key — a grammar noun never is one). */
-const oldCallsIn = (text: string): string[] => commandsIn(text).filter((c) => Object.prototype.hasOwnProperty.call(CLI_ALIASES, c.first)).map((c) => c.cmd);
+/** The old verb names a text calls (a first word the grammar replaced — a grammar noun never is one). */
+const oldCallsIn = (text: string): string[] => commandsIn(text).filter((c) => isRenamedVerb(c.first)).map((c) => c.cmd);
 
 test('965.1 every generated text that tells an agent to run a command names the new grammar form', () => {
   const lot = {
@@ -90,7 +89,7 @@ const gate = (root: string): { code: number; out: string } => {
     return { code: x.status ?? -1, out: `${x.stdout ?? ''}${x.stderr ?? ''}` };
   }
 };
-/** A scratch root = a copy of the real src/ (minus tests; the gate reads workspaces.ts, the skill modules and the alias table) + the planted files. */
+/** A scratch root = a copy of the real src/ (minus tests; the gate reads workspaces.ts, the skill modules and the route table) + the planted files. */
 function scratch(files: Record<string, string>): string {
   const dir = fs.mkdtempSync(path.join(home, 'gate-'));
   fs.cpSync(path.join(repo, 'src'), path.join(dir, 'src'), { recursive: true, filter: (s) => !/\.test\.tsx?$/.test(s) });
@@ -101,7 +100,7 @@ function scratch(files: Record<string, string>): string {
 test('965.2 the grep gate covers every string literal of src/ and has a must-FAIL arm', () => {
   const real = gate(repo);
   assert.equal(real.code, 0, real.out);
-  assert.match(real.out, /run-time string sources, \d+ old verb names, none called/);
+  assert.match(real.out, /run-time string sources \+ \d+ src argv sources \+ \d+ scripts \/ codebase-map files, \d+ old verb names, none called/);
   assert.match(real.out, /\b[1-9]\d{2,} run-time string sources/, 'the walk reaches the whole of src/ (hundreds of files), not a short list');
   // must-FAIL: an old name in a plain string, a template literal, a refusal in a file no list names — each reported by file:line
   const plain = gate(scratch({ 'src/cli/new-verb.ts': "export const usage = 'run orchestra send --type status';\n" }));
@@ -116,7 +115,7 @@ test('965.2 the grep gate covers every string literal of src/ and has a must-FAI
   const jsx = gate(scratch({ 'src/renderer/Hint.tsx': 'export const Hint = () => <p>run orchestra peers to list them</p>;\n' }));
   assert.equal(jsx.code, 1);
   assert.match(jsx.out, /src\/renderer\/Hint\.tsx:1: `orchestra peers`/);
-  // not a text a session reads: a comment, a regex literal, a test, the alias table, a declared exemption
+  // not a text a session reads: a comment, a regex literal, a test, the route table, a declared exemption
   const quiet = gate(scratch({
     'src/cli/c.ts': '// orchestra send is an old name (comment)\n/* orchestra check */\nexport const re = /^orchestra check --run \\S+$/;\n',
     'src/cli/c.test.ts': "export const t = 'orchestra send';\n",
@@ -129,20 +128,17 @@ test('965.2 the grep gate covers every string literal of src/ and has a must-FAI
   assert.equal(gate(scratch({ 'src/cli/ok.ts': "export const u = 'orchestra bus send --type status, orchestra workspace spawn, orchestra account list';\n" })).code, 0);
 });
 
-// ── 965.3 a session woken by the bus, acting ONLY on the wake order, moves no old-name counter ─────────────────────────────────────────
+// ── 965.3 a session woken by the bus, acting ONLY on the wake order, never meets a removed old name ─────────────────────────────────────
 const sock = path.join(home, 'h.sock');
 const routes: string[] = [];
-process.env.ORCHESTRA_HOME = home; // the counter module reads it at call time
 const server = http.createServer((req, res) => {
   let raw = '';
   req.setEncoding('utf8');
   req.on('data', (c) => (raw += c));
   req.on('end', () => {
     routes.push(req.url ?? '');
-    const msg = JSON.parse(raw || '{}') as Record<string, unknown>;
-    const reply = req.url === '/aliasCall' ? dispatchAliasCall(msg) : {};
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(reply));
+    res.end(JSON.stringify({}));
   });
 });
 const listening = needsBuild.skip ? Promise.resolve() : new Promise<void>((r) => server.listen(sock, r));
@@ -156,29 +152,27 @@ const commandsOfOrder = (order: string): string[][] =>
     return m ? [m[1].replace('<lot-id>', '1').split(' ').slice(1)] : [];
   });
 
-async function actOn(order: string): Promise<{ ran: string[][]; stderr: string; announced: number }> {
+async function actOn(order: string): Promise<{ ran: string[][]; stderr: string; refused: number }> {
   await listening;
   const ran = commandsOfOrder(order);
-  const before = routes.filter((r) => r === '/aliasCall').length;
   let stderr = '';
+  let refused = 0;
   for (const argv of ran) {
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, ORCHESTRA_HOME: home, ORCHESTRA_SOCK: sock, ORCHESTRA_NO_AUTOSTART: '1' };
-    try { await run(process.execPath, [CLI, ...argv], { env, timeout: 20000 }); } catch (e) { stderr += (e as { stderr?: string }).stderr ?? ''; }
+    try { await run(process.execPath, [CLI, ...argv], { env, timeout: 20000 }); } catch (e) { const err = (e as { stderr?: string }).stderr ?? ''; stderr += err; if (/^unknown command: /m.test(err)) refused++; }
   }
-  return { ran, stderr, announced: routes.filter((r) => r === '/aliasCall').length - before };
+  return { ran, stderr, refused };
 }
 
-test('965.3 a session woken by the bus, acting only on the wake order, increments no old-name counter', needsBuild, async () => {
+test('965.3 a session woken by the bus, acting only on the wake order, is never refused as an old name', needsBuild, async () => {
   const order = buildWakeOrder(['run-a', 'run-b'], { newCount: 1, unackedCount: 1, oldestAt: 0 });
   const woken = await actOn(order);
   assert.deepEqual(woken.ran, [['bus', 'check', '--run', 'run-a'], ['bus', 'check', '--run', 'run-b'], ['bus', 'ack', '1']], 'the order was parsed into the check lines + the ack command');
-  assert.equal(woken.announced, 0, `the CLI announced an old name to the host:\n${woken.stderr}`);
-  assert.ok(!woken.stderr.includes('renamed:'), `an old name was hinted:\n${woken.stderr}`);
-  assert.deepEqual(aliasCallsView(), [], 'the host counter is untouched');
-  // positive control (the instrument can see an old name): the pre-#965 wake order is counted, once per command, with the hint
+  assert.equal(woken.refused, 0, `a command of the wake order was refused as a removed old name:\n${woken.stderr}`);
+  // positive control (the instrument can see an old name): the pre-#965 wake order is refused, once per command, and names the new form
   const legacy = [WAKE_ORDER_HEADER, 'orchestra check --run run-a', 'then ack each lot you answered: orchestra ack <lot-id>'].join('\n'); // old-name-ok
   const old = await actOn(legacy);
-  assert.equal(old.announced, 2, `the old wake text moves the counter:\n${old.stderr}`);
+  assert.equal(old.refused, 2, `the old wake text is refused:\n${old.stderr}`);
   assert.match(old.stderr, /renamed: use orchestra bus check/);
-  assert.deepEqual(aliasCallsView().map((c) => c.name).sort(), ['ack', 'check']);
+  assert.match(old.stderr, /renamed: use orchestra bus ack/);
 });

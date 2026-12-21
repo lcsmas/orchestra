@@ -343,7 +343,7 @@ like `sdkStopMany`). agent-sdk registers `{hasSession, send, start, stop}` at lo
 turn instead of blindly spawning a raw `claude` PTY beside it;
 **`sdkStartAndDeliver(wsId, text)`** (→ agent-sdk's **`sdkWake`**) is the spawn/wake
 entry — it lazy-STARTS a session and enqueues `text` as its opening turn, so
-**`orchestra spawn` runs its child as a structured SDK session** and a stopped agent
+**`orchestra workspace spawn` runs its child as a structured SDK session** and a stopped agent
 woken by a peer message / queued prompt resumes structured (`ws.sdkSessionId`; a
 terminal-only workspace first ADOPTS its newest on-disk transcript as the resume id —
 the same session `--continue` picks — so context survives the switch). Account
@@ -808,20 +808,20 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
 - **Bus wake orders + deliveries → first-class rows** (issue #145, "Variant A —
   quiet rows", the human's mockup pick). Two fleet-bus artefacts used to render
   as raw noise indistinguishable from the conversation: a WAKE arrived as a
-  synthetic user-looking prompt (`WAKE_ORDER_HEADER` + `orchestra check --run <r>`
-  lines, `src/shared/bus-wake.ts`); a DELIVERY was a raw `orchestra check` JSON
+  synthetic user-looking prompt (`WAKE_ORDER_HEADER` + `orchestra bus check --run <r>`
+  lines, `src/shared/bus-wake.ts`); a DELIVERY was a raw `orchestra bus check` JSON
   blob in a Bash tool card, and its `ack` was another bash line. They now render
   as dedicated compact rows in the peer/inbox (#56/#64) idiom.
 
   **WAKE row** (`WakeRow.tsx`, `.av-wake*`): an amber bell chip line
   ("🔔 › Wake order · [check N runs]"), collapsed by default, expanding to the
-  exact ordered `orchestra check --run` commands.
+  exact ordered `orchestra bus check --run` commands.
 
-  **DELIVERY row** (`DeliveryRow.tsx`, `.av-deliv*`): the `orchestra check` lot
+  **DELIVERY row** (`DeliveryRow.tsx`, `.av-deliv*`): the `orchestra bus check` lot
   folds into a bordered card — lot id, message count, run chip, and an
   **ACKED/PENDING badge** — expanding to a per-message grid (seq · kind ·
   sender→recipient · first body line). The badge flips PENDING→ACKED when a later
-  `orchestra ack <lot>` runs anywhere in the transcript. An empty lot (a check
+  `orchestra bus ack <lot>` runs anywhere in the transcript. An empty lot (a check
   that found no mail) renders a quiet "No pending messages" line with no badge.
 
   **MARKER/CLI-keyed, never body text** (the G3/G4 must-FAILs). Detection is pure
@@ -908,7 +908,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   renders), and consume's catch path emits a quiet `interrupted` notice
   instead of the old "Turn interrupted." error row.
 - **An intentional restart is not an error either (issue #148)** — an
-  `orchestra restart` / toolbar Restart / #142 re-parent restart tears the SDK
+  `orchestra agent restart` / toolbar Restart / #142 re-parent restart tears the SDK
   session down, which makes the keeper synthesize `exit(-1)`, thrown by the SDK
   as `Claude Code process exited with code -1` and caught in `consume()`. That
   used to paint the red error box. It now renders a compact NEUTRAL row —
@@ -1017,7 +1017,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `--all` fan-out cannot cold-start every idle workspace as a side effect.
   `dispatchReloadSkillsRequest` fans out over the live `sessions` map (snapshot
   taken up front, since the awaits yield) behind the `/reloadSkills` socket
-  route and the `orchestra reload-skills [<id>|--all] [--plugins]` CLI verb.
+  route and the `orchestra workspace reload-skills [<id>|--all] [--plugins]` CLI verb.
   Plain `~/.claude/skills`, `commands/` and `agents/` are already watched by the
   CLI itself and hot-reload unaided; the PLUGIN cache is NOT watched, which is
   why `--plugins` is an explicit opt-in. It also waits
@@ -1099,7 +1099,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   it for review without letting Claude act; `'refuse'` also works but discards the
   message and is indistinguishable to the sender, so `'hold'` is the least-destructive
   supported policy (matrix in `docs/research/cross-session-inbound.md`). This does NOT
-  affect `orchestra message`, a different channel entirely (`sdkDeliver` / PTY / inbox
+  affect `orchestra bus message`, a different channel entirely (`sdkDeliver` / PTY / inbox
   file — `SendMessage` has zero hits in `src/` code at upstream `48bdbcb`,
   positive control `sdkDeliver` 4 files; it occurs only in the explanatory
   comment beside the setting). Inline settings land in the SDK's
@@ -1485,7 +1485,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `'dark'|'light'` off the `data-agent-theme` attribute, used to pick the light/dark
   Shiki theme — formerly monaco-theme.ts, now Monaco-free).
 - **`src/shared/reload-skills.ts`** (+ `.test.ts`) — pure logic behind
-  `orchestra reload-skills`: `parseReloadSkillsArgs` (`--all` and an explicit id
+  `orchestra workspace reload-skills`: `parseReloadSkillsArgs` (`--all` and an explicit id
   are mutually exclusive; an unknown flag is an ERROR, not an ignored token, so a
   typo'd `--plugin` can't report a clean success for a reload that never touched
   plugins), `isPluginReloadFailure` (always false — an empty `plugins` array is
@@ -1668,7 +1668,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `~/.claude-mc`: 25 + 7 = **32**. Names are NAMESPACED `<plugin>:<skill>` to
   match what `session/init` reports, otherwise the composer's name-keyed dedup
   misses and every plugin skill appears twice once the session starts.
-  Orthogonal to `orchestra reload-skills --plugins`, which hot-reloads the plugin
+  Orthogonal to `orchestra workspace reload-skills --plugins`, which hot-reloads the plugin
   cache into a LIVE session; this is the cold disk scan the popover reads.
 - **Composer editor** — the text surface is a CodeMirror 6 editor
   (`components/agent/CmComposer.tsx`), not a textarea: it decorates the leading
@@ -2402,4 +2402,4 @@ before landing. Dev-gated: `voiceAvailable()` requires `ORCHESTRA_VOICE_DIR`
 
 ## Reply summaries — a bloc HTML shows its title (#420, vague Bloc HTML, ADR 0011)
 
-`summarizeReply(text)` (`src/shared/reply-segments.ts:123`) = `splitReply` with prose kept and every bloc — closed, `bloc-pending`, `bloc-refused` — replaced by its title (« Bloc HTML » when none), never its source; a bloc-only reply is non-empty. A bloc is only a fence at LINE START (an inline ``` is prose). Surfaces, each a funnel the text already passes through (grep the write site, not the name): sidebar/JumpPalette note + `orchestra peers` note + phone status = `sanitizeStatusText` (`shared/status-text.ts:27`, write time); OS toast = the `platform.notify` seam (`main/platform/index.ts`, title + body); peer message body = `formatPeerMessage` (`shared/peer-messages.ts:83`, moved out of `workspaces.ts`); bus body read by an agent = `lotToOutput` (`cli/bus-verbs.ts`, JSON + markdown of `orchestra check`; the bus pane reads the DB row, raw; the delivery row in the RECEIVER's transcript is parsed from that summarised result, so it shows the title too); one-line previews = `peerPreview` (`:133`) and `deliveryPreview` (`shared/bus-rows.ts:287`); phone list = `projectMobileWorkspaces` row `statusText` + `preview` (`shared/acces-mobile.ts:266,271`; the phone CONVERSATION is #421's). No toast/list currently carries reply prose — the funnels guard what reaches them. Tests: `reply-summary.test.ts`, `bloc-summaries.test.ts`, `cli/bloc-summary-check.test.ts` (one must-FAIL mutant per funnel).
+`summarizeReply(text)` (`src/shared/reply-segments.ts:123`) = `splitReply` with prose kept and every bloc — closed, `bloc-pending`, `bloc-refused` — replaced by its title (« Bloc HTML » when none), never its source; a bloc-only reply is non-empty. A bloc is only a fence at LINE START (an inline ``` is prose). Surfaces, each a funnel the text already passes through (grep the write site, not the name): sidebar/JumpPalette note + `orchestra workspace peers` note + phone status = `sanitizeStatusText` (`shared/status-text.ts:27`, write time); OS toast = the `platform.notify` seam (`main/platform/index.ts`, title + body); peer message body = `formatPeerMessage` (`shared/peer-messages.ts:83`, moved out of `workspaces.ts`); bus body read by an agent = `lotToOutput` (`cli/bus-verbs.ts`, JSON + markdown of `orchestra bus check`; the bus pane reads the DB row, raw; the delivery row in the RECEIVER's transcript is parsed from that summarised result, so it shows the title too); one-line previews = `peerPreview` (`:133`) and `deliveryPreview` (`shared/bus-rows.ts:287`); phone list = `projectMobileWorkspaces` row `statusText` + `preview` (`shared/acces-mobile.ts:266,271`; the phone CONVERSATION is #421's). No toast/list currently carries reply prose — the funnels guard what reaches them. Tests: `reply-summary.test.ts`, `bloc-summaries.test.ts`, `cli/bloc-summary-check.test.ts` (one must-FAIL mutant per funnel).

@@ -224,7 +224,7 @@ export async function runDouce(ctx) {
     // bus-status mid-douce: the REAL CLI against the stand-in socket, compared with the DB read around it
     if (busLine === null && !rr?.pause_escalated_at && roster.length >= members.length + 1 && roster.some((r) => r.pauseConfirmedAt !== null) && roster.some((r) => r.pauseConfirmedAt === null)) {
       const before = roster.filter((r) => r.pauseConfirmedAt !== null).length;
-      const o = cli2(['bus-status', '--run', 'ops']);
+      const o = cli2(['bus', 'status', '--run', 'ops']);
       const after = rosterNow(pausedAt).filter((r) => r.pauseConfirmedAt !== null).length;
       busLine = o.out.split('\n').find((l) => l.startsWith('pause:')) ?? `(no pause: line) ${o.out.slice(0, 200)}`;
       busLineExpect = { before, after, total: roster.length, missing: roster.filter((r) => r.pauseConfirmedAt === null).map((r) => r.wsId) };

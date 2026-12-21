@@ -270,7 +270,7 @@ let inexact = 0;
 let notAPrefix = 0;
 let silentTruncation = 0;
 for (let i = 0; i < RUNS; i += 1) {
-  const r = await run(['verify-landed', 'some-id'], `big-${i}`);
+  const r = await run(['workspace', 'verify-landed', 'some-id'], `big-${i}`);
   const bytes = r.buf.length;
   const text = r.buf.toString('utf8');
   const isTrunc = bytes < EXPECTED_BYTES;
@@ -354,7 +354,7 @@ if (EXPECT_BROKEN) {
 // nonzero would sail through the truncation check while destroying the verb.
 reply = { ok: true, id: 'x', branch: 'child', target: 'main', unmerged: 0, commits: [] };
 {
-  const r = await run(['verify-landed', 'some-id'], 'landed');
+  const r = await run(['workspace', 'verify-landed', 'some-id'], 'landed');
   const want = 'LANDED: every commit on child is on main (0 unmerged)\n';
   const ok = r.code === 0 && r.buf.toString('utf8') === want;
   console.log(`CONTROL landed  RC=${r.code} (want 0) textExact=${r.buf.toString('utf8') === want}`);
@@ -364,7 +364,7 @@ reply = { ok: true, id: 'x', branch: 'child', target: 'main', unmerged: 0, commi
 // --- CONTROL 2: the ERROR path keeps RC=1 on stderr (issue #59's contract) --
 reply = { ok: false, error: 'unknown workspace: some-id' };
 {
-  const r = await run(['verify-landed', 'some-id'], 'err');
+  const r = await run(['workspace', 'verify-landed', 'some-id'], 'err');
   const onStderr = /unknown workspace/.test(r.stderr);
   const noVerdict = !/LANDED/.test(r.buf.toString('utf8'));
   const ok = r.code === 1 && onStderr && noVerdict;
@@ -378,7 +378,7 @@ reply = { ok: false, error: 'unknown workspace: some-id' };
 // which is exactly the stream a caller parses. Caught by this control.
 reply = { ok: true, id: 'x', branch: 'child', target: 'main', unmerged: N, commits };
 {
-  const r = await run(['verify-landed', 'some-id'], 'noise');
+  const r = await run(['workspace', 'verify-landed', 'some-id'], 'noise');
   // Chromium writes its own diagnostics to stderr (dbus/GPU/ozone), and in an
   // isolated rig with no session bus that is guaranteed noise, not our output.
   // Filter to lines that are NOT Chromium's, so this control still catches what
@@ -423,7 +423,7 @@ reply = { ok: true, id: 'x', branch: 'child', target: 'main', unmerged: N, commi
        app.disableHardwareAcceleration();
        app.whenReady().then(async () => {
          const { runCli } = require(${JSON.stringify(CLI)});
-         await runCli(['verify-landed', 'some-id']);
+         await runCli(['workspace', 'verify-landed', 'some-id']);
        });`,
     );
     const r = await new Promise((resolve) => {
@@ -511,7 +511,7 @@ reply = { ok: true, id: 'x', branch: 'child', target: 'main', unmerged: N, commi
        app.disableHardwareAcceleration();
        app.whenReady().then(async () => {
          const { runCli } = require(${JSON.stringify(CLI)});
-         await runCli(['verify-landed', 'some-id']);
+         await runCli(['workspace', 'verify-landed', 'some-id']);
        });`,
     );
     const r = await new Promise((resolve) => {
@@ -580,7 +580,7 @@ reply = { ok: true, id: 'x', branch: 'child', target: 'main', unmerged: N, commi
   if (hung !== 0)
     failures.push(
       `broken-pipe hang: ${hung}/${HANG_RUNS} runs did not terminate when the reader closed ` +
-        `early (\`orchestra verify-landed | head -1\`). Required: 0/${HANG_RUNS}. The ` +
+        `early (\`orchestra workspace verify-landed | head -1\`). Required: 0/${HANG_RUNS}. The ` +
         `stdout/stderr hang-up listeners must be installed at STARTUP — attaching them inside ` +
         `the drain is too late, the EPIPE has already fired (master: 9/12, late listeners: ` +
         `5/5, startup listeners: 0/12).`,

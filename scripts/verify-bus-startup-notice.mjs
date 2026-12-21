@@ -168,11 +168,11 @@ if (!m) {
   console.log('  FAIL could not extract BUS_SWITCHES_INSTRUCTION_SCRIPT from workspaces.ts');
   process.exit(1);
 }
-// #902: the script echoes the one-line grammar notice (GRAMMAR_NOTICE, src/shared/cli-aliases.ts) before the switch block; read it from its source of truth.
-const grammarSrc = fs.readFileSync(path.join(repoRoot, 'src/shared/cli-aliases.ts'), 'utf8');
+// #902: the script echoes the one-line grammar notice (GRAMMAR_NOTICE, src/shared/cli-verb-routes.ts) before the switch block; read it from its source of truth.
+const grammarSrc = fs.readFileSync(path.join(repoRoot, 'src/shared/cli-verb-routes.ts'), 'utf8');
 const gm = /export const GRAMMAR_NOTICE =\s*'((?:[^'\\]|\\.)*)'/.exec(grammarSrc);
 if (!gm) {
-  console.log('  FAIL could not read GRAMMAR_NOTICE from cli-aliases.ts');
+  console.log('  FAIL could not read GRAMMAR_NOTICE from cli-verb-routes.ts');
   process.exit(1);
 }
 const GRAMMAR_NOTICE = gm[1];

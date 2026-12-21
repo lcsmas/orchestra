@@ -571,8 +571,8 @@ try {
   if (ARMS.has('human')) {
     const stateBefore = JSON.stringify({ ws: readStore(world).workspaces.map((w) => [w.id, w.browserProfileId ?? null]), profiles: profilesOnDisk(world) });
     await selectWorkspace(b, 'e2e/bp400-2');
-    const ctlPeers = orch(world, ['peers'], ws2);
-    clause('human', 'ctl/cli-reaches-the-app', ctlPeers.code === 0, `orchestra peers → rc ${ctlPeers.code} (the instrument can reach the app's socket)`);
+    const ctlPeers = orch(world, ['workspace', 'peers'], ws2);
+    clause('human', 'ctl/cli-reaches-the-app', ctlPeers.code === 0, `orchestra workspace peers → rc ${ctlPeers.code} (the instrument can reach the app's socket)`);
     const verbs = [['browser', 'profile', 'attach', S.staging], ['profile', 'attach', S.staging], ['browser', 'attach-profile', S.staging], ['browser', 'use-profile', S.staging], ['profiles', 'create', 'Evil'], ['browser', 'profile', 'create', 'Evil']];
     const verbRes = verbs.map((v) => ({ v: v.join(' '), ...orch(world, v, ws2) }));
     clause('human', 'cli-has-no-profile-verb', verbRes.every((r) => r.code !== 0), `orchestra <verb> → rc ${verbRes.map((r) => `${r.v}: ${r.code}`).join(' | ')}`);

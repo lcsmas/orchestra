@@ -21,7 +21,7 @@
 // ── The mechanism it pins ────────────────────────────────────────────────────
 //
 // sdkSend persists the full envelope:
-//     [message from agent 'X' (id)]\n<body>\n\nReply with: orchestra message …
+//     [message from agent 'X' (id)]\n<body>\n\nReply with: orchestra bus message …
 // The backfill's `pushUserText` runs `recognizeFormattedPeerMessage`, which
 // STRIPS the header and the reply footer, storing only `<body>` as the
 // user-message text (issue #56's collapsible peer rows).

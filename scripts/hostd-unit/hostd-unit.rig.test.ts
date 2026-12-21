@@ -239,7 +239,7 @@ describe('the CLI starts the daemon (real systemctl --user + the built CLI)', { 
     assert.equal(installHostdUnit(optsFor(u, { env: { ORCHESTRA_HOME: u.home, HOME: u.rigHome, SHELL: '/bin/bash', STANDIN_RUNS: JSON.stringify({ rev1: 'r1' }) } }), { envRead: u.env, linger: false, start: false }).ok, true);
     assert.notEqual(unitState(u.unit), 'active', 'precondition: no host answers (the unit is installed, stopped)');
     const env = cliEnv(u);
-    const peers = cli(['peers'], env);
+    const peers = cli(['workspace', 'peers'], env);
     assert.equal(peers.code, 0, `peers: ${peers.stderr}`);
     assert.match(peers.stdout, /No peer workspaces/);
     assert.equal(unitState(u.unit), 'active', 'the CLI started the unit');
@@ -266,7 +266,7 @@ describe('the CLI starts the daemon (real systemctl --user + the built CLI)', { 
     // the unit IS installed but an app process holds the single-instance lock (booting, no socket yet): nothing is started behind it
     assert.equal(installHostdUnit(optsFor(u), { envRead: u.env, linger: false, start: false }).ok, true);
     fs.symlinkSync(`rig-${process.pid}`, path.join(ud, 'SingletonLock'));
-    const waited = cli(['peers'], { ...cliEnv(u), ...extra }, '', '2000');
+    const waited = cli(['workspace', 'peers'], { ...cliEnv(u), ...extra }, '', '2000');
     assert.notEqual(waited.code, 0);
     assert.match(waited.stderr, /waited for the Orchestra host/);
     assert.equal(unitState(u.unit), 'inactive', 'the unit was NOT started behind the booting app');
@@ -275,7 +275,7 @@ describe('the CLI starts the daemon (real systemctl --user + the built CLI)', { 
     uninstallHostdUnit({ envRead: u.env });
     // no unit, no host process: the foreground host
     assert.equal(fs.existsSync(path.join(hostdUnitDir(), u.unit)), false, 'precondition: no unit installed');
-    const r = cli(['peers'], { ...cliEnv(u), ...extra });
+    const r = cli(['workspace', 'peers'], { ...cliEnv(u), ...extra });
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /No peer workspaces/);
     const f = await waitFor('foreground host facts', factsOf(u.home));

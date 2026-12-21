@@ -9,7 +9,7 @@ import { ACCEPTANCE_USAGE } from './fanout-acceptance.ts';
 import { CLOSEOUT_USAGE } from './fanout-closeout.ts';
 import { CHECK_USAGE } from './fanout-check.ts';
 import { HOSTD_USAGE } from './hostd-cmd.ts';
-import { ALIAS_NOUNS, CLI_ALIASES, isOldVerb } from '../shared/cli-aliases.ts';
+import { ROUTE_NOUNS, VERB_ROUTES, isRoutedVerb } from '../shared/cli-verb-routes.ts';
 import { renderGrammarOverview, renderNounsLine } from '../shared/cli-grammar.ts';
 import { CLI_REGISTRY, type CliRegistryEntry } from '../shared/cli-registry.ts';
 
@@ -256,6 +256,8 @@ without restarting them. Default: THIS workspace.
   --all       every live session
   --plugins   also reload plugins (unlike ~/.claude/skills, NOT watched)`,
   },
+
+  // ── Fleet bus ─────────────────────────────────────────────────────────
   {
     name: 'delete',
     group: 'Workspaces',
@@ -268,8 +270,6 @@ was removed is printed. Named volumes are listed and kept; --volumes also
 removes them (never one another container still uses). Destructive, so --yes
 (or -y) is REQUIRED — without it the command refuses.`,
   },
-
-  // ── Fleet bus ─────────────────────────────────────────────────────────
   {
     name: 'send',
     group: 'Fleet bus',
@@ -635,6 +635,8 @@ A change reaches the NEXT session start of the account; a live session keeps its
 <repo> is its absolute path or its (unique) name. Only NEW workspaces of the repo take the account; existing ones keep their pin
 ('orchestra account migrate' moves one). --output json for scripts.`,
   },
+
+  // ── Internal ──────────────────────────────────────────────────────────
   {
     name: 'migrate-account',
     group: 'Accounts',
@@ -644,8 +646,6 @@ A change reaches the NEXT session start of the account; a live session keeps its
 
 Migrate a workspace to another account, or back to the default login.`,
   },
-
-  // ── Internal ──────────────────────────────────────────────────────────
   {
     name: 'hostd',
     group: 'Internal',
@@ -694,16 +694,16 @@ export function commandHelp(name: string): string | undefined {
   return c && `${c.detail}\n`;
 }
 
-/** The name `orchestra --help` and `usage:` print: the grammar form of an old verb name (#902), the name itself for a verb that is already a noun. */
+/** The name `orchestra --help` and `usage:` print: the grammar form of a switch case (#902), the name itself for a verb that is already a noun. */
 export function displayName(name: string): string {
-  if (!isOldVerb(name)) return name;
-  const a = CLI_ALIASES[name];
+  if (!isRoutedVerb(name)) return name;
+  const a = VERB_ROUTES[name];
   return a.verb === '*' ? `${a.noun} <verb>` : `${a.noun} ${a.verb}`;
 }
 
 /** `orchestra <noun> --help`: the verbs of a noun, one line each. */
 export function nounHelp(noun: string): string {
-  const rows = COMMANDS.filter((c) => isOldVerb(c.name) && CLI_ALIASES[c.name].noun === noun);
+  const rows = COMMANDS.filter((c) => isRoutedVerb(c.name) && VERB_ROUTES[c.name].noun === noun);
   const width = Math.max(...rows.map((c) => displayName(c.name).length)) + 2;
   return `usage: orchestra ${noun} <verb> [target] [--flags]\n\n${rows.map((c) => `  ${displayName(c.name).padEnd(width)}${c.summary}`).join('\n')}\n\nRun 'orchestra ${noun} <verb> --help' for a verb.\n`;
 }
@@ -711,8 +711,8 @@ export function nounHelp(noun: string): string {
 /** Verbs that only answer « removed » (#440) or are plumbing: they keep their entry (and their refusal) but are not advertised. */
 const UNLISTED = new Set(['login-url']);
 
-/** #935: the verbs that ARE their own noun (`run`, `gate`, `browser`…): a command that is no old verb's alias, still listed and not « Removed ». */
-const ownNounVerbs = (): string[] => COMMANDS.filter((c) => !isOldVerb(c.name) && !UNLISTED.has(c.name) && !c.summary.startsWith('Removed')).map((c) => c.name);
+/** #935: the verbs that ARE their own noun (`run`, `gate`, `browser`…): a command that is no route's case, still listed and not « Removed ». */
+const ownNounVerbs = (): string[] => COMMANDS.filter((c) => !isRoutedVerb(c.name) && !UNLISTED.has(c.name) && !c.summary.startsWith('Removed')).map((c) => c.name);
 
 export function overview(registry: readonly CliRegistryEntry[] = CLI_REGISTRY): string {
   const listed = COMMANDS.filter((c) => !UNLISTED.has(c.name));
@@ -726,7 +726,7 @@ export function overview(registry: readonly CliRegistryEntry[] = CLI_REGISTRY): 
   return `Orchestra CLI — talk to a running Orchestra app over its Unix socket.
 
 usage: orchestra <noun> <verb> [target] [--flags]
-${renderNounsLine(registry, [...ALIAS_NOUNS, ...ownNounVerbs()])}
+${renderNounsLine(registry, [...ROUTE_NOUNS, ...ownNounVerbs()])}
 (a verb that is its own noun — ${ownNounVerbs().join(', ')} — has no noun in front.)
 
 ${sections.join('\n\n')}

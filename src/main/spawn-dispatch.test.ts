@@ -145,7 +145,7 @@ function cli(w: World, ws: string, args: string[]): Out {
     return { code: err.status ?? -1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
   }
 }
-const token = (w: World, ws: string): string => cli(w, ws, ['token']).stdout.trim();
+const token = (w: World, ws: string): string => cli(w, ws, ['bus', 'token']).stdout.trim();
 const plainPair = (): Array<Omit<Rec, 'name'>> => [{ id: P, kind: 'worktree' }, { id: C, kind: 'worktree', parentId: P }];
 
 test('#435 a spawn by a never-promoted parent leaves exactly ONE dispatch to the child carrying the task, written BEFORE the agent starts', needsBuild, async (t) => {
@@ -164,17 +164,17 @@ test('#435 the child\'s end-of-work report (worker_done --cap) is ACCEPTED with 
   const w = world(t, plainPair());
   birth(w);
   await spawn(w, C, { from: P });
-  const bare = cli(w, C, ['send', '--type', 'worker_done', '--to', P, 'done, untokened']);
+  const bare = cli(w, C, ['bus', 'send', '--type', 'worker_done', '--to', P, 'done, untokened']);
   assert.equal(bare.code, 1, `the capability gate must be live: ${bare.stdout}`);
   assert.match(bare.stderr, /rejected/);
-  assert.equal(cli(w, C, ['send', '--type', 'worker_done', '--to', P, '--cap', 'dcap_forged', 'done, forged']).code, 1);
+  assert.equal(cli(w, C, ['bus', 'send', '--type', 'worker_done', '--to', P, '--cap', 'dcap_forged', 'done, forged']).code, 1);
   assert.equal(msgs(w).filter((m) => m.kind === 'worker_done').length, 0, 'a rejected completion is not recorded');
 
   const tok = token(w, C); // the child fetches its own token — the parent relays nothing
   assert.match(tok, /^dcap_/, `orchestra token must hand the child its capability: ${tok}`);
-  const done = cli(w, C, ['send', '--type', 'worker_done', '--to', P, '--cap', tok, 'sidebar fixed, tests green']);
+  const done = cli(w, C, ['bus', 'send', '--type', 'worker_done', '--to', P, '--cap', tok, 'sidebar fixed, tests green']);
   assert.equal(done.code, 0, done.stderr + done.stdout);
-  const lot = JSON.parse(cli(w, P, ['check']).stdout) as { messages: Array<{ kind: string; sender: string; body: string }> };
+  const lot = JSON.parse(cli(w, P, ['bus', 'check']).stdout) as { messages: Array<{ kind: string; sender: string; body: string }> };
   assert.deepEqual(lot.messages.map((m) => `${m.kind}:${m.sender}`), [`worker_done:${C}`], 'the parent receives the report');
 });
 
@@ -224,12 +224,12 @@ test('#435 a later dispatch by the parent SUPERSEDES the spawn\'s (the existing 
   birth(w);
   await spawn(w, C, { from: P });
   const old = token(w, C);
-  assert.equal(cli(w, P, ['send', '--type', 'dispatch', '--to', C, 'new scope: also the footer']).code, 0);
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'dispatch', '--to', C, 'new scope: also the footer']).code, 0);
   assert.deepEqual(msgs(w).map((m) => `${m.kind}:${m.body.slice(0, 9)}`), ['dispatch:implement', 'dispatch:new scope'], 'both are in the log (history), not merged');
   assert.deepEqual(caps(w).map((c) => c.state), ['superseded', 'active'], 'exactly one ACTIVE capability for the child');
-  assert.equal(cli(w, C, ['send', '--type', 'worker_done', '--to', P, '--cap', old, 'done']).code, 1, 'the spawn dispatch\'s token no longer completes');
+  assert.equal(cli(w, C, ['bus', 'send', '--type', 'worker_done', '--to', P, '--cap', old, 'done']).code, 1, 'the spawn dispatch\'s token no longer completes');
   const fresh = token(w, C);
-  assert.equal(cli(w, C, ['send', '--type', 'worker_done', '--to', P, '--cap', fresh, 'done, both parts']).code, 0, 'the re-fetched token does');
+  assert.equal(cli(w, C, ['bus', 'send', '--type', 'worker_done', '--to', P, '--cap', fresh, 'done, both parts']).code, 0, 'the re-fetched token does');
 });
 
 test('#435 no task, no spawner (a human click) or --detached = NO dispatch; the agent still starts', needsBuild, async (t) => {
@@ -259,7 +259,7 @@ test('#435 a worker\'s FIRST spawn: the dispatch sits in the worker\'s NEW run (
   await spawn(w, G, { from: W });
   assert.deepEqual(msgs(w).map((m) => `${m.run_id}:${m.sender}>${m.recipient}`), [`${W}:${W}>${G}`], 'filed in W\'s own vague — the ownership flip came first');
   assert.equal(getRun(w.db, W)?.kind, 'vague');
-  assert.equal(cli(w, G, ['send', '--type', 'worker_done', '--to', W, '--cap', token(w, G), 'g done']).code, 0);
+  assert.equal(cli(w, G, ['bus', 'send', '--type', 'worker_done', '--to', W, '--cap', token(w, G), 'g done']).code, 0);
   await spawn(w, C2, { from: W, task: 'second job' });
   assert.deepEqual(caps(w).map((c) => `${c.recipient}:${c.state}`), [`${G}:active`, `${C2}:active`], 'one active capability per child');
   assert.equal(msgs(w).filter((m) => m.kind === 'dispatch').length, 2);
@@ -317,12 +317,12 @@ test('#435 the spawn dispatch is PRE-ACKED (same transaction): a fresh child is 
   await sweepBusWake();
   assert.deepEqual(wakes, [], 'nobody is woken for the spawn dispatch the child already holds as its opening prompt');
   assert.equal((w.db.prepare('SELECT acked_seq FROM cursors WHERE run_id = ? AND reader = ?').get(P, C) as { acked_seq: number }).acked_seq, msgs(w).length === 1 ? (w.db.prepare("SELECT MAX(sequence) AS s FROM messages").get() as { s: number }).s : -1, 'the cursor is at the dispatch');
-  assert.equal((JSON.parse(cli(w, C, ['check']).stdout) as { count: number }).count, 0, 'its first check is empty');
+  assert.equal((JSON.parse(cli(w, C, ['bus', 'check']).stdout) as { count: number }).count, 0, 'its first check is empty');
   // a later dispatch from the parent (higher seq) is unread and wakes the idle child
-  assert.equal(cli(w, P, ['send', '--type', 'dispatch', '--to', C, 'second scope']).code, 0);
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'dispatch', '--to', C, 'second scope']).code, 0);
   await sweepBusWake();
   assert.deepEqual(wakes, [C], 'the re-task wakes the child');
-  const lot = JSON.parse(cli(w, C, ['check']).stdout) as { messages: Array<{ kind: string; body: string }> };
+  const lot = JSON.parse(cli(w, C, ['bus', 'check']).stdout) as { messages: Array<{ kind: string; body: string }> };
   assert.deepEqual(lot.messages.map((m) => `${m.kind}:${m.body}`), ['dispatch:second scope']);
 });
 
@@ -334,19 +334,19 @@ test('#435 a spawned child that SPAWNS in turn (owns its own run) still fetches 
   assert.equal(runOf(w, C), C, 'control: C now owns a run of its own (so its env run is C, not P)');
   const tok = token(w, C); // NO --run
   assert.match(tok, /^dcap_/, `the capability sits in P's run: token must find it: ${tok}`);
-  const st = cli(w, C, ['send', '--type', 'status', '--to', P, 'halfway']);
+  const st = cli(w, C, ['bus', 'send', '--type', 'status', '--to', P, 'halfway']);
   assert.equal(st.code, 0, st.stderr);
   assert.equal(msgs(w).find((m) => m.body === 'halfway')?.run_id, C, 'a status keeps its place: filed in the sender\'s own run, as an OPS → LEAD status does today (the coordinator is woken naming that run)');
-  assert.equal(cli(w, C, ['send', '--type', 'worker_done', '--to', P, '--cap', 'dcap_forged', 'done']).code, 1, 'still gated: a forged token is rejected');
-  const done = cli(w, C, ['send', '--type', 'worker_done', '--to', P, '--cap', tok, 'all done']);
+  assert.equal(cli(w, C, ['bus', 'send', '--type', 'worker_done', '--to', P, '--cap', 'dcap_forged', 'done']).code, 1, 'still gated: a forged token is rejected');
+  const done = cli(w, C, ['bus', 'send', '--type', 'worker_done', '--to', P, '--cap', tok, 'all done']);
   assert.equal(done.code, 0, done.stderr + done.stdout);
-  const lot = JSON.parse(cli(w, P, ['check']).stdout) as { messages: Array<{ kind: string; sender: string }> };
+  const lot = JSON.parse(cli(w, P, ['bus', 'check']).stdout) as { messages: Array<{ kind: string; sender: string }> };
   assert.deepEqual(lot.messages.map((m) => `${m.kind}:${m.sender}`), [`worker_done:${C}`], 'P reads the completion in its own run');
   // its own helper: C → C2 stays in C's run (not the coordinator's)
-  assert.equal(cli(w, C, ['send', '--type', 'status', '--to', C2, 'to my helper']).code, 0);
+  assert.equal(cli(w, C, ['bus', 'send', '--type', 'status', '--to', C2, 'to my helper']).code, 0);
   assert.equal(msgs(w).find((m) => m.body === 'to my helper')?.run_id, C, 'mail to a member of MY run is filed in my run');
   // the explicit form keeps working
-  assert.equal(cli(w, C, ['send', '--type', 'status', '--run', P, '--to', P, 'explicit run']).code, 0);
+  assert.equal(cli(w, C, ['bus', 'send', '--type', 'status', '--run', P, '--to', P, 'explicit run']).code, 0);
   assert.equal(msgs(w).find((m) => m.body === 'explicit run')?.run_id, P);
 });
 
@@ -358,7 +358,7 @@ test('#435 LEAD → worker → grandchild: the worker that spawned reports to it
   assert.equal(runOf(w, W), W);
   const tok = token(w, W);
   assert.match(tok, /^dcap_/);
-  assert.equal(cli(w, W, ['send', '--type', 'worker_done', '--to', L, '--cap', tok, 'w done']).code, 0);
+  assert.equal(cli(w, W, ['bus', 'send', '--type', 'worker_done', '--to', L, '--cap', tok, 'w done']).code, 0);
   assert.equal(msgs(w).find((m) => m.kind === 'worker_done')?.run_id, L);
 });
 
@@ -388,7 +388,7 @@ test('#435-fu spawn → HELD → the child becomes an owner (promoted / spawned 
 test('#435-fu the pre-ack is skipped when EARLIER unread mail is visible to the child (a run broadcast): the cursor would hide it, so the child is woken instead and reads both', needsBuild, async (t) => {
   const w = world(t, plainPair());
   birth(w);
-  assert.equal(cli(w, P, ['send', '--type', 'status', 'rule for the whole run: no force pushes']).code, 0); // NULL recipient = a run-wide broadcast, BEFORE the spawn
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'status', 'rule for the whole run: no force pushes']).code, 0); // NULL recipient = a run-wide broadcast, BEFORE the spawn
   await spawn(w, C, { from: P });
   assert.equal(w.db.prepare('SELECT COUNT(*) AS c FROM cursors WHERE reader = ?').get(C).c, 0, 'no pre-ack: the broadcast stays unread');
   t.after(() => __resetBusWakeForTests());
@@ -396,7 +396,7 @@ test('#435-fu the pre-ack is skipped when EARLIER unread mail is visible to the 
   armWake(w, wakes, [C, P]);
   await sweepBusWake();
   assert.deepEqual(wakes, [C], 'the child is woken');
-  const lot = JSON.parse(cli(w, C, ['check']).stdout) as { messages: Array<{ kind: string }> };
+  const lot = JSON.parse(cli(w, C, ['bus', 'check']).stdout) as { messages: Array<{ kind: string }> };
   assert.deepEqual(lot.messages.map((m) => m.kind), ['status', 'dispatch'], 'it reads the broadcast AND its dispatch');
 });
 

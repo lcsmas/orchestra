@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS } from '../cli/help.ts';
-import { CLI_ALIASES, isOldVerb, newFormOf } from './cli-aliases.ts';
+import { VERB_ROUTES, isRenamedVerb, newFormOf } from './cli-verb-routes.ts';
 import { rewriteGrammar } from './cli-grammar-rewrite.ts';
 import { CLI_REGISTRY } from './cli-registry.ts';
 import { routeInvocation } from './cli-dispatch.ts';
@@ -51,12 +51,12 @@ export function lintSpan(span: string): string[] {
   const verb = tokens[0];
   if (!verb || verb.startsWith('-') || verb.startsWith('<') || verb === 'help') return []; // `help` is the CLI's own lookup, not a command
   // #902: shipped text speaks the grammar — an OLD verb name is a defect here, and a `<noun> <verb>` is resolved to the help entry that serves it.
-  if (isOldVerb(verb)) return [`old verb name "orchestra ${verb}" (use ${newFormOf(verb)}) (in: ${span})`];
+  if (isRenamedVerb(verb)) return [`old verb name "orchestra ${verb}" (use ${newFormOf(verb)}) (in: ${span})`];
   // a `<noun> <verb>` the registry serves (#904: `workspace rename`, `ticket list`…) is checked by its own tests, not against the legacy help
-  if (routeInvocation(tokens, { registry: CLI_REGISTRY, aliases: CLI_ALIASES }).route === 'registry') return [];
+  if (routeInvocation(tokens, { registry: CLI_REGISTRY, routes: VERB_ROUTES }).route === 'registry') return [];
   const served = rewriteGrammar(tokens).argv[0];
   if (!COMMANDS.some((c) => c.name === served)) return [`unknown verb "orchestra ${verb}" (in: ${span})`];
-  const alias = CLI_ALIASES[served];
+  const alias = VERB_ROUTES[served];
   const head = alias && alias.noun === verb ? (alias.verb === '*' ? verb : `${alias.noun} ${alias.verb}`) : verb;
   const consumed = head.split(' ').length;
   const help = helpOf(served);

@@ -28,7 +28,7 @@ interface Cli {
 function runCli(home: string, cli: string = CLI): Cli {
   const env: Record<string, string> = { ...process.env, ORCHESTRA_HOME: home, HOME: home, ORCHESTRA_WS_ID: 'tester-459', ORCHESTRA_RUN_ID: 'run-459' };
   try {
-    const stdout = execFileSync(process.execPath, [cli, 'send', '--type', 'status', 'body-459'], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
+    const stdout = execFileSync(process.execPath, [cli, 'bus', 'send', '--type', 'status', 'body-459'], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
     return { code: 0, stdout, stderr: '' };
   } catch (e) {
     const err = e as { status?: number; stdout?: string; stderr?: string };

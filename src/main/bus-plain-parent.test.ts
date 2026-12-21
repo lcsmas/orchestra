@@ -132,7 +132,7 @@ function cli(w: World, ws: string, args: string[]): Out {
     return { code: err.status ?? -1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
   }
 }
-const check = (w: World, ws: string, extra: string[] = []) => JSON.parse(cli(w, ws, ['check', ...extra]).stdout || '{"count":-1}') as { count: number; replay: boolean; lot: number | null; messages: Array<{ sender: string; body: string; kind: string }> };
+const check = (w: World, ws: string, extra: string[] = []) => JSON.parse(cli(w, ws, ['bus', 'check', ...extra]).stdout || '{"count":-1}') as { count: number; replay: boolean; lot: number | null; messages: Array<{ sender: string; body: string; kind: string }> };
 
 /** The REAL wake sweep over this world's bus, the roster keyed on the same `runIdOf` the host's roster uses. */
 function armWake(w: World, readers: string[]): void {
@@ -157,7 +157,7 @@ const plainPair = (): Array<Omit<Rec, 'name'>> => [
 test('#434 a child spawned by a NEVER-PROMOTED parent sends a status that the parent receives exactly once and acknowledges', needsBuild, (t) => {
   const w = world(t, plainPair());
   // Failing control (the unfixed state): the parent has no run row — the child's send is refused, nothing written.
-  const before = cli(w, C, ['send', '--type', 'status', '--to', P, 'report']);
+  const before = cli(w, C, ['bus', 'send', '--type', 'status', '--to', P, 'report']);
   assert.equal(before.code, 1, `without the parent's run the send must be refused: ${before.stdout}`);
   assert.equal(rows(w), 0);
 
@@ -166,7 +166,7 @@ test('#434 a child spawned by a NEVER-PROMOTED parent sends a status that the pa
   assert.equal(runOf(w, C), P, 'the child is a member of its DIRECT parent\'s run');
   assert.equal(getRun(w.db, C), null, 'the child owns no run of its own yet');
 
-  const sent = cli(w, C, ['send', '--type', 'status', '--to', P, 'tests are green']);
+  const sent = cli(w, C, ['bus', 'send', '--type', 'status', '--to', P, 'tests are green']);
   assert.equal(sent.code, 0, sent.stderr + sent.stdout);
   assert.equal(rows(w), 1, 'exactly one row');
   assert.equal(w.db.prepare('SELECT run_id FROM messages').get().run_id, P, 'filed in the parent\'s run');
@@ -177,7 +177,7 @@ test('#434 a child spawned by a NEVER-PROMOTED parent sends a status that the pa
   assert.equal(first.messages[0].sender, C);
   const replay = check(w, P);
   assert.equal([replay.replay, replay.count, replay.lot].join(), [true, 1, first.lot].join(), 'an un-acked lot is REPLAYED, not delivered anew');
-  const acked = cli(w, P, ['ack', String(first.lot)]);
+  const acked = cli(w, P, ['bus', 'ack', String(first.lot)]);
   assert.equal(acked.code, 0, acked.stderr);
   assert.equal(check(w, P).count, 0, 'acknowledged: nothing pending');
   assert.equal(rows(w), 1, 'still exactly one message on the bus');
@@ -188,7 +188,7 @@ test('#434 an IDLE plain parent is WOKEN by that mail, once, and reads it on the
   birth(w);
   spawnFirstChild(w, C);
   armWake(w, [P, C]);
-  assert.equal(cli(w, C, ['send', '--type', 'status', '--to', P, 'wake me']).code, 0);
+  assert.equal(cli(w, C, ['bus', 'send', '--type', 'status', '--to', P, 'wake me']).code, 0);
   await sweepBusWake();
   const mine = w.wakes.filter((x) => x.reader === P);
   assert.equal(mine.length, 1, 'the parent is woken');
@@ -197,7 +197,7 @@ test('#434 an IDLE plain parent is WOKEN by that mail, once, and reads it on the
   assert.equal(w.wakes.some((x) => x.reader === C), false, 'the sender is not woken');
   const read = check(w, P, ['--run', P]);
   assert.equal(read.messages.map((m) => m.body).join(), 'wake me');
-  assert.equal(cli(w, P, ['ack', String(read.lot), '--run', P]).code, 0);
+  assert.equal(cli(w, P, ['bus', 'ack', String(read.lot), '--run', P]).code, 0);
   await sweepBusWake();
   assert.equal(busWakeCounters().fired, 1, 'acknowledged mail never wakes again');
 });
@@ -209,7 +209,7 @@ test('#434 mail a worker holds in its parent\'s run BEFORE its first spawn stays
     { id: G, kind: 'worktree', parentId: W },
   ]);
   birth(w);
-  assert.equal(cli(w, L, ['send', '--type', 'status', '--to', W, 'task for w']).code, 0);
+  assert.equal(cli(w, L, ['bus', 'send', '--type', 'status', '--to', W, 'task for w']).code, 0);
   spawnFirstChild(w, G); // W flips from member of L's run to owner of its own
   assert.equal(check(w, W).count, 0, 'a plain check reads the new own run only');
   armWake(w, [L, W]);
@@ -219,7 +219,7 @@ test('#434 mail a worker holds in its parent\'s run BEFORE its first spawn stays
   assert.deepEqual(wakeOrderRuns(mine[0].text), [L], 'and the order names THAT run');
   const read = check(w, W, ['--run', L]);
   assert.equal(read.messages.map((m) => m.body).join(), 'task for w');
-  assert.equal(cli(w, W, ['ack', String(read.lot), '--run', L]).code, 0);
+  assert.equal(cli(w, W, ['bus', 'ack', String(read.lot), '--run', L]).code, 0);
   assert.equal(check(w, W, ['--run', L]).count, 0);
 });
 
@@ -249,9 +249,9 @@ test('#434 a worker that spawns its FIRST agent owns a vague whose parent run is
   assert.equal(runs(w).length, 2);
   assert.deepEqual(runFlags(w.db, W), LIVE_LATER);
   // the new tiers talk: G → W and W → L both land and are readable
-  assert.equal(cli(w, G, ['send', '--type', 'status', '--to', W, 'g done']).code, 0);
+  assert.equal(cli(w, G, ['bus', 'send', '--type', 'status', '--to', W, 'g done']).code, 0);
   assert.equal(check(w, W, ['--run', W]).messages[0]?.body, 'g done');
-  const up = cli(w, W, ['send', '--type', 'status', '--to', L, 'w done']);
+  const up = cli(w, W, ['bus', 'send', '--type', 'status', '--to', L, 'w done']);
   assert.equal(up.code, 0, up.stderr);
   assert.equal(check(w, L, ['--run', W]).messages.some((m) => m.body === 'w done'), true, 'an OPS reaches its parent through the parent run pointer');
 });

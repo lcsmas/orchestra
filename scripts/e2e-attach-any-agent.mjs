@@ -130,8 +130,8 @@ await shot('01-start-all-top-level');
 await waitFor('app-start run sweep: missions for A, B, C', async () => runRow(ID.A) && runRow(ID.B) && runRow(ID.C), 30000);
 check('pre: A/B/C each own a mission row; D owns none', ['A', 'B', 'C'].every((k) => runRow(ID[k])?.kind === 'mission') && runRow(ID.D) === null, JSON.stringify(['A', 'B', 'C', 'D'].map((k) => runRow(ID[k])?.kind ?? null)));
 // unread mail: a self-note of B in B's own run; a status A -> D in A's run (D is A's member). Neither is read before the moves.
-const sendB = orch(ID.B, ID.B, ['send', '--type', 'status', '--to', ID.B, 'note-B-unread']);
-const sendD = orch(ID.A, ID.A, ['send', '--type', 'status', '--to', ID.D, 'note-D-unread']);
+const sendB = orch(ID.B, ID.B, ['bus', 'send', '--type', 'status', '--to', ID.B, 'note-B-unread']);
+const sendD = orch(ID.A, ID.A, ['bus', 'send', '--type', 'status', '--to', ID.D, 'note-D-unread']);
 check('pre: two unread messages on the bus', sendB.code === 0 && sendD.code === 0 && mailFor(ID.B, ID.B).length === 1 && mailFor(ID.A, ID.D).length === 1, `${sendB.out.trim()} | ${sendD.out.trim()}`);
 
 // ── ARM 1: drag a never-promoted agent (B) under another never-promoted agent (C) ────────────────────
@@ -145,11 +145,11 @@ await waitFor('B attached under C', async () => (await parentOf(ID.B)) === ID.C,
 check('arm1 post: B.parentId = C (drop on a never-promoted row accepted)', (await parentOf(ID.B)) === ID.C, `null -> ${await parentOf(ID.B)}`);
 await waitFor('B\'s unread note filed in C\'s run (the host re-derives the bus AFTER the store move)', async () => mailFor(ID.C, ID.B).length === 1, 15000);
 check('arm1 post: C (target) owns its run row, B still has its (now empty) row open', runRow(ID.C)?.closed === null && runRow(ID.B)?.closed === null, JSON.stringify([runRow(ID.C), runRow(ID.B)]));
-const chkB = orch(ID.B, ID.C, ['check']);
+const chkB = orch(ID.B, ID.C, ['bus', 'check']);
 const lotB = JSON.parse(chkB.out || '{"count":-1}');
 check('arm1: B\'s unread note follows it into C\'s run and is delivered ONCE', lotB.count === 1 && lotB.messages?.[0]?.body === 'note-B-unread', chkB.out.slice(0, 160));
-orch(ID.B, ID.C, ['ack', String(lotB.lot)]);
-check('arm1: after the ack nothing is left, in C\'s run or B\'s old one', JSON.parse(orch(ID.B, ID.C, ['check']).out || '{"count":-1}').count === 0 && JSON.parse(orch(ID.B, ID.B, ['check']).out || '{"count":-1}').count === 0);
+orch(ID.B, ID.C, ['bus', 'ack', String(lotB.lot)]);
+check('arm1: after the ack nothing is left, in C\'s run or B\'s old one', JSON.parse(orch(ID.B, ID.C, ['bus', 'check']).out || '{"count":-1}').count === 0 && JSON.parse(orch(ID.B, ID.B, ['bus', 'check']).out || '{"count":-1}').count === 0);
 const rc = await rowRect('att-c');
 for (const [type, extra] of [['mouseMoved', {}], ['mousePressed', { button: 'left', clickCount: 1 }], ['mouseReleased', { button: 'left', clickCount: 1 }]]) await cdp.send('Input.dispatchMouseEvent', { type, x: rc.x + rc.w - 14, y: rc.y + rc.h / 2, ...extra });
 await sleep(500);
@@ -166,48 +166,48 @@ await waitFor('D attached under C', async () => (await parentOf(ID.D)) === ID.C,
 check('arm2 post: D.parentId = C', true, `${ID.A} -> ${await parentOf(ID.D)}`);
 // the host moves the bus mail AFTER the store's parentId flips: wait for the copy in C's run, never read it at the flip (CI read lot null / count 0, #780)
 await waitFor('D\'s unread status filed in C\'s run', async () => mailFor(ID.C, ID.D).length === 1, 15000);
-const lotD = JSON.parse(orch(ID.D, ID.C, ['check']).out || '{"count":-1}');
+const lotD = JSON.parse(orch(ID.D, ID.C, ['bus', 'check']).out || '{"count":-1}');
 check('arm2: D\'s unread status from A follows it into C\'s run, once', lotD.count === 1 && lotD.messages?.[0]?.body === 'note-D-unread', JSON.stringify(lotD).slice(0, 160));
-orch(ID.D, ID.C, ['ack', String(lotD.lot)]);
-check('arm2: A\'s old run holds nothing pending for D', JSON.parse(orch(ID.D, ID.A, ['check', '--run', ID.A]).out || '{"count":-1}').count === 0);
+orch(ID.D, ID.C, ['bus', 'ack', String(lotD.lot)]);
+check('arm2: A\'s old run holds nothing pending for D', JSON.parse(orch(ID.D, ID.A, ['bus', 'check', '--run', ID.A]).out || '{"count":-1}').count === 0);
 await shot('04-after-D-attached-under-C');
 
 // ── ARM 3: detach by the built CLI — the agent leads a mission of its own AT ONCE ──────────────────────
 // B's row first goes away (it owned nothing): drop its mission row so the detach must CREATE one (positive control that the row is the app's doing)
 const before = runRow(ID.B);
-const det = orch(ID.B, ID.C, ['detach', ID.B]);
-check('arm3: orchestra detach exits 0', det.code === 0, det.out.trim().slice(0, 200));
+const det = orch(ID.B, ID.C, ['workspace', 'detach', ID.B]);
+check('arm3: orchestra workspace detach exits 0', det.code === 0, det.out.trim().slice(0, 200));
 await waitFor('B detached', async () => (await parentOf(ID.B)) === null, 15000);
 const row = runRow(ID.B);
 check('arm3 post: B has its own OPEN mission row (kind mission, no parent run)', row && row.kind === 'mission' && row.parent === null && row.closed === null, `${JSON.stringify(before)} -> ${JSON.stringify(row)}`);
-const sendAfter = orch(ID.B, ID.B, ['send', '--type', 'status', '--to', ID.B, 'detached-and-talking']);
+const sendAfter = orch(ID.B, ID.B, ['bus', 'send', '--type', 'status', '--to', ID.B, 'detached-and-talking']);
 check('arm3: the detached agent can send at once (no session start)', sendAfter.code === 0, sendAfter.out.trim());
-check('arm3: it reads it back in its own run', JSON.parse(orch(ID.B, ID.B, ['check']).out || '{"count":-1}').messages?.some((m) => m.body === 'detached-and-talking'));
+check('arm3: it reads it back in its own run', JSON.parse(orch(ID.B, ID.B, ['bus', 'check']).out || '{"count":-1}').messages?.some((m) => m.body === 'detached-and-talking'));
 
 // ── ARM 4: attach by the built CLI under a never-promoted agent ────────────────────────────────────────
-const att = orch(ID.B, ID.B, ['attach', ID.B, ID.D]);
-check('arm4: orchestra attach <B> <D> (D never promoted, nested) exits 0', att.code === 0, att.out.trim().slice(0, 200));
+const att = orch(ID.B, ID.B, ['workspace', 'attach', ID.B, ID.D]);
+check('arm4: orchestra workspace attach <B> <D> (D never promoted, nested) exits 0', att.code === 0, att.out.trim().slice(0, 200));
 await waitFor('B under D', async () => (await parentOf(ID.B)) === ID.D, 15000);
 const rowD = runRow(ID.D);
 check('arm4 post: B.parentId = D, and D (the never-promoted target) now OWNS a vague of its own under C\'s run (parent_run_id = C, exact)', (await parentOf(ID.B)) === ID.D && rowD?.kind === 'vague' && rowD?.parent === ID.C && rowD?.closed === null, `D=${JSON.stringify(rowD)}`);
 // refusals through the real app: a cycle (C under its own descendant B) is refused with its reason
-const cyc = orch(ID.C, ID.C, ['attach', ID.C, ID.B]);
+const cyc = orch(ID.C, ID.C, ['workspace', 'attach', ID.C, ID.B]);
 check('arm4: a cycle is refused (rc != 0, reason named), nothing moved', cyc.code !== 0 && /cycle/.test(cyc.out) && (await parentOf(ID.C)) === null, cyc.out.trim().slice(0, 160));
 await sleep(600);
 await shot('05-final-tree-D-under-C-B-under-D');
 
 // ── ARM 4c (OPS ruling R2): an UNANSWERED ask to an agent that would be left outside refuses the move; answered, it moves ──
-const asked = orch(ID.B, ID.D, ['send', '--type', 'question', '--to', ID.A, 'rig: are you there?']);
+const asked = orch(ID.B, ID.D, ['bus', 'send', '--type', 'question', '--to', ID.A, 'rig: are you there?']);
 check('arm4c pre: B asked A (a stranger) a question', asked.code === 0, asked.out.trim());
 const qSeq = (() => { const db = bus(); try { return db.prepare("SELECT sequence FROM messages WHERE kind = 'question' ORDER BY sequence DESC LIMIT 1").get().sequence; } finally { db.close(); } })();
-const refusedDet = orch(ID.B, ID.D, ['detach', ID.B]);
+const refusedDet = orch(ID.B, ID.D, ['workspace', 'detach', ID.B]);
 check('arm4c: detach is REFUSED naming the unanswered ask, nothing moved', refusedDet.code !== 0 && /unanswered ask #\d+/.test(refusedDet.out) && (await parentOf(ID.B)) === ID.D, refusedDet.out.trim().slice(0, 200));
-const answer = orch(ID.A, ID.A, ['send', '--type', 'status', '--to', ID.B, '--thread', String(qSeq), 'rig: yes']);
+const answer = orch(ID.A, ID.A, ['bus', 'send', '--type', 'status', '--to', ID.B, '--thread', String(qSeq), 'rig: yes']);
 check('arm4c: A answers (threaded)', answer.code === 0, answer.out.trim());
-const okDet = orch(ID.B, ID.D, ['detach', ID.B]);
+const okDet = orch(ID.B, ID.D, ['workspace', 'detach', ID.B]);
 await waitFor('B detached after the answer', async () => (await parentOf(ID.B)) === null, 15000);
 check('arm4c: answered, the detach goes through', okDet.code === 0, okDet.out.trim());
-const gotAns = JSON.parse(orch(ID.B, ID.B, ['check']).out || '{"count":-1}');
+const gotAns = JSON.parse(orch(ID.B, ID.B, ['bus', 'check']).out || '{"count":-1}');
 check('arm4c: the answer reaches B once, in its own run', gotAns.messages?.some((m) => m.body === 'rig: yes'), JSON.stringify(gotAns).slice(0, 140));
 
 // ── ARM 5: the edge of a top-level row still REORDERS (no parent change): A dropped on the bottom quarter of C ──
@@ -221,8 +221,8 @@ await shot('06-after-edge-drop-reorder');
 
 // ── ARM 6: an OWNER moves with its run: C (owns D) attached under A — its mission becomes a vague under A's run (exact re-point) ──
 const rowCBefore = runRow(ID.C);
-const att6 = orch(ID.C, ID.C, ['attach', ID.C, ID.A]);
-check('arm6: orchestra attach <C> <A> exits 0', att6.code === 0, att6.out.trim().slice(0, 160));
+const att6 = orch(ID.C, ID.C, ['workspace', 'attach', ID.C, ID.A]);
+check('arm6: orchestra workspace attach <C> <A> exits 0', att6.code === 0, att6.out.trim().slice(0, 160));
 await waitFor('C under A', async () => (await parentOf(ID.C)) === ID.A, 15000);
 const rowCAfter = runRow(ID.C);
 check('arm6: C\'s run row re-pointed: mission/null -> vague/A (parent_run_id explicit)', rowCBefore?.kind === 'mission' && rowCBefore?.parent === null && rowCAfter?.kind === 'vague' && rowCAfter?.parent === ID.A, `${JSON.stringify(rowCBefore)} -> ${JSON.stringify(rowCAfter)}`);

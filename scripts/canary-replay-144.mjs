@@ -1,7 +1,7 @@
 // #144 G6 — THE CANARY REPLAY, at the wake layer.
 //
 // The first canary (ledger #143 §Canary, rows 444–448) sent member mail by the
-// 8-char handle (`orchestra send --to 0a5c25bb …`). The bus stored
+// 8-char handle (`orchestra bus send --to 0a5c25bb …`). The bus stored
 // `recipient='0a5c25bb'`; the wake predicate compares against the reader's FULL
 // uuid, so the row never matched and the OPS was NEVER woken. Full-uuid probes
 // (443, 450) woke it in ~40 s.

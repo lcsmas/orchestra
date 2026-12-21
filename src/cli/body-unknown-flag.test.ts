@@ -126,7 +126,7 @@ test('gate open: unknown option refused; --body-file becomes the question verbat
 
 test('status with an unknown option is refused before reaching the app', needsBuild, (t) => {
   const home = freshHome(t);
-  const r = cli(home, ['status', '--note', 'testing']);
+  const r = cli(home, ['workspace', 'status', '--note', 'testing']);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /orchestra status: unknown option --note — nothing was sent/);
 });
@@ -155,7 +155,7 @@ test('status --body-file reaches the app request with the file text (dead socket
   const home = freshHome(t);
   const f = path.join(home, 's.txt');
   writeFileSync(f, 'reviewing #1705\n');
-  const r = cli(home, ['status', '--body-file', f]);
+  const r = cli(home, ['workspace', 'status', '--body-file', f]);
   // Validation passed and the request was attempted: the only failure left is the dead socket.
   assert.equal(r.code, 1);
   assert.match(r.stderr, /could not reach Orchestra socket/, r.stderr);

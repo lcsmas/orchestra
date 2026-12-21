@@ -1,7 +1,7 @@
 // #149 STEP 3 — the PACKAGED-APP wake-latency acceptance gate (authoritative).
 //
 // Proves, on the BUILT AppImage (btrfs, native ABI, real boot order — the only
-// arm the ticket calls authoritative), that a lone cross-process `orchestra send`
+// arm the ticket calls authoritative), that a lone cross-process `orchestra bus send`
 // triggers the sweep sub-second:
 //
 //   must-PASS   p95 latency (send → the watcher's "WAL event → sweep scheduled"
@@ -184,7 +184,7 @@ function cliSend(busHome, i) {
      app.disableHardwareAcceleration();
      app.whenReady().then(async () => {
        const { runCli } = require(${JSON.stringify(CLI)});
-       await runCli(['send','--type','status','--as','ops','lone-'+${i}]);
+       await runCli(['bus', 'send','--type','status','--as','ops','lone-'+${i}]);
      });`);
   const r = spawnSync(ELECTRON, [mainJs, '--no-sandbox', '--ozone-platform=wayland'], {
     // The CLI runs inside a real Electron main process (app.whenReady), which must

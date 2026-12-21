@@ -128,7 +128,7 @@ function cli(w: World, ws: string, args: string[]): Out {
   }
 }
 type Lot = { count: number; replay: boolean; lot: number | null; messages: Array<{ sender: string; body: string; kind: string }> };
-const check = (w: World, ws: string, extra: string[] = []): Lot => JSON.parse(cli(w, ws, ['check', ...extra]).stdout || '{"count":-1}') as Lot;
+const check = (w: World, ws: string, extra: string[] = []): Lot => JSON.parse(cli(w, ws, ['bus', 'check', ...extra]).stdout || '{"count":-1}') as Lot;
 const bodies = (l: Lot): string => l.messages.map((m) => m.body).join('|');
 
 // ── 1. attach under a NEVER-PROMOTED agent ─────────────────────────────────────────────────────────────────────────────
@@ -141,7 +141,7 @@ test('#439 attach under a never-promoted, never-spawned agent is accepted; the m
   const m = move(w, P, Q);
   assert.equal(m.verdict.ok, true, 'no "must be an orchestrator" refusal');
   assert.equal(runOf(w, P), Q, 'P is a member of Q\'s run');
-  assert.equal(cli(w, P, ['send', '--type', 'status', '--to', Q, 'attached and talking']).code, 0, 'the moved agent can send in its new run');
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'status', '--to', Q, 'attached and talking']).code, 0, 'the moved agent can send in its new run');
   assert.equal(bodies(check(w, Q)), 'attached and talking', 'and Q receives it');
 });
 
@@ -151,20 +151,20 @@ test('#439 a detached agent has a mission of its own AT ONCE (no session start):
   birth(w);
   spawn(w, M);
   assert.equal(getRun(w.db, M), null, 'M owns nothing while it is a plain member');
-  assert.equal(cli(w, M, ['send', '--type', 'status', '--to', P, 'member report']).code, 0, 'a member can send in its parent\'s run');
+  assert.equal(cli(w, M, ['bus', 'send', '--type', 'status', '--to', P, 'member report']).code, 0, 'a member can send in its parent\'s run');
   // failing control (the unfixed state): the store moved, nothing re-derived → no row for the run the host now names
   const control = world(t, [{ id: P, kind: 'worktree' }, { id: M, kind: 'worktree', parentId: P }]);
   birth(control);
   edit(control, (recs) => { delete recs.find((r) => r.id === M)!.parentId; });
   assert.equal(runOf(control, M), M);
   assert.equal(getRun(control.db, M), null, 'unfixed: no run row exists for the detached agent');
-  assert.notEqual(cli(control, M, ['send', '--type', 'status', '--to', M, 'x']).code, 0, 'unfixed: it cannot send');
+  assert.notEqual(cli(control, M, ['bus', 'send', '--type', 'status', '--to', M, 'x']).code, 0, 'unfixed: it cannot send');
 
   const mv = move(w, M, null);
   assert.equal(mv.reports.get(M)!.startedRow, true);
   const row = getRun(w.db, M)!;
   assert.deepEqual([row.kind, row.parent_run_id, row.coordinator, row.closed_at], ['mission', null, M, null], 'its own, open mission');
-  assert.equal(cli(w, M, ['send', '--type', 'status', '--to', M, 'now a lead']).code, 0, 'the running detached agent can send at once');
+  assert.equal(cli(w, M, ['bus', 'send', '--type', 'status', '--to', M, 'now a lead']).code, 0, 'the running detached agent can send at once');
   assert.equal(bodies(check(w, M)), 'now a lead');
 });
 
@@ -175,7 +175,7 @@ test('#439 (#433 M1) the NOOP branch too: a live agent whose run id does not cha
   const mv = move(w, M, null);
   assert.equal(mv.reports.get(M)!.home, M);
   assert.ok(getRun(w.db, M), 'the row exists although the anchor did not change');
-  assert.equal(cli(w, M, ['send', '--type', 'status', '--to', M, 'alive']).code, 0);
+  assert.equal(cli(w, M, ['bus', 'send', '--type', 'status', '--to', M, 'alive']).code, 0);
 });
 
 // ── 3. unread mail follows, exactly once ───────────────────────────────────────────────────────────────────────────────
@@ -183,18 +183,18 @@ test('#439 unread mail before a DETACH is delivered after it, once; mail already
   const w = world(t, [{ id: P, kind: 'worktree' }, { id: M, kind: 'worktree', parentId: P }]);
   birth(w);
   spawn(w, M);
-  assert.equal(cli(w, P, ['send', '--type', 'status', '--to', M, 'old, acked']).code, 0);
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'status', '--to', M, 'old, acked']).code, 0);
   const first = check(w, M);
-  assert.equal(cli(w, M, ['ack', String(first.lot)]).code, 0);
-  assert.equal(cli(w, P, ['send', '--type', 'status', '--to', M, 'unread one']).code, 0);
-  assert.equal(cli(w, P, ['send', '--type', 'status', '--to', M, 'unread two']).code, 0);
-  assert.equal(cli(w, P, ['send', '--type', 'status', 'to the whole run']).code, 0, 'a broadcast of P\'s run');
+  assert.equal(cli(w, M, ['bus', 'ack', String(first.lot)]).code, 0);
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'status', '--to', M, 'unread one']).code, 0);
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'status', '--to', M, 'unread two']).code, 0);
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'status', 'to the whole run']).code, 0, 'a broadcast of P\'s run');
   assert.equal(mailRows(w, P, M).length, 3);
 
   move(w, M, null);
   const after = check(w, M);
   assert.equal(bodies(after), 'unread one|unread two', 'exactly the two unread directed messages, in order — not the acked one, not the broadcast');
-  assert.equal(cli(w, M, ['ack', String(after.lot)]).code, 0);
+  assert.equal(cli(w, M, ['bus', 'ack', String(after.lot)]).code, 0);
   assert.equal(check(w, M).count, 0, 'delivered ONCE: acknowledged, nothing left');
   // the source run holds nothing pending for M any more (cursor advanced, no outstanding lot)
   assert.equal(bodies(check(w, M, ['--run', P])), 'to the whole run', 'the run it left keeps only its own broadcast (run-wide mail does not follow)');
@@ -207,13 +207,13 @@ test('#439 a lot taken but NOT acked before the move counts as unread: delivered
   const w = world(t, [{ id: P, kind: 'worktree' }, { id: M, kind: 'worktree', parentId: P }]);
   birth(w);
   spawn(w, M);
-  assert.equal(cli(w, P, ['send', '--type', 'status', '--to', M, 'taken, never acked']).code, 0);
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'status', '--to', M, 'taken, never acked']).code, 0);
   const taken = check(w, M);
   assert.equal(taken.count, 1);
   move(w, M, null);
   const after = check(w, M);
   assert.equal(bodies(after), 'taken, never acked', 'redelivered in its new run (unacked = unread)');
-  assert.equal(cli(w, M, ['ack', String(after.lot)]).code, 0);
+  assert.equal(cli(w, M, ['bus', 'ack', String(after.lot)]).code, 0);
   assert.equal(check(w, M, ['--run', P]).count, 0, 'the old outstanding lot is closed: no replay when it looks at the run it left');
   assert.equal(check(w, M).count, 0);
 });
@@ -222,13 +222,13 @@ test('#439 mail follows an ATTACH too: the unread mail an agent holds in its old
   const w = world(t, [{ id: P, kind: 'worktree' }, { id: M, kind: 'worktree', parentId: P }, { id: Q, kind: 'worktree' }]);
   birth(w);
   spawn(w, M);
-  assert.equal(cli(w, P, ['send', '--type', 'status', '--to', M, 'from the old parent']).code, 0);
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'status', '--to', M, 'from the old parent']).code, 0);
   move(w, M, Q);
   assert.equal(runOf(w, M), Q);
   assert.equal(getRun(w.db, Q)!.closed_at, null);
   const got = check(w, M);
   assert.equal(bodies(got), 'from the old parent');
-  assert.equal(cli(w, M, ['ack', String(got.lot)]).code, 0);
+  assert.equal(cli(w, M, ['bus', 'ack', String(got.lot)]).code, 0);
   assert.equal(check(w, M).count, 0);
   assert.equal(mailRows(w, Q, M).length, 1, 'one copy on the bus in the new run');
 });
@@ -237,12 +237,12 @@ test('#439 there and back: a message forwarded on attach and still unread follow
   const w = world(t, [{ id: P, kind: 'worktree' }, { id: M, kind: 'worktree', parentId: P }, { id: Q, kind: 'worktree' }]);
   birth(w);
   spawn(w, M);
-  assert.equal(cli(w, P, ['send', '--type', 'status', '--to', M, 'one']).code, 0);
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'status', '--to', M, 'one']).code, 0);
   move(w, M, Q);
   move(w, M, null);
   const got = check(w, M);
   assert.equal(bodies(got), 'one', 'once, in the run it lives in now');
-  assert.equal(cli(w, M, ['ack', String(got.lot)]).code, 0);
+  assert.equal(cli(w, M, ['bus', 'ack', String(got.lot)]).code, 0);
   assert.equal(check(w, M).count + check(w, M, ['--run', P]).count + check(w, M, ['--run', Q]).count, 0, 'nowhere left');
 });
 
@@ -250,7 +250,7 @@ test('#439 a dispatch followed into the new run keeps its capability (the agent\
   const w = world(t, [{ id: P, kind: 'worktree' }, { id: M, kind: 'worktree', parentId: P }]);
   birth(w);
   spawn(w, M);
-  const sent = cli(w, P, ['send', '--type', 'dispatch', '--to', M, 'do the thing']);
+  const sent = cli(w, P, ['bus', 'send', '--type', 'dispatch', '--to', M, 'do the thing']);
   assert.equal(sent.code, 0, sent.stderr + sent.stdout);
   const oldCap = w.db.prepare('SELECT dispatch_seq, token_hash, state FROM dispatch_capabilities WHERE run_id = ?').all(P) as Array<{ dispatch_seq: number; token_hash: string; state: string }>;
   assert.equal(oldCap.length, 1, 'a capability was minted');
@@ -264,13 +264,13 @@ test('#439 a dispatch followed into the new run keeps its capability (the agent\
 test('#439 (#436) a STRANGER\'s status filed in an agent\'s own run follows that agent when it is attached under another', needsBuild, (t) => {
   const w = world(t, [{ id: P, kind: 'worktree' }, { id: M, kind: 'worktree' }, { id: Q, kind: 'worktree' }]); // three unrelated top-level agents
   birth(w);
-  const sent = cli(w, P, ['send', '--type', 'status', '--to', M, 'hello from a stranger']);
+  const sent = cli(w, P, ['bus', 'send', '--type', 'status', '--to', M, 'hello from a stranger']);
   assert.equal(sent.code, 0, sent.stderr + sent.stdout);
   assert.equal(mailRows(w, M, M).length, 1, 'filed in the recipient\'s own run');
   move(w, M, Q);
   const got = check(w, M);
   assert.equal(bodies(got), 'hello from a stranger', 'M reads it in Q\'s run');
-  assert.equal(cli(w, M, ['ack', String(got.lot)]).code, 0);
+  assert.equal(cli(w, M, ['bus', 'ack', String(got.lot)]).code, 0);
   assert.equal(check(w, M).count, 0, 'once');
 });
 
@@ -278,14 +278,14 @@ test('#439 (review) a SIBLING drop: the unread mail M holds in Q\'s run follows 
   const w = world(t, [{ id: Q, kind: 'worktree' }, { id: P, kind: 'worktree', parentId: Q }, { id: M, kind: 'worktree', parentId: Q }]);
   birth(w);
   spawn(w, P);
-  assert.equal(cli(w, Q, ['send', '--type', 'status', '--to', M, 'hello from Q']).code, 0);
+  assert.equal(cli(w, Q, ['bus', 'send', '--type', 'status', '--to', M, 'hello from Q']).code, 0);
   assert.equal(runOf(w, M), Q);
   move(w, M, P);
   assert.equal(runOf(w, M), P, 'M is a member of P\'s run now');
   assert.ok(relatedRunsOf(w.db, P).includes(Q), 'Q is STILL an ancestor of P\'s run (the case a "left the related set" filter misses)');
   const got = check(w, M);
   assert.equal(bodies(got), 'hello from Q', 'a plain check in M\'s new run reads it');
-  assert.equal(cli(w, M, ['ack', String(got.lot)]).code, 0);
+  assert.equal(cli(w, M, ['bus', 'ack', String(got.lot)]).code, 0);
   assert.equal(check(w, M).count + check(w, M, ['--run', Q]).count, 0, 'once');
 });
 
@@ -294,7 +294,7 @@ test('#439 (review) the TARGET\'s own run flips when an attach makes it an owner
   birth(w);
   spawn(w, P);
   assert.equal(runOf(w, P), Q, 'P is a plain member of Q');
-  assert.equal(cli(w, Q, ['send', '--type', 'status', '--to', P, 'for P, unread']).code, 0);
+  assert.equal(cli(w, Q, ['bus', 'send', '--type', 'status', '--to', P, 'for P, unread']).code, 0);
   move(w, X, P); // an agent is attached under P: P owns a run now
   assert.equal(runOf(w, P), P, 'P\'s own run flipped Q -> P');
   assert.equal(getRun(w.db, P)?.parent_run_id, Q, 'its new vague hangs under Q');
@@ -310,8 +310,8 @@ test('#439 (review M1) unread mail the moved subtree filed FOR an agent left beh
   birth(w);
   spawn(w, X);
   spawn(w, C);
-  assert.equal(cli(w, X, ['send', '--type', 'status', '--to', S, 'digest from X for S']).code, 0);
-  assert.equal(cli(w, C, ['send', '--type', 'status', '--to', L, 'report from C for L']).code, 0);
+  assert.equal(cli(w, X, ['bus', 'send', '--type', 'status', '--to', S, 'digest from X for S']).code, 0);
+  assert.equal(cli(w, C, ['bus', 'send', '--type', 'status', '--to', L, 'report from C for L']).code, 0);
   // control: BEFORE the move both recipients see those runs (run X is a descendant of their runs)
   assert.ok(relatedRunsOf(w.db, runOf(w, S)).includes(X) && relatedRunsOf(w.db, runOf(w, L)).includes(X), 'control: X\'s run is related to S and L before the move');
   const mv = move(w, X, Q, [C]);
@@ -319,11 +319,11 @@ test('#439 (review M1) unread mail the moved subtree filed FOR an agent left beh
   assert.equal(relatedRunsOf(w.db, runOf(w, S)).includes(X), false, 'after: S no longer relates to X\'s run (the strand)');
   const gotS = check(w, S);
   assert.equal(bodies(gotS), 'digest from X for S', 'S still gets it, in its own run, by a plain check');
-  assert.equal(cli(w, S, ['ack', String(gotS.lot)]).code, 0);
+  assert.equal(cli(w, S, ['bus', 'ack', String(gotS.lot)]).code, 0);
   assert.equal(check(w, S).count, 0, 'once');
   const gotL = check(w, L);
   assert.equal(bodies(gotL), 'report from C for L', 'and so does L');
-  assert.equal(cli(w, L, ['ack', String(gotL.lot)]).code, 0);
+  assert.equal(cli(w, L, ['bus', 'ack', String(gotL.lot)]).code, 0);
   assert.equal(check(w, L).count, 0);
 });
 
@@ -331,7 +331,7 @@ test('#439 (R2) an UNANSWERED ask between the mover and an agent that would be l
   const w = world(t, [{ id: L, kind: 'worktree' }, { id: X, kind: 'worktree', parentId: L }, { id: S, kind: 'worktree', parentId: L }, { id: Q, kind: 'worktree' }]);
   birth(w);
   spawn(w, X);
-  const asked = cli(w, X, ['send', '--type', 'question', '--to', S, 'which branch?']);
+  const asked = cli(w, X, ['bus', 'send', '--type', 'question', '--to', S, 'which branch?']);
   assert.equal(asked.code, 0, asked.stderr + asked.stdout);
   const refused = move(w, X, Q);
   assert.equal(refused.verdict.ok, false);
@@ -342,23 +342,23 @@ test('#439 (R2) an UNANSWERED ask between the mover and an agent that would be l
   const kept = world(t, [{ id: L, kind: 'worktree' }, { id: X, kind: 'worktree', parentId: L }, { id: S, kind: 'worktree', parentId: L }]);
   birth(kept);
   spawn(kept, X);
-  assert.equal(cli(kept, X, ['send', '--type', 'question', '--to', S, 'which branch?']).code, 0);
+  assert.equal(cli(kept, X, ['bus', 'send', '--type', 'question', '--to', S, 'which branch?']).code, 0);
   assert.equal(move(kept, X, S).verdict.ok, true, 'S stays related to X (X is now a member of S\'s run)');
   // answered: S replies threaded to the question; the move goes through
   const q = (w.db.prepare("SELECT sequence FROM messages WHERE kind = 'question'").get() as { sequence: number }).sequence;
-  assert.equal(cli(w, S, ['send', '--type', 'status', '--to', X, '--thread', String(q), 'main']).code, 0);
+  assert.equal(cli(w, S, ['bus', 'send', '--type', 'status', '--to', X, '--thread', String(q), 'main']).code, 0);
   assert.equal(move(w, X, Q).verdict.ok, true, 'once answered the move is allowed');
 });
 
 test('#439 (R2) a STRANGER\'s ask (#436: filed in the recipient\'s run) is answered by a reply filed in the ASKER\'s run — the answer counts, the move is then allowed', needsBuild, (t) => {
   const w = world(t, [{ id: P, kind: 'worktree' }, { id: M, kind: 'worktree' }, { id: Q, kind: 'worktree' }]);
   birth(w);
-  const asked = cli(w, P, ['send', '--type', 'question', '--to', M, 'are you there?']);
+  const asked = cli(w, P, ['bus', 'send', '--type', 'question', '--to', M, 'are you there?']);
   assert.equal(asked.code, 0, asked.stderr + asked.stdout);
   const q = w.db.prepare("SELECT sequence, run_id FROM messages WHERE kind = 'question'").get() as { sequence: number; run_id: string };
   assert.equal(q.run_id, M, 'filed in the RECIPIENT\'s run');
   assert.equal(move(w, P, Q).verdict.ok, false, 'unanswered: refused');
-  const reply = cli(w, M, ['send', '--type', 'status', '--to', P, '--thread', String(q.sequence), 'yes']);
+  const reply = cli(w, M, ['bus', 'send', '--type', 'status', '--to', P, '--thread', String(q.sequence), 'yes']);
   assert.equal(reply.code, 0, reply.stderr + reply.stdout);
   assert.equal((w.db.prepare('SELECT run_id FROM messages WHERE thread_id = ?').get(String(q.sequence)) as { run_id: string }).run_id, P, 'the reply sits in the asker\'s run, not the question\'s');
   assert.equal(move(w, P, Q).verdict.ok, true, 'answered across runs: allowed');
@@ -382,14 +382,14 @@ test('#439 (R2) an ACTIVE DISPATCH does not refuse: the mover under its new coor
   const w = world(t, [{ id: P, kind: 'worktree' }, { id: M, kind: 'worktree', parentId: P }, { id: Q, kind: 'worktree' }]);
   birth(w);
   spawn(w, M);
-  assert.equal(cli(w, P, ['send', '--type', 'dispatch', '--to', M, 'old task']).code, 0);
+  assert.equal(cli(w, P, ['bus', 'send', '--type', 'dispatch', '--to', M, 'old task']).code, 0);
   const mv = move(w, M, Q);
   assert.equal(mv.verdict.ok, true, 'a live dispatch from the old coordinator never makes an agent immovable');
-  const st = cli(w, M, ['send', '--type', 'status', '--to', Q, 'moved, still reporting']);
+  const st = cli(w, M, ['bus', 'send', '--type', 'status', '--to', Q, 'moved, still reporting']);
   assert.equal(st.code, 0, st.stderr + st.stdout);
   assert.equal(bodies(check(w, Q)), 'moved, still reporting');
-  assert.equal(cli(w, Q, ['send', '--type', 'dispatch', '--to', M, 'new task from Q']).code, 0, 'the new coordinator can dispatch');
-  const done = cli(w, M, ['send', '--type', 'worker_done', '--to', Q, 'finished the new task']);
+  assert.equal(cli(w, Q, ['bus', 'send', '--type', 'dispatch', '--to', M, 'new task from Q']).code, 0, 'the new coordinator can dispatch');
+  const done = cli(w, M, ['bus', 'send', '--type', 'worker_done', '--to', Q, 'finished the new task']);
   assert.equal(done.code, 0, done.stderr + done.stdout);
 });
 
@@ -397,12 +397,12 @@ test('#439 (R2 extension) an unanswered ask TO the mover that the move would COP
   const w = world(t, [{ id: Q, kind: 'worktree' }, { id: P, kind: 'worktree', parentId: Q }, { id: M, kind: 'worktree', parentId: Q }]);
   birth(w);
   spawn(w, P);
-  assert.equal(cli(w, Q, ['send', '--type', 'question', '--to', M, 'which branch?']).code, 0);
+  assert.equal(cli(w, Q, ['bus', 'send', '--type', 'question', '--to', M, 'which branch?']).code, 0);
   const refused = move(w, M, P);
   assert.equal(refused.verdict.ok, false, 'Q stays related to M, but its question would be copied into P\'s run with a new sequence');
   assert.match(refused.verdict.error!, /unanswered ask/);
   const q = (w.db.prepare("SELECT sequence FROM messages WHERE kind = 'question'").get() as { sequence: number }).sequence;
-  assert.equal(cli(w, M, ['send', '--type', 'status', '--to', Q, '--thread', String(q), 'main']).code, 0);
+  assert.equal(cli(w, M, ['bus', 'send', '--type', 'status', '--to', Q, '--thread', String(q), 'main']).code, 0);
   assert.equal(move(w, M, P).verdict.ok, true, 'answered: allowed');
 });
 
@@ -411,7 +411,7 @@ test('#439-fu the R2 predicate skips a counterparty that is ARCHIVED or in a CLO
     const w = world(t, [{ id: L, kind: 'worktree' }, { id: X, kind: 'worktree', parentId: L }, { id: S, kind: 'worktree' }, { id: Q, kind: 'worktree' }]);
     birth(w);
     spawn(w, X);
-    assert.equal(cli(w, X, ['send', '--type', 'question', '--to', S, 'still there?']).code, 0, 'a stranger ask (#436)');
+    assert.equal(cli(w, X, ['bus', 'send', '--type', 'question', '--to', S, 'still there?']).code, 0, 'a stranger ask (#436)');
     return w;
   };
   const live = mk();
@@ -421,11 +421,11 @@ test('#439-fu the R2 predicate skips a counterparty that is ARCHIVED or in a CLO
   // EXECUTE the printed command through the built CLI (as the agent asked): it must clear the ask
   const printed = /`(orchestra bus send --type status --to (\S+) --thread (\d+) <reply>)`/.exec(refused.verdict.error!)!;
   assert.equal(printed[2], X, 'the printed --to is the ASKER (X asked S)');
-  const run = cli(live, S, ['send', '--type', 'status', '--to', printed[2], '--thread', printed[3], 'yes, it is main']);
+  const run = cli(live, S, ['bus', 'send', '--type', 'status', '--to', printed[2], '--thread', printed[3], 'yes, it is main']);
   assert.equal(run.code, 0, `the printed command runs: ${run.stderr}${run.stdout}`);
   assert.equal(move(live, X, Q).verdict.ok, true, 'and it CLEARS the ask: the move now goes through');
   const live2 = mk();
-  assert.notEqual(cli(live2, S, ['send', '--thread', printed[3], 'no type, no to']).code, 0, 'control: the OLD text (no --type/--to) is a usage error');
+  assert.notEqual(cli(live2, S, ['bus', 'send', '--thread', printed[3], 'no type, no to']).code, 0, 'control: the OLD text (no --type/--to) is a usage error');
   const archived = mk();
   edit(archived, (recs) => { recs.find((r) => r.id === S)!.archived = true; }); // archived AFTER the ask was filed
   assert.equal(move(archived, X, Q).verdict.ok, true, 'an ARCHIVED counterparty can never answer: nothing to strand');
@@ -484,8 +484,8 @@ test('#439 the SUBTREE is re-derived: a moved owner takes its run with it (paren
   spawn(w, C);
   spawn(w, G);
   assert.deepEqual(runRows(w).map((r) => `${r.id}:${r.kind}:${r.parent}`), [`${X}:mission:null`, `${Q}:mission:null`, `${C}:vague:${X}`]);
-  assert.equal(cli(w, C, ['send', '--type', 'status', '--to', G, 'for the grandchild']).code, 0, 'filed in C\'s run');
-  assert.equal(cli(w, X, ['send', '--type', 'status', '--to', C, 'for the child']).code, 0, 'filed in X\'s run');
+  assert.equal(cli(w, C, ['bus', 'send', '--type', 'status', '--to', G, 'for the grandchild']).code, 0, 'filed in C\'s run');
+  assert.equal(cli(w, X, ['bus', 'send', '--type', 'status', '--to', C, 'for the child']).code, 0, 'filed in X\'s run');
   const mv = move(w, X, Q, [C, G]);
   assert.equal(mv.verdict.ok, true);
   assert.deepEqual(runRows(w).filter((r) => r.id === X).map((r) => `${r.kind}:${r.parent}`), [`vague:${Q}`], 'X\'s mission became a vague of Q\'s run');
@@ -525,7 +525,7 @@ test('#439 a CHILDLESS ex-owner that attaches: the mail left in its old run foll
   const w = world(t, [{ id: X, kind: 'worktree' }, { id: C, kind: 'worktree', parentId: X }, { id: Q, kind: 'worktree' }]);
   birth(w);
   spawn(w, C);
-  assert.equal(cli(w, C, ['send', '--type', 'status', '--to', X, 'last report of a child now deleted']).code, 0);
+  assert.equal(cli(w, C, ['bus', 'send', '--type', 'status', '--to', X, 'last report of a child now deleted']).code, 0);
   edit(w, (recs) => { recs.splice(recs.findIndex((r) => r.id === C), 1); }); // the child is deleted; X keeps ownsRun but has no member
   assert.equal(mailRows(w, X, X).length, 1, 'the report sits in X\'s own run, unread');
   const mv = move(w, X, Q);
@@ -534,7 +534,7 @@ test('#439 a CHILDLESS ex-owner that attaches: the mail left in its old run foll
   assert.equal(coordinates(nodes(w).get(X)!), false);
   const got = check(w, X);
   assert.equal(bodies(got), 'last report of a child now deleted', 'the mail followed X');
-  assert.equal(cli(w, X, ['ack', String(got.lot)]).code, 0);
+  assert.equal(cli(w, X, ['bus', 'ack', String(got.lot)]).code, 0);
   assert.equal(check(w, X).count, 0, 'once');
   assert.equal(check(w, X, ['--run', X]).count, 0, 'nothing is left behind in the old run for X');
   assert.equal(getRun(w.db, X)!.closed_at, null, 'the old row stays OPEN: it is X\'s run (id = coordinator) and closes only when X is archived / deleted (#437) — an app-start reconcile would reopen it anyway');
