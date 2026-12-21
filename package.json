@@ -59,6 +59,7 @@
     "test:fanout-followup-mutants": "node scripts/e2e-fanout-followup.mjs --mutants",
     "test:spec-sentence": "node scripts/e2e-spec-sentence.mjs",
     "test:spec-sentence-mutants": "node scripts/e2e-spec-sentence.mjs --mutants",
+    "test:spawn-name-mutants": "node scripts/spawn-name-mutants.mjs",
     "test:fanout-closeout": "pnpm run build:cli && node scripts/e2e-fanout-closeout.mjs",
     "test:fanout-acceptance": "node scripts/e2e-fanout-acceptance-mutants.mjs",
     "test:fanout-acceptance-mutants": "node scripts/e2e-fanout-acceptance-mutants.mjs --mutants",

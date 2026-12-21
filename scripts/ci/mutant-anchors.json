@@ -175,6 +175,11 @@
    "lists": [
     "MUTANTS"
    ]
+  },
+  "scripts/spawn-name-mutants.mjs": {
+   "lists": [
+    "MUTANTS"
+   ]
   }
  },
  "exempt": {
