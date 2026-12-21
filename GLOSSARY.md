@@ -296,7 +296,7 @@ pane, or an account login. It never shows an agent session.
 _Avoid_: Raw, PTY (an implementation detail)
 
 **Spawned agent**:
-A workspace created by an agent through `orchestra spawn`. A workspace created
+A workspace created by an agent through `orchestra workspace spawn`. A workspace created
 by a human click is not a spawned agent, even when the click goes through the
 same spawn path (e.g. spawning from a pinned Linear ticket), nor one the human
 launches from the accès mobile.

@@ -4,7 +4,7 @@ Orchestra is developed inside Orchestra — and your copy can do the same. The a
 
 ## The loop
 
-1. **Register Orchestra's own repo** as a spawn target (`orchestra add-repo <path-to-orchestra-clone>` or the Repo button), like any other project.
+1. **Register Orchestra's own repo** as a spawn target (`orchestra repo add <path-to-orchestra-clone>` or the Repo button), like any other project.
 2. **Spawn an agent on it** with a task: *"add a keyboard shortcut for the diff tab"*, *"make the chime per-repo"*, *"that sidebar glitch when archiving — fix it"*.
 3. The agent works in an **isolated worktree** — the running app is a separately installed build, so nothing it edits can break the Orchestra instance currently hosting it.
 4. Review the diff like any other workspace; merge or PR it.

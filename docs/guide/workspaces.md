@@ -16,7 +16,7 @@ The standard unit: a **branch + isolated git worktree + Claude Code agent**. The
 
 ### Branch naming
 
-New branches get an auto-generated placeholder name (e.g. `crimson-meadow`). The agent is nudged — at session start and again once the task sharpens — to rename the branch itself via `orchestra rename`, in two stages: an early provisional name, then a refined one. Rename it manually in the sidebar any time; a manual rename turns the auto-nudge off.
+New branches get an auto-generated placeholder name (e.g. `crimson-meadow`). The agent is nudged — at session start and again once the task sharpens — to rename the branch itself via `orchestra workspace rename`, in two stages: an early provisional name, then a refined one. Rename it manually in the sidebar any time; a manual rename turns the auto-nudge off.
 
 ## Scratch sessions
 

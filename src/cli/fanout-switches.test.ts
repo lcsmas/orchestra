@@ -459,7 +459,7 @@ const V378_RENDER_SHA256: Record<string, string> = {
   'references/meta-rules.md': 'a203d4a735e79e7339c7ed88617e4f403cc80d4fd547d8e943f7cd7956aa5bcd',
   'references/prose.md': '68ce78da7a108a475c211afe24b8cdb661e7d6391b69f5134f34126b6499c3ed',
   'references/traps.md': '2da64c32010533252c26e8ffe069a8a8c86d374e96cf20849963c49ac4187560',
-  'references/working-with-agents.md': '8fc47556e2ee1f7f4542660484cbb6fd3b99780b38fed8f4013a3f6d106bf1f7',
+  'references/working-with-agents.md': '5626b754589571c06141fc6a35af45fc3a174be383c77d87cbd79af0b2833672',
   'scripts/ledger-set': 'c6e24d3a56a9d6498f2d191f11979fa6f0a5e5370187d23ba8a1ca89af9ad0f6',
   'references/acceptance-tests.md': 'f8cdec046e92091d0cc3dc5dd7adcfd8640a8bb505eed68946fe024ce82efdd8',
   'references/budget-and-gates.md': 'a6821ec1d4c86eaac49ba75f4c494ce1c9fb1499130316088b5d49bccf3c07fb',

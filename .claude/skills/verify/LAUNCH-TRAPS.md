@@ -52,7 +52,7 @@ with `cwd=$HOME` — real tokens, and it inherits the CDP port fd, so killing th
 app leaves `:<port>` held by a `claude` pid (`ss -ltnp`). Launch with
 `ORCHESTRA_SELF_TUNE_CMD=/bin/true` (the `claudeCmd()` seam, `src/main/self-tune.ts`;
 source-read, not re-driven), and kill any leftover by its resolved pid at teardown.
-Same for `orchestra spawn` children: `delete` leaves their `keeper.js` + `claude` alive.
+Same for `orchestra workspace spawn` children: `delete` leaves their `keeper.js` + `claude` alive.
 
 ## Kill by resolved pid
 

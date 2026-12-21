@@ -100,7 +100,7 @@ function scratch(files: Record<string, string>): string {
 test('965.2 the grep gate covers every string literal of src/ and has a must-FAIL arm', () => {
   const real = gate(repo);
   assert.equal(real.code, 0, real.out);
-  assert.match(real.out, /run-time string sources \+ \d+ src argv sources \+ \d+ scripts \/ codebase-map files, \d+ old verb names, none called/);
+  assert.match(real.out, /run-time string sources \+ \d+ src argv sources \+ \d+ scripts \/ docs \/ skills files, \d+ old verb names, none called/);
   assert.match(real.out, /\b[1-9]\d{2,} run-time string sources/, 'the walk reaches the whole of src/ (hundreds of files), not a short list');
   // must-FAIL: an old name in a plain string, a template literal, a refusal in a file no list names — each reported by file:line
   const plain = gate(scratch({ 'src/cli/new-verb.ts': "export const usage = 'run orchestra send --type status';\n" }));

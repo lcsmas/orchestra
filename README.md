@@ -33,7 +33,7 @@ If you've seen [Conductor](https://conductor.build) on macOS, Orchestra is that 
 - **Resume on restart** — agents that were running when Orchestra quit come back live, resuming their conversation
 
 ### Multi-agent orchestration
-- **Spawn** — any agent creates a sibling workspace + agent with `orchestra spawn --name impl-sidebar-lent-123 --task "…"` (the spawner names the child: `<rôle>-<objet>[-<ticket>]`)
+- **Spawn** — any agent creates a sibling workspace + agent with `orchestra workspace spawn --name impl-sidebar-lent-123 --task "…"` (the spawner names the child: `<rôle>-<objet>[-<ticket>]`)
 - **Peer comms** — agents list siblings and message each other; messages to a stopped agent queue in an inbox delivered on its next start
 - **Attach / detach** — re-parent any existing workspace under an orchestrator (or pop it back out)
 
@@ -115,17 +115,17 @@ Orchestra ships an `orchestra` command that talks to a running app over its loca
 - **Any platform / dev:** you can always invoke it directly — `<App> cli peers`, or in dev `node dist-electron/cli.js peers`.
 
 ```bash
-orchestra peers                                       # list the other agent workspaces (id, branch, repo, status)
-orchestra message <id> <text...>                      # REFUSED (the bus is the only channel: use `orchestra send`); only `--emergency` survives
-orchestra spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--detached]   # spawn a new worktree + agent (--name: <rôle>-<objet>[-<ticket>])
-orchestra rename <id> <branch>                         # rename a workspace's branch
-orchestra whoami                                       # your role by position (LEAD / OPS / worker) and your run
-orchestra attach <id> <parentId>                       # nest an existing workspace under an orchestrator
-orchestra detach <id>                                  # pop a workspace back out to its own section
-orchestra add-repo <path>                              # register a repo (path is resolved to absolute)
-orchestra delete <id> --yes                            # delete a workspace (removes its worktree + branch)
-orchestra accounts                                     # list configured Claude accounts (id + label)
-orchestra migrate-account <id> <accountId>             # migrate a workspace to another account (--default to go back)
+orchestra workspace peers                                       # list the other agent workspaces (id, branch, repo, status)
+orchestra bus message <id> <text...>                      # REFUSED (the bus is the only channel: use `orchestra bus send`); only `--emergency` survives
+orchestra workspace spawn --name <name> --task <text> [--repo <path>] [--base <branch>] [--detached]   # spawn a new worktree + agent (--name: <rôle>-<objet>[-<ticket>])
+orchestra workspace rename <id> <branch>                         # rename a workspace's branch
+orchestra workspace whoami                                       # your role by position (LEAD / OPS / worker) and your run
+orchestra workspace attach <id> <parentId>                       # nest an existing workspace under an orchestrator
+orchestra workspace detach <id>                                  # pop a workspace back out to its own section
+orchestra repo add <path>                              # register a repo (path is resolved to absolute)
+orchestra workspace delete <id> --yes                            # delete a workspace (removes its worktree + branch)
+orchestra account list                                     # list configured Claude accounts (id + label)
+orchestra account migrate <id> <accountId>             # migrate a workspace to another account (--default to go back)
 orchestra --help                                      # usage for all commands
 ```
 

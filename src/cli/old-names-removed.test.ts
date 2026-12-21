@@ -140,7 +140,7 @@ function scratch(files: Record<string, string>): string {
 test('3. a grep gate finds no old-name call in src, scripts, skill texts or docs/codebase-map, and can FAIL', () => {
   const real = gate(repo);
   assert.equal(real.code, 0, real.out);
-  assert.match(real.out, /\b\d+ scripts \/ codebase-map files, 27 old verb names, none called/);
+  assert.match(real.out, /\b\d+ scripts \/ docs \/ skills files, 27 old verb names, none called/);
   assert.match(real.out, /\b[1-9]\d{2,} src argv sources/, 'the walk reaches the whole of src/');
   const hit = (files: Record<string, string>, re: RegExp): void => {
     const g = gate(scratch(files));
@@ -156,12 +156,21 @@ test('3. a grep gate finds no old-name call in src, scripts, skill texts or docs
   hit({ 'src/shared/verified-fanout-refs/zz.md': 'then run `orchestra ack 3`\n' }, /src\/shared\/verified-fanout-refs\/zz\.md:1: `orchestra ack`/);
   hit({ 'src/shared/new-skill.ts': "export const t = 'run orchestra restart to reload';\n" }, /src\/shared\/new-skill\.ts:1: `orchestra restart`/);
   hit({ 'src/shared/loop.ts': "export const run = (d: { cli(a: string[]): void }) => d.cli(['ack', '3']);\n" }, /src\/shared\/loop\.ts:1: argv `\['ack', …\]` → bus ack \(a CLI call\)/);
+  hit({ 'README.md': '```\norchestra spawn --name x\n```\n' }, /README\.md:2: `orchestra spawn` → workspace spawn/);
+  hit({ 'docs/guide/cli.md': 'orchestra peers   # list\n' }, /docs\/guide\/cli\.md:1: `orchestra peers`/);
+  hit({ 'CLAUDE.md': 'run `orchestra whoami`\n' }, /CLAUDE\.md:1: `orchestra whoami`/);
+  hit({ 'GLOSSARY.md': 'see `orchestra attach`\n' }, /GLOSSARY\.md:1: `orchestra attach`/);
+  hit({ '.claude/skills/verify/X.md': 'use `orchestra delete` here\n' }, /\.claude\/skills\/verify\/X\.md:1: `orchestra delete`/);
+  hit({ 'src/shared/verified-fanout-files.ts': 'export const VERIFIED_FANOUT_FILES = [{ path: "references/working-with-agents.md", content: "run orchestra spawn --name x" }];\n' }, /verified-fanout-files\.ts:1: `orchestra spawn`/);
+  hit({ 'scripts/rig4.mjs': "const r = await cli('accounts', 'add', '--label', 'x');\n" }, /scripts\/rig4\.mjs:1: argv `\['accounts', …\]`/);
   // not a call: the new spelling, a declared exemption, a verbatim capture (fixtures / json), another noun's verb
   const quiet = gate(scratch({
     'scripts/ok.mjs': "orch(['bus', 'send', '--type', 'status', 'x']); // orchestra bus send; orchestra workspace spawn; orchestra account list\n",
     'scripts/exempt.mjs': '// old-name-ok: the frozen v1 text\nconst legacy = "orchestra check --run r";\n',
     'scripts/fixtures/capture.md': 'Reply with: orchestra message 7d5e "<reply>"\n',
     'scripts/role-guard/cases.json': '{"command": "orchestra delete x"}\n',
+    'docs/research/x.md': 'history: orchestra spawn was typed here\n',
+    'docs/adr/0001-x.md': 'we replaced `orchestra check`\n',
     'scripts/git.mjs': "sh('git', ['status', '--porcelain']);\n",
     'docs/codebase-map/ok.md': 'Use `orchestra bus ack <lot>`; `orchestra browser check @e1` is a browser verb.\n',
   }));

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // #902 / #905 (spec #890, ADR 0016) grep gate: nothing in the tree CALLS an old CLI verb name (the names `orchestra <noun> <verb>` replaced; they are unknown commands since #905) —
-// no generated hook script, bundled skill text, startup notice or run-time string of src/, no script of scripts/, no page of docs/codebase-map. Exit 1 lists every hit as file:line.
+// no generated hook script, bundled skill text, startup notice or run-time string of src/, no script of scripts/, no page of docs/codebase-map or docs/guide, README.md, GLOSSARY.md, CLAUDE.md, .claude/skills. Exit 1 lists every hit as file:line.
 //   node --experimental-strip-types --no-warnings scripts/check-no-old-verbs-in-generated.mjs [--root <dir>]
-// Comment-only lines of a .ts source are not text a session reads. The ONE exemption is the frozen v1 reference whose sha256 the skill test pins (ledger #471 D8).
+// Comment-only lines of a .ts source are not text a session reads. No exemption: the v1 reference was re-pinned by #905.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -29,7 +29,7 @@ export const GENERATED_TEXT_SOURCES = [
   'src/shared/peer-messages.ts',
 ];
 /** Frozen v1 text (sha256-pinned, ledger #471 D8): a line of verified-fanout-files.ts naming one of these paths is not scanned. */
-const FROZEN_V1_LINES = ['path: "references/working-with-agents.md"'];
+const FROZEN_V1_LINES = []; // #905: the v1 reference is re-pinned (its sha256 lives in the skill tests) — nothing is exempt any more
 
 const { VERB_ROUTES, GRAMMAR_NOTICE } = await import(pathToFileURL(path.join(root, 'src/shared/cli-verb-routes.ts')).href);
 const OLD = VERB_ROUTES;
@@ -104,7 +104,8 @@ const walkAny = (dir, out = []) => {
   return out;
 };
 let treeScanned = 0;
-for (const abs of [...walkAny(path.join(root, 'scripts')), ...walkAny(path.join(root, 'docs/codebase-map'))].sort()) {
+const DOC_FILES = ['README.md', 'GLOSSARY.md', 'CLAUDE.md'].map((f) => path.join(root, f)).filter((f) => fs.existsSync(f)); // the user-facing docs that TEACH a command
+for (const abs of [...walkAny(path.join(root, 'scripts')), ...walkAny(path.join(root, 'docs/codebase-map')), ...walkAny(path.join(root, 'docs/guide')), ...walkAny(path.join(root, '.claude/skills')), ...DOC_FILES].sort()) {
   const rel = path.relative(root, abs).split(path.sep).join('/');
   if (rel === 'scripts/check-no-old-verbs-in-generated.mjs') continue;
   treeScanned++;
@@ -137,4 +138,4 @@ if (hits.length) {
   console.error(`check-no-old-verbs-in-generated: ${hits.length} problem(s)\n${hits.map((h) => `  ${h}`).join('\n')}`);
   process.exit(1);
 }
-console.log(`check-no-old-verbs-in-generated: ok — ${scanned} generated-text sources + ${runtimeScanned} run-time string sources + ${argvScanned} src argv sources + ${treeScanned} scripts / codebase-map files, ${names.length} old verb names, none called`);
+console.log(`check-no-old-verbs-in-generated: ok — ${scanned} generated-text sources + ${runtimeScanned} run-time string sources + ${argvScanned} src argv sources + ${treeScanned} scripts / docs / skills files, ${names.length} old verb names, none called`);
