@@ -1,0 +1,95 @@
+/* PROTOTYPE — throwaway (see ComposerBarPrototype.tsx). */
+
+/* ── Shared by B / C / D ─────────────────────────────────────────────────── */
+/* Voice edit leaves the row (hotkey still works). */
+.av-composer:not([data-proto='A']) .av-composer-voice-edit { display: none; }
+.av-composer:not([data-proto='A']) .av-composer-bar { flex-wrap: nowrap; padding-top: 4px; padding-bottom: 4px; }
+.av-composer:not([data-proto='A']) { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+.av-composer:not([data-proto='A']) .av-composer-stack { padding: 8px 14px 6px; }
+
+.pt-gauge-anchor { position: relative; display: inline-flex; align-items: center; order: 2; flex: none; }
+.pt-gauge-anchor button { font: inherit; border: none; background: transparent; box-shadow: none; cursor: pointer; color: var(--av-text-dim); }
+[data-level='ok'] { --pt-level: var(--av-assistant); }
+[data-level='low'] { --pt-level: var(--av-warn); }
+[data-level='critical'] { --pt-level: var(--av-error); }
+
+/* ⋯ overflow */
+.pt-more { position: relative; order: 6; flex: none; display: inline-flex; }
+.pt-more-btn {
+  width: 28px; height: 28px; border-radius: 8px; border: none; background: transparent; box-shadow: none;
+  color: var(--av-text-dim); font-size: 16px; line-height: 1; cursor: pointer;
+}
+.pt-more-btn:hover, .pt-more-btn[aria-expanded='true'] { background: var(--av-surface-raised); color: var(--av-text); }
+.pt-more-pop {
+  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 30;
+  display: none; flex-direction: column; align-items: flex-start; gap: 8px;
+  min-width: 220px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--av-hairline-strong); background: var(--av-surface-raised);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+.pt-more-pop[data-open='1'] { display: flex; }
+.pt-more-pop .av-deck-account { border-left: none; padding-left: 0; margin-left: 0; }
+.pt-more-hint { font-size: var(--av-fs-caption); color: var(--av-text-faint); }
+
+/* ── B — ring pill ───────────────────────────────────────────────────────── */
+.pt-ring {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px 3px 5px !important; border-radius: 999px;
+  background: color-mix(in srgb, var(--pt-level) 12%, transparent) !important;
+}
+.pt-ring-track { fill: none; stroke: color-mix(in srgb, var(--av-text) 16%, transparent); stroke-width: 2.5; }
+.pt-ring-fill { fill: none; stroke: var(--pt-level); stroke-width: 2.5; stroke-linecap: round; }
+.pt-ring-label { font-family: var(--font-mono); font-size: var(--av-fs-small); font-weight: 600; color: var(--av-text); font-variant-numeric: tabular-nums; }
+.pt-ring[data-level='low'] .pt-ring-label, .pt-ring[data-level='critical'] .pt-ring-label { color: var(--pt-level); }
+
+/* ── C — the gauge IS the card's inner edge ──────────────────────────────── */
+.av-composer[data-proto='C'] .av-composer-bar { position: relative; border-top-color: transparent; }
+.pt-edge {
+  position: absolute; left: 0; right: 0; top: -2px; height: 3px;
+  background: color-mix(in srgb, var(--av-text) 10%, transparent);
+}
+.pt-edge-fill { display: block; height: 100%; background: var(--pt-level); border-radius: 0 2px 2px 0; transition: width 300ms; }
+.pt-edge-anchor { order: 7; margin-left: auto; }
+.av-composer[data-proto='C'] .av-composer-send { margin-left: 6px; }
+.av-composer[data-proto='C'] .pt-more { order: 4; }
+.pt-edge-label { font-family: var(--font-mono); font-size: var(--av-fs-small); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--av-text) !important; padding: 2px 6px; }
+.pt-edge-label[data-level='low'], .pt-edge-label[data-level='critical'] { color: var(--pt-level) !important; }
+.pt-edge-unit { font-weight: 400; color: var(--av-text-faint); }
+
+/* ── D — bare card: input + mic + send; controls as a caption line ───────── */
+.av-composer[data-proto='D'] .av-composer-field,
+.av-composer[data-proto='D'] .av-composer-field:focus-within { border: none; background: none; box-shadow: none; }
+.av-composer[data-proto='D'] .av-composer-stack {
+  border-radius: var(--av-radius-xl); border: 1px solid var(--av-hairline-strong);
+  background: var(--av-surface); padding: 9px 86px 9px 14px; min-height: 22px;
+}
+.av-composer[data-proto='D'] .av-composer-field:focus-within .av-composer-stack {
+  border-color: var(--av-focus-border); box-shadow: 0 0 0 3px var(--av-focus-ring);
+}
+.av-composer[data-proto='D'] .av-composer-bar {
+  position: relative; border-top: none; padding: 3px 4px 0; gap: 2px; opacity: 0.85;
+}
+.av-composer[data-proto='D'] .av-composer-bar:hover { opacity: 1; }
+/* mic + send climb into the input row (anchored to the caption line's top edge). */
+.av-composer[data-proto='D'] .av-composer-send { position: absolute; right: 7px; bottom: calc(100% + 6px); margin: 0; }
+.av-composer[data-proto='D'] .av-composer-mic { position: absolute; right: 44px; bottom: calc(100% + 6px); }
+.av-composer[data-proto='D'] .av-controls-interrupt { margin-left: auto; }
+.av-composer[data-proto='D'] .pt-meter-anchor { order: 7; margin-left: auto; }
+.av-composer[data-proto='D'] .pt-more { order: 8; }
+.pt-meter { display: inline-flex; align-items: center; gap: 7px; padding: 2px 6px; }
+.pt-meter-segs { display: inline-flex; gap: 2px; }
+.pt-meter-seg { width: 5px; height: 11px; border-radius: 1.5px; background: color-mix(in srgb, var(--av-text) 14%, transparent); }
+.pt-meter-seg[data-on='1'] { background: var(--pt-level); }
+.pt-meter-label { font-family: var(--font-mono); font-size: var(--av-fs-small); font-weight: 600; color: var(--av-text); font-variant-numeric: tabular-nums; }
+.pt-meter[data-level='low'] .pt-meter-label, .pt-meter[data-level='critical'] .pt-meter-label { color: var(--pt-level); }
+
+/* ── Floating switcher — deliberately NOT in the app's visual language ───── */
+.pt-switcher {
+  position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 9999;
+  display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 999px;
+  background: #ffd400; color: #111; font: 600 12px/1 system-ui, sans-serif;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+.pt-switcher button { border: none; background: rgba(0, 0, 0, 0.12); color: #111; border-radius: 999px; padding: 4px 9px; font: inherit; cursor: pointer; box-shadow: none; }
+.pt-switcher button:hover { background: rgba(0, 0, 0, 0.25); }
+.pt-switcher-label { min-width: 170px; text-align: center; }

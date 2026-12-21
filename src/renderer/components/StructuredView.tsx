@@ -28,6 +28,13 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
+// PROTOTYPE (throwaway): composer bar variants.
+import {
+  ComposerBarSwitcher,
+  ProtoGauge,
+  ProtoOverflow,
+  useComposerBarVariant,
+} from './agent/__prototype__/ComposerBarPrototype';
 import { buildRenderItems, type RenderItem } from '../../shared/agent-render-items';
 import { transcriptVars, useTranscriptDensity } from '../transcript-density';
 import { createMeasurePassGuard } from '../../shared/measure-pass-guard';
@@ -1021,6 +1028,28 @@ function SessionControls({
   // Persisted per-workspace SDK settings source the dropdowns so a choice made
   // before the session starts sticks (reflected back via workspace:update).
   const ws = useStore((s) => s.workspaces.find((w) => w.id === workspaceId));
+  const proto = useComposerBarVariant(); // PROTOTYPE
+  if (proto !== 'A') {
+    return (
+      <div className="av-deck-bar">
+        <AgentControls
+          workspaceId={workspaceId}
+          session={session}
+          wsModel={ws?.model}
+          wsPermissionMode={ws?.sdkPermissionMode}
+          wsEffort={ws?.sdkEffort}
+        />
+        <McpIndicator session={session} onOpen={onOpenMcp} />
+        <ProtoGauge session={session} look={proto === 'B' ? 'ring' : proto === 'C' ? 'edge' : 'meter'} />
+        <ProtoOverflow>
+          <RemoteControl workspaceId={workspaceId} session={session} />
+          <span className="av-deck-account" title="Account this agent runs as — click to migrate">
+            <WorkspaceAccountBadge workspaceId={workspaceId} migratable />
+          </span>
+        </ProtoOverflow>
+      </div>
+    );
+  }
   return (
     <div className="av-deck-bar">
       <AgentControls
@@ -1060,7 +1089,8 @@ function ContextStrip({
   workspaceId: string;
 }) {
   const ws = useStore((s) => s.workspaces.find((w) => w.id === workspaceId));
-  if (!ws) return null;
+  const proto = useComposerBarVariant(); // PROTOTYPE: B/C/D drop the strip
+  if (!ws || proto !== 'A') return null;
   // Scratch/orchestrator workspaces have no repo: `branch` is a display label
   // and worktreePath is empty (see types.ts Workspace.kind), so show neither
   // rather than render an empty chip.
@@ -1128,6 +1158,7 @@ function Composer({
    *  composer owns its text state, so this is the seam rather than lifting it. */
   handleRef?: React.MutableRefObject<{ prefill: (text: string) => void } | null>;
 }) {
+  const protoVariant = useComposerBarVariant(); // PROTOTYPE
   const [text, setText] = useState('');
   // Images pasted into the composer, pending send. Each carries the base64 for
   // the wire plus a data URL for the thumbnail preview.
@@ -1611,7 +1642,8 @@ function Composer({
   );
 
   return (
-    <div className="av-composer">
+    <div className="av-composer" data-proto={protoVariant}>
+      {isActive && <ComposerBarSwitcher />}
       {/* Human-directed decision gates this workspace's agent opened (#161,
           surface A). ABOVE everything else in the composer: a fleet question
           awaiting the human's ruling is the highest-priority thing here — it is

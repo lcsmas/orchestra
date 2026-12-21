@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <title>Orchestra</title>
+    <!-- Inter + JetBrains Mono are self-hosted (@font-face in styles.css) so
+         typography never depends on the Google Fonts CDN being reachable. -->
+    <style>/* PROTOTYPE: hide artefacts of the stubbed backend */ .memory-banner, .av-permission-backdrop:has(.av-bloc-nav-confirm) { display: none !important; }</style>
+<script>
+// PROTOTYPE — browser stub of the preload API so the built renderer runs in plain Chrome.
+const deep = () => { const kids = new Map(); return new Proxy([], { get(t, k) { if (k === 'then' || k === 'toJSON') return undefined; if (typeof k === 'symbol' || k in t) return t[k]; if (typeof String.prototype[k] === 'function') return (...a) => String.prototype[k].apply('', a); if (!kids.has(k)) kids.set(k, deep()); return kids.get(k); } }); };
+const api = new Map();
+window.orchestra = new Proxy({}, { get: (_, k) => { if (!api.has(k)) { const v = deep(); api.set(k, String(k).startsWith('on') ? () => () => {} : async () => v); } return api.get(k); } });
+localStorage.getItem('orchestra.proto.composerBar') || localStorage.setItem('orchestra.proto.composerBar', 'B');
+const WS = { id: 'ws-proto', name: 'prototype-slimmer-bottom-bar', repoPath: '/demo/orchestra', worktreePath: '/demo/worktrees/orchestra-proto', branch: 'prototype-slimmer-bottom-bar', baseBranch: 'master', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: 'acc', model: 'claude-fable-5-2', sdkEffort: 'medium' };
+const seed = () => {
+  if (!window.__orchestraSetState || !window.__injectAgentEvent) return setTimeout(seed, 100);
+  setTimeout(() => {
+    window.__orchestraSetState({ repos: [{ path: '/demo/orchestra', name: 'orchestra', defaultBranch: 'master', accountId: 'acc' }], accounts: [{ id: 'acc', label: 'mc', configDir: '/demo/cfg' }], workspaces: [WS], activeId: WS.id, view: 'structured' });
+    let seq = 1; const at = () => Date.now();
+    const ev = (e) => window.__injectAgentEvent(WS.id, { seq: seq++, at: at(), ...e });
+    ev({ type: 'user-message', text: 'la barre du bas prend trop de place' });
+    ev({ type: 'block-start', index: 0, kind: 'text' });
+    ev({ type: 'text-delta', index: 0, text: 'Bascule entre les variantes avec la pastille jaune (ou Alt+← / Alt+→). Le bouton ctx simule le remplissage du contexte.' });
+    ev({ type: 'block-stop', index: 0 });
+    ev({ type: 'turn-end', sessionId: 'proto-1', costUsd: 0.42, numTurns: 3, durationMs: 380000, contextUsedTokens: 68000, contextWindow: 200000, usage: { inputTokens: 12000, outputTokens: 4200, cacheCreationInputTokens: 900, cacheReadInputTokens: 51000 } });
+  }, 1500);
+};
+seed();
+</script>
+    <script type="module" crossorigin src="./assets/index-C095a8D8.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DFB12-I_.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
