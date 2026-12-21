@@ -39,7 +39,7 @@ export const MUTANTS = [
   ['M15-every-failure-is-transient', NM, [["export const isTransientOpenFailure = (message: string): boolean => TRANSIENT.test(message);", "export const isTransientOpenFailure = (message: string): boolean => true;"]]],
   ['M16-no-failure-is-transient', NM, [["export const isTransientOpenFailure = (message: string): boolean => TRANSIENT.test(message);", "export const isTransientOpenFailure = (message: string): boolean => false;"]]],
   ['M17-refusal-never-ordered', LP, [["    await wake();\n    ctx.update((x) => withLoop(x, { ...x.loop, idle: { ...x.loop.idle, [key]: { wokenAt: deps.now() } } }));", "    ctx.update((x) => withLoop(x, { ...x.loop, idle: { ...x.loop.idle, [key]: { wokenAt: deps.now() } } }));"]]],
-  ['M18-process-death-read-as-refusal', LP, [["      if (e instanceof LoopKilled || e instanceof SeatRefusal) throw e; // a process death / a refusal is never a forge answer\n", ""]]],
+  ['M18-process-death-read-as-refusal', LP, [["      if (e instanceof SeatRefusal || e instanceof LoopKilled) throw e; // a process death / a refusal is never a forge answer\n", ""]]],
   ['M19-refusal-record-never-cleared', LP, [["    if (ctx.st().loop.openRefused?.[id]) ctx.update(", "    if (false as boolean && ctx.st().loop.openRefused?.[id]) ctx.update("]]],
   ['M20-order-text-is-not-a-push-order', NM, [["`PUSH ${i.ticket} ${i.head.slice(0, 12)}`", "`NOTE ${i.ticket} ${i.head.slice(0, 12)}`"]]],
   // R5 — the ladder reads a refused PR as the implementer's turn, of THIS head

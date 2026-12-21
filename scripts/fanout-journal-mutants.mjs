@@ -71,7 +71,7 @@ export const MUTANTS = [
   ['M43-empty-resume-journaled', JO, [["  if (what === 'resume' && detail?.wasPaused === false) return; // nothing was lifted\n", '']]],
   ['M44-park-reason-adopted-silently', RL, [["{ kind: 'adopt', ticket: id, reason: 'merged-outside-the-loop' }", "{ kind: 'skip', ticket: id, reason: 'merged-outside-the-loop' }"]]],
   // the completeness test itself: a decision added to the loop WITHOUT its event must turn it red
-  ['M45-new-wake-site-without-an-event', L, [["    const { n } = await deps.forge.openPr({ branch: t.branch,", "    await deps.fleet.wake('x', 'y');\n    const { n } = await deps.forge.openPr({ branch: t.branch,"]]],
+  ['M45-new-wake-site-without-an-event', L, [["    try { ({ n } = await deps.forge.openPr({ branch: t.branch,", "    await deps.fleet.wake('x', 'y');\n    try { ({ n } = await deps.forge.openPr({ branch: t.branch,"]]],
   ['M46-event-of-an-unknown-kind', L, [["{ kind: 'adopt', ticket: id, reason: 'merged-on-forge', pr: t.pr }", "{ kind: 'adoptt', ticket: id, reason: 'merged-on-forge', pr: t.pr } as never"]]],
   ['M47-log-line-without-a-typed-event', L, [["{ kind: 'skip', ticket: id, reason: 'no-head', status: t.status }", 'undefined as never']]],
   ['M48-skip-journaled-elsewhere-without-saying-so', L, [["{ kind: 'skip', ticket: id, reason: 'no-pr', status: t.status, head: head12(t.head) }", 'DUP']]],

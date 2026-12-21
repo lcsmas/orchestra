@@ -591,7 +591,7 @@ export async function stepOpen(ctx: LoopCtx): Promise<void> {
     if ((t.status !== 'nominated' && t.status !== 'gated') || !t.head || !t.branch || t.pr) return;
     let n: number;
     try { ({ n } = await deps.forge.openPr({ branch: t.branch, base: ctx.st().target, title: `${id}${t.spec ? `: ${t.spec}` : ''}`.slice(0, 120) })); } catch (e) {
-      if (e instanceof LoopKilled || e instanceof SeatRefusal) throw e; // a process death / a refusal is never a forge answer
+      if (e instanceof SeatRefusal || e instanceof LoopKilled) throw e; // a process death / a refusal is never a forge answer
       const why = e instanceof Error ? e.message : String(e);
       if (isTransientOpenFailure(why)) throw e; // network / 5xx / rate limit: retried next pass (the guard says so)
       await orderOpenRefused(ctx, id, why); // #1004: GitHub refuses THIS head — waiting never cures it: the implementer owns the push
