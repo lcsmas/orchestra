@@ -14,9 +14,15 @@ export const EMPTY_HEAD_ORDERS = 2;
 export function renderEmptyHeadOrder(i: { ticket: string; target: string; head: string; n: number }): string {
   return [
     `EMPTY HEAD ${i.ticket}${i.n > 1 ? ` (order ${i.n}: your branch has not moved)` : ''}`,
-    `${i.ticket}: your branch is at ${i.head.slice(0, 12)}, which is already in ${i.target} — it holds no commit of its own, so there is nothing to nominate, to open a PR for or to review.`,
+    `${i.ticket}: your branch is at ${i.head.slice(0, 12)}, which is already in ${i.target} (or holds only ${i.target} merged in) — it holds no change of its own, so there is nothing to nominate, to open a PR for or to review.`,
     `Push the change your ticket asks for, then run \`orchestra fanout status ${i.ticket} pushed "<new head sha>"\`. If there is nothing to change, say so with \`orchestra fanout status ${i.ticket} blocked "<why>"\`.`,
   ].join('\n');
+}
+
+/** #1004 — a head that holds nothing of its own over the target: contained in it (#744) OR only the target merged into a branch that has no change of its own (its tree is its merge-base's). A port that cannot read the second keeps #744's reading. */
+export async function headHoldsNothing(deps: LoopCtx['deps'], head: string, target: string): Promise<boolean> {
+  if (await deps.git.isMerged(head, target)) return true;
+  return (await deps.git.ownPatchEmpty?.(head, target)) === true;
 }
 
 const isOpen = (status: string): boolean => status !== 'merged' && status !== 'dropped' && status !== 'parked';
@@ -31,7 +37,7 @@ export async function stepEmptyHeads(ctx: LoopCtx): Promise<void> {
     const forget = (x: ReturnType<LoopCtx['st']>): ReturnType<LoopCtx['st']> => { const { [id]: _g, ...rest } = x.loop.emptyHeads ?? {}; return withLoop(x, { ...x.loop, emptyHeads: rest }); };
     if (!t || !t.branch || !isOpen(t.status)) { ctx.update(forget); return; }
     const head = await deps.git.head(t.branch);
-    if (!head || !(await deps.git.isMerged(head, s.target))) { ctx.update(forget); return; } // it pushed (`nominations` reads the new head) or the branch is gone (reconcile says so)
+    if (!head || !(await headHoldsNothing(deps, head, s.target))) { ctx.update(forget); return; } // it pushed (`nominations` reads the new head) or the branch is gone (reconcile says so)
     if (e.claim) { // the claim of a follow-up: the reviewer and the corrections own it; this step only closes the carrier once its point is no longer open
       const open = openPointsOpen(s).filter((p) => p.followUp === id);
       if (open.length) return;

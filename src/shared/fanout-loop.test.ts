@@ -424,7 +424,8 @@ test('decision 12: killed between reading the mail and writing the nomination, t
   const home = tmp();
   const d = buildDummy({ home, run: 'rts7', scenario: load('rts7') });
   let crashed = false;
-  const git = { ...d.git, async head(b: string) { if (!crashed && b === 'impl-T1' && d.world.events.some((e) => e.ev === 'mail-read' && e.ticket === 'T1')) { crashed = true; throw new LoopKilled('killed mid-pass'); } return d.git.head(b); } };
+  const killMidPass = (b: string): void => { if (!crashed && b === 'impl-T1' && d.world.events.some((e) => e.ev === 'mail-read' && e.ticket === 'T1')) { crashed = true; throw new LoopKilled('killed mid-pass'); } };
+  const git = { ...d.git, async head(b: string) { killMidPass(b); return d.git.head(b); }, async remoteHead(b: string) { killMidPass(b); return d.git.remoteHead!(b); } }; // #1004: the nominations read the REMOTE head
   const deps = { home, run: 'rts7', caller: 'rts7', fleet: d.fleet, forge: d.forge, git, now: d.now, sleep: d.sleep, log: () => {}, options: { ...DEFAULT_OPTIONS, plan: d.plan, stallMs: 30 * 60_000 } };
   await assert.rejects(runLoop(deps), /killed mid-pass/);
   const again = await runLoop(deps);
@@ -1084,7 +1085,7 @@ test('#629: a nomination the state REFUSES is logged "has a head", never "nomina
   });
   const sha = 'a'.repeat(40);
   const lines: string[] = [];
-  const deps = { home, run, caller: run, fleet: d.fleet, forge: d.forge, git: { ...d.git, head: async () => sha, tree: async () => 'b'.repeat(40), isMerged: async (_b: string, base: string) => base !== 'main' }, now: d.now, sleep: d.sleep, log: (l: string) => lines.push(l), options: { ...DEFAULT_OPTIONS } } as unknown as LoopDeps;
+  const deps = { home, run, caller: run, fleet: d.fleet, forge: d.forge, git: { ...d.git, head: async () => sha, remoteHead: async () => sha, tree: async () => 'b'.repeat(40), isMerged: async (_b: string, base: string) => base !== 'main' }, now: d.now, sleep: d.sleep, log: (l: string) => lines.push(l), options: { ...DEFAULT_OPTIONS } } as unknown as LoopDeps;
   const ctx = newCtx(deps, 1, new Map());
   ctx.signals.add('T2');
   await stepNominations(ctx);
@@ -1288,7 +1289,7 @@ function upstreamWorld(holds: boolean) {
     return withLoop(s, { ...withLoop(s).loop, orders: { T2: { head: OLD_HEAD, n: 1, at: now, reason: 'upstream-changed' } } });
   });
   const lines: string[] = [];
-  const deps = { home, run, caller: run, fleet: { ...d.fleet, live: () => true }, forge: { ...d.forge, prState: async () => ({ state: 'merged' as const, head: MERGED, mergeable: 'MERGEABLE' }) }, git: { ...d.git, head: async () => NEWHEAD, tree: async () => 'f'.repeat(40), isMerged: async (_b: string, base: string) => base !== 'main' && holds }, now: d.now, sleep: d.sleep, log: (l: string) => lines.push(l), options: { ...DEFAULT_OPTIONS } } as unknown as LoopDeps;
+  const deps = { home, run, caller: run, fleet: { ...d.fleet, live: () => true }, forge: { ...d.forge, prState: async () => ({ state: 'merged' as const, head: MERGED, mergeable: 'MERGEABLE' }) }, git: { ...d.git, head: async () => NEWHEAD, remoteHead: async () => NEWHEAD, tree: async () => 'f'.repeat(40), isMerged: async (_b: string, base: string) => base !== 'main' && holds }, now: d.now, sleep: d.sleep, log: (l: string) => lines.push(l), options: { ...DEFAULT_OPTIONS } } as unknown as LoopDeps;
   const ctx = newCtx(deps, 1, new Map());
   ctx.signals.add('T2');
   return { ctx, st: () => readLoopState(home, run)! };

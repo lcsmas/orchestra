@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "run": "nomination-memory-warning",
+  "repo": {
+    "tickets": [
+      {
+        "id": "T1",
+        "dependsOn": [],
+        "spec": "spec/T1.md"
+      }
+    ]
+  },
+  "agents": {
+    "T1": {
+      "implementer": [
+        {
+          "do": "localmerge"
+        },
+        {
+          "do": "status",
+          "text": "Plafond m\u00e9moire: this session's tools reached 3 GB of 4 GB"
+        },
+        {
+          "do": "status",
+          "text": "Plafond m\u00e9moire: this session's tools reached 3 GB of 4 GB (again)"
+        },
+        {
+          "do": "code",
+          "afterMs": 1500000
+        },
+        {
+          "do": "nominate",
+          "viaVerb": true
+        }
+      ]
+    }
+  }
+}

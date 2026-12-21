@@ -85,7 +85,7 @@ export function fingerprint(s: LoopState, id: string, state: TurnState): string 
   const t = s.tickets[id];
   const o = s.loop.orders[id];
   return JSON.stringify([state, t.status, t.head, t.pr, t.implementer, t.review?.reviewer?.id ?? null, (t.reviews ?? []).length, t.review?.briefs?.length ?? 0, (t.rounds ?? []).length,
-    countsThrough(t, (t.reviews ?? []).length).open.length, Object.values(t.findings).filter((f) => f.settled || f.decision).length, o ? [o.head, o.n, !!o.replacing] : null, s.loop.nominated?.[id]?.head ?? null, Object.keys(s.loop.asked[id] ?? {}).length, Object.keys(t.builtOn).length]);
+    countsThrough(t, (t.reviews ?? []).length).open.length, Object.values(t.findings).filter((f) => f.settled || f.decision).length, o ? [o.head, o.n, !!o.replacing] : null, s.loop.nominated?.[id]?.head ?? null, s.loop.openRefused?.[id]?.head ?? null, Object.keys(s.loop.asked[id] ?? {}).length, Object.keys(t.builtOn).length]);
 }
 
 /** A sign of life that is not an agent's running turn (a bus message, a CI check that moved): the key says WHAT, so the same sign is not counted twice. */
