@@ -2382,8 +2382,9 @@ before landing. Dev-gated: `voiceAvailable()` requires `ORCHESTRA_VOICE_DIR`
 - `CmComposer` — `setGhost(text|null, kind)` renders partials as a `WidgetType`
   pinned at doc end (`.av-ghost`, grey italic; `.av-ghost-edit` amber) — never real
   doc text, so send/undo/caret can't touch it. `getSelection()` feeds edit mode.
-- `StructuredView` Composer — mic + voice-edit chips in `.av-composer-bar` (flat,
-  colour-carried rec state like the vim chip; `verify-composer-card.mjs` contract),
+- `StructuredView` Composer — ONE mic button in the card's `.av-composer-actions`
+  (#1009: no voice-edit button — `Ctrl+Shift+M` only; red = dictating, amber = an edit
+  instruction is heard; `verify-composer-card.mjs` contract),
   `.av-voice-status` latency readout; workspace branch + repo folder are appended to
   the speaker dictionary (`DEFAULT_VOCAB`) so repo jargon transcribes right.
 - Speaker dictionary — three layers, concatenated in `useVoiceDictation.ts:205`

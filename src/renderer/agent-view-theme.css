@@ -1705,7 +1705,7 @@ h6.av-md-h {
    frame; folding them in also reclaims a full row of vertical space.) */
 .av-composer {
   display: block;
-  padding: 12px 20px calc(14px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 20px calc(8px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--av-hairline);
   background: var(--av-surface-raised);
 }
@@ -1732,51 +1732,57 @@ h6.av-md-h {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 3px var(--av-focus-ring);
 }
 
-/* Bottom row of the card: the docked controls (via `.av-deck-bar`'s
-   display:contents) then the circular send button. A hairline separates it
-   from the text above — the only internal division in the card. */
+/* The card's one row: the text, then mic + send at its trailing edge (#1009). */
+.av-composer-row { display: flex; align-items: flex-end; }
+.av-composer-actions {
+  flex: none; display: flex; align-items: center; gap: 4px;
+  padding: 0 8px 8px 0;
+}
+/* The control line UNDER the card (#1009): vim · model · effort · permissions ·
+   MCP chip, then `.av-composer-trail` docked right. Borderless caption — the
+   card above is the only frame. */
 .av-composer-bar {
-  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
-  padding: 6px 8px 6px 10px;
-  border-top: 1px solid var(--av-hairline-faint);
-  /* Round the card's bottom corners here: the parent can't `overflow:hidden`
-     (that clipped the skills popover), so the last child owns its own radii. */
-  border-bottom-left-radius: var(--av-radius-xl);
-  border-bottom-right-radius: var(--av-radius-xl);
+  display: flex; align-items: center; gap: 2px; flex-wrap: wrap;
+  padding: 4px 2px 0;
 }
 /* Bash mode replaces the menus with a one-line explanation of what Enter does. */
 .av-composer-bar-note {
   font-size: var(--av-fs-small); color: var(--av-task);
   padding: 4px 2px;
 }
-
-/* ── Context strip — the quiet readout UNDER the card ──────────────────────
-   worktree · cost · context gauge · branch, at caption weight so it recedes
-   until looked for. Answers "what am I about to change?" beside the send
-   button (the toolbar's branch chip is at the far end of the window). It is a
-   READOUT, not a control: BranchPicker in the toolbar stays the one writer. */
-.av-strip {
-  display: flex; align-items: center; gap: 10px;
-  padding: 7px 6px 0;
+/* Trailing group: last-turn cost · context gauge · the ⋯ menu. It owns the
+   line's single `margin-left:auto` unless INTERRUPT (order 8) is showing. */
+.av-composer-trail {
+  order: 9; margin-left: auto; flex: none;
+  display: inline-flex; align-items: center; gap: 10px;
   font-size: var(--av-fs-small); color: var(--av-text-faint);
-  min-height: 12px;
 }
-.av-strip-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.av-strip-glyph { opacity: 0.65; font-size: 11px; }
-/* The branch docks right, mirroring the send button's edge. */
-.av-strip-branch {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
-  font-family: var(--font-mono); font-size: var(--av-fs-small);
-  color: var(--av-text-dim);
-  padding: 2px 7px; border-radius: 6px;
-  max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.av-composer-bar:has(.av-controls-interrupt:not(:disabled)) .av-composer-trail { margin-left: 6px; }
+.av-trail-cost { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* ⋯ menu — the rarely-touched session controls (Remote control, account). */
+.av-more { position: relative; display: inline-flex; }
+.av-more-trigger {
+  position: relative; width: 28px; height: 24px; padding: 0; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: none; background: transparent; box-shadow: none;
+  color: var(--av-text-dim); cursor: pointer;
+  transition: background 120ms var(--av-ease), color 120ms var(--av-ease);
 }
-/* The gauge shrinks to strip scale: a 40px bar instead of the deck row's 46px,
-   and no "used" label (the % reads on its own at this weight). */
-.av-strip .av-turn-context { gap: 6px; font-size: var(--av-fs-small); color: inherit; }
-.av-strip .av-turn-context .av-turn-stat-label { display: none; }
-.av-strip .av-turn-context-bar { width: 40px; height: 3px; }
-.av-strip .av-turn-stat-value { font-size: var(--av-fs-small); font-weight: 500; }
+.av-more-trigger:hover, .av-more-trigger[aria-expanded='true'] { background: var(--av-surface); color: var(--av-text); }
+.av-more-trigger:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--av-focus-ring); }
+.av-more-trigger[data-live='1']::after {
+  content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--av-success, #3fb950);
+}
+.av-more-menu {
+  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 30;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  min-width: 200px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--av-hairline-strong); background: var(--av-surface-raised);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+.av-more-menu[hidden] { display: none; }
+.av-more-menu .av-deck-account { border-left: none; padding-left: 0; margin-left: 0; }
 /* The prompt is set in mono at code size — it's a command line to the agent
    (the terminal users are coming from), not a web form. */
 /* ── Composer text surface — CodeMirror 6 ──────────────────────────────────
@@ -1868,7 +1874,8 @@ h6.av-md-h {
   background: color-mix(in srgb, #f85149 22%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, #f85149 18%, transparent);
 }
-.av-composer-voice-edit[data-state='rec'] { color: #ffc158; }
+/* Amber = an edit instruction is being heard (Ctrl+Shift+M). */
+.av-composer-mic[data-state='edit'] { color: #ffc158; animation: av-mic-pulse 1.1s infinite; }
 @keyframes av-mic-pulse { 50% { opacity: 0.55; } }
 /* Pipeline status readout beside the mic ("stt 0.9s", "clean 1.5s"). */
 .av-voice-status {
@@ -1895,7 +1902,7 @@ h6.av-md-h {
    free space splits between them and a ~190px hole opens up. `:has()` keys on
    the interrupt button being present AND not display:none — it is
    `display:none` while idle, in which case send keeps the auto margin. */
-.av-composer-bar:has(.av-controls-interrupt:not(:disabled)) .av-composer-send {
+.av-composer-send {
   margin-left: 6px;
 }
 .av-composer-send {
@@ -1903,8 +1910,7 @@ h6.av-md-h {
      account 4 · interrupt 8). Without it the button inherits order:0 and
      renders BEFORE the order:3/4 chips, so `margin-left:auto` eats the free
      space at the wrong position and strands the button mid-row. */
-  order: 9;
-  flex: none; margin-left: auto;
+  flex: none;
   width: 28px; height: 28px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 50%; border: none;
@@ -2021,7 +2027,7 @@ h6.av-md-h {
 .av-composer-stack {
   flex: 1 1 auto; min-width: 0;
   display: flex; flex-direction: column; gap: 4px;
-  padding: 11px 14px 9px;
+  padding: 10px 6px 10px 14px;
 }
 /* Bash mode puts the `bash` chip inline, leading the command. */
 .av-composer-field-bash .av-composer-stack {
@@ -2615,23 +2621,23 @@ h6.av-md-h {
   color: var(--av-text-faint); margin-bottom: 3px;
 }
 
-/* Context-used gauge in the turn footer: "N% used" + a small progress bar. */
-.av-turn-context { gap: 7px; }
-.av-turn-context-bar {
-  align-self: center;
-  width: 64px; height: 4px; border-radius: 2px;
-  background: var(--av-hairline-strong);
-  overflow: hidden;
+/* Context-used gauge: a 12-segment meter + the % (#1009). Level colours the
+   lit segments and the number: quiet accent, amber past 75%, red past 90%. */
+.av-turn-context { gap: 7px; align-items: center; }
+.av-turn-context-bar { align-self: center; display: inline-flex; gap: 2px; }
+.av-turn-context-seg {
+  width: 5px; height: 11px; border-radius: 1.5px;
+  background: color-mix(in srgb, var(--av-text) 14%, transparent);
 }
-.av-turn-context-fill {
-  display: block; height: 100%; border-radius: inherit;
-  background: var(--av-text-faint);
-  transition: width 300ms var(--av-ease);
+.av-turn-context-seg[data-on='1'] { background: var(--av-assistant); }
+.av-turn-context .av-turn-stat-value {
+  font-family: var(--font-mono); font-size: var(--av-fs-small); font-weight: 600;
+  color: var(--av-text); font-variant-numeric: tabular-nums;
 }
 .av-turn-context-low .av-turn-stat-value { color: var(--av-warn); }
-.av-turn-context-low .av-turn-context-fill { background: var(--av-warn); }
+.av-turn-context-low .av-turn-context-seg[data-on='1'] { background: var(--av-warn); }
 .av-turn-context-critical .av-turn-stat-value { color: var(--av-error); }
-.av-turn-context-critical .av-turn-context-fill { background: var(--av-error); }
+.av-turn-context-critical .av-turn-context-seg[data-on='1'] { background: var(--av-error); }
 
 /* ── Context breakdown panel (issue #16) ───────────────────────────────────
    Clicking the gauge opens a popover answering "what is filling my window?":

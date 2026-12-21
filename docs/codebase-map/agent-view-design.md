@@ -132,44 +132,39 @@ wells (`av-tool-bash-out` etc., max-height 320px) get an 8px variant.
 
 Shell (`StructuredView.tsx`): `.av-view` (+`.active`) → `.av-message-list` →
 `.av-message-list-inner` → `.av-row`. Composer `.av-composer` >
-`.av-composer-field` — **ONE card** holding the input, the control chrome and the
-send action, with `.av-strip` beneath it. (It used to be TWO stacked bordered
-surfaces: a `.av-deck-bar` row above a separate framed field. The menus govern
-the message being composed, so they now share its frame; folding them in also
-reclaims a row of vertical height.) The field is a flex **column**:
-`.av-composer-stack` (text row — pasted-image strip above `.av-composer-cm`,
-the CodeMirror host, and the `bash` chip beside it in bash mode) over
-`.av-composer-bar` (control row, separated by a `--av-hairline-faint` top
-border).
+`.av-composer-field` — a **bare card** (#1009) holding only what makes the
+message: `.av-composer-row` = `.av-composer-stack` (pasted-image strip above
+`.av-composer-cm`, the CodeMirror host, and the `bash` chip in bash mode) beside
+`.av-composer-actions` (`.av-voice-status`, the mic, `.av-composer-send`). The
+popovers (`.av-ac`, the MCP manager) still anchor to the field.
 
-`.av-composer-bar` holds the docked chrome plus `.av-composer-send`. The chrome
-arrives via `SessionControls`, whose `.av-deck-bar` wrapper is now
-**`display:contents`** (no border, no background of its own) purely so its
-descendants become direct flex items of the bar and can be `order`ed:
-**vim chip (0) · menus (2) · remote control (3) · account (4) · interrupt (8) · send (9)**.
-Interrupt moved from the leading edge to `order:8`, docked beside send: stop and
-send are the two TURN ACTIONS and group at the trailing edge, while the left edge
-belongs to the vim mode indicator, which must not shift when a turn starts.
-`.av-composer-send` MUST carry `order:9` — it defaults to `order:0`, which
-renders it *before* the order:3/4 chips so its `margin-left:auto` consumes free
-space at the wrong position and strands the button ~534px short of the card's
-right edge (caught by `scripts/verify-composer-card.mjs`; mutation-tested).
-Exactly ONE element in the row may own `margin-left:auto` — the send button —
-or the free space splits instead of grouping the chips left.
+UNDER the card, `.av-composer-bar` is a borderless **control line**. Its chrome
+arrives via `SessionControls` (the composer's `bar` prop), whose `.av-deck-bar`
+wrapper is **`display:contents`** so its descendants are direct flex items and
+can be `order`ed: **vim chip (0) · menus (2) · MCP chip (3) · interrupt (8) ·
+`.av-composer-trail` (9)**. The trail (last-turn cost `.av-trail-cost` · context
+gauge · the `⋯` menu) owns the line's single `margin-left:auto`; while INTERRUPT
+is showing it owns it instead (`:has(.av-controls-interrupt:not(:disabled))`
+drops the trail's) — two auto margins would split the free space.
+
+`⋯` is `ComposerMoreMenu` (`agent/ComposerMoreMenu.tsx`, `.av-more*`): the
+rarely-touched session controls — `RemoteControl` and the account badge — stay
+MOUNTED inside its `hidden` menu (Remote control owns live state); the trigger
+carries a dot and the menu opens when Remote control turns on. The voice-edit
+button is gone: `Ctrl+Shift+M` is its only entry, and the mic turns amber
+(`data-state='edit'`) while an instruction is heard. The folder / branch strip
+(`.av-strip`, `ContextStrip`) is gone too — the toolbar already shows both.
 
 The send button is a **28px icon-only circle**: the `Send`/`Queue`/`Run` wording
-the old pill carried now rides on the GLYPH (arrow / queue-return / chevron)
-plus `title` + `aria-label`. Dropping the text label is what buys the horizontal
-room the docked menus need. Bash mode adds `.av-composer-send-bash` (purple, to
-match the card ring) and swaps the menus for `.av-composer-bar-note`.
+rides on the GLYPH (arrow / queue-return / chevron) plus `title` + `aria-label`.
+Bash mode adds `.av-composer-send-bash` (purple, to match the card ring) and
+swaps the line's menus for `.av-composer-bar-note`.
 
-`.av-strip` (`ContextStrip`) is the caption-weight readout UNDER the card:
-worktree folder · cost · context gauge · `.av-strip-branch` (right-docked). It
-is a **readout, not a control** — the toolbar's `BranchPicker` stays the single
-writer for branch state. The gauge is the same `ContextGauge` re-scaled by
-strip-scoped rules (40px bar, `used` label hidden). Stats come from
-`StripStats` (`TurnFooter.tsx`), which shares its formatters with the retained
-`TurnFooter` (still the error-state renderer).
+The context gauge (`ContextGauge`, via `StripStats` in `TurnFooter.tsx`) is a
+**12-segment meter + the %** (`.av-turn-context-bar` > `.av-turn-context-seg`,
+lit count = `describeContextGauge().segments`, `GAUGE_SEGMENTS`); level colours
+the lit segments and the number. Geometry + structure are asserted on the built
+app by `scripts/verify-composer-card.mjs`.
 
 The gauge is a **button** (`.av-turn-context-btn`, inside `.av-ctx-anchor`)
 whenever its reading carries a breakdown, opening the `av-ctx-*` popover
@@ -504,30 +499,16 @@ preview refuses to shrink and pushes the actions out of the row.
 Buttons: `.av-btn` + `.av-btn-{primary,danger,ghost}` (permission/question actions
 and the interrupt button share this family).
 
-Deck bar (`SessionControls` in `StructuredView.tsx`): `.av-deck-bar` no longer
-renders a row of its own — it is **`display:contents`**, a pure grouping wrapper
-whose children are hoisted into `.av-composer-bar` (the composer card's bottom
-row) as direct flex items. `SessionControls` is passed to `Composer` as its
-`bar` prop rather than mounted as a sibling, so the whole send surface is one
-frame. `.av-controls { display: contents }` dissolves `AgentControls` the same
-way one level down, and `order` lays the result out left→right as **interrupt
-(1) · menus (2) · remote control (3) · account badge (4) · send (9)**.
+Control line (`SessionControls` in `StructuredView.tsx`, #1009): `.av-deck-bar`
+is **`display:contents`**, a pure grouping wrapper whose children are hoisted
+into `.av-composer-bar` (the line under the composer card) as direct flex items;
+`.av-controls { display: contents }` dissolves `AgentControls` the same way one
+level down. Order and the single-`margin-left:auto` invariant: see the class
+contract above. `TurnFooter` is not mounted (kept in `TurnFooter.tsx` for the
+error state; `StripStats` shares its formatters). The interrupt button is
+`display:none` while disabled — Esc still interrupts from the composer.
 
-Two ordering invariants, both load-bearing (see the class contract above): the
-send button needs an explicit high `order`, and it must be the ONLY item with
-`margin-left:auto`. `.av-controls-menus` previously carried that auto margin and
-lost it in the fold — two auto margins split the free space between them instead
-of grouping the chips left.
-
-`TurnFooter` is NO LONGER MOUNTED in this row. Its stats moved to `StripStats`
-in the `.av-strip` readout under the card; `TurnFooter` itself is retained in
-`TurnFooter.tsx` for the error state and shares the formatters. The interrupt
-button is `display:none` while disabled — a permanently-dead Stop button is
-noise in a row this dense, and Esc still interrupts from the composer.
-
-Account badge (`.av-deck-account`, order 4 — last chip, separated from the
-send-scoped menus by a `border-left` hairline so its bare label doesn't read as
-loose text trailing the Remote-control chip): reuses the sidebar's
+Account badge (`.av-deck-account`, inside the `⋯` menu since #1009): reuses the sidebar's
 `WorkspaceAccountBadge` with `migratable`, so it shows which login the agent
 runs as (the pin that drives the SDK session's `CLAUDE_CONFIG_DIR` in
 `agent-sdk.ts buildSdkEnv`) and clicking it opens the same migrate menu. The

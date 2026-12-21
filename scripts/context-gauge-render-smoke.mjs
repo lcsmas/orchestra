@@ -212,7 +212,7 @@ console.log('threshold styling:');
     session({ totalTokens: 220000, maxTokens: 200000, percentage: 110, source: 'live', at: 1 }),
   );
   check('over-limit reads 110%, not pinned to 100', over.includes('110%'));
-  check('but the bar fill is clamped to 100%', over.includes('width:100%'));
+  check('but the meter is clamped to its 12 segments', (over.match(/data-on="1"/g) ?? []).length === 12);
 }
 
 console.log('turn-end fallback (no emitted reading):');
