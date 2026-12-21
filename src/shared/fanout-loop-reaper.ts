@@ -69,18 +69,18 @@ export async function reapDeadLoops(deps: ReapDeps): Promise<Reaped[]> {
       const beat = readBeat(deps.home, run);
       if (!beat || beat.paused) continue;
       const st = readLoopState(deps.home, run);
-      const silentMs = deps.now() - Date.parse(beat.at);
-      if (!(silentMs >= (deps.deadMs ?? LOOP_DEAD_MS))) continue;
-      if (!st) { // #1014: a Boucle différée killed while it waited has a beat and a `deferred.json` but no state yet — told once (the mark), nothing to release
-        const d = readDeferred(deps.home, run);
+      if (!st) { // #1014: a Boucle différée killed while it waited has a beat and a `deferred.json` but no state yet — told once (the mark), nothing to release, the bus run left open (a relaunch has no `begin` to reopen it)
+        const silent = deps.now() - Date.parse(beat.at);
+        const d = silent < (deps.deadMs ?? LOOP_DEAD_MS) ? null : readDeferred(deps.home, run);
         if (!d || d.released || readEndNotice(deps.home, run)) continue;
-        const why = `no beat for ${Math.round(silentMs / 60_000)} min`;
-        const r0 = await endRunMembers(run, { ...deps, closeRun: undefined }, { kind: 'loop-dead', reason: why, waiting: true }); // the bus run stays open: a relaunched différée has no state, hence no `begin` to reopen it
-        deps.log?.(`fanout run ${run}: its loop stopped beating ${Math.round(silentMs / 60_000)} min ago while it waited for its conditions — run ended`);
-        out.push({ run, silentMs, ...r0 });
+        const r0 = await endRunMembers(run, { ...deps, closeRun: undefined }, { kind: 'loop-dead', reason: `no beat for ${Math.round(silent / 60_000)} min`, waiting: true });
+        deps.log?.(`fanout run ${run}: its loop stopped beating ${Math.round(silent / 60_000)} min ago while it waited for its conditions — run ended`);
+        out.push({ run, silentMs: silent, ...r0 });
         continue;
       }
-      if (st.loop.ended || pausedOf(st)) continue;
+      if (!st || st.loop.ended || pausedOf(st)) continue;
+      const silentMs = deps.now() - Date.parse(beat.at);
+      if (!(silentMs >= (deps.deadMs ?? LOOP_DEAD_MS))) continue;
       const r = await endRunMembers(run, deps, { kind: 'loop-dead', reason: `no beat for ${Math.round(silentMs / 60_000)} min` });
       const at = new Date(deps.now()).toISOString();
       const left = r.members.filter((m) => m.live).map((m) => m.ws);

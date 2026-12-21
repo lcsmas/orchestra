@@ -108,6 +108,9 @@
   "scripts/fanout-close-prs-mutants.mjs": {
    "check": "own"
   },
+  "scripts/fanout-end-notice-mutants.mjs": {
+   "check": "own"
+  },
   "scripts/fanout-ladder-mutants.mjs": {
    "check": "own"
   },

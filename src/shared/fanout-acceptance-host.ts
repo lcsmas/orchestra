@@ -142,7 +142,14 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
       const result = await startRun(run, vouched ? caller : undefined, { orphanImplementer: deps.orphanImplementer, prepareTicketBranch: deps.prepareTicketBranch, worktreeRepo: deps.worktreeRepo, refExists: deps.refExists, home: deps.home, now: deps.now, implementerLive: deps.implementerLive, repoPath: ({ run: r, ticket: tk, repo }) => deps.repoPath({ run: r, ticket: tk, from: str(input.from), repo, implementer: null }), spawn: spawnImplementer });
       return { ok: true, op: 'start', result };
     }
-    if (input.op === 'end' || input.op === 'notice' || input.op === 'begin' || input.op === 'live' || input.op === 'transcripts' || input.op === 'release' || input.op === 'last-answer' || input.op === 'order') { // #614: the Boucle's two host-only facts. Read-only, but still the run's coordinator's: vouched by the host like `start`, and only for workspaces of THIS run's state
+    if (input.op === 'notice') { // #1014: the command was refused before any loop existed (no state, no run to end): it tells its launcher itself, with the refusal's reason — the run's coordinator's call, vouched like `end`
+      const caller = str(input.from);
+      if (!caller || caller !== run || !deps.vouches || !deps.vouches(caller, str(input.key))) return { ok: false, error: `[notice-caller] the host could not vouch that the caller is the run's coordinator (${run})` };
+      const send = noticeOf(deps);
+      if (!send) return { ok: false, error: 'this host does not send end notices (notice is not wired)' };
+      return { ok: true, op: 'notice', outcome: send(run, { kind: 'refused', reason: typeof input.reason === 'string' ? input.reason : 'refused' }) };
+    }
+    if (input.op === 'end' || input.op === 'begin' || input.op === 'live' || input.op === 'transcripts' || input.op === 'release' || input.op === 'last-answer' || input.op === 'order') { // #614: the Boucle's two host-only facts. Read-only, but still the run's coordinator's: vouched by the host like `start`, and only for workspaces of THIS run's state
       const caller = str(input.from);
       if (!caller || caller !== run || !deps.vouches || !deps.vouches(caller, str(input.key))) return { ok: false, error: `[${input.op}-caller] the host could not vouch that the caller is the run's coordinator (${run})` };
       const asked = Array.isArray(input.ids) ? (input.ids as unknown[]).filter((x): x is string => typeof x === 'string') : [];
@@ -158,11 +165,7 @@ export async function dispatchFanoutAcceptance(input: Record<string, unknown>, d
         const r = await endRunMembers(run, { home: deps.home, isLive: deps.isLive ?? deps.isWorkspace, archive: deps.archive, transcriptDirOf: deps.transcriptDirOf, closeRun: deps.closeRun, notice: noticeOf(deps) }, how);
         return { ok: true, op: 'end', members: r.members, closed: r.closed };
       }
-      if (input.op === 'notice') { // #1014: the command was refused before any loop existed (no state, no run to end): it tells its launcher itself, with the refusal's reason
-        const send = noticeOf(deps);
-        if (!send) return { ok: false, error: 'this host does not send end notices (notice is not wired)' };
-        return { ok: true, op: 'notice', outcome: send(run, { kind: 'refused', reason: typeof input.reason === 'string' ? input.reason : 'refused' }) };
-      }
+
       if (input.op === 'release') { // #628: only an IMPLEMENTER of this run's state (idle-rule: or a ticket's recorded REVIEWER), only a live one: its branch stays, `fanout start` puts a fresh agent on it
         if (!deps.archive) return { ok: false, error: 'this host does not archive agents (release is not wired)' };
         const impls = new Set(Object.values(readState(stateFile(deps.home, run))?.tickets ?? {}).flatMap((t) => [t.implementer, t.review?.reviewer?.id]).filter((x): x is string => !!x));
