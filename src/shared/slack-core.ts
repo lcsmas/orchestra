@@ -4,7 +4,7 @@
 
 /** What the Slack process reads out of an `events_api` payload — only the fields a decision needs. */
 export interface SlackEvent {
-  /** `app_mention` (a channel), or `message`: a DM (`dm`) or a plain message inside a thread (neither a mention nor a demande). */
+  /** `app_mention` (a channel, or a group DM message that mentions the bot), or `message`: a DM (`dm`) or a plain message inside a thread (neither a mention nor a demande). */
   type: 'app_mention' | 'message';
   /** Slack team id (`team_id` of the payload). */
   team: string;
@@ -62,7 +62,13 @@ const SLACK_TS = /^\d{1,12}\.\d{1,9}$/;
 
 /** A Socket Mode `events_api` payload → the event, or null for everything the bot never acts on (other event types, bot / edited /
  *  deleted messages, a channel `message` — the mention arrives as `app_mention`, so acting on both would run the demande twice). */
-export function slackEventFrom(payload: unknown): SlackEvent | null {
+/** A `message` of a group DM (`channel_type: 'mpim'`): reading it needs the bot's own user id (`slackEventFrom`'s second argument). */
+export function isGroupDmPayload(payload: unknown): boolean {
+  const e = (payload as { event?: { type?: unknown; channel_type?: unknown } } | null)?.event;
+  return e?.type === 'message' && e.channel_type === 'mpim';
+}
+
+export function slackEventFrom(payload: unknown, botUserId?: string): SlackEvent | null {
   if (!payload || typeof payload !== 'object') return null;
   const p = payload as { team_id?: unknown; event?: unknown };
   const e = p.event as Record<string, unknown> | undefined;
@@ -82,7 +88,13 @@ export function slackEventFrom(payload: unknown): SlackEvent | null {
   if (type === 'message') {
     if (e.subtype !== undefined || e.bot_id !== undefined) return null; // edits, deletions, bot posts (including our own)
     if (str(e.channel_type) === 'im') return { type, team, channel, user, ts, ...(threadTs ? { threadTs } : {}), text, dm: true };
-    // A plain message INSIDE a thread (message.channels / message.groups). One that carries a mention is dropped: it also arrives as `app_mention`,
+    // A group DM: Slack documents no `app_mention` there, so a `message.mpim` that mentions THE BOT is the mention (if both arrive, the
+    // process's seen-set runs it once). Without the bot's id nothing is a mention: fail closed.
+    if (str(e.channel_type) === 'mpim' && /<@[A-Z0-9]+/.test(text)) {
+      if (!botUserId || !new RegExp(`<@${botUserId}(?:\\|[^>]*)?>`).test(text)) return null;
+      return { type: 'app_mention', team, channel, user, ts, ...(threadTs ? { threadTs } : {}), text, dm: false };
+    }
+    // A plain message INSIDE a thread (message.channels / message.groups / message.mpim). One that carries a mention is dropped: it also arrives as `app_mention`,
     // and acting on both would run the demande twice. A top-level channel message is never ours.
     if (threadTs && !/<@[A-Z0-9]+/.test(text)) return { type, team, channel, user, ts, threadTs, text, dm: false, plain: true };
   }

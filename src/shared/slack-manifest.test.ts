@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   SLACK_EVENT_SCOPES,
+  SLACK_FEATURE_SCOPES,
   SLACK_MANIFEST_VERSION,
   SLACK_METHOD_SCOPES,
   looksLikeAppToken,
@@ -56,6 +57,7 @@ test('the manifest grants exactly the scopes the code needs (methods + events), 
   const need = new Set<string>([
     ...Object.values(SLACK_METHOD_SCOPES).flat().filter((s) => s !== 'connections:write'),
     ...Object.values(SLACK_EVENT_SCOPES),
+    ...Object.values(SLACK_FEATURE_SCOPES),
   ]);
   assert.deepEqual([...botScopes].sort(), [...need].sort());
 });
@@ -64,18 +66,20 @@ test('the manifest subscribes exactly to the events the code handles, in Socket 
   assert.deepEqual([...botEvents].sort(), Object.keys(SLACK_EVENT_SCOPES).sort());
   assert.equal(manifest.settings.socket_mode_enabled, true);
   assert.ok(manifest.features.bot_user.display_name);
+  assert.ok(manifest.features.agent_view.agent_description, 'agent_view: without it the app is not listed in a group DM\'s « Add people »');
+  assert.ok(!('assistant_view' in manifest.features));
   assert.equal(manifest.features.bot_user.always_online, true); // Socket Mode gives a bot no presence: without it the bot reads offline
   assert.equal(manifest.features.app_home.messages_tab_enabled, true); // a DM needs the Messages tab
   assert.equal(manifest.features.app_home.messages_tab_read_only_enabled, false);
   assert.ok(!('request_url' in manifest.settings.event_subscriptions), 'Socket Mode: no public URL (ADR 0015)');
 });
 
-test('the scopes are the spec list of #812', () => {
+test('the scopes are the spec list of #812 plus the group DM pair', () => {
   assert.deepEqual(
     [...botScopes].sort(),
-    ['app_mentions:read', 'chat:write', 'reactions:write', 'channels:history', 'groups:history', 'im:history', 'im:read', 'users:read'].sort(),
+    ['app_mentions:read', 'assistant:write', 'chat:write', 'reactions:write', 'channels:history', 'groups:history', 'im:history', 'im:read', 'mpim:history', 'mpim:read', 'users:read'].sort(),
   );
-  assert.equal(SLACK_MANIFEST_VERSION, 2);
+  assert.equal(SLACK_MANIFEST_VERSION, 4);
 });
 
 test('token shapes', () => {

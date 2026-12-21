@@ -12,13 +12,13 @@ export interface SlackContextDeps {
   readThread(key: string): Promise<SlackThreadMessage[]>;
 }
 
-/** The Slack process answers `read-thread` with `{ts, user?, bot_id?, text}` items. */
+/** The Slack process answers `read-thread` with `{ts, user?, bot_id?, text, shared?}` items. */
 export function threadMessagesFrom(raw: unknown): SlackThreadMessage[] {
   if (!Array.isArray(raw)) return [];
   const out: SlackThreadMessage[] = [];
-  for (const x of raw as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown }[]) {
+  for (const x of raw as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown; shared?: unknown }[]) {
     if (!x || typeof x.ts !== 'string') continue;
-    out.push({ ts: x.ts, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { botId: x.bot_id } : {}), text: typeof x.text === 'string' ? x.text : '' });
+    out.push({ ts: x.ts, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { botId: x.bot_id } : {}), text: typeof x.text === 'string' ? x.text : '', ...(typeof x.shared === 'string' && x.shared ? { shared: x.shared } : {}) });
   }
   return out;
 }

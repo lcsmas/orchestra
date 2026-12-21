@@ -265,6 +265,7 @@ ask_matching APP_TOKEN "Paste the app-level token (hidden, checked here, NOT sav
 
 stage "Invite the bot to a channel"
 say "A mention only reaches the bot in a channel it is a member of. Direct messages need no invite."
+say "A group DM: add Orchestra from its member list (an app installed before manifest v4 must be updated and reinstalled first — stage 2)."
 step "In Slack, open the channel (public or private) where you will mention the bot."
 step "Type /invite @Orchestra and send (or: channel name → Integrations → Add apps)."
 pause "Press Enter once the bot is in the channel."

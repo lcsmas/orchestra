@@ -382,6 +382,27 @@ test("#819 a colleague's DM: the note as a plain reply in THEIR DM, nothing runs
   }
 });
 
+test('a group DM: the owner mentioning the bot starts ONE workspace; a mention of another member, a colleague, a duplicate app_mention run nothing', async () => {
+  const h = await harness();
+  try {
+    await connected(h);
+    const GROUP = 'G0GROUP001';
+    const raw = (e: Record<string, unknown>) => ({ team_id: 'T0TEAM', event: { type: 'message', channel_type: 'mpim', channel: GROUP, user: OWNER, text: '<@U0BOT> do it', ts: '1700000300.000100', ...e } });
+    await h.fake.deliver(raw({ text: '<@U0MEESEEK> do it', ts: '1700000300.000200' }));
+    await h.fake.deliver(raw({ user: 'U0COLLEAG', ts: '1700000300.000300' }));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(h.spawns.length, 0);
+    await h.fake.deliver(raw({}));
+    await h.fake.waitFor(() => h.spawns.length === 1);
+    await h.fake.mention({ user: OWNER, channel: GROUP, text: '<@U0BOT> do it', ts: '1700000300.000100' }); // the same message as app_mention
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(h.spawns.length, 1);
+    assert.equal(h.fake.calls.filter((c) => c.method === 'auth.test').length, 1, "the bot's id is asked once");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("#819 the bot's own DM posts and a DM edit never come back as a demande", async () => {
   const h = await harness();
   try {

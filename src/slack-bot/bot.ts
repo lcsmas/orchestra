@@ -1,8 +1,9 @@
 // The Slack process's behaviour (#813): an event → the owner check → 👀 → main's `/slack/start` | `/slack/send`; main's reply items
 // → one thread post + the reaction swap. Every decision is `shared/slack-core.ts`; main re-checks everything on its side.
 
-import { decideSlackEvent, eventKey, parseFilLieKey, slackEventFrom, type SlackCoreSettings } from '../shared/slack-core.ts';
+import { decideSlackEvent, eventKey, isGroupDmPayload, parseFilLieKey, slackEventFrom, type SlackCoreSettings } from '../shared/slack-core.ts';
 import { escapeSlackText } from '../shared/slack-core.ts';
+import { sharedTextOf } from '../shared/slack-thread-prompt.ts';
 import { routeStartDemande } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
@@ -22,6 +23,7 @@ const SPAWN_TIMEOUT_MS = 90_000;
 
 export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void>; onReply(msg: unknown): Promise<void>; onMain(msg: unknown): Promise<void> } {
   const seen = new Set<string>();
+  let botUserId: string | undefined;
 
   const react = async (method: 'reactions.add' | 'reactions.remove', name: string, channel: string, ts: string): Promise<void> => {
     const r = await d.api.call(method, { name, channel, timestamp: ts });
@@ -30,7 +32,13 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
   };
 
   async function onEvent(payload: unknown): Promise<void> {
-    const ev = slackEventFrom(payload);
+    // A group DM mention is read out of `message.mpim`, which needs the bot's own id (asked once; without it the message is dropped).
+    if (!botUserId && isGroupDmPayload(payload)) {
+      const who = await d.api.call('auth.test', {});
+      if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;
+      else d.log(`auth.test: ${who.error ?? 'no user_id'}`);
+    }
+    const ev = slackEventFrom(payload, botUserId);
     if (!ev) return;
     const id = `${ev.channel}:${ev.ts}`;
     if (seen.has(id)) return; // Slack redelivers an unacked envelope; a demande runs once
@@ -181,7 +189,7 @@ export function createBot(d: BotDeps): { onEvent(payload: unknown): Promise<void
     if (!r.ok || !Array.isArray(r.messages)) return void (await respond({ ok: false, error: slackErrorText(method, r, sent) }));
     const items = (r.messages as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown }[])
       .filter((x) => typeof x.ts === 'string')
-      .map((x) => ({ ts: x.ts as string, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { bot_id: x.bot_id } : {}), text: typeof x.text === 'string' ? x.text : '' }));
+      .map((x) => ({ ts: x.ts as string, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { bot_id: x.bot_id } : {}), text: typeof x.text === 'string' ? x.text : '', ...(sharedTextOf(x) ? { shared: sharedTextOf(x) } : {}) }));
     if (!where.threadTs) items.sort((a, b) => Number(a.ts) - Number(b.ts)); // history is newest-first
     await respond({ ok: true, result: items });
   }

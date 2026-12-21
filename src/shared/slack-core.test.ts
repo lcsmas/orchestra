@@ -1,7 +1,7 @@
 // Bot slack (#813): the pure decision core.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decideSlackEvent, formatSlackReply, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, formatSlackFollowUp, mobileSlackLink, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
+import { decideSlackEvent, formatSlackReply, isGroupDmPayload, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, formatSlackFollowUp, mobileSlackLink, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
 import { normalizeSlackBotSettings, patchSlackBotSettings, redactSlackTokens } from './slack-bot.ts';
 
 const S = { slackUserId: 'U0OWNER01', defaultRepo: '/repos/orchestra' };
@@ -50,6 +50,17 @@ test('slackEventFrom keeps app_mention and a DM; drops bots, edits, channel mess
   assert.equal(slackEventFrom(p({ type: 'message', channel_type: 'channel' })), null, 'a top-level channel message is never ours; a mention arrives as app_mention — never both');
   assert.equal(slackEventFrom(p({ type: 'message', channel_type: 'channel', thread_ts: '1700000000.000100' }))?.plain, true, 'a plain thread message');
   assert.equal(slackEventFrom(p({ type: 'message', channel_type: 'channel', thread_ts: '1700000000.000100', text: '<@U0BOT> hi' })), null, 'a thread message that mentions arrives as app_mention too');
+  // A group DM: the mention of THE BOT in message.mpim is the mention; anyone else's, or an unknown bot id, is nothing.
+  const g = { type: 'message', channel_type: 'mpim', channel: 'G0GROUP001' };
+  assert.equal(slackEventFrom(p({ ...g, text: '<@U0BOT> hi' }), 'U0BOT')?.type, 'app_mention');
+  assert.equal(slackEventFrom(p({ ...g, text: '<@U0BOT|orchestra> hi', thread_ts: '1700000000.000100' }), 'U0BOT')?.threadTs, '1700000000.000100');
+  assert.equal(slackEventFrom(p({ ...g, text: '<@U0OTHER> hi' }), 'U0BOT'), null, 'a mention of another member');
+  assert.equal(slackEventFrom(p({ ...g, text: '<@U0BOT2> hi' }), 'U0BOT'), null, 'an id that only starts like the bot');
+  assert.equal(slackEventFrom(p({ ...g, text: '<@U0BOT> hi' })), null, 'no bot id known: fail closed');
+  assert.equal(slackEventFrom(p({ ...g, text: 'hi' }), 'U0BOT'), null, 'a top-level group message without a mention');
+  assert.equal(slackEventFrom(p({ ...g, text: 'hi', thread_ts: '1700000000.000100' }), 'U0BOT')?.plain, true);
+  assert.equal(isGroupDmPayload(p(g)), true);
+  assert.equal(isGroupDmPayload(p({ type: 'message', channel_type: 'im' })), false);
   assert.equal(slackEventFrom(p({ type: 'message', channel_type: 'im', bot_id: 'B1' })), null);
   assert.equal(slackEventFrom(p({ type: 'message', channel_type: 'im', subtype: 'message_changed' })), null);
   assert.equal(slackEventFrom(p({ type: 'reaction_added' })), null);
