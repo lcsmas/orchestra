@@ -153,8 +153,8 @@ test('actions url parse, merge-failure classification, suite command', () => {
   assert.equal(classifyMergeFailure('X Pull request is not mergeable: the head branch was modified. Review and try the merge again.'), 'head-moved');
   assert.equal(classifyMergeFailure('unknown flag: --match-head-commit'), 'other');
   assert.equal(classifyMergeFailure('GraphQL: Required status check is expected'), 'other');
-  assert.equal(combinedSuiteCommand('bench/x'), 'git fetch origin bench/x && git checkout --detach origin/bench/x && git rev-list --count HEAD..origin/bench/x && npm test');
-  assert.equal(combinedSuiteCommand('m', 'pnpm run test'), 'git fetch origin m && git checkout --detach origin/m && git rev-list --count HEAD..origin/m && pnpm run test');
+  assert.equal(combinedSuiteCommand('bench/x'), 'git fetch origin bench/x && git checkout --detach origin/bench/x && git rev-list --count HEAD..origin/bench/x && export FULL_SUITE=1 && npm test');
+  assert.equal(combinedSuiteCommand('m', 'pnpm run test'), 'git fetch origin m && git checkout --detach origin/m && git rev-list --count HEAD..origin/m && export FULL_SUITE=1 && pnpm run test');
   assert.throws(() => combinedSuiteCommand('x; rm -rf /'));
 });
 

@@ -78,6 +78,7 @@ whole map instead of hand-editing.
   a green `1039 pass / 12 skipped` that looks complete and silently omits every
   CLI regression test. **Cite the PASS count, and check `# skipped` is 0**: a
   partial green is the failure mode this hook exists to prevent.
+  In an agent session outside CI, `pretest` refuses (`scripts/full-suite-guard.mjs`: the PR's CI is the suite gate) — run only the touched test files; override `FULL_SUITE=1`.
 - Pull-request CI (#568): `.github/workflows/ci.yml` runs `tsc`, the suite (0 skipped) and every `RUNS_IN_CI` rig of `.github/ci-rigs.json` on each PR / non-master push; its `suite` job (the check `deliver` pins; red on any red / missing / empty shard) lists the `LOCAL_ONLY` rigs a verifier still runs by hand. See `docs/codebase-map/build-release.md` § Pull-request CI.
 - Release: the **`ship` skill** drives `scripts/release.sh` (worktree-safe; never
   checks out master). It only releases (bump, build, tag, push, publish) and verifies

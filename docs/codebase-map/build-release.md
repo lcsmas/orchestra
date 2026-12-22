@@ -61,6 +61,11 @@ resolution).
 - `pnpm run test` — `node --test --experimental-strip-types 'src/**/*.test.ts'`
   (built-in runner; no Jest/Vitest). Current tests: `events-spool`,
   `git-merge-state`, `orchestra-hook`, `accounts`, `linear`.
+  Its `pretest` runs `scripts/full-suite-guard.mjs` first: in an agent session
+  (`ORCHESTRA_WS_ID` set) outside CI (`GITHUB_ACTIONS` / `CI` unset) it exits 1
+  before anything is built, unless `FULL_SUITE=1` — the PR's CI is the suite gate.
+  `suite:shard` and the `test:*` rigs are not guarded; `fanout deliver`'s printed
+  `combinedSuite` sets `FULL_SUITE=1` itself. Test `src/shared/full-suite-guard.test.ts`.
 - `pnpm` `onlyBuiltDependencies: [electron, node-pty]` — always rebuilt on install
   (native bindings differ per platform/arch). After install, run
   `pnpm exec electron-rebuild` for node-pty against Electron's ABI.

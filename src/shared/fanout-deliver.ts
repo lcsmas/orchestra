@@ -325,7 +325,8 @@ export function suiteCommandFor(pm: PackageManager | null): string {
 /** The command the COORDINATOR runs on the target after N merges (the verb never runs a repo suite itself). */
 export function combinedSuiteCommand(into: string, suiteCmd = suiteCommandFor(null)): string {
   if (!SAFE_REF.test(into)) throw new Error(`unsafe target ref: ${into}`);
-  return `git fetch origin ${into} && git checkout --detach origin/${into} && git rev-list --count HEAD..origin/${into} && ${suiteCmd}`;
+  // FULL_SUITE=1: no CI ran the merged tip, so a repo's agent-session suite guard (scripts/full-suite-guard.mjs) must let this run pass.
+  return `git fetch origin ${into} && git checkout --detach origin/${into} && git rev-list --count HEAD..origin/${into} && export FULL_SUITE=1 && ${suiteCmd}`;
 }
 
 // ---- #495 — `orchestra fanout gate`: the verifier's checklist is DERIVED, not prose -------------------------------------------------

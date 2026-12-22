@@ -30,7 +30,8 @@
   "src/shared/fanout-freeze-captures/**",
   "src/shared/fixtures/**",
   "src/shared/verified-fanout-refs/**",
-  "scripts/ci/mutant-anchors.json"
+  "scripts/ci/mutant-anchors.json",
+  "scripts/full-suite-guard.mjs"
  ],
  "pathSets": {
   "bundle:app": [

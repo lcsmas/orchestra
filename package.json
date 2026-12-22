@@ -43,7 +43,7 @@
     "build": "node scripts/disk-guard.cjs --preset build-package && pnpm run build:bundles && electron-builder",
     "start": "electron .",
     "lint": "eslint src --ext .ts,.tsx",
-    "pretest": "pnpm run build:cli",
+    "pretest": "node scripts/full-suite-guard.mjs && pnpm run build:cli",
     "test": "node scripts/hermetic-test.mjs 'src/**/*.test.ts'",
     "presuite:shard": "pnpm run build:cli",
     "suite:shard": "node scripts/hermetic-test.mjs --test-shard=${SUITE_SHARD}/${SUITE_SHARDS} 'src/**/*.test.ts'",
