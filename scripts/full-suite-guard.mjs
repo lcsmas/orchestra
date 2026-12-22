@@ -4,7 +4,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const REFUSAL = `Full suite refused in an agent session: the PR's CI runs it.
-Run only the tests you touched: node --test --experimental-strip-types <files>
+Run only the tests you touched: node scripts/hermetic-test.mjs <files>
 then open the PR. Override (e.g. GitHub Actions is down): FULL_SUITE=1 pnpm run test`;
 
 export function refusesFullSuite(env) {
