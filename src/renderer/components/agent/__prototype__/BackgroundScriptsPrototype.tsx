@@ -58,6 +58,7 @@ export function BsRowLines({ wsId }: { wsId: string }) {
   const { v, list } = useScripts(wsId);
   const [open, setOpen] = useState<string | null>(null);
   useTick();
+  useEffect(() => { window.dispatchEvent(new Event('resize')); }, [open, v, list.length]); // SelectionFrame re-measures the taller row
   if (v !== 'A' || !list.length) return null;
   return (
     <div className="bs-a">

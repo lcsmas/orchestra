@@ -113,6 +113,7 @@ export function SelectionFrame({ selectionKey }: { selectionKey: string | null }
     };
     list.addEventListener('transitionrun', onT);
     const ro = new ResizeObserver(() => track(100));
+    window.addEventListener('resize', () => track(100)); // PROTOTYPE: a script line changed the row's height
     ro.observe(list);
     return () => {
       list.removeEventListener('transitionrun', onT);

@@ -8,5 +8,5 @@ export default defineConfig({
   root, cacheDir: path.join(root, 'node_modules/.vite-proto'),
   resolve: { alias: { '@shared': path.join(root, 'src/shared') } },
   server: { port: 5291, strictPort: true, host: '127.0.0.1' },
-  plugins: [react(), { name: 'proto-stub', transformIndexHtml: { order: 'pre', handler: (h) => h.replace('</head>', `<style>.slack-bot-strip,.ws-item .ws-login,.ws-item .ws-account-menu,.memory-banner,.av-permission-backdrop:has(.av-bloc-nav-confirm){display:none!important}</style><script>${fs.readFileSync(path.join(here, 'stub.js'), 'utf8')}</script></head>`) } }],
+  plugins: [react(), { name: 'proto-stub', transformIndexHtml: { order: 'pre', handler: (h) => h.replace('</head>', `<style>.slack-bot-strip,.ws-item .pause-badge,.ws-item .ws-login,.ws-item .ws-account-menu,.memory-banner,.av-permission-backdrop:has(.av-bloc-nav-confirm){display:none!important}</style><script>${fs.readFileSync(path.join(here, 'stub.js'), 'utf8')}</script></head>`) } }],
 });
