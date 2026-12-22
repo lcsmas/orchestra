@@ -3263,6 +3263,8 @@
     "src/renderer/components/agent/PdfChip.tsx",
     "src/renderer/components/agent/RewindControl.tsx",
     "src/renderer/components/agent/ThinkingIndicator.tsx",
+    "src/renderer/components/agent/__prototype__/ReasoningPrototype.tsx",
+    "src/renderer/components/agent/__prototype__/reasoning-prototype.css",
     "src/renderer/components/agent/agent-theme.ts",
     "src/renderer/components/agent/bloc-html-enabled.ts",
     "src/renderer/components/agent/bloc-live-manager.ts",
@@ -3314,6 +3316,7 @@
     "src/shared/rewind-target.ts",
     "src/shared/self-tune.ts",
     "src/shared/stats-poll.ts",
+    "src/shared/tool-line.ts",
     "src/shared/types.ts",
     "src/shared/vague-human.ts",
     "src/shared/watcher-status.ts"
