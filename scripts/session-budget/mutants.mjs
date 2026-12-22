@@ -167,7 +167,8 @@ export const MUTANTS = {
   'mcp-process-extra': {
     file: '/src/main/agent-sdk.ts',
     find: /(  session\.q = query\(\{\n    prompt: promptStream\(session\),\n    options: \{\n)/g,
-    replace: `$1      mcpServers: { fixextra: { type: 'stdio', command: process.execPath, args: [${JSON.stringify(FAKE_MCP_SERVER)}, '--name', 'fixextra', '--tools', '1'] } },\n`,
+    // argv: since SDK 0.3.355 the default delivery refuses a CLI older than 2.1.326 (CI pins 2.1.325), so the arm never ran.
+    replace: `$1      mcpServersDelivery: 'argv', mcpServers: { fixextra: { type: 'stdio', command: process.execPath, args: [${JSON.stringify(FAKE_MCP_SERVER)}, '--name', 'fixextra', '--tools', '1'] } },\n`,
   },
   // #317 re-added: the pre-fix turn-end getContextUsage() (git show 743f9ab0:src/main/agent-sdk.ts, consume() result branch).
   'turn-end-context-read': {

@@ -2468,9 +2468,9 @@ const ARMS = [
         ctx.clause(`${c.tag}/store-sdkEffort`, (rec?.sdkEffort ?? null) === c.want && made.sdkEffort === c.want, `created ${made.branch}: ws.sdkEffort returned=${J(made.sdkEffort)} in the app store=${J(rec?.sdkEffort ?? null)} expected=${J(c.want)} (defaults ${J(c.defaults)}, input ${J(c.input)})`);
         await activateWorkspace(app, made.branch);
         await openAgentTab(app);
-        const wantLabel = `Effort: ${LABEL[c.want ?? 'high']}`;
+        const wantLabel = `Effort: ${LABEL[c.want ?? 'medium']}`;
         const ctl = await waitFor('Effort control rendered', () => app.cdp.eval(`(() => { const e = [...document.querySelectorAll('[aria-label^="Effort:"]')].find((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; }); return e ? e.getAttribute('aria-label') : null; })()`), 15000, 250).catch(() => null);
-        ctx.clause(`${c.tag}/agent-view-effort-control`, ctl === wantLabel, `the Agent view's visible Effort control reads ${J(ctl)} expected ${J(wantLabel)}${c.want === null ? ' (unset = the model default, rendered as High)' : ''}`);
+        ctx.clause(`${c.tag}/agent-view-effort-control`, ctl === wantLabel, `the Agent view's visible Effort control reads ${J(ctl)} expected ${J(wantLabel)}${c.want === null ? ' (unset = the model default, rendered as Medium since #1033)' : ''}`);
         const sent = await composerSend(app, `AVR-EFFORT-${c.tag}`);
         const real = fs.realpathSync(made.worktreePath);
         const start = await waitFor(`claude session start in ${real}`, () => sessionStarts(app).find((x) => !seen.has(x.pid) && cwdOfPid(x.pid) === real), 40000, 250).catch(() => null);
