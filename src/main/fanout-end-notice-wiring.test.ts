@@ -10,6 +10,7 @@ test('the launcher is the Boucle\'s LIVE parent by position (coordinatorOf) — 
   const h = src('./fanout-end-notice-host.ts');
   const fn = body(h, 'export function launcherOf(', 500);
   assert.match(fn, /coordinatorOf\(ws, \(id\) => store\.getWorkspace\(id\)\)/);
+  assert.match(fn, /const parent = ws\?\.noAgent === true \? coordinatorOf\(/, 'only a no-agent workspace is a Boucle: an agent whose own `fanout run` is refused tells its parent nothing');
   assert.match(fn, /return parent && !parent\.archived \? parent\.id : null;/);
 });
 

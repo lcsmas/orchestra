@@ -7,10 +7,10 @@ import { coordinatorOf, runIdOf } from '../shared/run-position.ts';
 import { noticeStopped, type EndNoticeDeps } from '../shared/fanout-loop-end-notice.ts';
 import { log } from './logger';
 
-/** The workspace that launched the Boucle `run` = its parent (`coordinatorOf`). None / archived / deleted ⇒ null: no mail, no fallback recipient. */
+/** The workspace that launched the Boucle `run` = its parent (`coordinatorOf`). Not a Boucle (an agent workspace), or a parent that is none / archived / deleted ⇒ null: no mail, no fallback recipient. */
 export function launcherOf(run: string): string | null {
   const ws = store.getWorkspace(run);
-  const parent = ws ? coordinatorOf(ws, (id) => store.getWorkspace(id)) : undefined;
+  const parent = ws?.noAgent === true ? coordinatorOf(ws, (id) => store.getWorkspace(id)) : undefined;
   return parent && !parent.archived ? parent.id : null;
 }
 

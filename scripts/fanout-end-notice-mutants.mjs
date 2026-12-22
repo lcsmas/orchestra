@@ -48,6 +48,7 @@ export const MUTANTS = [
   ['M24-delete-says-archived', WS, [["await stopNoAgentCommand(id, 'deleted');", 'await stopNoAgentCommand(id);']]],
   ['M25-stop-never-tells', NA, [['noticeBoucleStopped(id, by, wasRunning);', 'void 0;']]],
   ['M26-archived-parent-is-told', MH, [['return parent && !parent.archived ? parent.id : null;', 'return parent ? parent.id : null;']]],
+  ['M26b-an-agent-workspace-has-a-launcher', MH, [['ws?.noAgent === true ? coordinatorOf(', 'ws ? coordinatorOf(']]],
   ['M27-reaper-not-wired-to-the-notice', MW, [['notice: noticeOf(endNoticeDeps()),', '']]],
   ['M28-host-route-without-a-launcher', MW, [['parentOf: launcherOf, // #1014', '// #1014']]],
   // N2 — a pause is no end
