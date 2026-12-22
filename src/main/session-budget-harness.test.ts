@@ -228,7 +228,7 @@ test('mutant mcp-process-extra (#210): anchors once on the shipped query() optio
   assert.doesNotMatch(src, /\n {6}mcpServers:/, 'the shipped options must not already set mcpServers (the mutant would be silently overridden)');
   const mutated = src.replace(m.find, m.replace);
   assert.equal(mutated.split('\n').length, src.split('\n').length + 1, 'exactly one line inserted');
-  assert.match(mutated, /options: \{\n {6}mcpServers: \{ fixextra: \{ type: 'stdio', command: process\.execPath, args: \["[^"]+fake-mcp-server\.mjs", '--name', 'fixextra', '--tools', '1'\] \} \},\n/);
+  assert.match(mutated, /options: \{\n {6}mcpServersDelivery: 'argv', mcpServers: \{ fixextra: \{ type: 'stdio', command: process\.execPath, args: \["[^"]+fake-mcp-server\.mjs", '--name', 'fixextra', '--tools', '1'\] \} \},\n/);
 });
 
 test('keeper mutant keeper-rss-ballast (#210): applied to the bundle COPY text, exactly once, PATTERN-GONE otherwise; the source loader leaves it alone', async () => {
