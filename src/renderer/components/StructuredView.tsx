@@ -28,6 +28,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
+import { BsColumn, BsStrip, BsSwitcher } from './agent/__prototype__/BackgroundScriptsPrototype'; // PROTOTYPE
 import { buildRenderItems, type RenderItem } from '../../shared/agent-render-items';
 import { transcriptVars, useTranscriptDensity } from '../transcript-density';
 import { createMeasurePassGuard } from '../../shared/measure-pass-guard';
@@ -355,6 +356,7 @@ export function StructuredView({ workspaceId, isActive }: Props) {
       {!noAgent && (
         <>
           <UsageWarningStrip warning={session?.usageWarning} />
+          <BsStrip wsId={workspaceId} />
           {/* The model/mode controls are passed INTO the composer, which renders
               them as the caption line under its card (#1009). */}
           <Composer
@@ -374,6 +376,8 @@ export function StructuredView({ workspaceId, isActive }: Props) {
           />
         </>
       )}
+      <BsColumn wsId={workspaceId} />
+      {isActive && <BsSwitcher />}
       {/* The Background tasks slide-over, over the transcript. */}
       {panelOpen && (
         <BackgroundTasksPanel

@@ -63,6 +63,7 @@ import { pauseDimClass } from '../../shared/pause-ui-view';
 import { vagueDimClass } from '../../shared/vague-human';
 import { VagueFoldHint, VagueRowBadge, VagueRowNote } from './VagueMark';
 import { BouclePhaseNote } from './BouclePhase';
+import { BsGlyph, BsRowCount, BsRowLines } from './agent/__prototype__/BackgroundScriptsPrototype'; // PROTOTYPE
 import { SANDBOX_PAUSED_TICKET } from '../../shared/sandbox-pause';
 import { withExLabel } from '../../shared/former-branch';
 
@@ -2383,7 +2384,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       (below). An OPS worktree renders through THIS path,
                       never the pinned one, so both paths must change together
                       or the two kinds of orchestrator drift apart visually. */}
-                  <PauseAwareGlyph wsId={w.id}>
+                  <BsGlyph wsId={w.id}><PauseAwareGlyph wsId={w.id}>
                   <WorkspaceStatusGlyph
                     status={(rolled?.status ?? w.status) as WorkspaceStatus}
                     hibernated={!rolled && w.hibernatedAt !== undefined}
@@ -2395,7 +2396,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     size={isChild ? 'sm' : undefined}
                     neverRan={isChild && !w.lastTurnStartAt}
                   />
-                  </PauseAwareGlyph>
+                  </PauseAwareGlyph></BsGlyph>
                   <div className="ws-body">
                     <div className="ws-name-row">
                       {renamingId === w.id ? (
@@ -2431,7 +2432,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       <PauseRowBadge wsId={w.id} />
                 <VagueRowBadge wsId={w.id} />
                       {isCollapsed && <VagueFoldHint hidden={hiddenKids} />}
-                      <HibernatedChip w={w} />
+                      <BsRowCount wsId={w.id} /><HibernatedChip w={w} />
                       {/* #88 — same badge on the repo-section render path.
                           Both paths render the same component so the two can
                           never drift apart. */}
@@ -2495,6 +2496,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />
               <BouclePhaseNote w={w} />
+              <BsRowLines wsId={w.id} />
                   </div>
                   {/* Right-edge collapse control — mirrors the pinned-tree
                       rows. An OPS worktree gets its chevron here. */}
