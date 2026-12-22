@@ -1,0 +1,26 @@
+/* PROTOTYPE (throwaway) */
+.sidebar .er-a { margin: 16px 0 8px 8px; font-size: var(--sb-head-font); }
+.sidebar .er-a-head, .sidebar .er-a-head:hover { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--o-muted); font: inherit; }
+.sidebar .er-dots { display: inline-flex; gap: 4px; margin-left: 4px; }
+.sidebar .er-dots i, .er-c i { width: 6px; height: 6px; border-radius: 2px; display: inline-block; }
+.sidebar .er-a-row { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px 0 26px; border-radius: 8px; font-weight: 500; }
+.sidebar .er-a-row:hover { background: color-mix(in srgb, var(--o-accent) 55%, transparent); }
+.sidebar .er-a-row .repo-add { margin-left: auto; opacity: 0; }
+.sidebar .er-a-row:hover .repo-add, .sidebar .er-a-row .repo-add:focus-visible { opacity: 1; }
+.er-a small, .er-b small, .er-c small { color: #a1a1a1; font-size: 10.5px; font-weight: 400; }
+.sidebar .er-b { display: flex; flex-wrap: wrap; gap: 6px; margin: 20px 10px 10px 14px; padding-top: 12px; border-top: 1px solid var(--o-border); }
+.sidebar .er-b button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border: 1px solid var(--o-border); border-radius: 7px; background: none; box-shadow: none; font: 500 var(--sb-head-font)/1 inherit; font-family: inherit; }
+.sidebar .er-b button:hover { background: var(--o-accent); }
+.er-plus { color: #a1a1a1; }
+.er-c { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
+.er-c-head { padding: 4px 10px; font-size: 11px; color: #a1a1a1; }
+.er-c button { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 10px; border: 0; background: none; box-shadow: none; font-size: 12px; text-align: left; }
+.er-c button:hover { background: var(--bg-3); }
+.er-c small { margin-left: auto; }
+.proto-switcher { position: fixed; bottom: 20px; left: calc(50% + 230px); transform: translateX(-50%); z-index: 9999; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 16px; background: #ffe14d; color: #111; font: 13px system-ui; box-shadow: 0 6px 24px rgb(0 0 0 / .5); }
+.proto-switcher div { width: min(340px, 30vw); text-align: center; }
+.proto-switcher small { display: block; margin-top: 2px; }
+.proto-switcher button { border: 0; background: none; box-shadow: none; color: #111; font-size: 18px; }
+.er-a .caret { display: inline-block; transition: transform 120ms; }
+.er-a .caret.open { transform: rotate(90deg); }
+.er-c button { white-space: nowrap; }

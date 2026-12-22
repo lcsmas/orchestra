@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SelectionFrame } from './SelectionFrame';
+import { VariantA, VariantB, VariantCMenu } from '../prototype-sidebar/EmptyRepos'; // PROTOTYPE
+import { useVariant } from '../prototype-sidebar/variant'; // PROTOTYPE
 import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
 import { densityVars, useSidebarDensity } from '../sidebar-density';
 import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle } from '../sidebar-tree';
@@ -1502,6 +1504,15 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
     (foldedRows.has(id) ? ' ws-folded' : '') +
     (selTreeHasKids && forest.rootOf.get(id)?.id === selRoot ? ' ws-in-selected-tree' : '');
   const repoPaths = repos.map((r) => r.path);
+  // PROTOTYPE: null outside the harness.
+  const protoVariant = useVariant();
+  const emptyRepos = !protoVariant || protoVariant === '0' ? [] : repos
+    .filter((r) => !activeGroups.get(r.path)?.length)
+    .map((r) => ({
+      path: r.path, name: r.name, color: repoColor(r.path, repoPaths),
+      elsewhere: workspaces.filter((w) => !w.archived && w.repoPath === r.path).length,
+    }));
+  const shownRepos = repoOrder.filter((p) => !emptyRepos.some((r) => r.path === p));
   const renderSpawnTreeRows = (
     trees: { root: Workspace; rows: TreeRow[] }[],
     variant: 'orchestrator' | 'scratch', // run-position: non-run — section variant
@@ -1946,6 +1957,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     <span className="new-menu-item-sub">delegates work to agents it spawns</span>
                   </span>
                 </button>
+                {protoVariant === 'C' && <VariantCMenu repos={emptyRepos} onAdd={(e, p) => { setNewMenuOpen(false); void onAddToRepo(e, p); }} />}
               </div>
             )}
           </div>
@@ -2048,7 +2060,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
             {renderSpawnTreeRows(scratchTrees, 'scratch')}
           </div>
         )}
-        {repoOrder.map((repoPath) => {
+        {/* PROTOTYPE */}
+        {shownRepos.map((repoPath) => {
           const items = activeGroups.get(repoPath) ?? [];
           // Only registered repos can be reordered — orphan repoPaths (entry
           // removed but workspaces remain) always trail and aren't draggable.
@@ -2652,6 +2665,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           />
         )}
 
+        {protoVariant === 'A' && <VariantA repos={emptyRepos} onAdd={onAddToRepo} />}
+        {protoVariant === 'B' && <VariantB repos={emptyRepos} onAdd={onAddToRepo} />}
         {archived.length > 0 && (
           <div className="archived-section">
             <button
