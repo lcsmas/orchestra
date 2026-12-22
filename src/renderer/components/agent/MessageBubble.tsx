@@ -2,6 +2,7 @@ import React from 'react';
 import type { RenderMessage } from '../../../shared/types';
 import { MarkdownView } from './MarkdownView';
 import { useBlocHtmlEnabled } from './bloc-html-enabled';
+import { RsInline, useRsVariant } from './__prototype__/ReasoningPrototype'; // PROTOTYPE
 import { NoticeRow } from './NoticeRow';
 import { ThinkingIndicator } from './ThinkingIndicator';
 import { useTypewriter } from './useTypewriter';
@@ -34,6 +35,7 @@ function MessageBubbleImpl({ message }: Props) {
   // Context, not a prop: this bubble sits below several memo boundaries kept
   // deliberately render-free on the streaming hot path (see rewind-context.ts).
   const rewind = useRewind();
+  const rs = useRsVariant(); // PROTOTYPE
   const blocHtml = useBlocHtmlEnabled();
   const fullText = text ?? '';
 
@@ -59,6 +61,7 @@ function MessageBubbleImpl({ message }: Props) {
   // spinner settles, or a text block whose first delta hasn't landed — must
   // not paint an empty bubble/rail stub in the transcript. (Images alone are
   // enough to render, though.)
+  if ((rs === 'A' || rs === 'B') && (message.thinkingText || thinking)) return <RsInline v={rs} message={message} />; // PROTOTYPE
   if (!text && !thinking && !hasImages) return null;
 
   return (
@@ -158,6 +161,7 @@ function areEqual(a: Props, b: Props): boolean {
   return (
     x.text === y.text &&
     x.thinking === y.thinking &&
+    x.thinkingText === y.thinkingText && // PROTOTYPE
     x.role === y.role &&
     x.done === y.done &&
     x.id === y.id &&

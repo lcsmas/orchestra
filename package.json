@@ -25,6 +25,7 @@
     ]
   },
   "scripts": {
+    "proto:reasoning": "vite --config src/renderer/components/agent/__prototype__/vite.config.mjs",
     "dev": "ORCHESTRA_AUDIO=1 ORCHESTRA_HOME=\"${ORCHESTRA_HOME:-$HOME/.orchestra-dev}\" vite",
     "build:cli": "vite build --config vite.cli.config.ts",
     "build:keeper": "vite build --config vite.keeper.config.ts",

@@ -1553,6 +1553,13 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
       return { ...next, messages };
     }
 
+    case 'thinking-delta': { // PROTOTYPE
+      const messages = [...next.messages];
+      const i = findByIndex(messages, event.index);
+      if (i !== -1) messages[i] = { ...messages[i], thinkingText: (messages[i].thinkingText ?? '') + event.text };
+      return { ...next, messages };
+    }
+
     case 'text-delta': {
       const messages = [...next.messages];
       let i = findByIndex(messages, event.index);
@@ -1607,7 +1614,8 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
         // Clearing `index` retires the block from findByIndex: SDK block
         // indexes reset every turn, so a closed turn-1 block must never absorb
         // a stray turn-2 delta arriving before its own block-start.
-        messages[i] = { ...messages[i], thinking: false, done: true, index: undefined };
+        const ms = (event as { thinkingMs?: number }).thinkingMs; // PROTOTYPE
+        messages[i] = { ...messages[i], thinking: false, done: true, index: undefined, ...(ms ? { thinkingMs: ms } : {}) };
         return { ...next, messages };
       }
       return next;

@@ -1243,6 +1243,12 @@ export interface AgentThinkingStartEvent extends AgentEventBase {
   type: 'thinking-start';
   index: number;
 }
+/** PROTOTYPE: one chunk of the summarized reasoning (`thinking.display: 'summarized'`). */
+export interface AgentThinkingDeltaEvent extends AgentEventBase {
+  type: 'thinking-delta';
+  index: number;
+  text: string;
+}
 
 /** One incremental chunk of a tool call's INPUT JSON (`input_json_delta`).
  *  Concatenated across all deltas at the same `index` this yields the full
@@ -1852,6 +1858,7 @@ export type AgentEvent =
   | AgentInitEvent
   | AgentTextDeltaEvent
   | AgentThinkingStartEvent
+  | AgentThinkingDeltaEvent // PROTOTYPE
   | AgentToolInputDeltaEvent
   | AgentBlockStartEvent
   | AgentBlockStopEvent
@@ -1934,6 +1941,10 @@ export interface RenderMessage {
   /** True while a thinking block is open on this message — a spinner indicator,
    *  never rendered text (redacted on Opus 4.8). */
   thinking?: boolean;
+  /** PROTOTYPE */
+  thinkingText?: string;
+  /** PROTOTYPE: from the end of the previous block to the end of this one. */
+  thinkingMs?: number;
   /** For a `tool` message: the tool call. `inputJson` is the raw streaming
    *  buffer (assembling); `input` is the finalized parsed input once the
    *  tool-use event lands. */

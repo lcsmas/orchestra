@@ -28,6 +28,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
+import { RsColumn, RsSwitcher } from './agent/__prototype__/ReasoningPrototype'; // PROTOTYPE
 import { BackgroundScriptsStrip } from './BackgroundScripts';
 import { buildRenderItems, type RenderItem } from '../../shared/agent-render-items';
 import { transcriptVars, useTranscriptDensity } from '../transcript-density';
@@ -376,6 +377,8 @@ export function StructuredView({ workspaceId, isActive }: Props) {
           />
         </>
       )}
+      <RsColumn session={session} />
+      {isActive && <RsSwitcher />}
       {/* The Background tasks slide-over, over the transcript. */}
       {panelOpen && (
         <BackgroundTasksPanel
