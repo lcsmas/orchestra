@@ -26,6 +26,7 @@
   },
   "scripts": {
     "dev": "ORCHESTRA_AUDIO=1 ORCHESTRA_HOME=\"${ORCHESTRA_HOME:-$HOME/.orchestra-dev}\" vite",
+    "proto:queue": "vite --config src/renderer/prototype-queue/vite.config.ts",
     "build:cli": "vite build --config vite.cli.config.ts",
     "build:keeper": "vite build --config vite.keeper.config.ts",
     "build:acces-mobile": "vite build --config vite.acces-mobile.config.ts",
