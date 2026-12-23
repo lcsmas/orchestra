@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { followUp } from '../usage-gestures';
 import { SelectionFrame } from './SelectionFrame';
+import { ProtoName } from '../prototype-names/ProtoName'; // PROTOTYPE
 import { EmptyReposFold } from './EmptyReposFold';
 import { GearIcon, GitHubIcon } from './icons';
 import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
@@ -1664,7 +1665,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     )}
                     onDoubleClick={(e) => startRename(e, w)}
                   >
-                    {w.branch}
+                    <ProtoName w={w} />
                   </div>
                 )}
                 {childIsGit && <RepoChip label={repoLabel(w.repoPath)} color={repoColor(w.repoPath, repoPaths)} />}
@@ -2419,7 +2420,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                           )}
                           onDoubleClick={(e) => startRename(e, w)}
                         >
-                          {w.branch}
+                          <ProtoName w={w} />
                         </div>
                       )}
                       <PauseRowBadge wsId={w.id} />
