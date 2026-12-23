@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { ago, lineTone, splitStamp, ticketLabel, type BoardRow, type LogView, type NoAgentPaneData, type RunReportView, type TicketState } from '../../shared/noagent-pane';
+import { PrototypeSwitcher, VariantATable, VariantATile, VariantB, VariantC, useProto } from './NoAgentPane.prototype'; // PROTOTYPE, throwaway branch
 
 const REFRESH_MS = 3000; // the cadence App.tsx already polls `runScriptStatus` at for a no-agent workspace
 const STATE_LABEL: Record<TicketState, string> = { merged: 'merged', nominated: 'in review', started: 'in progress', parked: 'parked', planned: 'planned', dropped: 'dropped' };
@@ -168,6 +169,7 @@ export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; is
   const name = useStore((s) => s.workspaces.find((w) => w.id === workspaceId)?.name ?? '');
   const [data, setData] = useState<NoAgentPaneData | null>(null);
   const [failed, setFailed] = useState(false);
+  const { variant, timing } = useProto(); // PROTOTYPE
 
   // Refresh while the workspace is open; a hidden pane asks for nothing.
   useEffect(() => {
@@ -205,18 +207,22 @@ export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; is
           {end && <span>run over (exit {end.exit ?? '?'}){end.merged !== null ? ` · ${end.merged} merged` : ''}</span>}
         </div>
       </div>
-      {b && (
-        <>
+      {b && timing && (() => {
+        const tiles = (
           <div className="av-noagent-sum">
+            {variant === 'A' && <VariantATile t={timing} />}
             <Tile k="Tickets merged" v={`${b.merged} / ${b.total}`} bar={b.total ? b.merged / b.total : 0} />
             <Tile k="In review" v={String(b.inReview)} />
             <Tile k="In implementation" v={String(b.inProgress)} />
             {b.parked > 0 && <Tile k="Parked" v={String(b.parked)} warn />}
             <Tile k="Errors retried" v={String(b.retried)} />
           </div>
-          <TicketTable rows={b.rows} now={data.now} />
-        </>
-      )}
+        );
+        if (variant === 'B') return <VariantB rows={b.rows} t={timing} />;
+        if (variant === 'C') return <VariantC t={timing}><TicketTable rows={b.rows} now={data.now} /></VariantC>;
+        return <>{tiles}<VariantATable rows={b.rows} t={timing} /></>;
+      })()}
+      <PrototypeSwitcher current={variant} />
       {data.log.report && <RunReport r={data.log.report} titles={Object.fromEntries((b?.rows ?? []).filter((x) => x.title).map((x) => [x.ticket, x.title]))} />}
       <details className="av-noagent-details" open={!b} key={b ? 'fanout' : 'script'}>
         <summary>{b ? 'Raw log (noise hidden)' : 'Last output'}</summary>
