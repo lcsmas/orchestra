@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { followUp } from '../usage-gestures';
 import { SelectionFrame } from './SelectionFrame';
+import { ProtoRowRight } from '../prototype-row-right/RowRight'; // PROTOTYPE
 import { SpaceName, TicketHeader } from './SpaceName';
 import { orderByTicket, spaceLabel, ticketGroups, type TicketGroup } from '../../shared/space-name';
 import { EmptyReposFold } from './EmptyReposFold';
@@ -1720,7 +1721,9 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 {/* Login is omitted when it just repeats the parent's — see
                     WorkspaceRowAccountBadge. Root rows always show theirs. */}
                 <WorkspaceRowAccountBadge workspaceId={w.id} parentId={w.parentId} />
+                <ProtoRowRight w={w} slot="end" headed={ticketOf.get(w.id)?.headed} />
               </div>
+              <ProtoRowRight w={w} slot="below" headed={ticketOf.get(w.id)?.headed} />
               {/* Title-only row: the status note moved into the name tooltip; a fleet-pause note still gets a line. */}
               <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />
@@ -2500,8 +2503,10 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                         </span>
                       )}
                       <CiBadge checks={checks[w.id]} onFix={() => onFixChecks(w)} />
+                      <ProtoRowRight w={w} slot="end" headed={ticketOf.get(w.id)?.headed} />
                       </span>
                     </div>
+                    <ProtoRowRight w={w} slot="below" headed={ticketOf.get(w.id)?.headed} />
                     <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />
               <BouclePhaseNote w={w} onMerged={onMergedTickets} />

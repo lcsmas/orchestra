@@ -1,0 +1,36 @@
+/* PROTOTYPE (throwaway) */
+/* Any variant but today's: the current marks give way to the variant's own. */
+[data-proto-row]:not([data-proto-row='0']) .ws-item :is(.sn-ticket, .bg-scripts-count, .unpushed-pill, .diff-indicator) { display: none; }
+[data-proto-row]:not([data-proto-row='0']) .sidebar .ws-item .ws-name { flex: 1 1 0; }
+.pr-a, .pr-b, .pr-c { font-size: calc(var(--sb-font) - 1px); font-variant-numeric: tabular-nums; color: var(--o-muted); white-space: nowrap; }
+.pr-add { color: color-mix(in srgb, var(--green) 75%, var(--o-muted)); font-weight: 400; }
+.pr-del { color: color-mix(in srgb, var(--red) 75%, var(--o-muted)); font-weight: 400; }
+
+/* A: one grid, same tracks on every row, right-aligned figures. */
+.pr-a { display: grid; grid-template-columns: 24px 28px 40px 34px 40px; text-align: right; align-items: baseline; }
+.pr-push { color: #f5c46b; }
+
+/* B: the ticket never moves; the rest appears to its left. */
+.pr-b { display: flex; align-items: baseline; }
+.pr-more { display: none; gap: 10px; }
+.pr-more span:first-child:last-child { margin: 0; }
+.ws-item:hover .pr-more, .ws-item.active .pr-more, .ws-item:focus-within .pr-more { display: flex; }
+.pr-b .pr-ticket { min-width: 40px; text-align: right; }
+
+/* C: two lines, nothing on the right. */
+.pr-c { overflow: hidden; text-overflow: ellipsis; white-space: pre; line-height: 1.35; margin-top: 1px; }
+[data-proto-row='C'] .sidebar .ws-item:not(.ws-folded):has(.pr-c) { padding-top: 5px; padding-bottom: 5px; align-items: flex-start; }
+[data-proto-row='C'] .sidebar .ws-item.ws-child:has(.pr-c)::after { top: 14px; }
+
+.proto-switcher { position: fixed; bottom: 20px; left: calc(50% + 200px); transform: translateX(-50%); z-index: 9999; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 16px; background: #ffe14d; color: #111; font: 13px system-ui; box-shadow: 0 6px 24px rgb(0 0 0 / .5); }
+.proto-switcher > div { width: min(380px, 40vw); text-align: center; }
+.proto-switcher small { display: block; margin: 2px 0 8px; }
+.proto-switcher button { border: 0; background: none; box-shadow: none; color: #111; font-size: 18px; }
+.proto-switcher .pn-moments button { font-size: 12px; padding: 3px 9px; border-radius: 8px; }
+.proto-switcher .pn-moments button[aria-pressed='true'] { background: #111; color: #ffe14d; }
+[data-proto-row='C'] .sidebar .ws-item:has(.pr-c) .ws-body { margin-top: -3px; }
+.pr-a.pr-a2 { grid-template-columns: 12px 40px 38px; }
+.pr-a.pr-a3 { grid-template-columns: 36px 31px 36px; }
+.pr-a.pr-ci { grid-template-columns: 38px; }
+.pr-a.pr-a4 { grid-template-columns: 26px 40px; }
+.pr-a4 .pr-scripts b { color: var(--green); font-weight: 600; }
