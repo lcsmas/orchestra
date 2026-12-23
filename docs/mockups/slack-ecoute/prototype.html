@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE — throwaway, never shipped. Question (2026-12-23): how does an « écoute Slack » (an agent waiting for someone's
+  answer in a thread) show, and where does the human stop it? Three variants on the real sidebar + conversation styles:
+  ?variant=A|B|C|D (D = round 2: B + C folded + a read-only hover bubble, real Slack logo; yellow bar, or ← / →), ?state=one|many|answer|down. State is in memory; « Arrêter » is a stub.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTOTYPE — écoute Slack</title>
+<link rel="stylesheet" href="../../../src/renderer/styles.css" />
+<link rel="stylesheet" href="../../../src/renderer/sidebar-orca.css" />
+<link rel="stylesheet" href="../../../src/renderer/agent-view-theme.css" />
+<link rel="stylesheet" href="../../../src/renderer/background-scripts.css" />
+<style>
+html body #root, html body #root > .app { height: calc(100vh - 88px); min-height: 0; }
+.px-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #1a1f26; }
+.px-main .av-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.px-feed { flex: 1; min-height: 0; overflow: hidden; padding: 22px 26px; display: flex; flex-direction: column; gap: 14px; font-size: 13px; line-height: 1.55; color: var(--text); }
+.px-user { align-self: flex-end; max-width: 80%; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 12px; }
+.px-wake { display: flex; gap: 8px; align-items: baseline; padding: 7px 11px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 12.5px; }
+.px-wake b { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.px-composer { margin: 0 20px 16px; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: 12px; color: var(--text-dim); font-size: 13px; background: #1f242c; }
+.px-dot { flex: none; width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; background: var(--glyph-done); }
+.px-dot.work { background: none; border: 2px solid var(--glyph-working); border-right-color: transparent; width: 11px; height: 11px; margin: 0 1px; }
+.px-dot.off { background: var(--glyph-inactive); opacity: .6; }
+.px-ico { width: 12px; height: 12px; flex: none; display: block; }
+
+#list .repo-name { flex: 1; text-align: left; direction: ltr; }
+
+/* the row's mark: quiet, red when the socket is down */
+.px-mark { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 5px; border-radius: 5px; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+button.px-mark { cursor: pointer; }
+button.px-mark:hover, .px-mark.on { background: rgb(255 255 255 / .08); color: var(--text); }
+button.px-mark:focus-visible { outline: 2px solid var(--focus-border); }
+.px-mark.bad { color: var(--red); }
+
+/* shared content of one écoute, laid out by each variant */
+.px-who { color: var(--text); font-weight: 500; }
+.px-where { color: var(--text-dim); }
+.px-stop { flex: none; padding: 2px 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: transparent; box-shadow: none; color: var(--text-dim); font-size: 11px; cursor: pointer; }
+.px-stop:hover { color: var(--red); border-color: var(--red); }
+.px-link { color: var(--accent); text-decoration: none; }
+.px-link:hover { text-decoration: underline; }
+
+/* A */
+.px-pop { position: fixed; z-index: 50; width: 300px; max-width: calc(100vw - 24px); padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: 10px; background: #1f242c; box-shadow: 0 12px 40px rgba(0,0,0,.5); font-size: 12.5px; line-height: 1.5; color: var(--text); }
+.px-pop .px-item + .px-item { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.px-pop .px-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: 11.5px; color: var(--text-dim); }
+.px-err { color: var(--red); font-size: 11.5px; margin-bottom: 8px; }
+
+/* B: the background-scripts strip, one line per écoute */
+.px-b-line { display: flex; align-items: center; gap: 10px; padding: 6px 10px; font-size: 12.5px; min-width: 0; }
+.px-b-line + .px-b-line { border-top: 1px solid var(--av-hairline); }
+.px-b-line .px-txt { flex: 1; min-width: 0; line-height: 1.45; }
+.px-b-line .px-since { flex: none; font-size: 11px; color: var(--text-dim); }
+.px-b-line.bad .px-ico { color: var(--red); }
+
+/* C: the Slack strip of the sidebar unfolds into every écoute of the fleet */
+.px-c { flex: none; margin: 0 8px 6px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--text-dim); overflow: hidden; }
+.px-c.bad { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
+.px-c-head { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; cursor: pointer; }
+.px-c-head:hover { background: rgb(255 255 255 / .04); }
+.px-c-head b { color: var(--text); font-weight: 400; }
+.px-c-head span:last-child { margin-left: auto; font-size: 11px; }
+.px-c-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); }
+.px-c-row > div { flex: 1; min-width: 0; line-height: 1.4; }
+.px-c-row .l1, .px-c-row .l2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-c-row .l1 { color: var(--text); } .px-c-row .l2 { font-size: 11px; }
+
+/* switcher: deliberately not in the app's style */
+body { background: #000; }
+.px-switch { position: fixed; left: 0; right: 0; bottom: 0; height: 88px; z-index: 1000; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; background: #ffe14d; color: #111; font: 600 12px/1.2 system-ui, sans-serif; }
+.px-switch > div { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.px-switch button { all: unset; cursor: pointer; padding: 5px 8px; border-radius: 999px; background: rgba(0,0,0,.12); white-space: nowrap; }
+@media (max-width: 760px) { .px-switch { font-size: 10.5px; } .px-switch [data-sw] { display: none; } }
+.px-switch button.on { background: #111; color: #ffe14d; }
+.px-switch button:focus-visible { outline: 2px solid #111; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div id="root"><div class="app" style="grid-template-columns: 290px 1fr">
+  <aside class="sidebar">
+    <div class="sidebar-header"><h1>Orchestra</h1></div>
+    <div class="ws-list" id="list"></div>
+    <div id="slot-strip"></div>
+    <div class="sidebar-footer"><span class="sidebar-footer-version">v0.5.474</span></div>
+  </aside>
+  <main class="main px-main"><div class="av-view active">
+    <div class="px-feed" id="feed"></div>
+    <div id="slot-composer"></div>
+    <div class="px-composer">Écrire à l’agent…</div>
+  </div></main>
+</div></div>
+<div id="slot-pop"></div>
+<div class="px-switch" id="switch"></div>
+<script>
+const VARIANTS = { A: 'Bulle au clic sur la ligne', B: 'Bande au-dessus du composer', C: 'Liste dans la bande Slack', D: 'Ensemble' };
+const STATES = { one: 'une écoute', many: 'plusieurs', answer: 'réponse reçue', down: 'Slack coupé' };
+const WS = [
+  { id: 'pay', repo: 'api', color: '#7ab4ff', name: 'Remboursement client' },
+  { id: 'help', repo: 'api', color: '#7ab4ff', name: 'Tickets du soir', dot: 'work' },
+  { id: 'site', repo: 'site', color: '#8b7cff', name: 'Nouveau staging' },
+  { id: 'vague', repo: 'site', color: '#8b7cff', name: 'Revue des ADR', dot: 'off' },
+];
+const ALL = [
+  { id: 1, ws: 'pay', who: 'Alice et Bob', where: '#produit', dm: true, since: '2 h' },
+  { id: 2, ws: 'pay', who: 'Chloé', where: '#facturation', dm: true, since: '25 min' },
+  { id: 3, ws: 'site', who: 'Bot de déploiement', where: '#infra', since: '3 j' },
+];
+const q = new URLSearchParams(location.search);
+let variant = VARIANTS[q.get('variant')] ? q.get('variant') : 'D';
+let state = STATES[q.get('state')] ? q.get('state') : 'one';
+let popFor = variant === 'D' ? null : 'pay', cOpen = variant !== 'D', stopped = new Set();
+const $ = (id) => document.getElementById(id);
+let logo = q.get('logo') === 'gris' ? 'gris' : 'couleur';
+const LOGO = [['E01E5A', 'M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313z'], ['36C5F0', 'M8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312z'], ['2EB67D', 'M18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312z'], ['ECB22E', 'M15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z']];
+// Slack down: one flat red, the colours would hide it.
+const icon = () => `<svg class="px-ico" viewBox="0 0 24 24" aria-hidden="true">${LOGO.map(([c, d]) => `<path fill="${logo === 'couleur' && state !== 'down' ? '#' + c : 'currentColor'}" d="${d}"/>`).join('')}</svg>`;
+const down = () => state === 'down';
+const live = () => (state === 'many' ? ALL : ALL.slice(0, 1)).filter((e) => !stopped.has(e.id));
+const of = (ws) => live().filter((e) => e.ws === ws);
+const places = (e) => `${e.where}${e.dm ? ' et tes DM' : ''}`;
+const stop = (e) => `<button class="px-stop" data-stop="${e.id}" aria-label="Arrêter l’écoute de ${e.who}">Arrêter</button>`;
+
+function mark(ws) {
+  const l = of(ws); if (!l.length) return '';
+  const n = l.length > 1 ? l.length : '';
+  const tip = `${down() ? 'Slack coupé — ' : ''}Attend ${l.map((e) => e.who).join(', ')}`;
+  const c = `px-mark${down() ? ' bad' : ''}${variant === 'A' && popFor === ws ? ' on' : ''}`;
+  if (variant === 'D') return `<span class="${c}" data-hover="${ws}" tabindex="0" role="img" aria-label="${tip}">${icon()}${n}</span>`;
+  return variant === 'A' ? `<button class="${c}" data-pop="${ws}" title="${tip}" aria-label="${tip}">${icon()}${n}</button>` : `<span class="${c}" title="${tip}" role="img" aria-label="${tip}">${icon()}${n}</span>`;
+}
+function list() {
+  $('list').innerHTML = ['api', 'site'].map((r) => { const rows = WS.filter((w) => w.repo === r);
+    return `<div class="repo-section" style="--repo-color:${rows[0].color}"><div class="repo-header"><span class="caret">▾</span><span class="repo-name">${r}</span></div>`
+      + rows.map((w) => { const d = w.id === 'pay' && state === 'answer' ? 'work' : w.dot ?? '';
+        return `<div class="ws-item" ${w.id === 'pay' ? 'style="background:rgb(255 255 255 / .1)"' : ''}><span class="px-dot ${d}"></span><div class="ws-body"><div class="ws-name-row"><div class="ws-name">${w.name}</div>${mark(w.id)}</div></div></div>`; }).join('') + '</div>'; }).join('');
+}
+function feed() {
+  $('feed').innerHTML = '<div class="px-user">préviens-moi quand la clé API est là, puis termine</div><div>J’écoute le fil de la demande. Dès qu’Alice ou Bob répond, je vérifie la clé et je termine.</div>'
+    + (state === 'answer' ? `<div class="px-wake"><b>Slack · Alice</b><span>« c’est bon, la clé est dans 1Password »</span></div><div>La clé est arrivée. Je vérifie que la console propose bien le remboursement.</div>` : '');
+}
+function variantA() {
+  const l = popFor ? of(popFor) : []; const b = document.querySelector(`[data-pop="${popFor}"],[data-hover="${popFor}"]`);
+  if (!l.length || !b) return; const r = b.getBoundingClientRect();
+  $('slot-pop').innerHTML = `<div class="px-pop" role="dialog" aria-label="Écoutes Slack" style="left:${Math.min(r.right + 10, innerWidth - 312)}px;top:${Math.max(8, r.top - 6)}px">`
+    + (down() ? '<div class="px-err">Slack est coupé, reconnexion en cours. Les réponses manquées seront relues.</div>' : '')
+    + l.map((e) => `<div class="px-item"><div>Attend <span class="px-who">${e.who}</span></div><div class="px-where">dans ${variant === 'D' ? `un fil de ${e.where}` : `<a class="px-link" href="#">un fil de ${e.where}</a>`}${e.dm ? ' et tes DM' : ''}</div><div class="px-foot"><span>depuis ${e.since}</span>${variant === 'D' ? '' : stop(e)}</div></div>`).join('') + '</div>';
+}
+function variantB() {
+  const l = of('pay'); if (!l.length) return;
+  $('slot-composer').innerHTML = `<div class="bg-scripts" role="region" aria-label="Écoutes Slack">` + l.map((e) => `<div class="px-b-line${down() ? ' bad' : ''}">${icon()}<span class="px-txt">${down() ? '<span style="color:var(--red)">Slack coupé</span> · attend' : 'Attend'} <span class="px-who">${e.who}</span> <span class="px-where">dans <a class="px-link" href="#">${e.where}</a>${e.dm ? ' et tes DM' : ''}</span></span><span class="px-since">depuis ${e.since}</span>${stop(e)}</div>`).join('') + '</div>';
+}
+function strip() {
+  const l = live(), c = variant === 'C' || variant === 'D';
+  if (!c) return ($('slot-strip').innerHTML = `<button class="slack-bot-strip ${down() ? 'bad' : 'ok'}"><span class="slack-bot-strip-dot"></span><span class="slack-bot-strip-label">${down() ? 'Slack déconnecté' : 'Slack connecté'}</span><span class="slack-bot-strip-detail">${down() ? 'reconnexion…' : 'dernière il y a 5 min'}</span></button>`);
+  $('slot-strip').innerHTML = `<div class="px-c${down() ? ' bad' : ''}"><button class="px-c-head" data-c aria-expanded="${cOpen}"><span class="slack-bot-strip-dot" style="${down() ? 'background:var(--red)' : ''}"></span><b>${down() ? 'Slack déconnecté' : 'Slack connecté'}</b><span>${l.length ? `${l.length} écoute${l.length > 1 ? 's' : ''} ${cOpen ? '▾' : '▴'}` : 'aucune écoute'}</span></button>`
+    + (cOpen ? l.map((e) => `<div class="px-c-row"><div title="${places(e)}"><div class="l1">${WS.find((w) => w.id === e.ws).name}</div><div class="l2">attend ${e.who} · ${e.since}</div></div>${stop(e)}</div>`).join('') : '') + '</div>';
+}
+function render() {
+  history.replaceState(null, '', `?${new URLSearchParams({ variant, state, logo })}`);
+  $('slot-pop').innerHTML = $('slot-composer').innerHTML = '';
+  list(); feed(); strip();
+  if (variant === 'A') variantA(); if (variant === 'B' || variant === 'D') variantB(); if (variant === 'D') variantA();
+  $('switch').innerHTML = `<div><button data-sw="-1" aria-label="Variante précédente">←</button>${Object.entries(VARIANTS).map(([k, v]) => `<button data-v="${k}" class="${k === variant ? 'on' : ''}">${k} · ${v}</button>`).join('')}<button data-sw="1" aria-label="Variante suivante">→</button></div><div>${Object.entries(STATES).map(([k, v]) => `<button data-st="${k}" class="${k === state ? 'on' : ''}">${v}</button>`).join('')}<button data-logo>logo : ${logo}</button></div>`;
+}
+const reset = () => { popFor = variant === 'D' ? null : 'pay'; cOpen = variant !== 'D'; };
+const cycle = (d) => { const k = Object.keys(VARIANTS); variant = k[(k.indexOf(variant) + d + k.length) % k.length]; reset(); render(); };
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-sw],[data-v],[data-st],[data-stop],[data-pop],[data-c],[data-logo],a');
+  if (!t) { if (popFor && !e.target.closest('.px-pop')) { popFor = null; render(); } return; }
+  const d = t.dataset; if (t.tagName === 'A') return e.preventDefault();
+  if (d.sw) return cycle(+d.sw);
+  if (d.v) { variant = d.v; reset(); }
+  if (d.st) { state = d.st; stopped = new Set(); reset(); }
+  if ('logo' in d) logo = logo === 'couleur' ? 'gris' : 'couleur';
+  if (d.stop) stopped.add(+d.stop);
+  if (d.pop) popFor = popFor === d.pop ? null : d.pop;
+  if ('c' in d) cOpen = !cOpen;
+  render();
+});
+const hover = (e) => { if (variant !== 'D') return; const h = e.target.closest?.('[data-hover]')?.dataset.hover ?? null; if (h === popFor) return; popFor = h; $('slot-pop').innerHTML = ''; variantA(); };
+document.addEventListener('mouseover', hover); document.addEventListener('focusin', hover);
+document.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') cycle(-1); if (e.key === 'ArrowRight') cycle(1); });
+addEventListener('resize', render);
+render();
+</script>
+</body>
+</html>
