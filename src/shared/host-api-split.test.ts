@@ -6,11 +6,15 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import {
   FRONTEND_ONLY_API_METHODS,
+  FRONTEND_ONLY_REASONS,
+  FRONTEND_PUSH_REASONS,
   FRONTEND_PUSH_SUBSCRIPTIONS,
   HOST_API_METHODS,
   HOST_PUSH_SUBSCRIPTIONS,
   HOST_REGISTRAR_CHANNELS,
 } from './host-api-split.ts';
+
+import { CLI_REGISTRY } from './cli-registry.ts';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const ts = createRequire(import.meta.url)('typescript') as typeof import('typescript');
@@ -70,4 +74,19 @@ test('#457 C1 — every HOST member has an ipcMain channel (METHOD_IPC_CHANNELS 
   for (const m of HOST_API_METHODS) assert.ok(table[m] || HOST_REGISTRAR_CHANNELS[m], `${m} has a channel`);
   const hostChannels = new Set(HOST_API_METHODS.map((m) => table[m] ?? HOST_REGISTRAR_CHANNELS[m]));
   for (const m of FRONTEND_ONLY_API_METHODS) if (table[m]) assert.ok(!hostChannels.has(table[m]), `${m}'s channel is not a host channel`);
+});
+
+/** A window-only member an agent is denied without a stated reason; a command a reason names must exist. */
+function reasonProblems(reasons: Readonly<Record<string, string>>): string[] {
+  const known = (noun: string, verb: string): boolean => noun === 'browser' || CLI_REGISTRY.some((e) => e.noun === noun && e.verb === verb) || (noun === 'account' && verb === 'login');
+  return Object.entries(reasons).flatMap(([m, why]) => [
+    ...(why.trim().split(/\s+/).length < 5 ? [`${m}: no real reason ("${why}")`] : []),
+    ...[...why.matchAll(/`orchestra (\S+) ([a-z-]+)[^`]*`/g)].filter(([, n, v]) => !known(n, v)).map(([cmd]) => `${m}: ${cmd} is not a command`),
+  ]);
+}
+
+test('every window-only member says why an agent does not get it, and a command it names exists', () => {
+  assert.deepEqual(reasonProblems({ ...FRONTEND_ONLY_REASONS, ...FRONTEND_PUSH_REASONS }), []);
+  assert.equal(reasonProblems({ brandNew: '' }).length, 1, 'must-FAIL: no reason');
+  assert.equal(reasonProblems({ brandNew: 'agents use `orchestra app no-such-verb` for this' }).length, 1, 'must-FAIL: a command that does not exist');
 });

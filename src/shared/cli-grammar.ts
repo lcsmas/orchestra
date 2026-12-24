@@ -21,18 +21,20 @@ export const isGrammarNoun = (word: string | undefined, registry: readonly CliRe
 
 const isHelp = (a: string | undefined): boolean => a === '--help' || a === '-h' || a === 'help';
 
-const usageOf = (noun: string, verb: string, args: readonly CliArg[]): string => {
+const usageOf = (noun: string, verb: string, all: readonly CliArg[], secret = false): string => {
+  const args = secret ? all.slice(0, -1) : all; // the last argument of a `secret` entry is read from stdin, never argv
   const parts = args.map((a) => {
     if (a.positional) return a.required ? `<${a.name}${a.type.endsWith('[]') ? '...' : ''}>` : `[${a.name}]`;
     const v = a.type === 'boolean' ? '' : ` <${a.type === 'workspace' ? 'workspace' : a.type}>`;
     return a.required ? `--${a.name}${v}` : `[--${a.name}${v}]`;
   });
+  if (secret) parts.push('--stdin');
   return `orchestra ${noun} ${verb}${parts.length ? ` ${parts.join(' ')}` : ''} [--json]`;
 };
 
-interface VerbView { noun: string; verb: string; args: readonly CliArg[]; help: string; writes: boolean }
+interface VerbView { noun: string; verb: string; args: readonly CliArg[]; help: string; writes: boolean; secret?: boolean }
 const verbsOf = (noun: string, registry: readonly CliRegistryEntry[]): VerbView[] => [
-  ...registry.filter((x) => x.noun === noun).map((x) => ({ noun, verb: x.verb, args: x.args, help: x.help, writes: x.writes })),
+  ...registry.filter((x) => x.noun === noun).map((x) => ({ noun, verb: x.verb, args: x.args, help: x.help, writes: x.writes, secret: x.secret })),
   // #898: `agent wait` is a STREAM entry (POST /watch), not a host method: it is listed here, run by watch-cmd.ts
   ...(noun === 'agent' ? [{ noun, verb: AGENT_WAIT_ENTRY.verb, args: AGENT_WAIT_ENTRY.args, help: AGENT_WAIT_ENTRY.help, writes: false }] : []),
   ...(noun === 'log' ? [{ noun, verb: 'calls', args: LOG_CALLS_ARGS, help: LOG_CALLS_HELP, writes: false }] : []),
@@ -40,7 +42,7 @@ const verbsOf = (noun: string, registry: readonly CliRegistryEntry[]): VerbView[
 
 export function renderNounHelp(noun: string, registry: readonly CliRegistryEntry[] = CLI_REGISTRY): string {
   const verbs = verbsOf(noun, registry);
-  const rows = verbs.map((v) => ({ left: usageOf(noun, v.verb, v.args).replace(/^orchestra \S+ /, '').replace(' [--json]', ''), v }));
+  const rows = verbs.map((v) => ({ left: usageOf(noun, v.verb, v.args, v.secret).replace(/^orchestra \S+ /, '').replace(' [--json]', ''), v }));
   const w = Math.max(...rows.map((r) => r.left.length)) + 2;
   return (
     `orchestra ${noun} — ${NOUN_HELP[noun] ?? noun}\n\nusage: orchestra ${noun} <verb> [target] [--flags]\n\nverbs:\n` +
@@ -52,8 +54,8 @@ export function renderNounHelp(noun: string, registry: readonly CliRegistryEntry
 export function renderVerbHelp(noun: string, verb: string, registry: readonly CliRegistryEntry[] = CLI_REGISTRY): string | undefined {
   const v = verbsOf(noun, registry).find((x) => x.verb === verb);
   if (!v) return undefined;
-  const lines = v.args.map((a) => `  ${(a.positional ? `<${a.name}>` : `--${a.name}`).padEnd(18)}${a.type}${a.required ? ' (required)' : ''}${a.default !== undefined ? ` (default ${JSON.stringify(a.default)})` : ''}`);
-  return `usage: ${usageOf(noun, verb, v.args)}\n\n${v.help}\n${lines.length ? `\nargs:\n${lines.join('\n')}\n` : ''}`;
+  const lines = (v.secret ? v.args.slice(0, -1) : v.args).map((a) => `  ${(a.positional ? `<${a.name}>` : `--${a.name}`).padEnd(18)}${a.type}${a.required ? ' (required)' : ''}${a.default !== undefined ? ` (default ${JSON.stringify(a.default)})` : ''}`);
+  return `usage: ${usageOf(noun, verb, v.args, v.secret)}\n\n${v.help}\n${lines.length ? `\nargs:\n${lines.join('\n')}\n` : ''}`;
 }
 
 /** #935: the `nouns:` line of `orchestra --help` — every registry noun once, then the `extra` ones the registry does not own (alias nouns, verbs that are their own noun). Never hand-written. */

@@ -2,6 +2,7 @@
 // Refusals are decided HERE, before any call: a wrong type names the type (exit 2), a secret in argv names `--stdin` (exit 2) and is never sent; a host refusal is exit 1.
 import { refuseArgvSecret, redactSecret, secretArgOf, secretFromStdin, type SecretArgEntry } from '../shared/cli-secret-args.ts';
 import { SETTINGS_ACCOUNT_REGISTRY_ENTRIES, SETTINGS_FRONT_VERBS } from '../shared/cli-registry-settings.ts';
+import { renderVerbHelp } from '../shared/cli-grammar.ts';
 import type { CliRegistryEntry } from '../shared/cli-registry.ts';
 import {
   SETTINGS_KEYS, buildSetArgs, describeType, displaySettingValue, findSettingsKey, parseSettingValue, readSettingValue, type SettingsKey,
@@ -209,6 +210,8 @@ export async function runNounCommand(noun: 'settings' | 'account', argv: string[
   const { json, rest: all } = splitFlags(argv);
   const [verb, ...rest] = all;
   if (!verb || verb === '--help' || verb === 'help') return ok(usageOf(noun));
+  // A help flag never runs the verb (nor reads stdin): the registry verb's generated help, else this noun's usage.
+  if (rest.some((a) => a === '--help' || a === '-h')) return ok(renderVerbHelp(noun, verb) ?? usageOf(noun));
   if (noun === 'account' && verb === 'clear-base-url') {
     return rest.length === 1 && !rest[0].startsWith('--') ? runClear(rest, json, deps, `base URL of ${rest[0]}`, 'saveAccountBaseUrl', [rest[0], '']) : refuse(EXIT_USAGE, 'usage: orchestra account clear-base-url <account>');
   }

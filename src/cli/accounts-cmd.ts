@@ -35,6 +35,10 @@ const SPECS: Record<string, Spec> = {
   'repos set-account': { value: [], bool: ['--default'], positional: -2, usage: 'orchestra repo set-account <repo> <id|label> | orchestra repo set-account <repo> --default' },
 };
 
+/** The first words `orchestra account …` / `orchestra repo …` accept here (help-complete.test.ts). */
+export const ACCOUNT_VERBS: readonly string[] = [...new Set(Object.keys(SPECS).filter((k) => !k.startsWith('repos ')).map((k) => k.split(' ')[0]))];
+export const REPO_VERBS: readonly string[] = Object.keys(SPECS).filter((k) => k.startsWith('repos ')).map((k) => k.slice(6));
+
 const usageRefusal = (output: OutputMode, text: string): Parsed => ({ ok: false, output, refusal: adminRefusal('usage', text) });
 
 /** `args` = what follows the verb (`accounts` / `repos`). `cwd` / `home` resolve a relative or `~` env-file path to the absolute one the host needs. */

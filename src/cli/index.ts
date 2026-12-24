@@ -74,7 +74,7 @@ import { appStoreFile } from './store-file.ts';
 import { ensureHostd } from './ensure-hostd.ts';
 import { runHostdCmd } from './hostd-cmd.ts';
 import { runGrammarCommand } from './grammar-cmd.ts';
-import { renderDispatchNounHelp, routeInvocation, type DispatchTables, type Route } from '../shared/cli-dispatch.ts';
+import { registryNounSet, routeInvocation, type DispatchTables, type Route } from '../shared/cli-dispatch.ts';
 import { CLI_REGISTRY } from '../shared/cli-registry.ts';
 import { journalHome } from '../shared/call-journal-file.ts';
 import { formatDownLines, type DownItem } from '../shared/host-down.ts';
@@ -86,7 +86,8 @@ import {
   COMMANDS,
   commandHelp,
   isHelpFlag,
-  nounHelp,
+  nounPage,
+  ownTextNames,
   overview,
   roleFollowsPositionMessage,
   unknownCommandMessage,
@@ -1179,7 +1180,7 @@ function busIdentityOrFail(flags: { run?: string; as?: string }): {
 function isLegacyRunVerb(noun: string, args: string[]): boolean {
   if (noun !== 'run' && noun !== 'gate') return false;
   const [verb, ...rest] = args;
-  if (verb === undefined || verb === '--help' || verb === '-h' || verb === 'help' || rest.includes('--help') || rest.includes('-h')) return true; // the old, richer help text
+  if (verb === undefined || verb === '--help' || verb === '-h' || verb === 'help' || rest.includes('--help') || rest.includes('-h')) return verb === undefined || verb.startsWith('-') || verb === 'help' || ownTextNames(noun, verb); // the old, richer help text — only for a verb it documents
   const positionals = rest.filter((a) => !a.startsWith('--'));
   const otherFlags = rest.some((a) => a.startsWith('--') && a !== '--json');
   if (noun === 'gate') return !(verb === 'list' || (verb === 'resolve' && !otherFlags && positionals.length >= 2));
@@ -1193,7 +1194,11 @@ function isLegacyRunVerb(noun: string, args: string[]): boolean {
 /** The dispatch tables: the registry, the verb routes (#905: the old top-level names are refused), and every top-level command the verb switch owns. */
 const DISPATCH_TABLES: DispatchTables = { registry: CLI_REGISTRY, routes: VERB_ROUTES, legacyCommands: new Set(COMMANDS.map((c) => c.name)) };
 
+const isGrammarNounOrRoute = (w: string): boolean => registryNounSet(CLI_REGISTRY).has(w) || ROUTE_NOUNS.includes(w);
+
 async function main(rawArgv: string[]): Promise<void> {
+  // `help <noun> <verb>` of a registry verb = `<noun> <verb> --help`.
+  if (rawArgv[0] === 'help' && rawArgv.length === 3 && routeInvocation(rawArgv.slice(1), DISPATCH_TABLES).route === 'registry') return main([rawArgv[1], rawArgv[2], '--help']);
   // #902 / #905 / ADR 0016: `orchestra <noun> <verb>` is the one spelling; an old top-level name (`spawn`, `check`…) is an unknown command naming the new form.
   // `settings` / `account` (#899) are registry nouns with their OWN front (list/get/set over the key table, secrets from stdin, clear verbs): they skip the generic routing and run in the switch below — unless a route claims the spelling.
   // #901: an OLD-shaped `run` / `gate` call (no target, a legacy flag, `gate open`…) keeps the legacy switch — see isLegacyRunVerb.
@@ -1210,9 +1215,15 @@ async function main(rawArgv: string[]): Promise<void> {
     process.stdout.write(USAGE);
     return;
   }
+  // The ONE noun page, before any front of its own (`run`, `settings`, `account`…): `<noun> --help`, `help <noun>`, and a bare registry noun.
+  const pageOf = command === 'help' ? (rawArgv.length === 2 ? rawArgv[1] : undefined) : args.length === 0 ? (routed.route === 'noun-help' || ownFront ? command : undefined) : isHelpFlag(args[0]) || (args[0] === 'help' && args.length === 1) ? command : undefined;
+  if (pageOf && isGrammarNounOrRoute(pageOf)) {
+    process.stdout.write(nounPage(pageOf, DISPATCH_TABLES) ?? USAGE);
+    return;
+  }
   // #904 / ADR 0016: `orchestra <noun> <verb> [target] [--flags]` — generated from the registry, ONE host route (`/call`); help included.
   // #898: `watch` streams the host's pushes over POST /watch (watch-cmd.ts) — served before the grammar's `watch` noun (its registry entries document the words, `/call` never runs them).
-  if (command === 'watch' && !wantsCommandHelp(args, 'watch')) {
+  if (command === 'watch' && !args.some(isHelpFlag)) {
     const ac = new AbortController();
     process.once('SIGINT', () => ac.abort());
     const code = await runWatch(args, { out: (t) => void process.stdout.write(t), err: (t) => void process.stderr.write(t), refused: () => noteCliOutcome('refused') }, ac.signal);
@@ -1226,15 +1237,6 @@ async function main(rawArgv: string[]): Promise<void> {
     return;
   }
   // #904 open point 4: the registry wins over any legacy / alias spelling of the same `<noun> <verb>` (cli-dispatch.ts); an unclaimed verb of a legacy command (`run status`) falls through to the switch.
-  if (routed.route === 'noun-help') {
-    const page = renderDispatchNounHelp(routed.noun, DISPATCH_TABLES);
-    if (page) {
-      // A noun that is also a hand-written command (`slack`) keeps that command's own help, first: `<cmd> --help` starts with its usage.
-      const own = DISPATCH_TABLES.legacyCommands?.has(routed.noun) ? commandHelp(routed.noun) : undefined;
-      process.stdout.write(own ? `${own}\n${page}` : page);
-      return;
-    }
-  }
   if (routed.route === 'unknown') {
     // the dispatch error lists the registry verbs AND the verbs the noun still serves the older way (the generated parser knows the registry's only)
     process.stderr.write(`${routed.error}\n`);
@@ -1247,14 +1249,6 @@ async function main(rawArgv: string[]): Promise<void> {
     if (r.exit !== 0) throw new CliExit(r.exit);
     return;
   }
-  // `orchestra bus --help` lists the noun's verbs; `orchestra bus bogus` names them in the refusal.
-  if (!ownFront && ROUTE_NOUNS.includes(command)) {
-    if (args.length === 0 || isHelpFlag(args[0])) {
-      process.stdout.write(nounHelp(command));
-      return;
-    }
-    fail(`unknown verb: ${command} ${args[0]}\n${nounHelp(command)}`);
-  }
   // `help <cmd>` and `<cmd> --help` print that command's help and NEVER run it
   // (before this, `status --help` set the status note to "--help").
   if (command === 'help' || wantsCommandHelp(args, command)) {
@@ -1264,10 +1258,6 @@ async function main(rawArgv: string[]): Promise<void> {
     const target = helped ? (helped.route === 'legacy' ? helped.argv[0] : args[0]) : command;
     if (!target) {
       process.stdout.write(USAGE);
-      return;
-    }
-    if (ROUTE_NOUNS.includes(target)) {
-      process.stdout.write(nounHelp(target));
       return;
     }
     const text = commandHelp(target);

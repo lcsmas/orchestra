@@ -170,50 +170,53 @@ export const HOST_API_METHODS: readonly string[] = [
   'readSelfTuneLessons',];
 
 /** Request/response members kept in the app: interactive PTYs (`ptyWrite`/`ptyResize`, and the terminals that start them), the browser panel (`browser*`, #843 does the agent side),
- *  voice, the Bloc HTML guard, native dialogs and the questions about the app itself (`getAppVersion` would answer the DAEMON's). */
-export const FRONTEND_ONLY_API_METHODS: readonly string[] = [
-  'pickDirectory',
-  'pathForFile',
-  'openExternal',
-  'getAppVersion',
-  'blocNavigationPending',
-  'answerBlocNavigation',
-  'accountLoginStart',
-  'accountLoginStop',
-  'accountLoginOpenUrl',
-  'revealLogs',
-  'ptyWrite',
-  'ptyResize',
-  'browserShow',
-  'browserHide',
-  'browserNavigate',
-  'browserBack',
-  'browserForward',
-  'browserReload',
-  'browserSetBounds',
-  'browserState',
-  'browserTabNew',
-  'browserTabActivate',
-  'browserTabClose',
-  'browserProfiles',
-  'browserProfileCreate',
-  'browserProfileRename',
-  'browserProfileDelete',
-  'browserProfileAttach',
-  'browserDesignArm',
-  'browserDesignDisarm',
-  'browserDesignPoll',
-  'nvimStart',
-  'runScriptStart',
-  'runScriptStop',
-  'runScriptScrollback',
-  'runScriptStatus',
-  'openSelfTuneReport',
-  'voiceAvailable',
-  'voiceStart',
-  'voicePcm',
-  'voiceStop',
-  'reportUsage',];
+ *  voice, the Bloc HTML guard, native dialogs and the questions about the app itself (`getAppVersion` would answer the DAEMON's).
+ *  Each member says WHY no agent gets it, or names the command that does the same (checked by host-api-split.test.ts). */
+export const FRONTEND_ONLY_REASONS: Readonly<Record<string, string>> = {
+  pickDirectory: 'a native folder dialog; the CLI takes the path as an argument',
+  pathForFile: 'the path of a file dropped on the window; the CLI takes the path as an argument',
+  openExternal: 'opens the human\'s default browser on a link they clicked',
+  getAppVersion: 'answers for the window itself; `orchestra app update` gives the installed and running versions',
+  blocNavigationPending: 'the window\'s own question about a link clicked in a Bloc HTML',
+  answerBlocNavigation: 'human-only by design: the human\'s consent to leave a Bloc HTML',
+  accountLoginStart: 'an interactive terminal drawn in the window; started by `orchestra account login`',
+  accountLoginStop: 'an interactive terminal drawn in the window; started by `orchestra account login`',
+  accountLoginOpenUrl: 'an interactive terminal drawn in the window; started by `orchestra account login`',
+  revealLogs: 'opens the file manager; `orchestra log path` gives the path',
+  ptyWrite: 'an interactive terminal drawn in the window; an agent has its own shell',
+  ptyResize: 'an interactive terminal drawn in the window; an agent has its own shell',
+  browserShow: 'places the native view inside the window; an agent has no geometry to set',
+  browserHide: 'places the native view inside the window; an agent has no geometry to set',
+  browserNavigate: 'agents drive the panel with `orchestra browser open`',
+  browserBack: 'agents drive the panel with `orchestra browser back`',
+  browserForward: 'agents drive the panel with `orchestra browser forward`',
+  browserReload: 'agents drive the panel with `orchestra browser reload`',
+  browserSetBounds: 'places the native view inside the window; an agent has no geometry to set',
+  browserState: 'agents drive the panel with `orchestra browser get url`',
+  browserTabNew: 'agents drive the panel with `orchestra browser tab new`',
+  browserTabActivate: 'agents drive the panel with `orchestra browser tab`',
+  browserTabClose: 'agents drive the panel with `orchestra browser tab close`',
+  browserProfiles: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
+  browserProfileCreate: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
+  browserProfileRename: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
+  browserProfileDelete: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
+  browserProfileAttach: 'human-only by design: an agent never manages the human\'s logged-in browser profiles (ADR 0009)',
+  browserDesignArm: 'the human\'s own click in the page (design mode); its result reaches the agent as a prompt',
+  browserDesignDisarm: 'the human\'s own click in the page (design mode); its result reaches the agent as a prompt',
+  browserDesignPoll: 'the human\'s own click in the page (design mode); its result reaches the agent as a prompt',
+  nvimStart: 'an interactive terminal drawn in the window; an agent edits the files directly',
+  runScriptStart: 'an interactive terminal drawn in the window; an agent runs the repo\'s run script itself in its shell',
+  runScriptStop: 'an interactive terminal drawn in the window; an agent runs the repo\'s run script itself in its shell',
+  runScriptScrollback: 'an interactive terminal drawn in the window; an agent runs the repo\'s run script itself in its shell',
+  runScriptStatus: 'an interactive terminal drawn in the window; an agent runs the repo\'s run script itself in its shell',
+  openSelfTuneReport: 'opens the report in the human\'s browser; `orchestra insights reports` lists the files',
+  voiceAvailable: 'the window\'s microphone; an agent has no voice',
+  voiceStart: 'the window\'s microphone; an agent has no voice',
+  voicePcm: 'the window\'s microphone; an agent has no voice',
+  voiceStop: 'the window\'s microphone; an agent has no voice',
+  reportUsage: 'the window counting its own gestures; the CLI counts its commands itself',
+};
+export const FRONTEND_ONLY_API_METHODS: readonly string[] = Object.keys(FRONTEND_ONLY_REASONS);
 
 /** The `on*` push subscriptions the host drives: the daemon's `platform.broadcast` reaches the window on the same channel. */
 export const HOST_PUSH_SUBSCRIPTIONS: readonly string[] = [
@@ -248,15 +251,17 @@ export const HOST_PUSH_SUBSCRIPTIONS: readonly string[] = [
   'onReposUpdate',];
 
 /** The `on*` subscriptions fed by the app itself (PTYs, voice, the browser panel, the Bloc guard, the account login window). */
-export const FRONTEND_PUSH_SUBSCRIPTIONS: readonly string[] = [
-  'onHostLink',
-  'onBlocNavigation',
-  'onAccountLoginDone',
-  'onPtyData',
-  'onPtyExit',
-  'onPtyRestart',
-  'onVoiceEvent',
-  'onBrowserEvent',];
+export const FRONTEND_PUSH_REASONS: Readonly<Record<string, string>> = {
+  onHostLink: 'the window\'s own link to the daemon; the CLI reports a host that does not answer on each call',
+  onBlocNavigation: 'the window\'s own question about a link clicked in a Bloc HTML',
+  onAccountLoginDone: 'an interactive terminal drawn in the window; started by `orchestra account login`',
+  onPtyData: 'an interactive terminal drawn in the window; an agent has its own shell',
+  onPtyExit: 'an interactive terminal drawn in the window; an agent has its own shell',
+  onPtyRestart: 'an interactive terminal drawn in the window; an agent has its own shell',
+  onVoiceEvent: 'the window\'s microphone; an agent has no voice',
+  onBrowserEvent: 'agents drive the panel with `orchestra browser snapshot`',
+};
+export const FRONTEND_PUSH_SUBSCRIPTIONS: readonly string[] = Object.keys(FRONTEND_PUSH_REASONS);
 
 /** The members whose ipcMain channel is NOT in `METHOD_IPC_CHANNELS`: their registrar (bus-pane, pause-ui-host, …) owns it. member → channel. */
 export const HOST_REGISTRAR_CHANNELS: Readonly<Record<string, string>> = {

@@ -10,9 +10,19 @@ import { CLOSEOUT_USAGE } from './fanout-closeout.ts';
 import { CHECK_USAGE } from './fanout-check.ts';
 import { HOSTD_USAGE } from './hostd-cmd.ts';
 import { FEATURE_USAGE } from './feature-cmd.ts';
+import { renderDispatchNounHelp, type DispatchTables } from '../shared/cli-dispatch.ts';
 import { ROUTE_NOUNS, VERB_ROUTES, isRoutedVerb } from '../shared/cli-verb-routes.ts';
 import { renderGrammarOverview, renderNounsLine } from '../shared/cli-grammar.ts';
 import { CLI_REGISTRY, type CliRegistryEntry } from '../shared/cli-registry.ts';
+
+/** The fanout verbs whose full text stays behind their own --help (hand-written so the help imports none of their code; help-complete.test.ts names a missing one). */
+const FANOUT_MORE = `  orchestra fanout run            the Boucle: leads the vague from its plan to its closing report
+  orchestra fanout plan           spawn the plan agent and wait for its accepted plan
+  orchestra fanout contract-plan  re-run the plan step for ONE contract
+  orchestra fanout start          launch the implementer of every plan ticket that has none live
+  orchestra fanout choice         an implementer records a choice its spec left open
+  orchestra fanout open-point     raise, decide or re-check a point about another ticket
+  orchestra fanout audit          read back a run's event journal, ticket by ticket`;
 
 export interface CommandHelp {
   name: string;
@@ -603,7 +613,7 @@ Exit codes: 0 = landed, 2 = unmerged commits remain,
     name: 'fanout',
     group: 'Fleet bus',
     summary: "A fan-out vague's state file + resume (state, resume) and one PR per ticket opened at nomination (open), the verifier's derived CI checklist (gate) and merged at the verified head (deliver)",
-    detail: `${FANOUT_USAGE}\n\n${ACCEPTANCE_USAGE}\n\n${CLOSEOUT_USAGE}\n\n${CHECK_USAGE}\n\n${OPEN_HELP}\n\n${GATE_HELP}\n\n${DELIVER_HELP}`,
+    detail: `${FANOUT_USAGE}\n\n${ACCEPTANCE_USAGE}\n\n${CLOSEOUT_USAGE}\n\n${CHECK_USAGE}\n\n${OPEN_HELP}\n\n${GATE_HELP}\n\n${DELIVER_HELP}\n\nmore verbs (each has its own --help):\n${FANOUT_MORE}`,
   },
 
   {
@@ -736,11 +746,17 @@ export function displayName(name: string): string {
   return a.verb === '*' ? `${a.noun} <verb>` : `${a.noun} ${a.verb}`;
 }
 
-/** `orchestra <noun> --help`: the verbs of a noun, one line each. */
-export function nounHelp(noun: string): string {
-  const rows = COMMANDS.filter((c) => isRoutedVerb(c.name) && VERB_ROUTES[c.name].noun === noun);
-  const width = Math.max(...rows.map((c) => displayName(c.name).length)) + 2;
-  return `usage: orchestra ${noun} <verb> [target] [--flags]\n\n${rows.map((c) => `  ${displayName(c.name).padEnd(width)}${c.summary}`).join('\n')}\n\nRun 'orchestra ${noun} <verb> --help' for a verb.\n`;
+/** `orchestra <noun> --help`, for EVERY noun: the noun's own text, the page generated from the registry + routes, then the text of its `*` case.
+ *  Complete by construction: a registry verb needs no edit here (help-complete.test.ts). */
+export function nounPage(noun: string, t: DispatchTables = { registry: CLI_REGISTRY, routes: VERB_ROUTES }): string | undefined {
+  const star = Object.keys(t.routes).filter((old) => t.routes[old].noun === noun && t.routes[old].verb === '*');
+  const parts = [commandHelp(noun), renderDispatchNounHelp(noun, t), ...star.map(commandHelp)].filter((x): x is string => !!x);
+  return parts.length ? parts.join('\n') : undefined;
+}
+
+/** Does the noun's own text document `<verb>`? Then `<noun> <verb> --help` prints that text, else the verb's generated help. */
+export function ownTextNames(noun: string, verb: string): boolean {
+  return new RegExp(`orchestra ${noun} (?:[a-z-]+\\|)*${verb.replace(/[^\w-]/g, '')}(?![\\w-])`).test(commandHelp(noun) ?? '');
 }
 
 /** Verbs that only answer « removed » (#440) or are plumbing: they keep their entry (and their refusal) but are not advertised. */
