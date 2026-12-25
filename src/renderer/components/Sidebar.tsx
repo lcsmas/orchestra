@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { followUp } from '../usage-gestures';
 import { SelectionFrame } from './SelectionFrame';
+import { ProtoWaiting, ProtoWaitLine } from '../prototype-en-attente/Waiting'; // PROTOTYPE
 import { RowRight, SpaceName, TicketHeader } from './SpaceName';
 import { orderByTicket, spaceLabel, ticketGroups, ticketRow, type TicketGroup } from '../../shared/space-name';
 import { EmptyReposFold } from './EmptyReposFold';
@@ -1660,6 +1661,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 <RowRight w={w} showTicket={ticketOf.get(w.id)?.row.showTicket} />
               </div>
               {/* Title-only row: the status note moved into the name tooltip; a fleet-pause note still gets a line. */}
+              <ProtoWaitLine id={w.id} />
               <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />
               <BouclePhaseNote w={w} onMerged={onMergedTickets} />
@@ -1909,6 +1911,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
             No agents running. Click <strong>+ New</strong> above to start a workspace, a scratch session, or an orchestrator.
           </div>
         )}
+        <ProtoWaiting />
         {orchestratorTrees.length > 0 && (
           <div className="repo-section orchestrator-section">
             <div className="repo-header">
@@ -2422,6 +2425,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       </span>
                       <RowRight w={w} showTicket={ticketOf.get(w.id)?.row.showTicket} />
                     </div>
+                    <ProtoWaitLine id={w.id} />
                     <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
               <VagueRowNote wsId={w.id} />
               <BouclePhaseNote w={w} onMerged={onMergedTickets} />

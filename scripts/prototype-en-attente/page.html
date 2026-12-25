@@ -1,0 +1,29 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Proto : est-ce qu'il t'attend ?</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f4,#191a1c);--card:light-dark(#fff,#232427);--fg:light-dark(#1d1e20,#e6e6e3);--mut:light-dark(#66686c,#9b9da2);--line:light-dark(#d9d9d5,#3a3b40);--wait:light-dark(#8a5a00,#f0b840);--ok:light-dark(#1f6b3a,#6cc98a);--err:light-dark(#a32b20,#f08a7e)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+main{max-width:820px;margin:0 auto;padding:20px 16px 120px}h1{font-size:20px;margin:0 0 4px}p{margin:4px 0}.mut{color:var(--mut);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:16px 0}
+.you{border-left:3px solid var(--line);padding-left:12px;color:var(--mut);white-space:pre-wrap;max-height:110px;overflow:auto;font-size:14px;overflow-wrap:anywhere}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:14px;max-height:48vh;overflow:auto}
+footer{position:fixed;inset:auto 0 0 0;background:var(--card);border-top:1px solid var(--line);padding:12px 16px}footer>div{max-width:788px;margin:0 auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font:inherit;padding:9px 16px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}button:focus-visible{outline:2px solid var(--wait)}button.big{font-weight:600}
+#fb{flex-basis:100%;min-height:24px;font-size:14px}.good{color:var(--ok)}.bad{color:var(--err)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td{padding:6px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right;font-weight:600}
+</style><main><h1>Est-ce que l'agent t'attend ?</h1><p class="mut">Il t'attend s'il ne peut pas finir sans toi. Une simple proposition en fin de travail ne compte pas. L'avis du modèle s'affiche après ta réponse.</p><p id="prog" class="mut"></p><div id="view"></div></main>
+<footer><div><div id="fb"></div><button class="big" id="a">Il m'attend (A)</button><button class="big" id="t">Rien à faire (R)</button><button id="s">Je ne sais pas (S)</button><button id="b">Retour (←)</button><button id="r">Résultat</button></div></footer>
+<script>
+const D=/*DATA*/;const K='en-attente-proto-2';let L={};try{L=JSON.parse(localStorage.getItem(K)||'{}')}catch{}
+const $=i=>document.getElementById(i);let i=D.findIndex(d=>!L[d.id]);if(i<0)i=D.length;
+const el=(c,t)=>{const e=document.createElement('div');e.className=c;e.textContent=t;return e};
+function stats(){const n=D.filter(d=>L[d.id]&&L[d.id]!=='s');const q=(f)=>n.filter(f);return{juges:n.length,rates:q(d=>L[d.id]==='attend'&&d.h.verdict==='termine').map(d=>d.id),faussesDM:q(d=>L[d.id]==='termine'&&d.h.verdict==='attend'&&d.h.sure).map(d=>d.id),faussesSansDM:q(d=>L[d.id]==='termine'&&d.h.verdict==='attend'&&!d.h.sure).map(d=>d.id),attentes:q(d=>L[d.id]==='attend').length,saisSans:D.filter(d=>L[d.id]==='s').map(d=>d.id)}}
+function draw(){const v=$('view');v.replaceChildren();$('prog').textContent=Object.keys(L).length+' sur '+D.length+' jugés'+(i<D.length?' · message '+(i+1):'');
+ if(i>=D.length)return result();const d=D[i],c=el('card','');c.append(el('mut',d.name+' · '+d.at.slice(0,10)),el('you','Toi : '+d.prompt),el('msg',d.message));v.append(c);scrollTo(0,0);const m=c.querySelector('.msg');m.scrollTop=m.scrollHeight}
+function result(){const v=$('view'),s=stats(),c=el('card','');const t=document.createElement('table');
+ for(const[k,x]of[['Messages jugés',s.juges],['Dont vraies attentes',s.attentes],['Attentes ratées (2 au plus)',s.rates.length],['Fausses alertes avec DM',s.faussesDM.length],['Fausses alertes dans Orchestra seulement',s.faussesSansDM.length]]){const r=t.insertRow();r.insertCell().textContent=k;r.insertCell().textContent=x}
+ const b=document.createElement('button');b.textContent='Copier le résultat';b.onclick=()=>navigator.clipboard.writeText(JSON.stringify({...s,labels:L})).then(()=>b.textContent='Copié : colle-le dans Orchestra',()=>{const p=el('msg',JSON.stringify({...s,labels:L}));c.append(p)});
+ c.append(t,el('mut','Fausses alertes : 5 au plus, les deux lignes ensemble.'),b);v.replaceChildren(c)}
+function judge(x){if(i>=D.length)return;const d=D[i];L[d.id]=x;try{localStorage.setItem(K,JSON.stringify(L))}catch{}
+ const f=$('fb'),w=d.h.verdict==='attend'?'il t’attend'+(d.h.line?' : « '+d.h.line+' »':''):'rien à faire';f.className=x==='s'?'':x===d.h.verdict?'good':'bad';f.textContent='Message '+(i+1)+', le modèle dit : '+w+(d.h.sure?'':' (il hésite)');i++;draw()}
+$('a').onclick=()=>judge('attend');$('t').onclick=()=>judge('termine');$('s').onclick=()=>judge('s');$('b').onclick=()=>{if(i>0){i--;$('fb').textContent='';draw()}};$('r').onclick=result;
+onkeydown=e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key.toLowerCase();if(k==='a')judge('attend');else if(k==='r')judge('termine');else if(k==='s')judge('s');else if(k==='arrowleft')$('b').click()};draw();
+</script></html>
