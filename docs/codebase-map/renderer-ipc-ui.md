@@ -252,11 +252,6 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   question > error > running (`rollupStatus`); the tooltip says where it comes from ("— 2 spawned agents running").
   Its own unseen-done bell wins. Children (depth > 0) render `size="sm"`, never the unseen-done bell (root-only, see
   `notify-scope.ts` in activity-pty-terminal.md), and grey when they never ran a turn (`neverRan`).
-- **Header inbox** (`InboxBell.tsx`, first header action): Orca-style
-  "Needs You" triage — badge counts workspaces with status waiting/error plus
-  bookmarks (pure grouping in `shared/attention.ts`); the popover lists
-  needs-you / bookmarked / working groups, click jumps (which itself clears
-  the signals via markSeen/setActive — no read-state kept).
 - **Header**: title + three quiet icon buttons (help / sound / accounts) and a
   single accent-tinted **“+ New” menu** (`.new-menu`) holding the three session
   kinds (repo workspace / scratch / orchestrator) — replaces the old trio of
@@ -365,7 +360,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   status is `running`. `statusGlyphTitle()` ships alongside so no two surfaces
   describe the same state differently. Branch selection is pinned by
   `src/renderer/workspace-status-glyph.test.ts`; the CSS half needs a real drive.
-  Used by: sidebar rows (both paths), `InboxBell`, `JumpPalette`,
+  Used by: sidebar rows (both paths), `JumpPalette`,
   `ResourcesView` (agent rows + login sessions). An optional `size="sm"` prop
   drops it to 10px (6px spinner/dots) — the spawned-child size; `neverRan` greys an idle child that never ran.
 - **`.ws-dot` survives for ARCHIVED sidebar rows only**, and that is semantic,

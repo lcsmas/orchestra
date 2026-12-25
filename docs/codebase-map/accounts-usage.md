@@ -351,7 +351,7 @@ off mid-task and had nothing queued.
     everyone else additionally needs a usage reading fetched after the block.
   - `isActionableStopReason` / `ACTIONABLE_STOP_REASONS` — the shared predicate
     replacing what were **seven** hardcoded `'max_turns' || 'error'` copies
-    across the renderer (the five in `Sidebar.tsx` / `InboxBell.tsx` /
+    across the renderer (`Sidebar.tsx` ×2 /
     `JumpPalette.tsx` / `ResourcesView.tsx`, plus the `stopReason` prop type in
     `WorkspaceStatusGlyph.tsx` and the tooltip in `status-glyph-title.ts`).
   - `RESUME_NUDGE_TEXT` — a GENERIC nudge. The interrupted input is **never**

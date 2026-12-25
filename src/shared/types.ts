@@ -13,7 +13,7 @@ export type WorkspaceStatus = 'idle' | 'running' | 'waiting' | 'error' | 'stoppe
  *  was correctly `running`, but the label under it was cleared to nothing.
  *
  *  A new status would be the wrong shape: `status === 'running'` is compared by
- *  EQUALITY in the attention rollup (shared/attention.ts) and the sidebar's
+ *  EQUALITY in the sidebar's
  *  hidden-urgency counts, so a sixth state would silently drop thinking agents
  *  out of "working" — a regression in the very surfaces the dot feeds. The tool
  *  label is already an optional, ephemeral, never-persisted sub-status channel
@@ -457,9 +457,8 @@ export interface Workspace {
    * This is a MEMORY state, not a lifecycle state: the conversation is intact
    * (the terminal resumes via `claude --continue`, the structured view via
    * {@link sdkSessionId}), the status stays `idle`, and the row is NOT an
-   * attention signal — `computeAttention` deliberately ignores this field, so a
-   * hibernated agent never appears in the Needs-You inbox. Purely a quiet
-   * sidebar affordance (the grey dot and its tooltip).
+   * attention signal. Purely a quiet sidebar affordance (the grey dot and its
+   * tooltip).
    *
    * CLEARED on any restart/wake path (sdkSend/sdkWake,
    * wakeAgentWithPrompt, workspace activation) so the grey dot clears the

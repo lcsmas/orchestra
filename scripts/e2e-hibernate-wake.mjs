@@ -348,10 +348,9 @@ if (ARM === 'window_4min' || ARM === 'window_6min') {
   skewMs = 6 * MIN;
   const hibernated = await hib.sweepHibernation();
   const hibernatedOk = hibernated.length === 1 && !live() && !!wsNow().hibernatedAt;
-  // the bell must survive hibernation: the row stays in the inbox's needs-you group
-  const { computeAttention } = await import(`${REPO}/src/shared/attention.ts`);
-  const stillInInbox = computeAttention([wsNow()]).needsYou.some((w) => w.id === WS);
-  if (fleet) out.stillInInbox = stillInInbox;
+  // the bell must survive hibernation
+  const bellKept = !!wsNow().autoUnread;
+  if (fleet) out.bellKept = bellKept;
   const transcriptAtHibernate = transcriptState();
   const endsBefore = turnEnds();
   insert(`${BODY} for the coordinator`);
@@ -405,7 +404,7 @@ if (ARM === 'window_4min' || ARM === 'window_6min') {
        calls.length === 2 && calls[1].resume === SESSION_ID && orderSeen && answered &&
        transcriptState().lines > pre.transcript.lines && prefixIntact &&
        live() && !w.hibernatedAt && lot.count === 1 && out.lotCarriedBody && pending === false &&
-       (!fleet || stillInInbox);
+       (!fleet || bellKept);
 } else if (ARM === 'wake_during_teardown' || ARM === 'teardown_chip') {
   calls[0].interruptDelay = 600;                      // a slow graceful close widens the window
   skewMs = 6 * MIN;

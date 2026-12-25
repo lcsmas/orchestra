@@ -48,9 +48,9 @@ Event → status (`applyAgentEvent` `:471`):
   instead of clearing it (`THINKING_TOOL_LABEL`, `shared/types.ts`), and
   `statusGlyphTitle` renders it as "Agent is thinking…" rather than the
   parenthesised tool form. Deliberately a LABEL, not a sixth `WorkspaceStatus`:
-  `status === 'running'` is compared by equality in `shared/attention.ts` and
-  the sidebar's hidden-urgency rollups, so a new state would silently drop
-  thinking agents out of "working". The tooltip logic lives in
+  `status === 'running'` is compared by equality in the sidebar's
+  hidden-urgency rollups, so a new state would silently drop thinking agents.
+  The tooltip logic lives in
   `renderer/status-glyph-title.ts` (a plain `.ts` so node:test can import it;
   the `.tsx` component re-exports it) and is unit-tested + mutation-tested.
 - `stop`/`stopfail` → **`idle` + `autoUnread`** via `fireFinished` (chime +
@@ -58,8 +58,7 @@ Event → status (`applyAgentEvent` `:471`):
   tokens).
   **Root-only turn-end notifications (2026-10-31):** a spawned child (live, non-archived parent —
   `hasLiveParent`, `shared/notify-scope.ts`) gets NO `autoUnread`, NO toast (`fireFinished` `activity.ts:318`,
-  `reconcileExited` `:705`) and NO chime (`App.tsx:350` `onAgentFinished`); it is also left out of the inbox's
-  needs-you (`shared/attention.ts`). A child's QUESTION (`fireNeedsInput`) still notifies everywhere. Pinned by
+  `reconcileExited` `:705`) and NO chime (`App.tsx:350` `onAgentFinished`). A child's QUESTION (`fireNeedsInput`) still notifies everywhere. Pinned by
   `main/notify-scope-wiring.test.ts`; driven for real (spool events) by `scripts/e2e-sidebar-orca-drive.sh`.
   `fireFinished(id, reason?)` (`AgentStopReason`) words the toast — an errored /
   turn-limited / interrupted turn still lands `idle` + `autoUnread` (the human is still
@@ -250,14 +249,13 @@ silently and the human was the detector.
   live in `src/renderer/status-glyph-title.ts`.
 - The allowlist deciding which reasons get a marker is the SHARED predicate
   `isActionableStopReason` (`src/shared/usage-resume.ts`), not a per-site
-  literal. It is routed through **seven** sites — the five that pass the prop
+  literal. It is routed through **six** sites — the four that pass the prop
   (`src/renderer/components/Sidebar.tsx` ×2,
-  `src/renderer/components/InboxBell.tsx`,
   `src/renderer/components/JumpPalette.tsx`,
   `src/renderer/components/ResourcesView.tsx`) plus the two that CONSUME it: the
   `stopReason` prop type in `src/renderer/components/WorkspaceStatusGlyph.tsx`
   and the tooltip in `src/renderer/status-glyph-title.ts`. #74 originally
-  mapped only the first five; routing those alone pushes an unmodelled reason
+  mapped only the prop passers; routing those alone pushes an unmodelled reason
   into a narrower prop type (a tsc error) and drops the tooltip silently to the
   "Agent is idle" phrase.
 - **Loop marker** — `Workspace.loopingSince` (persisted, orthogonal to `status`
@@ -382,17 +380,15 @@ cleared on interact — the "show until interact" model).
   workspaces whose output the user has not read. **Except a fleet member
   (`parentId` set)**: its coordinator reads it over the bus, so its bell never
   clears and pinned ~8 GB across 27 idle members (2026-10-07). It hibernates
-  with its bell kept — `computeAttention` ignores `hibernatedAt` — and the bus
+  with its bell kept, and the bus
   wake resumes it (rig arms `fleet_unread_wake` / `toplevel_unread` in
   `scripts/e2e-hibernate-wake.mjs`).
 - `reconcileExited` resolves a dead PTY to `idle` + bell, never `waiting` — a
-  dead process cannot answer, so `waiting` would park an unanswerable row in the
-  inbox forever.
+  dead process cannot answer, so `waiting` would park an unanswerable row
+  forever.
 - Store load migrates a persisted `waiting` (written when it meant both) to
   `idle` + `autoUnread`: the claim still true either way is "there is unseen
   output here". Same hazard Orca names `restoredUnconfirmed`.
-- `computeAttention` (`shared/attention.ts`) ranks the Needs-You inbox
-  error > `waiting` > `autoUnread`, and counts a row that is both exactly once.
 - `session` (SessionStart; `tool` slot carries the payload `source`) →
   `source=clear|compact` resets the context badge via `resetContext` (0
   sentinel over `agent:context` + drops persisted `contextTokens`), else
@@ -838,9 +834,7 @@ long-idle agents and lets the existing resume paths bring them back.
   `setActiveWorkspace` IPC (`workspaces:setActive`) — both so the sweeper never
   kills the pane under the user's cursor and because activating a hibernated row
   is a restore intent that drops the chip immediately.
-- **Not an attention signal.** `computeAttention` (shared/attention.ts) ignores
-  `hibernatedAt` entirely, guarded by a regression test — a hibernated agent must
-  never fill the Needs-You inbox. The UI is the grey dot
+- **Not an attention signal.** The UI is the grey dot
   alone (`.ws-glyph.hibernated`, never the green idle one) and its tooltip
   (`statusGlyphTitle`); the "zZ" chip that repeated it was removed.
 

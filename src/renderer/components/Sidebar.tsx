@@ -32,7 +32,6 @@ import { WorkspaceStatusGlyph, statusGlyphTitle } from './WorkspaceStatusGlyph';
 import { QueueStallBadge } from './QueueStallBadge';
 import { BootStallBadge } from './BootStall';
 import { RowActionsPopover, useRowActionsPopover } from './RowActionsPopover';
-import { InboxBell } from './InboxBell';
 import { SoundSettings } from './SoundSettings';
 import { BusSwitchSettings } from './BusSwitchSettings';
 import { VoiceDictionarySettings } from './VoiceDictionarySettings';
@@ -1705,7 +1704,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
       <div className="sidebar-header">
         <h1>Orchestra</h1>
         <div className="sidebar-header-actions">
-          <InboxBell />
           <button
             className="header-icon-btn"
             onClick={() => setHelpOpen(true)}

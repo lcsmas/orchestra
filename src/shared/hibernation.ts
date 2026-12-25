@@ -205,7 +205,7 @@ export function shouldHibernate(ws: Workspace, signals: HibernationSignals): boo
   // workspaces whose output the user has not read yet — and the hibernated dot would
   // replace the bell on a row that still owes them a look.
   // Fleet members (parentId) are exempt: read over the bus, their bell never clears and
-  // pinned ~8 GB on 2026-10-07. The inbox entry survives (computeAttention ignores hibernatedAt).
+  // pinned ~8 GB on 2026-10-07. `autoUnread` stays on the record.
   if (ws.autoUnread && !ws.parentId) return false;
   // A prompt still waiting to be delivered (e.g. a spawn's brief) means a turn is
   // about to start — hibernating now strands it (2026-09-30: fresh spawns slept 1 s in).
