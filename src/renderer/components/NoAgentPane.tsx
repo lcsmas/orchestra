@@ -1,6 +1,7 @@
 // #612 — the pane of a NO-AGENT workspace: a dashboard of the fan-out run it owns (tickets read from the run journal) above its raw log. Host side: src/main/noagent-pane.ts; parsing: shared/noagent-pane.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
+import { PrototypeJournal } from './NoAgentPane.prototype'; // PROTOTYPE, throwaway
 import { axisTicks, between, median, panWindow, phaseShares, timingEnd, took, zoomWindow, TIMING_PHASES, type BoucleTiming, type PastBoucle, type TimeWindow, type TimingPhase } from '../../shared/boucle-timing';
 import { ago, lineTone, splitStamp, stateText, ticketLabel, type BoardRow, type BoardView, type LogView, type NoAgentPaneData, type RunReportView } from '../../shared/noagent-pane';
 
@@ -331,8 +332,9 @@ export function NoAgentPane({ workspaceId, isActive }: { workspaceId: string; is
         </>
       )}
       {data.log.report && <RunReport r={data.log.report} titles={Object.fromEntries((b?.rows ?? []).filter((x) => x.title).map((x) => [x.ticket, x.title]))} />}
+      {b && <PrototypeJournal board={b} now={data.now} running={running} />}
       <details className="av-noagent-details" open={!b} key={b ? 'fanout' : 'script'}>
-        <summary>{b ? 'Raw log (noise hidden)' : 'Last output'}</summary>
+        <summary>{b ? 'Technical log' : 'Last output'}</summary>
         <LogLines log={data.log} tail />
       </details>
     </div>

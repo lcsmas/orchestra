@@ -1,0 +1,35 @@
+/* PROTOTYPE, throwaway */
+html, body, #root { height: 100%; margin: 0; } #root { display: flex; } #root > * { flex: 1; min-width: 0; }
+.av-noagent { padding-bottom: 80px; }
+.pj { border-top: 1px solid var(--av-hairline); padding: 16px; container-type: inline-size; }
+.pj h2 { margin: 0 0 10px; font-size: var(--av-fs-h); font-weight: 650; }
+.pj b { font-weight: 600; } .pj-dim { color: var(--av-text-dim); } .pj-small { font-size: var(--av-fs-small); color: var(--av-text-dim); }
+.pj-id { font-family: var(--av-mono); font-size: var(--av-fs-code); color: var(--av-text-dim); margin-left: 6px; font-weight: 400; }
+.pj-t { font-variant-numeric: tabular-nums; color: var(--av-text-dim); }
+.pj-ok { color: var(--av-add); } .pj-bad { color: var(--av-error); } .pj-warn { color: var(--av-warn); }
+.pj-detail { font-size: var(--av-fs-small); color: var(--av-text-dim); margin-top: 2px; overflow-wrap: anywhere; }
+/* A */
+.pj-now { padding: 12px 14px; border-radius: 8px; background: var(--av-surface-raised); margin-bottom: 14px; line-height: 1.5; }
+.pj-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-top: 1px solid var(--av-hairline); line-height: 1.45; }
+.pj-gap { padding: 5px 0 5px 60px; border-top: 1px solid var(--av-hairline); font-size: var(--av-fs-small); color: var(--av-text-dim); }
+.pj-run { background: var(--av-surface-sunken); }
+/* B */
+.pj-b { display: grid; grid-template-columns: minmax(200px, 34%) minmax(0, 1fr); border: 1px solid var(--av-hairline); border-radius: 8px; overflow: hidden; }
+.pj-list { border-right: 1px solid var(--av-hairline); }
+.pj-pick { display: block; width: 100%; text-align: left; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--av-hairline); border-radius: 0; box-shadow: none; background: transparent; color: var(--av-text); font: inherit; cursor: pointer; }
+.pj-pick:hover { background: var(--av-surface-raised); } .pj-pick[aria-pressed=true] { background: var(--av-surface-raised); font-weight: 600; }
+.pj-pick > div + div { font-weight: 400; margin-top: 2px; }
+.pj-story { padding: 14px 18px; } .pj-story ol { list-style: none; margin: 12px 0 0; padding: 0; }
+.pj-story li { position: relative; padding: 0 0 16px 22px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; line-height: 1.45; }
+.pj-story li::before { content: ''; position: absolute; left: 4px; top: 7px; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pj-story li:not(:last-child)::after { content: ''; position: absolute; left: 7.5px; top: 18px; bottom: -4px; width: 1px; background: var(--av-hairline-strong); }
+.pj-story li.pj-last::before { background: var(--av-assistant); box-shadow: 0 0 0 4px color-mix(in srgb, var(--av-assistant) 25%, transparent); }
+@container (max-width: 560px) { .pj-b { grid-template-columns: 1fr; } .pj-list { border-right: 0; } }
+/* C */
+.pj-node { position: relative; } .pj-kids { margin-left: 20px; padding-left: 20px; border-left: 1px solid var(--av-hairline-strong); }
+.pj-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 10px 14px; margin-bottom: 8px; border: 1px solid var(--av-hairline); border-radius: 8px; line-height: 1.45; }
+.pj-root > .pj-card { background: var(--av-surface-raised); border-color: var(--av-assistant); }
+.pj-chap { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--av-hairline); line-height: 1.55; }
+@container (max-width: 560px) { .pj-chap { grid-template-columns: 1fr; } }
+.pj-switch { position: fixed; z-index: 99; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: #fff; color: #111; box-shadow: 0 6px 24px #0008; font: 600 13px sans-serif; white-space: nowrap; }
+.pj-switch button { border: 0; border-radius: 999px; padding: 5px 11px; background: #e6e8ec; color: #111; font: inherit; cursor: pointer; } .pj-switch span { min-width: 150px; text-align: center; }
