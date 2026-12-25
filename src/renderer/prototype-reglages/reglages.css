@@ -28,7 +28,6 @@ html:not([data-proto='0']) .sidebar-header { flex-wrap: nowrap; }
   backdrop-filter: none; -webkit-backdrop-filter: none; overflow: visible;
 }
 .pr-slot .modal-header { padding: 0 0 12px; }
-.pr-slot .modal > .modal-actions > button:last-child:not(.save) { display: none; }
 
 .pr-page { position: absolute; inset: 0; z-index: 30; display: grid; grid-template-columns: 210px 1fr; background: #1a1f26; }
 .pr-nav { padding: 12px 10px; border-right: 1px solid var(--border); overflow-y: auto; }
