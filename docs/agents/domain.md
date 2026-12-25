@@ -44,6 +44,8 @@ When your output names a domain concept (in an issue title, a refactor proposal,
 
 If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
 
+In this repo `GLOSSARY.md` is generated: edit `src/shared/glossary.ts`, then run `node scripts/check-glossary.mjs --write` (ADR 0020). New identifiers use the term's English `name`, never its `french`.
+
 ## Flag ADR conflicts
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:

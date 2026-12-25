@@ -2,6 +2,7 @@
  "checks": [
   "scripts/check-boucle-naming.mjs",
   "scripts/check-bus-single-migrator.mjs",
+  "scripts/check-glossary.mjs",
   "scripts/check-host-ui-calls.mjs",
   "scripts/check-no-app-host.mjs",
   "scripts/check-no-bus-run-stale.mjs",
@@ -201,6 +202,7 @@
   "src/shared/first-turn.test.ts",
   "src/shared/fleet-roles.test.ts",
   "src/shared/full-suite-guard.test.ts",
+  "src/shared/glossary.test.ts",
   "src/shared/gui-launch-shim.test.ts",
   "src/shared/hook-body-cap.test.ts",
   "src/shared/host-api-split.test.ts",

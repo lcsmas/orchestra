@@ -1,204 +1,248 @@
-# Orchestra — fleet coordination
+<!-- GENERATED from src/shared/glossary.ts by `node scripts/check-glossary.mjs --write`. Do not edit. -->
+# Orchestra — glossary
 
-Vocabulary for coordinating parallel Claude agents (a LEAD, an OPS per wave,
-workers) over the fleet bus. Terms settled with the user on issue #108
-(2026-09-07); this file is a glossary, never a spec.
+One word per concept, the same in the code, the CLI, the app and the docs (ADR 0020). The French line is
+only what the human may say in conversation. This file is a glossary, never a spec.
 
 ## Language
 
 ### Runs
 
 **Run**:
-The unit the bus groups agents by: one coordinator and its members. Every agent
-belongs to exactly one run and coordinates at most one. Roles follow position
-in the tree, never a flag (settled 2026-11-11).
+The unit the bus groups agents by: one coordinator and its members. Every agent belongs to
+exactly one run and coordinates at most one. Roles follow position in the tree, never a
+flag (settled 2026-11-11).
+_Code_: `src/shared/run-position.ts#runIdOf`
 
 **Mission**:
-The run of a top-level agent, born with it. Its members are workers, OPS, or
-both; it may have none.
+The run of a top-level agent, born with it. Its members are workers, OPS, or both; it may
+have none.
 _Avoid_: parent run, outer run, standalone workspace (every agent has a run)
 
-**Vague** (wave):
-The run of an OPS: the agents it spawned. A multi-ticket batch (workers plus a
-verifier) is always a vague, never run directly by a LEAD.
+**Wave**:
+The run of an OPS: the agents it spawned. A multi-ticket batch (workers plus a verifier)
+is always a wave, never run directly by a LEAD.
 _Avoid_: run, sprint, batch
+_French_: Vague
 
 **LEAD**:
 A top-level agent: it answers to the human and coordinates its mission.
-_Avoid_: coordinator, orchestrator (both ambiguous: an OPS also coordinates)
+_Avoid_: coordinator (ambiguous: an OPS also coordinates), orchestrator (never a role, see
+**Scratch session**)
+_Code_: `src/shared/run-position.ts#roleOf`
 
 **OPS**:
-An agent that has a parent and has spawned agents of its own: member of its
-parent's run, coordinator of its vague.
+An agent that has a parent and has spawned agents of its own: member of its parent's run,
+coordinator of its wave.
 _Avoid_: ops-agent, wave lead, supervisor, promoted workspace
+_Code_: `src/shared/run-position.ts#roleOf`
 
 **Worker**:
-An agent with a parent and no agents of its own, doing one task in its own
-worktree (implementer, verifier, reviewer, explorer).
+An agent with a parent and no agents of its own, doing one task in its own worktree
+(implementer, verifier, reviewer, explorer).
 _Avoid_: child, sub-agent, impl
+_Code_: `src/shared/run-position.ts#roleOf`
 
 ### Bus
 
 **Bus**:
-The single SQLite database holding every fleet message in total order; the
-source of truth for what was said and delivered.
+The single SQLite database holding every fleet message in total order; the source of truth
+for what was said and delivered.
 _Avoid_: queue, inbox, channel, ledger (see below)
+_Code_: `src/main/bus.ts#send`
 
-**Lot** (batch):
-The set of unread messages handed to one reader in one relève; at most one
-lot per reader awaits its accusé.
+**Batch**:
+The set of unread messages handed to one reader in one check; at most one batch per reader
+awaits its ack.
 _Avoid_: delivery, page, chunk
+_French_: Lot
+_Code_: `src/main/bus.ts#BusLot`
 
-**Relève** (check):
-A reader pulling its pending lot from the bus. CLI verb: `check`.
+**Check**:
+A reader pulling its pending batch from the bus. CLI verb: `check`.
 _Avoid_: poll, fetch, check-in
+_French_: Relève
+_Code_: `src/main/bus.ts#check`
 
-**Accusé** (ack):
-The reader's confirmation that a lot was read; only the reader can give it. CLI verb: `ack`.
+**Ack**:
+The reader's confirmation that a batch was read; only the reader can give it. CLI verb:
+`ack`.
 _Avoid_: receipt, delivered, confirmation
+_French_: Accusé
+_Code_: `src/main/bus.ts#ack`
 
-**Réveil** (wake):
-The host-triggered session turn that orders a reader to do a relève; it
-carries no content.
+**Wake**:
+The host-triggered session turn that orders a reader to do a check; it carries no content.
 _Avoid_: push, bell, notification, ping
+_French_: Réveil
+_Code_: `src/shared/bus-wake.ts#decideWake`
 
-**Relance** (nudge):
-The host-triggered session turn that tells a member why it must resume: its
-reliquats have ended, or its vague is asleep. Unlike a réveil it carries its
-reason; unlike an avis de tâche it comes from the host, not the CLI.
-Settled with the user 2026-11-11.
-_Avoid_: wake-up, reminder, ping, escalation (that goes to a coordinator about someone else)
+**Nudge**:
+The host-triggered session turn that tells a member why it must resume: its leftovers have
+ended, or its wave is asleep. Unlike a wake it carries its reason; unlike a task notice it
+comes from the host, not the CLI. Settled with the user 2026-11-11.
+_Avoid_: wake-up, reminder, ping, escalation (that goes to a coordinator about someone
+else)
+_French_: Relance
+_Code_: `src/shared/relance.ts#buildRelance`
 
-**Vague endormie** (asleep wave):
-A vague that still has unfinished tasks while nothing can wake anyone in it:
-no member is active, none waits for an answer, and no process of theirs is
-alive. Never a legitimate wait. Settled with the user 2026-11-11.
+**Asleep wave**:
+A wave that still has unfinished tasks while nothing can wake anyone in it: no member is
+active, none waits for an answer, and no process of theirs is alive. Never a legitimate
+wait. Settled with the user 2026-11-11.
 _Avoid_: stalled, stuck, idle (a member waiting on another is idle and fine)
+_French_: Vague endormie
+_Code_: `src/main/vague-endormie.ts#asleepVagues`
 
 **Ruling**:
-A decision by the human that binds the fleet, recorded on the bus by the LEAD as the resolution of a decision gate. CLI verb: `gate`.
+A decision by the human that binds the fleet, recorded on the bus by the LEAD as the
+resolution of a decision gate. CLI verb: `gate`.
 _Avoid_: answer, feedback, verdict
+_Code_: `src/main/bus.ts#resolveGate`
 
 **Ask**:
-A question one agent parks on the bus for another and waits on without a running process; answered by a message, never by a timeout. CLI verb: `ask`.
+A question one agent parks on the bus for another and waits on without a running process;
+answered by a message, never by a timeout. CLI verb: `ask`.
 _Avoid_: blocking call, prompt, request
 
 **Session key**:
-The secret a session gets in its env at each fresh start (`ORCHESTRA_SESSION_KEY`); with its workspace id it lets the CLI ask the host,
-on every bus call, which run it is in now — so a promotion shows at the next call. Only the live session's key is answered; the host keeps its hash.
+The secret a session gets in its env at each fresh start (`ORCHESTRA_SESSION_KEY`); with
+its workspace id it lets the CLI ask the host, on every bus call, which run it is in now —
+so a change of position in the tree shows at the next call. Only the live session's key is
+answered; the host keeps its hash.
 _Avoid_: token (a capability token is a different thing, #129), password
+_Code_: `src/main/session-identity-host.ts#sessionKeys`
 
 **Digest**:
-An OPS's synthesis of a vague's state for the LEAD (and the human).
+An OPS's synthesis of a wave's state for the LEAD (and the human).
 _Avoid_: report, status update, recap
 
 **Ledger**:
-The human-readable projection of a mission or vague built from the bus;
-not a source of truth.
+The human-readable projection of a mission or wave built from the bus; not a source of
+truth.
 _Avoid_: issue, ticket (the GitHub-issue form is one rendering of it)
 
 ### Pause
 
 **Pause**:
-A run and all its descendant runs frozen by the host: no réveil, no new turn,
-no liveness escalation, until a Reprise. Has two modes that end in the same
-state. The whole fleet is paused by pausing each root run.
+A run and all its descendant runs frozen by the host: no wake, no new turn, no liveness
+escalation, until a resume. Has two modes that end in the same state. The whole fleet is
+paused by pausing each root run.
 _Avoid_: hold (today: liveness-only silence, now one effect of a Pause), stop, freeze
+_Code_: `src/main/bus-pause.ts#activePauseFor`
 
-**Pause humaine** (human Pause):
-A Pause, Reprise or Libération done from the app's own controls (⏸ / ▶ / Libérer):
-the actor is the human, recorded « humain » in `paused_by` / `released_by`, the
-Consigne and `orchestra run status` — above every coordinator, so the
-coordinator rule does not apply (a CLI caller never gets that exemption). A
-worker row has no such control: its ⏸ explains and links to its orchestrator.
+**Human Pause**:
+A Pause, resume or pause release, done from the app's own controls (⏸ / ▶ / Libérer): the
+actor is the human, recorded « humain » in `paused_by` / `released_by`, the resume brief
+and `orchestra run status` — above every coordinator, so the coordinator rule does not
+apply (a CLI caller never gets that exemption). A worker row has no such control: its ⏸
+explains and links to its coordinator.
 _Avoid_: manual pause as the human's `--as <coordinator>` (the old stand-in)
+_French_: Pause humaine
 
-**Pause douce** (soft pause):
-A Pause where each member finishes its running command, saves its own work,
-then stops; turns into a Pause dure when it overruns its deadline.
+**Soft pause**:
+A Pause where each member finishes its running command, saves its own work, then stops;
+turns into a hard pause when it overruns its deadline.
 _Avoid_: graceful stop
+_French_: Pause douce
 
-**Accusé de pause** (pause accusé):
-In a Pause douce, a member's confirmation that its running command is finished
-and its work committed and pushed (`orchestra run confirm pause`); the host
-confirms for a member with no turn running, and the trap for a straggler it took.
-Counted "N/M en pause" — the Pause douce ends (escalates) when all N confirmed or at the deadline.
-_Avoid_: ack (a bus `ack` closes a mail lot, a different thing)
+**Pause ack**:
+In a soft pause, a member's confirmation that its running command is finished and its work
+committed and pushed (`orchestra run confirm pause`); the host confirms for a member with
+no turn running, and the trap for a straggler it took. Counted "N/M en pause" — the soft
+pause ends (escalates) when all N confirmed or at the deadline.
+_Avoid_: ack (a bus `ack` closes a mail batch, a different thing)
+_French_: Accusé de pause
 
-**Pause dure** (hard pause):
-A Pause the host imposes at once: it snapshots every worktree to a pause ref,
-records what was running, interrupts the turn, kills the tool process
-trees and stops (never removes) the containers attributed to its members —
-never the session itself, which stays resumable. The Reprise restarts exactly
-the containers it stopped.
+**Hard pause**:
+A Pause the host imposes at once: it snapshots every worktree to a pause ref, records what
+was running, interrupts the turn, kills the tool process trees and stops (never removes)
+the containers attributed to its members — never the session itself, which stays
+resumable. The resume restarts exactly the containers it stopped.
 _Avoid_: kill, sigkill, abort
+_French_: Pause dure
 
-**Bilan de pause** (pause record):
-What the host recorded for each member when the Pause took effect: what it
-was doing, its snapshot ref, whether its tree was dirty, which commands it
-killed, which containers it stopped.
+**Pause record**:
+What the host recorded for each member when the Pause took effect: what it was doing, its
+snapshot ref, whether its tree was dirty, which commands it killed, which containers it
+stopped.
 _Avoid_: pause report, state dump
+_French_: Bilan de pause
+_Code_: `src/main/bus-pause-records.ts#BilanRow`
 
-**Pause automatique** (auto Pause):
-A Pause dure the host imposes on its own, for one of two motives: a structured
-member stops on its account's usage limit (`runs.pause_auto` = who and which
-account), lifted by an automatic Reprise once the accounts those members are
-pinned to have quota again — at the reset, on a fresh usage reading, after an
-account switch or a re-login; or the host's available memory falls below the
-critical threshold, lifted once it is back above the Admission threshold.
+**Auto Pause**:
+A hard pause the host imposes on its own, for one of two motives: a member stops on its
+account's usage limit (`runs.pause_auto` = who and which account), lifted by an automatic
+resume once the accounts those members are pinned to have quota again — at the reset, on a
+fresh usage reading, after an account switch or a re-login; or the host's available memory
+falls below the critical threshold, lifted once it is back above the Admission threshold.
 A manual Pause is never lifted this way.
-_Avoid_: auto-resume (that is the per-session usage-limit nudge, #74)
+_Avoid_: auto-resume (that is the per-session usage-limit message, #74)
+_French_: Pause automatique
 
-**Reprise** (resume):
-Lifting a Pause top-down: the host releases coordinators first, each OPS
-re-dispatches its members with a Consigne de reprise; nobody restarts on their own.
+**Resume**:
+Lifting a Pause top-down: the host releases coordinators first, each OPS re-dispatches its
+members with a resume brief; nobody restarts on their own.
 _Avoid_: unpause, restart, relaunch
+_French_: Reprise
+_Code_: `src/main/bus-pause.ts#beginReprise`
 
-**Consigne de reprise** (resume brief):
-The message an OPS sends one member at a Reprise, built from the member's
-Bilan de pause. Killed commands are listed, never re-run automatically.
-_Avoid_: resume nudge (that is the generic usage-limit auto-resume text)
+**Resume brief**:
+The message an OPS sends one member at a resume, built from the member's pause record.
+Killed commands are listed, never re-run automatically.
+_Avoid_: resume message (that is the generic usage-limit auto-resume text)
+_French_: Consigne de reprise
+_Code_: `src/shared/pause-lifecycle.ts#ConsigneDeReprise`
 
-**Libération** (release):
-During a Reprise, the act that lets one member start again: the host releases
-the coordinators; a coordinator releases its workers with `orchestra run release`,
-which also sends each its Consigne de reprise. A member not yet released stays blocked.
+**Pause release**:
+During a resume, the act that lets one member start again: the host releases the
+coordinators; a coordinator releases its workers with `orchestra run release`, which also
+sends each its resume brief. A member not yet released stays blocked.
 _Avoid_: unblock, wake (a release opens the gate; it does not start anything)
+_French_: Libération
+_Code_: `src/main/pause-reprise.ts#releaseMembers`
 
-**Reprise accusé** (resume acknowledgement):
-A member's confirmation (`orchestra run confirm reprise`) that it read its Consigne
-and is back on its feet. Tracking only — it gates nothing; `bus-status` shows "N/M repris".
+**Resume ack**:
+A member's confirmation (`orchestra run confirm reprise`) that it read its resume brief
+and is back on its feet. Tracking only — it gates nothing; `orchestra bus status` shows
+"N/M repris".
+_French_: Reprise accusé
+_Code_: `src/main/pause-reprise.ts#confirmReprise`
 
 ### Memory
 
-**Veille** (hibernation):
-The host stops one idle member's process to free memory; its conversation is
-kept and it comes back on its next input or réveil. Targets one member, is
-triggered by idleness, and blocks nothing — unlike a Pause.
+**Hibernation**:
+The host stops one idle member's process to free memory; its conversation is kept and it
+comes back on its next input or wake. Targets one member, is triggered by idleness, and
+blocks nothing — unlike a Pause.
 _Avoid_: pause, sleep, stop
+_French_: Veille
 
-**Congé** (release of a worker):
-The launcher's statement that its spawned worker is done: the host archives the
-worker once it is between turns. A later `dispatch` cancels it, or brings the
-archived worker back. Unlike a Veille, the member does not come back by itself on
-a réveil; unlike an archive, it never interrupts a turn.
-_Avoid_: libération (that is the Pause's per-member release), kill, delete
+**Worker release**:
+The launcher's statement that its spawned worker is done: the host archives the worker
+once it is between turns. A later `dispatch` cancels it, or brings the archived worker
+back. Unlike a hibernation, the member does not come back by itself on a wake; unlike an
+archive, it never interrupts a turn.
+_Avoid_: release alone (see **Pause release**), kill, delete
+_French_: Congé
+_Code_: `src/main/conge.ts#giveConge`
 
 **Admission**:
-The host's decision to let a fleet member's process start (spawn, réveil from
-Veille, restart). Held while available memory is below the Admission threshold;
-held starts wait and go out coordinators first, one at a time, once memory is
-back. Applies to every fleet member whatever its run's switches; a human action
-(typing into a pane, a click) is never held, and a turn of an already-running
-member is not a start.
+The host's decision to let a fleet member's process start (spawn, wake from hibernation,
+restart). Held while available memory is below the Admission threshold; held starts wait
+and go out coordinators first, one at a time, once memory is back. Applies to every fleet
+member whatever its run's switches; a human action (typing into a pane, a click) is never
+held, and a turn of an already-running member is not a start.
 _Avoid_: queue, throttle, quota
 
-**Conteneur attribué** (attributed container):
-A container the host itself stamped, at creation, with the workspace and run
-that created it — the stamp on the container is the truth of who owns it.
+**Attributed container**:
+A container the host itself stamped, at creation, with the workspace and run that created
+it — the stamp on the container is the truth of who owns it.
 _Avoid_: tagged container, managed container
+_French_: Conteneur attribué
+_Code_: `src/shared/container-accounting.ts#AttributedContainer`
 
-**Plafond mémoire** (memory cap):
+**Memory cap**:
 The most memory one fleet member's TOOLS may use, enforced by the kernel — the Bash
 commands its session runs and everything the CLI starts through its shell prefix (MCP
 servers and hooks included), with all they spawn, tests and scripts too. Since Q9 (LEAD
@@ -207,324 +251,378 @@ cgroup, under a looser backstop on the whole member scope (hard level + room). A
 soft level the member and its coordinator are warned; above the hard level the kernel
 kills one of those processes, not the session (below the backstop). When keeper + CLI
 alone outgrow the room the backstop leaves, the kernel can take the session: that
-**backstop kill** is reported on its own (not as a tool kill) and `bus-status` shows
-how close the keeper and the CLI are to that room. A human's own
-sessions have no Plafond mémoire.
-Containers are outside it: they wait for Admission instead.
+**backstop kill** is reported on its own (not as a tool kill) and `orchestra bus status`
+shows how close the keeper and the CLI are to that room. A human's own sessions have no
+memory cap. Containers are outside it: they wait for Admission instead.
 _Avoid_: quota, limit, budget (the session budget suite is a different thing)
+_French_: Plafond mémoire
+_Code_: `src/shared/memory-scope.ts#decideMemoryCap`
 
-**Reliquat** (leftover):
-A process a member launched that outlived its session or left its process tree
-(a detached rig browser, a background server, a double-forked daemon). It still
-belongs to that member: counted in its memory, stopped by a Pause dure (listed in
-the Bilan de pause), stopped when the member is stopped or deleted. A container is
-not a Reliquat.
+**Leftover**:
+A process a member launched that outlived its session or left its process tree (a detached
+rig browser, a background server, a double-forked daemon). It still belongs to that
+member: counted in its memory, stopped by a hard pause (listed in the pause record),
+stopped when the member is stopped or deleted. A container is not a leftover.
 _Avoid_: orphan (the reaper's term), zombie, leak
+_French_: Reliquat
+_Code_: `src/shared/pause-reliquats.ts#judgeReliquat`
 
 ### Quality
 
 **Nomination**:
 A worker's claim that a named branch ref is ready to be gated for merge.
 _Avoid_: submission, done report, PR
+_Code_: `src/shared/fanout-nominate.ts#Nomination`
 
 **Candidate**:
 The frozen ref a nomination names; every stage judges exactly this ref.
 _Avoid_: branch, tip (both move)
 
 **Stage**:
-One quality check a candidate passes through: pre-review, verifier gate,
-adversarial review, or post-merge use.
+One quality check a candidate passes through: pre-review, verifier gate, adversarial
+review, or post-merge use.
 _Avoid_: gate (only the verifier's stage), check
 
 **Escaped defect**:
-A defect found after its candidate merged, attributed to the ticket or merge
-that introduced it.
+A defect found after its candidate merged, attributed to the ticket or merge that
+introduced it.
 _Avoid_: regression, bug (too broad)
 
-### Boucle
+### Fanout loop
 
-**Boucle** (loop):
-The process `orchestra fanout run` that leads a vague ticket by ticket, in code,
-with no model reading its own history. It keeps nothing in memory between two
-steps: the run's state file is the truth, so killing and relaunching it loses
-nothing. Settled with the user 2026-11-20.
-_Avoid_: coordinator, orchestrator (a Boucle is not an agent; both are ambiguous)
+**Fanout loop**:
+The process `orchestra fanout run` that leads a wave ticket by ticket, in code, with no
+model reading its own history. It keeps nothing in memory between two steps: the run's
+state file is the truth, so killing and relaunching it loses nothing. Settled with the
+user 2026-11-20.
+_Avoid_: coordinator, orchestrator
+_French_: Boucle
 
-**Workspace sans agent** (no-agent workspace):
-A workspace where the host runs a shell command instead of a Claude session,
-detached from the window and started again by the host after a restart. When its
-command is a Boucle, its id is the run id and its name starts with `boucle-`.
-Settled with the user 2026-12-18.
+**No-agent workspace**:
+A workspace where the host runs a shell command instead of a Claude session, detached from
+the window and started again by the host after a restart. When its command is a fanout
+loop, its id is the run id and its name starts with `boucle-`. Settled with the user
+2026-12-18.
 _Avoid_: ops (an OPS is an agent), job, daemon
+_French_: Workspace sans agent
+_Code_: `src/main/noagent-runner.ts#createNoAgentRunner`
 
-**Boucle différée** (deferred loop):
-A Boucle started with conditions (a date, tickets closed) that waits until they
-hold before it starts its vague: until then there is no run, no plan and no
-agent. Its row shows the phase `différée` and what it waits for. Settled with the
-user 2026-12-18.
-_Avoid_: vague différée (the vague does not exist yet), job, timer, cron
+**Deferred fanout loop**:
+A fanout loop started with conditions (a date, tickets closed) that waits until they hold
+before it starts its wave: until then there is no run, no plan and no agent. Its row shows
+the phase `différée` and what it waits for. Settled with the user 2026-12-18.
+_Avoid_: deferred wave (the wave does not exist yet), job, timer, cron
+_French_: Boucle différée
+_Code_: `src/shared/fanout-loop-deferred.ts#readDeferred`
 
-**Avis de fin de boucle** (loop end notice):
-The mail the agent that launched a Boucle receives when it stops for good:
-everything merged, tickets parked, refused before starting, crashed, or stopped
-by the human. It says how the Boucle ended and which tickets merged or parked.
-A pause is not an end and sends none; a Boucle the human launched has no agent
-to tell. Settled with the user 2026-12-21.
-_Avoid_: relance, worker_done
+**Fanout loop end notice**:
+The mail the agent that launched a fanout loop receives when it stops for good: everything
+merged, tickets parked, refused before starting, crashed, or stopped by the human. It says
+how the fanout loop ended and which tickets merged or parked. A pause is not an end and
+sends none; a fanout loop the human launched has no agent to tell. Settled with the user
+2026-12-21.
+_Avoid_: nudge, worker_done
+_French_: Avis de fin de boucle
+_Code_: `src/shared/fanout-loop-end-notice.ts#endNoticeFile`
 
 **Exception**:
-A point where the Boucle cannot go on by rule, so it calls the Gestionnaire.
-Never ends in a question to a human.
+A point where the fanout loop cannot go on by rule, so it calls the handler. Never ends in
+a question to a human.
 _Avoid_: error, escalation (that goes to a coordinator about someone else)
 
-**Gestionnaire** (handler):
-The single-use worker with a fresh, small context that the Boucle spawns for one
-Exception; it answers with a decision the Boucle validates and applies.
+**Handler**:
+Not built yet (#530). The single-use worker with a fresh, small context that the fanout
+loop spawns for one Exception; it answers with a decision the fanout loop validates and
+applies.
 _Avoid_: arbiter, coordinator, orchestrator
+_French_: Gestionnaire
 
-**Parqué** (parked):
-A ticket the run leaves aside with a reason. Final for that run and never a wait:
-the run ends without it, and its dependents are parked too. Not `dropped`
-(abandoned for good). A later run can take it back after a human `override`.
-_Avoid_: bloqué (that is the state of a dependent of a parked ticket), en attente, dropped
+**Parked**:
+A ticket the run leaves aside with a reason. Final for that run and never a wait (a
+permission request held for the human is **waiting**, not parked): the run ends without
+it, and its dependents are parked too. Not `dropped` (abandoned for good). A later run can
+take it back after a human `override`.
+_Avoid_: blocked (that is the state of a dependent of a parked ticket), waiting, dropped
+_French_: Parqué
+_Code_: `src/shared/fanout-report.ts#isParked`
 
-**Round de correction** (fix round):
+**Fix round**:
 One cycle of review then fix on the same ticket.
 _Avoid_: iteration, retry
+_French_: Round de correction
 
-**Défaut à relire** (default to review):
-A reversible decision the Gestionnaire applied in place of a human, written with
-its reason and how to undo it, and listed in the run's closing report.
+**Default to review**:
+A reversible decision the handler applied in place of a human, written with its reason and
+how to undo it, and listed in the run's closing report.
 _Avoid_: assumption, guess
+_French_: Défaut à relire
 
 ### Workspaces
 
 **Agent view**:
-The pane that shows a workspace's agent session (messages, tool cards, diffs,
-permission prompts) rendered from the Claude Agent SDK. The only way to see or
-drive an agent; its tab is labelled "Agent".
-_Avoid_: Raw, Terminal (classic), TUI, PTY agent, Structured view
+The pane that shows a workspace's agent session (messages, tool cards, diffs, permission
+prompts) rendered from the Claude Agent SDK. The only way to see or drive an agent; its
+tab is labelled "Agent".
+_Avoid_: structured view, Raw, Terminal (classic), TUI, PTY agent
+_Code_: `src/renderer/components/StructuredView.tsx#StructuredView`
 
 **Terminal**:
-An embedded shell pane that is not an agent: the Run script, the nvim file
-pane, or an account login. It never shows an agent session.
+An embedded shell pane that is not an agent: the Run script, the nvim file pane, or an
+account login. It never shows an agent session.
 _Avoid_: Raw, PTY (an implementation detail)
+
+**Scratch session**:
+A top-level workspace born without a repo. It may be started with the brief to delegate
+its work to agents it spawns; that is an option of the session, not a kind of agent.
+Settled with the user 2026-12-26.
+_Avoid_: orchestrator
+_Code_: `src/main/workspaces.ts#createScratchWorkspace`
 
 **Spawned agent**:
 A workspace created by an agent through `orchestra workspace spawn`. A workspace created
-by a human click is not a spawned agent, even when the click goes through the
-same spawn path (e.g. spawning from a pinned Linear ticket), nor one the human
-launches from the accès mobile.
-_Avoid_: child (only meaningful under an orchestrator), worker (a fleet role)
+by a human click is not a spawned agent, even when the click goes through the same spawn
+path (e.g. spawning from a pinned Linear ticket), nor one the human launches from the
+mobile access.
+_Avoid_: child (only meaningful under a coordinator), worker (a fleet role)
 
-**Nom d'espace** (workspace name):
-The name a human reads to recognise a workspace: a few words in the human's own
-language, written once and never changed when the work drifts. It is not the
-branch, which can move without it. A spawned agent's name is given by the agent
-that spawned it, never by itself; any other workspace names itself. Only the
-human changes it afterwards, directly or by asking the agent, and that choice
-is final. A spawned agent's **rôle** and ticket are read beside its name, not in
-it. Settled with the user 2026-12-23.
+**Workspace name**:
+The name a human reads to recognise a workspace: a few words in the human's own language,
+written once and never changed when the work drifts. It is not the branch, which can move
+without it. A spawned agent's name is given by the agent that spawned it, never by itself;
+any other workspace names itself. Only the human changes it afterwards, directly or by
+asking the agent, and that choice is final. A spawned agent's **role** and ticket are read
+beside its name, not in it. Settled with the user 2026-12-23.
 _Avoid_: branch name (a separate thing), label, title
+_French_: Nom d'espace
+_Code_: `src/renderer/components/SpaceName.tsx#SpaceName`
 
-**Rôle** (role):
-What a spawned agent is there to do, given by its spawner and fixed for its
-life. The human reads it as a verb: `ops` pilote, `impl` code, `review` relit,
-`verif` vérifie, `accept` teste (writes the acceptance tests), `explo` explore
-(research, spike), `scribe` note (mechanical steps: ledger writes, polling). The
-agent that cuts a vague into tickets is an `explo` read as « planifie ». A Boucle
-is read as « boucle » in the same place, though it is not an agent and has no rôle.
+**Role**:
+What a spawned agent is there to do, given by its spawner and fixed for its life. The
+human reads it as a verb: `ops` pilote, `impl` code, `review` relit, `verif` vérifie,
+`accept` teste (writes the acceptance tests), `explo` explore (research, spike), `scribe`
+note (mechanical steps: ledger writes, polling). The agent that cuts a wave into tickets
+is an `explo` read as « planifie ». A fanout loop is read as « boucle » in the same place,
+though it is not an agent and has no role.
 _Avoid_: kind, type
+_French_: Rôle
 
-**Famille de rôles** (role family):
-The question a rôle answers for the human: organise (planifie, pilote, boucle),
-code, contrôle (relit, vérifie, teste), explore. `scribe` belongs to none.
-Settled with the user 2026-12-23.
+**Role family**:
+The question a role answers for the human: organise (planifie, pilote, boucle), code,
+contrôle (relit, vérifie, teste), explore. `scribe` belongs to none. Settled with the user
+2026-12-23.
 _Avoid_: category, group, stage (a quality check)
+_French_: Famille de rôles
 
 **Default model**:
-The model a new workspace is pinned to when nobody names one. There are two:
-the *workspace default model* (human-created workspaces) and the *spawned-agent
-default model*. It is copied onto the workspace at creation, so changing it
-never moves an existing workspace. An explicit pick always wins.
+The model a new workspace is pinned to when nobody names one. There are two: the
+*workspace default model* (human-created workspaces) and the *spawned-agent default
+model*. It is copied onto the workspace at creation, so changing it never moves an
+existing workspace. An explicit pick always wins.
 _Avoid_: account default (that is Claude Code's own fallback, one of the choices)
+_Code_: `src/shared/model-defaults.ts#ModelDefaults`
 
 **Default effort**:
-The reasoning effort a new workspace is pinned to (`Workspace.sdkEffort`) when
-nobody names one — same two kinds as the default model (human-created / spawned
-agent), same freeze-at-creation rule. *Model default* pins nothing (the model's
-own effort). Unlike the model, a workspace with no pinned effort never follows
-the setting later.
+The reasoning effort a new workspace is pinned to (`Workspace.sdkEffort`) when nobody
+names one — same two kinds as the default model (human-created / spawned agent), same
+freeze-at-creation rule. *Model default* pins nothing (the model's own effort). Unlike the
+model, a workspace with no pinned effort never follows the setting later.
+_Code_: `src/shared/effort-defaults.ts#EffortDefaults`
 
 ### Agent view
 
-**Tâche de fond** (background task):
-Work an agent starts and does not wait for — a sub-agent, a backgrounded
-shell command, or a Monitor. It outlives the turn that started it.
+**Background task**:
+Work an agent starts and does not wait for — a sub-agent, a backgrounded shell command, or
+a Monitor. It outlives the turn that started it.
 _Avoid_: job, background process
+_French_: Tâche de fond
 
-**Avis de tâche** (task notice):
-The message the Claude Code CLI injects into a session when a tâche de fond
-finishes, fails, is found orphaned after a restart, or (Monitor) emits an
-event. It starts a turn by itself. Not a réveil: a réveil comes from the
-fleet bus and carries no content; an avis de tâche comes from the CLI and
-reports on one task.
-_Avoid_: notification (blurs it with a réveil), alert
+**Task notice**:
+The message the Claude Code CLI injects into a session when a background task finishes,
+fails, is found orphaned after a restart, or (Monitor) emits an event. It starts a turn by
+itself. Not a wake: a wake comes from the fleet bus and carries no content; a task notice
+comes from the CLI and reports on one task.
+_Avoid_: notification (blurs it with a wake), alert
+_French_: Avis de tâche
 
-**Bloc HTML** (HTML block):
-A part of a reply that the model writes as HTML and that the conversation
-shows rendered, isolated from the app, at the place where it was written. The
-reply around it stays prose; an HTML code sample shown as source is not a bloc
-HTML. Settled with the user 2026-11-10.
+**HTML block**:
+A part of a reply that the model writes as HTML and that the conversation shows rendered,
+isolated from the app, at the place where it was written. The reply around it stays prose;
+an HTML code sample shown as source is not an HTML block. Settled with the user
+2026-11-10.
 _Avoid_: artifact (a document apart from the conversation), widget, canvas
+_French_: Bloc HTML
 
 ### Browser
 
-**Profil navigateur** (browser profile):
-A named, persistent browser identity (cookies, storage, sign-ins) shared by the
-browser panels that carry it. It survives app restarts and workspace deletion.
-_Avoid_: profil / profile alone (collides with Compte), session
+**Browser profile**:
+A named, persistent browser identity (cookies, storage, sign-ins) shared by the browser
+panels that carry it. It survives app restarts and workspace deletion.
+_Avoid_: profile alone (collides with account), session
+_French_: Profil navigateur
+_Code_: `src/shared/types.ts#BrowserProfile`
 
-**Profil principal** (main browser profile):
-The one profil navigateur every workspace carries unless the human puts it in
-navigation éphémère, agents spawned by agents included. It follows the sign-ins
-of the human's own Chrome.
+**Main browser profile**:
+The one browser profile every workspace carries unless the human puts it in ephemeral
+browsing, agents spawned by agents included. It follows the sign-ins of the human's own
+Chrome.
 _Avoid_: default profile, shared profile
+_French_: Profil principal
+_Code_: `src/shared/browser-profile.ts#adoptMainProfile`
 
-**Synchro Chrome** (Chrome sync):
-The continuous one-way copy of the sign-ins of the human's own Chrome into the
-profil principal. Nothing ever goes back to Chrome.
+**Chrome sync**:
+The continuous one-way copy of the sign-ins of the human's own Chrome into the main
+browser profile. Nothing ever goes back to Chrome.
 _Avoid_: import (that is a one-off), session sharing
+_French_: Synchro Chrome
 
-**Site exclu** (excluded site):
-A site the human keeps out of the synchro Chrome; the profil principal holds its
-own sign-in there.
+**Excluded site**:
+A site the human keeps out of the Chrome sync; the main browser profile holds its own
+sign-in there.
 _Avoid_: blocked site, blacklist
+_French_: Site exclu
 
-**Connexion assistée** (assisted sign-in):
-Orchestra signing a page in from 1Password when an agent asks: the human
-approves, the page is filled, and the agent is never handed the secret.
-_Avoid_: autofill, Connexion alone (that is a Compte's session)
+**Assisted sign-in**:
+Orchestra signing a page in from 1Password when an agent asks: the human approves, the
+page is filled, and the agent is never handed the secret.
+_Avoid_: autofill, sign-in alone (that is an account's session)
+_French_: Connexion assistée
+_Code_: `src/main/signin-host.ts#signIn`
 
-**Navigation éphémère** (ephemeral browsing):
-The state of a workspace's browser panel the human took off the profil
-principal: scratch storage of its own, gone when the app quits or the workspace
-is deleted.
+**Ephemeral browsing**:
+The state of a workspace's browser panel the human took off the main browser profile:
+scratch storage of its own, gone when the app quits or the workspace is deleted.
 _Avoid_: incognito, private mode
+_French_: Navigation éphémère
+_Code_: `src/shared/browser-profile.ts#EPHEMERAL_CHOICE`
 
-### Accès mobile
+### Mobile access
 
-**Accès mobile** (mobile access):
+**Mobile access**:
 The opt-in surface that lets the human's phone list the workspaces, read their
-conversations and send them a message, from outside the app's window. Off by
-default; reaches only the human (tailnet identity + token).
+conversations and send them a message, from outside the app's window. Off by default;
+reaches only the human (tailnet identity + token).
 _Avoid_: remote (that is the Docker sandbox), mobile app, API
+_French_: Accès mobile
 
-**En attente** (waiting):
-A workspace whose agent cannot go on without the human — a question, a
-validation or an action only the human can do — however it asks: a formal
-question, a permission request, or plain words at the end of its turn. An
-optional offer after finished work is not one. Reading it does not end it: the
-human's answer, the agent going on without needing it, or « rien à faire »
-does. Distinct from **non lu**.
+**Waiting**:
+A workspace whose agent cannot go on without the human — a question, a validation or an
+action only the human can do — however it asks: a formal question, a permission request,
+or plain words at the end of its turn. An optional offer after finished work is not one.
+Reading it does not end it: the human's answer, the agent going on without needing it, or
+« rien à faire » does. Distinct from **unread**.
 _Avoid_: idle, finished, blocked (a held run is something else)
+_French_: En attente
+_Code_: `src/shared/human-waits.ts#HumanWait`
 
-**Non lu** (unread):
-A workspace whose turn finished while the human was not looking — the bell.
-Looking at the conversation clears it, and never ends an **en attente**.
-_Avoid_: waiting (that is en attente), new
+**Unread**:
+A workspace whose turn finished while the human was not looking — the bell. Looking at the
+conversation clears it, and never ends a **waiting**.
+_Avoid_: waiting (the agent needs the human), new
+_French_: Non lu
+_Code_: `src/main/activity.ts#markAutoUnread`
 
 ### Accounts
 
-**Compte** (account):
-A named place Orchestra can run agents under: its own configuration, history
-and sign-in, independent of the other Comptes. The claude.ai identity signed in
-to it is not fixed: signing in again with another identity keeps the Compte and
-changes who it bills. UI says "Compte", code says `Account`. Every workspace
-runs under an explicit Compte: there is no default account. Settled with the
-user 2026-09-30 (map #243, spec #358).
-_Avoid_: profil / profile (collides with the isolated browser profile used
-during sign-in), login (that is the act, not the thing)
+**Account**:
+A named place Orchestra can run agents under: its own configuration, history and sign-in,
+independent of the other accounts. The claude.ai identity signed in to it is not fixed:
+signing in again with another identity keeps the account and changes who it bills. A
+workspace runs under the account of its repo, or for a scratch session under the one the
+human flagged as default for them; it is pinned at creation. Settled with the user
+2026-09-30 (map #243, spec #358).
+_Avoid_: profile (collides with the isolated browser profile used during sign-in), login
+(that is the act, not the thing)
+_French_: Compte
+_Code_: `src/shared/accounts.ts#Account`
 
-**Connexion** (sign-in):
-A Compte's signed-in session with claude.ai. It has an end date fixed when the
-human signs in (refreshing never extends it); when it ends or is revoked, the
-human must sign in again. The only auth state the UI ever shows.
+**Sign-in**:
+An account's signed-in session with claude.ai. It has an end date fixed when the human
+signs in (refreshing never extends it); when it ends or is revoked, the human must sign in
+again. The only auth state the UI ever shows.
 _Avoid_: token (internal, renewed silently; its expiry is never a problem to show), login
+_French_: Connexion
 
 **Configuration source**:
-The `~/.claude` directory as the place every Compte inherits skills, MCP
-servers and settings from. It is not a Compte: no agent runs under it, and any
-sign-in it holds is ignored.
+The `~/.claude` directory as the place every account inherits skills, MCP servers and
+settings from. It is not an account: no agent runs under it, and any sign-in it holds is
+ignored.
 _Avoid_: default account, default login, global account
 
 ### Claude Code
 
 **Claude Code**:
-The Anthropic program every agent session runs on. Orchestra does not ship it:
-it uses the one installed on the machine, the same for every Compte. Settled
-with the user 2026-11-10.
+The Anthropic program every agent session runs on. Orchestra does not ship it: it uses the
+one installed on the machine, the same for every account. Settled with the user
+2026-11-10.
 _Avoid_: CLI on its own (that is the `orchestra` CLI), the claude binary
 
-**Mise à jour disponible** (available update):
-A version of Claude Code is published that is newer than the one installed on
-the machine: a step is left for the human (install it). Never said of
-Orchestra itself — a replaced Orchestra is a *nouvelle version installée*,
-where the only step left is to relaunch.
-_Avoid_: nouvelle version (ambiguous between the two), outdated session (a
-session still running an older Claude Code than the installed one is a
-different thing)
+**Available update**:
+A version of Claude Code is published that is newer than the one installed on the machine:
+a step is left for the human (install it). Never said of Orchestra itself — a replaced
+Orchestra is a new version *installed*, where the only step left is to relaunch.
+_Avoid_: new version (ambiguous between the two), outdated session (a session still
+running an older Claude Code than the installed one is a different thing)
+_French_: Mise à jour disponible
 
 ### Slack
 
-**Bot Slack** (Slack bot):
-One person's Slack app, tied to that person's Orchestra on their own computer.
-It acts only for its owner: a mention by anyone else runs nothing. Settled with
-the user 2026-12-09 (#811).
-_Avoid_: connector (Orca's word for its cloud service), integration, Slack app
-on its own (the Slack-side object, not the Orchestra concept)
+**Slack bot**:
+One person's Slack app, tied to that person's Orchestra on their own computer. It acts
+only for its owner: a mention by anyone else runs nothing. Settled with the user
+2026-12-09 (#811).
+_Avoid_: connector (Orca's word for its cloud service), integration, Slack app on its own
+(the Slack-side object, not the Orchestra concept)
+_French_: Bot Slack
 
-**Demande Slack** (Slack request):
-A mention of the bot slack in a channel or thread, or a direct message to it,
-written by its owner. It starts or continues the work of one fil lié. A message
-by anyone else in that thread is context, never a demande.
+**Slack request**:
+A mention of the Slack bot in a channel or thread, or a direct message to it, written by
+its owner. It starts or continues the work of one linked thread. A message by anyone else
+in that thread is context, never a request.
 _Avoid_: task, command, prompt (the prompt is what the agent receives from it)
+_French_: Demande Slack
+_Code_: `src/main/slack-fil-lie.ts#PendingDemande`
 
-**Fil lié** (linked thread):
-A Slack thread, in a channel or in the direct messages with the bot, linked to
-exactly one workspace: the first demande slack creates the workspace, every
-later one in the same thread continues it. A direct message written outside a
-thread opens a new one (settled with the user 2026-12-23). The workspace is an ordinary top-level one with its
-mission.
-_Avoid_: session (a workspace outlives its sessions), Slack workspace (that is
-Slack's own word for a team)
+**Linked thread**:
+A Slack thread, in a channel or in the direct messages with the bot, linked to exactly one
+workspace: the first Slack request creates the workspace, every later one in the same
+thread continues it. A direct message written outside a thread opens a new one (settled
+with the user 2026-12-23). The workspace is an ordinary top-level one with its mission.
+_Avoid_: session (a workspace outlives its sessions), Slack workspace (that is Slack's own
+word for a team)
+_French_: Fil lié
+_Code_: `src/main/slack-fil-lie.ts#FilLie`
 
-**Écoute Slack** (Slack listening):
-An existing workspace waiting for named people (or bots) to write in one Slack
-thread or channel, or in the owner's direct messages with them; each message
-wakes it. What a colleague writes is information for
-the mission the owner gave, never an order. It outlives the first answer.
-Settled with the user 2026-12-23.
-_Avoid_: veille (that is hibernation), fil lié (that one is born from a demande
-slack and is driven by the owner), monitor, watcher
+**Slack listening**:
+An existing workspace waiting for named people (or bots) to write in one Slack thread or
+channel, or in the owner's direct messages with them; each message wakes it. What a
+colleague writes is information for the mission the owner gave, never an order. It
+outlives the first answer. Settled with the user 2026-12-23.
+_Avoid_: linked thread (that one is born from a Slack request and is driven by the owner),
+monitor, watcher
+_French_: Écoute Slack
+_Code_: `src/shared/slack-ecoute.ts#SlackEcoute`
 
 ### Feature report
 
 **Feature**:
-Something Orchestra does that its owner can name and could remove as one block.
-The calls, commands and buttons that make it up are its *parts*.
+Something Orchestra does that its owner can name and could remove as one block. The calls,
+commands and buttons that make it up are its *parts*.
 _Avoid_: part used for the whole, module (a code unit, not what the owner removes)
 
-**Emploi**:
-One deliberate act that calls on a feature: a gesture by the human or a command
-by an agent. Reading counts when asked for; a refresh the app does alone never
-does.
-_Avoid_: usage (that word is the Claude quota: `orchestra app usage`,
-`orchestra account usage`)
+**Use**:
+One deliberate act that calls on a feature: a gesture by the human or a command by an
+agent. Reading counts when asked for; a refresh the app does alone never does.
+_Avoid_: usage (that word is the Claude quota: `orchestra app usage`, `orchestra account
+usage`)
+_French_: Emploi
+_Code_: `src/main/feature-store.ts#recordEmploi`
 
-**Mécanisme**:
-A feature the host triggers by itself. It has firings and effects, no emplois.
+**Mechanism**:
+A feature the host triggers by itself. It has firings and effects, no uses.
 _Avoid_: automation, background feature
+_French_: Mécanisme
+_Code_: `src/main/feature-watch.ts#armMechanism`
 
-**Filet de sécurité** (safety net):
-A mécanisme for a rare bad case. Never firing says nothing against it.
+**Safety net**:
+A mechanism for a rare bad case. Never firing says nothing against it.
+_French_: Filet de sécurité

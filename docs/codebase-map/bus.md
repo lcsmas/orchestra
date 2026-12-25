@@ -3,9 +3,8 @@
 One SQLite database per `ORCHESTRA_HOME` at `<home>/bus.sqlite` holding every
 fleet message in total order. **The bus is the source of truth; the GitHub
 ledger is a projection** — see `docs/adr/0002-fleet-bus-sqlite-source-of-truth.md`.
-Vocabulary (Mission / Vague / Lot / Relève / Accusé / Réveil / Ruling / Digest)
-is `GLOSSARY.md`; ruling Q13 on #108 puts **English in code and CLI**, French in
-prose/UI, so the verbs are `send / check / ack / openGate / resolveGate`.
+Vocabulary (Mission / Wave / Batch / Check / Ack / Wake / Ruling / Digest) is
+`GLOSSARY.md`: one English word per concept everywhere (ADR 0020), so the verbs are `send / check / ack / openGate / resolveGate`.
 
 Schema and delivery model are lifted from [stablyai/orca](https://github.com/stablyai/orca)
 (MIT), attributed at `src/main/bus.ts:6`.

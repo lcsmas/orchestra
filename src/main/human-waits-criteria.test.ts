@@ -35,10 +35,10 @@ for (const [n, subtests, what] of [
   test(`${n}. ${what}`, () => subtests.forEach((s) => passed(s)));
 }
 
-test('12. the glossary defines « En attente » and « Non lu » as the spec gives them', () => {
+test('12. the glossary defines « Waiting » and « Unread » as the spec gives them', () => {
   const glossary = fs.readFileSync(path.join(ROOT, 'GLOSSARY.md'), 'utf8');
   const entry = (name: string): string => glossary.split(`**${name}**`)[1]?.split('\n\n')[0].replace(/\s+/g, ' ') ?? '';
-  assert.match(entry('En attente'), /A workspace whose agent cannot go on without the human — a question, a validation or an action only the human can do — however it asks/);
-  assert.match(entry('En attente'), /An optional offer after finished work is not one\. Reading it does not end it: the human's answer, the agent going on without needing it, or « rien à faire » does\./);
-  assert.match(entry('Non lu'), /A workspace whose turn finished while the human was not looking — the bell\. Looking at the conversation clears it, and never ends an \*\*en attente\*\*\./);
+  assert.match(entry('Waiting'), /A workspace whose agent cannot go on without the human — a question, a validation or an action only the human can do — however it asks/);
+  assert.match(entry('Waiting'), /An optional offer after finished work is not one\. Reading it does not end it: the human's answer, the agent going on without needing it, or « rien à faire » does\./);
+  assert.match(entry('Unread'), /A workspace whose turn finished while the human was not looking — the bell\. Looking at the conversation clears it, and never ends a \*\*waiting\*\*\./);
 });

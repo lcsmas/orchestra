@@ -420,3 +420,7 @@ Build outputs (`dist/`, `dist-electron/`, `release/`, `.vite/`), `node_modules/`
 - `scripts/build-pre-update-fixture.mjs --out <dir under $TMPDIR>` — synthetic pre-update `ORCHESTRA_HOME` (run-less plain tree, LEAD→OPS→workers fleet, a delivery-OFF vague with unread mail, `default`-run short-recipient rows), written by MASTER's own `Store` + `bus.ts` (`git archive <base>` of `src/`, refuses a base carrying ADR 0012); `MANIFEST.json` = the shape the "before" arm must see.
 - `scripts/pre-update-fixture-census.mjs` — readonly census of which workspace has a run (`ownRun` / `inRun`), shared by the builder and the rig.
 - `scripts/e2e-packaged-run-proof.sh --exe <AppImage|binary> --arm before|after|fleet` — packaged app on that fixture inside `e2e-contained-rig.sh`'s second headless sway; `before` on master MUST show run-less workspaces, `after`'s mail clause is filled by the final #442 run. Evidence: `docs/evidence/431/`.
+
+## Glossary check (ADR 0020)
+
+`src/shared/glossary.ts` (`GLOSSARY`) is the source; `GLOSSARY.md` is generated from it. `scripts/check-glossary.mjs` runs in `check:repo` and fails on a stale page, a term whose `code` anchor (`<file>#<top-level declaration>`) is gone, or an identifier / file name of `src/` (tests out) holding a term's `banned` word (whole words after a camelCase split). Names older than the rule sit in `scripts/glossary-debt.json`; a renamed one must leave the list, `--write` drops it and never adds one. Strings, comments and stored values are not scanned yet. Tests: `src/shared/glossary.test.ts`.
