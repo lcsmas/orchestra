@@ -79,8 +79,6 @@ const FALSE_IS_REFUSED: ReadonlySet<string> = new Set([
   'voiceStart',
   'agentSdkQueueRemove',
   'agentSdkQueueEdit',
-  'agentSdkQueueMove',
-  'agentSdkQueueCoalesce',
   'agentSdkOpenTaskTranscript',
   'agentSdkStopTask',
   'agentSdkBackgroundTasks',

@@ -3163,7 +3163,7 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
 /* The turn count is the load-bearing bit — it answers "will these run as one
    turn or three?", which the raw queue length cannot. */
 .av-queue-sub { color: var(--av-text-faint); }
-.av-queue-spacer { flex: 1; }
+.av-queue-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--av-warn); }
 
 /* Capped: a long queue scrolls here, it never pushes the transcript out. */
 .av-queue-list {
@@ -3176,8 +3176,6 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
 /* One line; the opened detail wraps under it. */
 .av-queue-row { display: flex; flex-wrap: wrap; align-items: center; padding-right: 4px; }
 .av-queue-row + .av-queue-row { border-top: 1px solid var(--av-hairline); }
-/* No line between two merged rows: they are one turn. */
-.av-queue-row-merged + .av-queue-row { border-top-color: transparent; }
 .av-queue-row:hover { background: var(--av-hairline-faint); }
 .av-queue-main,
 .av-queue-main:hover {
@@ -3253,9 +3251,7 @@ button.av-reasoning-head:focus-visible { outline: 2px solid var(--av-focus-borde
   background: rgba(255, 255, 255, 0.06);
   color: var(--av-text);
 }
-.av-queue-btn:disabled { opacity: 0.3; cursor: default; }
 .av-queue-icon { min-width: 22px; text-align: center; padding: 2px 4px; }
-.av-queue-btn[aria-pressed='true'] { color: var(--av-task); }
 .av-queue-remove:hover:not(:disabled) { color: var(--av-error); }
 
 

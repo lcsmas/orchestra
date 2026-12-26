@@ -289,7 +289,7 @@ export const CONVERSATION_JS = `(function () {
         return;
       }
       tools = null;
-      if (l.kind === 'user') { row = el('div', 'msg user u', l.text); if (l.attachments && l.attachments.length) row.appendChild(el('div', 'msg-atts', attLabel(l.attachments))); }
+      if (l.kind === 'user') { row = el('div', 'msg user u' + (l.waiting ? ' waiting' : ''), l.text); if (l.attachments && l.attachments.length) row.appendChild(el('div', 'msg-atts', attLabel(l.attachments))); if (l.waiting) row.appendChild(el('div', 'msg-atts', 'En attente : lu dès la fin des outils en cours')); }
       else if (l.kind === 'assistant') {
         row = l.text.indexOf('html-render') >= 0 ? assistantBlocRow(l, blocOn) : null;
         if (!row) { row = el('div', 'msg assistant a md' + (l.streaming ? ' streaming' : '')); row.appendChild(md(l.text)); }
@@ -808,6 +808,7 @@ body.v1{background:var(--surface);color:var(--text);font:15px/1.4 -apple-system,
 .v1 .md a{color:var(--accent)}
 .v1 .md hr{border:0;border-top:1px solid var(--hair2)}
 .v1 .mdt{overflow-x:auto} .v1 .md table{border-collapse:collapse;font-size:13.5px} .v1 .md th,.v1 .md td{border:1px solid var(--hair2);padding:4px 8px;text-align:left} .v1 .md th{color:var(--dim)}
+.v1 .msg.u.waiting{background:none;border:1px dashed #3a4350;color:var(--dim)}
 .v1 .msg.a{font-size:16px;line-height:1.55;color:#e6e9ef}
 .v1 .msg.a.streaming::after{content:"";display:inline-block;width:8px;height:17px;margin-left:2px;vertical-align:-3px;background:var(--accent);border-radius:1px}
 .v1 .tools{display:flex;flex-direction:column;gap:1px;margin:-4px 0}

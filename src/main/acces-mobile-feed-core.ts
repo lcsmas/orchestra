@@ -19,6 +19,8 @@ export interface FeedDeps {
   /** The AUTHORITATIVE « waiting on the human » list (agent-sdk's parked answerables), or null when no live session. A fold
    *  cannot be the source: a question asked before the phone opened is in no history, and an answer from another surface is
    *  only an event if someone emitted it (#337 review M1). */
+  /** #1214: the messages sent and not yet read by the live session. */
+  liveWaiting?: (id: string) => AgentSession['queuedPrompts'];
   liveAsks?: (id: string) => AgentAnswerableEvent[] | null;
   /** Mid-turn right now (the store's status) — the history fold always ends with a synthetic turn end (#337 review M2). */
   isRunning?: (id: string) => boolean;
@@ -248,6 +250,8 @@ async function getMobileConversation(id: string): Promise<PhoneConversation> {
     ...e.session,
     running: running(id, e),
     ...(live ? { pendingAnswerables: live, pendingPermissions: [] } : {}),
+    // The session's own list: a message sent before the phone opened the conversation is in no transcript yet.
+    ...(deps.liveWaiting ? { queuedPrompts: deps.liveWaiting(id) } : {}),
   };
   return projectConversation(id, view, e.version);
 }

@@ -195,21 +195,24 @@ if (ARM === 'send_history') {
   await callAgent(A, 'send', B, ['running']);
   await waitUntil(() => ws(B).status === 'running', 5000);
   for (const t of ['q1', 'q2', 'q3']) await callAgent(A, 'send', B, [t]);
-  const windowQueue = () => { const u = evs(B, 'queue-update'); return (u.at(-1)?.queued ?? []).map((q) => ({ id: q.id, text: q.text, coalesceWithNext: q.coalesceWithNext })); };
+  const windowQueue = () => { const u = evs(B, 'queue-update'); return (u.at(-1)?.queued ?? []).map((q) => ({ id: q.id, text: q.text })); };
   await waitUntil(() => windowQueue().length === 3, 5000);
   const same = async (label) => { const cli = await callAgent(A, 'queue-list', B); const win = windowQueue(); return { label, cli, win, eq: JSON.stringify(cli) === JSON.stringify(win) }; };
   const steps = [await same('initial')];
   const id = (t) => windowQueue().find((q) => q.text.includes(t))?.id;
   const edit = await callAgent(A, 'queue-edit', B, [id('q1'), 'q1-edited']); steps.push(await same('edit'));
-  const move = await callAgent(A, 'queue-move', B, [id('q3'), '-1']); steps.push(await same('move'));
-  const co = await callAgent(A, 'queue-coalesce', B, [id('q1-edited'), 'true']); steps.push(await same('coalesce'));
   const rm = await callAgent(A, 'queue-remove', B, [id('q2')]); steps.push(await same('remove'));
   const rmGone = await callAgent(A, 'queue-remove', B, ['no-such-id']);
-  let badDir = false; try { await callAgent(A, 'queue-move', B, [id('q1-edited'), '2']); } catch { badDir = true; }
+  // #1214: merge and reorder are gone from the CLI too — the old verbs are unknown commands, and nothing moved.
+  const gone = [];
+  for (const [verb, argv] of [['queue-move', [id('q3'), '-1']], ['queue-coalesce', [id('q1-edited'), 'true']]]) {
+    let refused = false; try { await callAgent(A, verb, B, argv); } catch { refused = true; }
+    gone.push(refused && !AGENT_REGISTRY_ENTRIES.some((e) => e.verb === verb));
+  }
   const finalOrder = (await callAgent(A, 'queue-list', B)).map((q) => q.text);
-  Object.assign(out, { badDir, edit, move, co, rm, rmGone, finalOrder, steps: steps.map((s) => ({ label: s.label, eq: s.eq, texts: s.cli.map((q) => q.text) })) });
-  ok = steps.every((s) => s.eq) && edit === true && move === true && co === true && rm === true && rmGone === false && badDir &&
-    JSON.stringify(finalOrder) === JSON.stringify(['q1-edited', 'q3']) && steps.at(-1).cli.find((q) => q.text === 'q1-edited')?.coalesceWithNext === true;
+  Object.assign(out, { edit, rm, rmGone, gone, finalOrder, steps: steps.map((s) => ({ label: s.label, eq: s.eq, texts: s.cli.map((q) => q.text) })) });
+  ok = steps.every((s) => s.eq) && edit === true && rm === true && rmGone === false && gone.every(Boolean) &&
+    JSON.stringify(finalOrder) === JSON.stringify(['q1-edited', 'q3']);
 } else if (ARM === 'settings') {
   await callAgent(A, 'send', B, ['seed']); await turnDone(B, 1);
   const first = calls.at(-1);
@@ -262,7 +265,7 @@ if (ARM === 'send_history') {
   const runs = [
     ['history', []], ['rewind-preview', [rid]], ['queue-list', []], ['default-model', []], ['mcp-status', []], ['tasks-list', []],
     ['interrupt', []], ['model', ['claude-fake-model']], ['effort', ['low']], ['permission-mode', ['default']], ['compact', []], ['queue-remove', ['nope']],
-    ['queue-edit', ['nope', 'x']], ['queue-move', ['nope', '1']], ['queue-coalesce', ['nope', 'true']], ['tasks-stop', ['nope']], ['tasks-background', []],
+    ['queue-edit', ['nope', 'x']], ['tasks-stop', ['nope']], ['tasks-background', []],
     ['status', []], ['remote-control', ['false']],
     ['run-bash', ['true']], ['queue-add', ['held']], ['queue-flush', []], ['queue-drop', ['no-such-held']], ['mcp-refresh', []], ['mcp-reconnect', ['none']], ['mcp-toggle', ['none', 'false']],
     ['clear', []], ['send', ['after-clear']],

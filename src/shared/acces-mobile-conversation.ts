@@ -9,9 +9,9 @@ import { clip, oneLine, reasoningDuration, toolLabel, toolLine, type ToolState }
 export { toolLabel };
 
 export type PhoneLine =
-  /** `rewindId`: the turn can be rewound from the phone (the desktop bubble's rewind target); absent on a queued prompt or a turn
-   *  with no id (externally originated, pre-feature history). */
-  | { id: string; kind: 'user'; text: string; at?: number; attachments?: ('image' | 'pdf')[]; rewindId?: string }
+  /** `rewindId`: the turn can be rewound from the phone (the desktop bubble's rewind target); absent on a message read
+   *  mid-turn or a turn with no id (externally originated, pre-feature history). `waiting`: sent, not yet read (#1214). */
+  | { id: string; kind: 'user'; text: string; at?: number; attachments?: ('image' | 'pdf')[]; rewindId?: string; waiting?: true }
   | { id: string; kind: 'assistant'; text: string; streaming: boolean; at?: number }
   /** A thinking block: open (`running`, no text yet) or settled with its summary; a settled block without one is not sent. */
   | { id: string; kind: 'thinking'; title: string; text: string; running: boolean; at?: number }
@@ -84,7 +84,7 @@ function lineOf(m: RenderMessage): PhoneLine | null {
       if (!t && !atts.length) return null;
       const line: Extract<PhoneLine, { kind: 'user' }> = { id: m.id, kind: 'user', text: clip(t, MAX_PHONE_TEXT), at };
       if (atts.length) line.attachments = atts;
-      if (m.rewindId && !m.queued) line.rewindId = m.rewindId;
+      if (m.rewindId) line.rewindId = m.rewindId;
       return line;
     }
     case 'assistant': {
@@ -145,6 +145,8 @@ export function projectConversation(id: string, session: AgentSession, version: 
     const l = lineOf(m);
     if (l) all.push(l);
   }
+  // Sent, not yet read: they follow the conversation and move into it when the agent reads them.
+  for (const q of session.queuedPrompts) all.push({ id: `waiting:${q.id}`, kind: 'user', text: clip(q.text.trim(), MAX_PHONE_TEXT), waiting: true });
   let from = Math.max(0, all.length - MAX_PHONE_LINES);
   for (let k = all.length - 1, chars = 0; k >= from; k--) {
     const l = all[k];

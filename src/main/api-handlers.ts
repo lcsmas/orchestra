@@ -111,8 +111,6 @@ import {
   sdkQueueList,
   sdkBackgroundTaskDetails,
   sdkQueueEdit,
-  sdkQueueMove,
-  sdkQueueSetCoalesce,
   sdkClear,
   sdkRewind,
   sdkRewindPreview,
@@ -351,8 +349,6 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   agentSdkInterrupt: 'agent:sdkInterrupt',
   agentSdkQueueRemove: 'agent:sdkQueueRemove',
   agentSdkQueueEdit: 'agent:sdkQueueEdit',
-  agentSdkQueueMove: 'agent:sdkQueueMove',
-  agentSdkQueueCoalesce: 'agent:sdkQueueCoalesce',
   agentSdkClear: 'agent:sdkClear',
   agentSdkRewind: 'agent:sdkRewind',
   agentSdkRewindPreview: 'agent:sdkRewindPreview',
@@ -951,11 +947,6 @@ export const apiHandlers: ApiHandlerTable = {
   // authoritative `queue-update` event has already re-rendered it).
   agentSdkQueueRemove: async (wsId, id) => sdkQueueRemove(wsId, id),
   agentSdkQueueEdit: async (wsId, id, text) => sdkQueueEdit(wsId, id, text),
-  agentSdkQueueMove: async (wsId, id, dir) => {
-    if (dir !== -1 && dir !== 1) throw new Error(`queue move: dir must be -1 or 1 (got ${String(dir)})`); // #896: a CLI arg is free-form
-    return sdkQueueMove(wsId, id, dir);
-  },
-  agentSdkQueueCoalesce: async (wsId, id, on) => sdkQueueSetCoalesce(wsId, id, on),
 
   agentSdkClear: async (wsId) => {
     const droppedPrompts = sdkQueuedHumanPrompts(wsId);

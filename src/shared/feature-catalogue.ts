@@ -79,7 +79,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(11, 'rewind', 'Rewind', { host: 'agentSdkRewind', cli: 'agent rewind, agent rewind-preview', phone: '/mobile/rewind' }, { host: 'agentSdkRewindPreview', phone: '/mobile/rewind-preview /mobile/rewind-cancel' }),
   feature(12, 'fork', 'Fork', { host: 'agentSdkFork', cli: 'agent fork' }),
   feature(13, 'prompt-queue', 'Prompt queue',
-    { host: 'queuePrompt removeQueuedPrompt flushQueuedPrompts agentSdkQueueRemove agentSdkQueueEdit agentSdkQueueMove agentSdkQueueCoalesce', cli: 'agent queue-add, agent queue-drop, agent queue-flush, agent queue-list, agent queue-remove, agent queue-edit, agent queue-move, agent queue-coalesce' },
+    { host: 'queuePrompt removeQueuedPrompt flushQueuedPrompts agentSdkQueueRemove agentSdkQueueEdit', cli: 'agent queue-add, agent queue-drop, agent queue-flush, agent queue-list, agent queue-remove, agent queue-edit' },
     { host: 'agentSdkQueueList' }),
   feature(14, 'answer-requests', 'Answer questions and permissions',
     { host: 'agentSdkPermissionReply agentSdkAnswerableReply', cli: 'agent permission, agent answer', phone: '/mobile/answer /mobile/permission', slack: '/slack/answer' }),

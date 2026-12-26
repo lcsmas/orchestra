@@ -22,12 +22,10 @@ export const AGENT_REGISTRY_ENTRIES: readonly CliRegistryEntry[] = [
   entry('compact', 'agentSdkCompact', 'compact the agent\'s context (the composer\'s /compact [focus]); queued behind a running turn', [a('instructions', 'string', true, false)]),
   entry('run-bash', 'agentSdkRunBash', 'run a composer `!command` in the agent\'s worktree (output is context for its next turn)', [a('command', 'string')]),
   entry('status', 'agentSdkStatus', 'render /status in the agent\'s transcript (account, auth, model, session ids)'),
-  // the prompt queue — the tray of prompts parked behind the running turn
-  entry('queue-list', 'agentSdkQueueList', 'the prompts parked behind the running turn, in delivery order (what the queue tray shows)', [], read),
-  entry('queue-remove', 'agentSdkQueueRemove', 'cancel a parked prompt (false = it already drained)', [a('id', 'string')]),
-  entry('queue-edit', 'agentSdkQueueEdit', 'rewrite a parked prompt\'s text', [a('id', 'string'), a('text', 'string')]),
-  entry('queue-move', 'agentSdkQueueMove', 'move a parked prompt one slot earlier (-1) or later (1)', [a('id', 'string'), a('dir', 'number')]),
-  entry('queue-coalesce', 'agentSdkQueueCoalesce', 'merge (true) / unmerge (false) a parked prompt with the next one into a single turn', [a('id', 'string'), a('on', 'boolean')]),
+  // the messages sent and not yet read — the tray above the composer
+  entry('queue-list', 'agentSdkQueueList', 'the messages sent and not yet read, in reading order (what the tray shows)', [], read),
+  entry('queue-remove', 'agentSdkQueueRemove', 'take back a waiting message (false = the agent already read it)', [a('id', 'string')]),
+  entry('queue-edit', 'agentSdkQueueEdit', 'rewrite a waiting message (false = the agent already read it: nothing is sent)', [a('id', 'string'), a('text', 'string')]),
   // the account-limit queue (prompts held while the account is usage-limited)
   entry('queue-add', 'queuePrompt', 'hold a prompt in the account\'s usage-limit queue (delivered when the limit lifts)', [a('text', 'string')]),
   entry('queue-drop', 'removeQueuedPrompt', 'remove a prompt from the usage-limit queue', [a('promptId', 'string')]),
