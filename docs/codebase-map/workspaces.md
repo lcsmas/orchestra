@@ -21,14 +21,14 @@ A workspace is an isolated execution environment for one Claude Code agent.
   pins `accountId` to the account flagged `scratchDefault` (if any —
   `scratchDefaultAccountId`, `accounts.ts`), since there's no repo to take an
   account from; the checkbox lives in the Accounts settings.
-- **`orchestrator`** — a scratch session seeded with a coordinator brief
-  (`ORCHESTRATOR_BRIEF`, ~`workspaces.ts:351`); children it spawns carry its id
+- **`coordinator`** — a scratch session seeded with a coordinator brief
+  (`DELEGATION_BRIEF_HEAD`, ~`workspaces.ts:351`); children it spawns carry its id
   as `parentId` and nest under it in the sidebar. The brief is one-time
   onboarding only — durable role enforcement is the SessionStart-injected
   `orchestrator-instruction.sh` reminder (re-fired post-compaction) plus the
   `orchestrator-guard.sh` PreToolUse deny hook (see
   [hooks-cli-socket.md](hooks-cli-socket.md)), both gated on `ORCHESTRA_KIND`
-  env or the `.orchestra/.orchestrator` sentinel (`markOrchestratorWorktree`,
+  `.orchestra/.orchestrator` sentinel (`markCoordinatorWorktree`,
   written at creation, at adopt, and at an agent's FIRST SPAWN (`ensureParentOwnsRun`) so a
   mid-session owner picks it up without a session restart; #440-fu: it is the hook gate's CACHE of
   "owns a run" and follows ownership both ways — `startRunsForOwnerWorkspaces` writes it for an older
@@ -45,7 +45,7 @@ A workspace is an isolated execution environment for one Claude Code agent.
   `dispatchVerifyLandedRequest` below) or **INTENTIONALLY UNMERGED** (a
   spike/experiment whose brief forbade merging, recorded as such) — only the
   silent third state is forbidden. They also carry the sanctioned
-  **sub-orchestrator** move — spawn a child with a brief that tells it to delegate (its
+  **OPS** move — spawn a child with a brief that tells it to delegate (its
   first spawn makes it an OPS — #440: no promote step), at most one such level, checkable
   via `orchestra workspace whoami` (role by position + the only in-band way an agent learns its own `parentId`) — so model-initiated recursion is a
   documented pattern, not an accident of the attach machinery.
@@ -53,7 +53,7 @@ A workspace is an isolated execution environment for one Claude Code agent.
 Use the helper **`isScratchLike(ws)`** (`types.ts`) instead of comparing `kind`
 to a literal. It asks **"does this own a git checkout?"**, not "what kind is
 this?" — the rule is conjunctive: `'scratch'` is always scratch-like, and
-`'orchestrator'` is scratch-like only *while repo-less*. Deliberately not a bare
+a scratch session that `delegates` is scratch-like only *while repo-less*. Deliberately not a bare
 `!ws.repoPath`: `teardownWorkspace` branches on this to choose between `rm -rf`
 of a directory and `git worktree remove` against a repo, so keeping `kind` as
 the primary gate means only the paths that mint a workspace can change that
@@ -61,19 +61,19 @@ answer. A scratch record carrying a stray `repoPath` is still scratch-like, and
 that case is asserted in `shared/workspace-predicates.test.ts` so the predicate
 cannot be "simplified" back.
 
-### An orchestrator can adopt a real checkout
+### A coordinator can adopt a real checkout
 
 `orchestra workspace adopt-repo <id> <repoPath> [--base <branch>]` →
 `/adoptRepo` → **`dispatchAdoptRepoRequest`** (`workspaces.ts`) gives a
-repo-**less** orchestrator a real worktree, so its agent can read the repo it
+repo-**less** coordinator a real worktree, so its agent can read the repo it
 coordinates — docs, notes, scripts, and the repo's git-tracked
 `.claude/skills` project skills. That last one is the motivating case: project
 skills are discovered from the agent's **cwd only** (`sdkListSkills` pushes
 `<worktreePath>/.claude/skills`; Orchestra passes no skills flag to CLI or SDK
 and there is no redirect mechanism), so nothing short of a checkout reaches them.
 
-`kind` stays `'orchestrator'` — the coordinator identity (pinned section, brief,
-`orchestrator · ` name prefix) is kind-carried and survives. What changes is that
+`delegates` stays true — the coordinator identity (pinned section, brief,
+`coordinator · ` name prefix) is kind-carried and survives. What changes is that
 `isScratchLike` goes false, so every git path treats it as the worktree it owns.
 
 Three invariants that are not interchangeable:
@@ -101,11 +101,11 @@ After adoption `repoPath` supersedes any `repoAssociation` for grouping, `/spawn
 inherits the repo (real ownership, unlike an association). (`/demote`, which used
 to shed the kind back to `'worktree'`, is gone with #440.)
 
-### Orchestrator: a KIND *and* a position (#440: the capability flag is gone)
+### Coordinator: an option of a scratch session *and* a position (#440, ADR 0020)
 
-"Orchestrator" is two separable things — a **tree role** (children may nest
-under me) and a **non-git nature** (no repo/branch/diff). The `'orchestrator'`
-kind fuses both, which is right for a repo-less coordinator but wrong for an
+The `'orchestrator'` kind is gone: such a record becomes `kind: 'scratch'` + `delegates: true` at store load
+(`migrateDelegatingKind`, `shared/run-position.ts`). `delegates` gives the opening brief and the pure-coordinator reminder,
+and owns a run from birth (`isDelegating`); the sidebar lists it first in the Scratch section. It is not the way for an
 integration branch that coordinates agents *while carrying its own commits*. A git
 worktree coordinates by POSITION instead: `kind` stays `'worktree'`, every git path
 keeps working, and what makes it a coordinator is that it owns a run (`ownsRun`, set at
@@ -124,7 +124,7 @@ Two helpers, two questions — do not conflate them:
 | Helper | Question | OPS worktree |
 |---|---|---|
 | `isScratchLike(ws)` `types.ts:246` | is this **non-git**? (diff/merge/PR/delete/rename) | **false** |
-| `coordinates(ws)` `shared/run-position.ts` (ex-`canOrchestrate`, #432; body #434) | does this **own a run**? (kind `orchestrator`, `ownsRun`, or top-level) | **true** |
+| `coordinates(ws)` `shared/run-position.ts` (ex-`canOrchestrate`, #432; body #434) | does this **own a run**? (kind `coordinator`, `ownsRun`, or top-level) | **true** |
 
 **#432 — `src/shared/run-position.ts` is the ONE module that decides run membership and
 coordination** (platform-free: main, CLI and renderer import it). `coordinates(ws)` (`:18`),
@@ -145,7 +145,7 @@ writes). The persisted FIELD `Workspace.canOrchestrate` was removed by #440 (the
 **#434 — a plain parent owns a run; the module's BODIES changed, its signatures did not.** `coordinates(ws)` =
 `isCoordinatorKind(ws) || ws.ownsRun === true || !ws.parentId` — the capability flag no longer decides (a pre-#434 store
 is migrated: `store.load()` writes `ownsRun` for a `canOrchestrate` record or a workspace that is some child's parent and drops the key, #440). `runIdOf` = the run `ws` OWNS (its own id) else its DIRECT parent's
-(the "first orchestrator ancestor" walk is gone; a top-level workspace is its own mission, #433). `parentRunOf` = the
+(the "first coordinator ancestor" walk is gone; a top-level workspace is its own mission, #433). `parentRunOf` = the
 direct parent (`implicit` only when that parent anchors no row yet). NEW exports: `coordinatorOf(ws, lookup)` (WHO coordinates
 `ws` = its resolved direct parent — the ONE answer; read by the liveness roster, the boot-wedge watchdog, the vague roster,
 Admission wake + wake roster `fleetMember`, the Relance roster, the memory notice and the naming hold via `isTopLevel`),
@@ -171,11 +171,11 @@ from the real branch), and both frontends hide Diff/Run/PR/merge/branch-picker.
 
 ### Repo ASSOCIATION ≠ `repoPath`
 
-A repo-less orchestrator can be filed under a repo's sidebar section (so a
+A repo-less coordinator can be filed under a repo's sidebar section (so a
 coordinator sits with the children it coordinates) via
 **`repoAssociation`** (`types.ts`, set by `/setRepoAssociation` —
 `orchestra workspace set-repo <id> [<path>]`). It is a **display-only** grouping key: the
-orchestrator keeps `repoPath: ''`, gains no branch/diff/merge/PR, and `/spawn`
+coordinator keeps `repoPath: ''`, gains no branch/diff/merge/PR, and `/spawn`
 **deliberately** does not inherit it (a bare spawn from a coordinator must still
 name `--repo`, or a sidebar preference would silently decide where code lands).
 
@@ -196,7 +196,7 @@ could only disagree with where its checkout actually is).
 
 The pollers were widened from `kind === 'scratch'` to `isScratchLike` in the
 same change (`activity.ts` merge-state / branch-name) — a pre-existing hole
-where an orchestrator reached `git` calls for a branch that is not in the repo.
+where a coordinator reached `git` calls for a branch that is not in the repo.
 
 Key per-record fields: `accountId` (pinned at creation, never changes —
 preserves `claude --continue` history), `parentId` (nesting), `port`
@@ -225,7 +225,7 @@ endpoint}` = agent lives in an always-on container, see
   (~`:302`) → persist + broadcast `workspace:update` → fire setup script async
   (does NOT block) → starts no agent (the SDK session starts lazily: first send, wake or spawn).
   An old store record still carrying the removed heavy-resume flag loads untouched (#233: no migration, nothing reads or writes it).
-- **`createScratchWorkspace`** / **`createOrchestratorWorkspace`** —
+- **`createScratchWorkspace(delegates?)`** —
   `workspaces.ts:403` / `:407` (both wrap `createScratchLikeWorkspace`, `:361`).
 
 ### Agent TMPDIR on disk (`src/main/agent-tmpdir.ts`, pure `src/shared/agent-tmpdir.ts`)
@@ -426,7 +426,7 @@ A workspace with NO agent session by design: a shell command owns a fan-out run 
   `pruneOrphanedWorkspaces` runs the stops in the BACKGROUND (`pendingStops`, not awaited — it precedes first
   paint; 4 orphans 12 s → 75 ms). No session/keeper (hibernated, never
   started) → instant no-op. Gate: `del_*` arms of `scripts/e2e-keeper-lifecycle.mjs`.
-- **Cascade:** archive/unarchive an orchestrator and its whole subtree moves
+- **Cascade:** archive/unarchive a coordinator and its whole subtree moves
   with it. **`collectWorkspaceTree(id)`** `:517` gathers the root plus every
   transitively `parentId`-nested descendant (BFS, cycle-guarded); both
   `archiveWorkspace`/`unarchiveWorkspace` iterate it, skipping records already in
@@ -511,10 +511,10 @@ All return `{ ok, ... }` envelopes; routed from `hooks-server.ts`. See
 
 | Handler | Line | Route | Purpose |
 |---|---|---|---|
-| `dispatchSpawnRequest` | `:1477` | `/spawn` | Create child workspace + start it as a **structured SDK session** (`startWorkspaceAgentHeadless`). **The task is the spawner's dispatch (#435):** after `createWorkspace` and BEFORE the agent starts, `startAfterDispatch` (`spawn-dispatch.ts`) writes a bus `dispatch` spawner → child (+ capability) in the child's run; a failed write refuses the spawn and deletes the workspace (nothing runs); no `from` / `--detached` / sandbox / blank task = no dispatch; `SpawnResult.dispatch {runId, seq}` when written (bus.md § Spawn is a dispatch). **A start that fails is reported, not masked (#227):** `ok:false` + `error` naming the reason and the kept child (`id`/`branch` also on the reply); the child stays stopped with its task, Restart retries. No PTY fallback. Inherits caller's repo (worktree callers) or requires explicit `repoPath` (scratch/orchestrator callers). Records `parentId` = caller, unless `detached:true` (parentless top-level workspace; repo inheritance from `from` still applies). Optional `model` pins the agent's model on the record (`Workspace.model`, `types.ts`) — the pty passes `claude --model` on every launch, and the SDK structured-session path must mirror it via `options.model`. **Omitted → the user's *spawned-agent default model*** (`defaultKind: 'spawned'` from `/spawn` and sandbox spawn; the UI's spawn-from-ticket click passes `'workspace'`). `createWorkspace` freezes `modelForNewWorkspace(...)` onto every new record (`src/shared/model-defaults.ts`; settings in `store.getModelDefaults()`, edited from the sidebar's Default models modal `ModelDefaultsSettings.tsx`); launch paths resolve via `resolveLaunchModel` (`default` marker = account default, no `--model`). The reasoning effort mirrors it: `createWorkspace` freezes an explicit `/spawn` `effort` (`orchestra workspace spawn --effort`), else `effortForNewWorkspace(store.getEffortDefaults(), defaultKind)`, onto `ws.sdkEffort` (`src/shared/effort-defaults.ts`; same modal; `default` = leave unset), and the PTY launch passes `--effort` when set (the SDK path already reads `ws.sdkEffort`). The model guard is a charset/length check only — a dead model id passes it and fails at the child's own launch — a CLI that exits, or errors its first turn, before producing output now makes spawn not-ok (#227 D7); one that only retries (`api_retry`, process alive) is ok + a "not confirmed" note. **#382:** takes `namedBy` (→ `createWorkspace(…, defaultKind, { namedBy })` → `initialNaming({namedBy})` → `Workspace.namedByParent`, so `nudgeActive` is false and `ORCHESTRA_BRANCH_AUTO=0`) — set ONLY by `dispatchAgentSpawnRequest`; the pinned-Linear `--spawn` (`linear-tickets.ts:215`) and the accès-mobile launch (`acces-mobile-routes.ts:41`) never pass it nor a name, so they stay byte-identical even with `from` set (#380 D4).  **#400:** `Workspace.browserProfileId?` (the profil navigateur attached to the workspace's browser panel; set by the human-only `browser:profileAttach` IPC and, at creation only, by an agent spawn handing on its own profile (#401's parent-must-hold-it rule); see `browser-panel.md` § Profils navigateur). **#480:** takes `account` (`orchestra workspace spawn --account`) and passes `accountFrom: from` to `createWorkspace`, so a child with no `--account` is pinned to the CALLER's account (also `--detached`; the first spawn into an `add-repo`-registered repo too). **#401:** takes `profile`+`key` (agent route only) → `decideSpawnProfile` at the RECORD BUILD: `createWorkspace`'s 4th param `profileAtCreation: () => BrowserProfileId | undefined` is a THUNK asked synchronously after the worktree add (deliberately NOT a `CreateWorkspaceInput` field — that type crosses the renderer IPC); an honoured pass writes the id into the new record, a refused one is reported in `SpawnResult.profile` (also on a kept child) and the child starts in navigation éphémère (see hooks-cli-socket.md `/spawn`). `dispatchWhoamiRequest({id, key})` also returns the held `browserProfile`, only to the vouched live session of `id`. |
+| `dispatchSpawnRequest` | `:1477` | `/spawn` | Create child workspace + start it as a **structured SDK session** (`startWorkspaceAgentHeadless`). **The task is the spawner's dispatch (#435):** after `createWorkspace` and BEFORE the agent starts, `startAfterDispatch` (`spawn-dispatch.ts`) writes a bus `dispatch` spawner → child (+ capability) in the child's run; a failed write refuses the spawn and deletes the workspace (nothing runs); no `from` / `--detached` / sandbox / blank task = no dispatch; `SpawnResult.dispatch {runId, seq}` when written (bus.md § Spawn is a dispatch). **A start that fails is reported, not masked (#227):** `ok:false` + `error` naming the reason and the kept child (`id`/`branch` also on the reply); the child stays stopped with its task, Restart retries. No PTY fallback. Inherits caller's repo (worktree callers) or requires explicit `repoPath` (scratch callers). Records `parentId` = caller, unless `detached:true` (parentless top-level workspace; repo inheritance from `from` still applies). Optional `model` pins the agent's model on the record (`Workspace.model`, `types.ts`) — the pty passes `claude --model` on every launch, and the SDK structured-session path must mirror it via `options.model`. **Omitted → the user's *spawned-agent default model*** (`defaultKind: 'spawned'` from `/spawn` and sandbox spawn; the UI's spawn-from-ticket click passes `'workspace'`). `createWorkspace` freezes `modelForNewWorkspace(...)` onto every new record (`src/shared/model-defaults.ts`; settings in `store.getModelDefaults()`, edited from the sidebar's Default models modal `ModelDefaultsSettings.tsx`); launch paths resolve via `resolveLaunchModel` (`default` marker = account default, no `--model`). The reasoning effort mirrors it: `createWorkspace` freezes an explicit `/spawn` `effort` (`orchestra workspace spawn --effort`), else `effortForNewWorkspace(store.getEffortDefaults(), defaultKind)`, onto `ws.sdkEffort` (`src/shared/effort-defaults.ts`; same modal; `default` = leave unset), and the PTY launch passes `--effort` when set (the SDK path already reads `ws.sdkEffort`). The model guard is a charset/length check only — a dead model id passes it and fails at the child's own launch — a CLI that exits, or errors its first turn, before producing output now makes spawn not-ok (#227 D7); one that only retries (`api_retry`, process alive) is ok + a "not confirmed" note. **#382:** takes `namedBy` (→ `createWorkspace(…, defaultKind, { namedBy })` → `initialNaming({namedBy})` → `Workspace.namedByParent`, so `nudgeActive` is false and `ORCHESTRA_BRANCH_AUTO=0`) — set ONLY by `dispatchAgentSpawnRequest`; the pinned-Linear `--spawn` (`linear-tickets.ts:215`) and the accès-mobile launch (`acces-mobile-routes.ts:41`) never pass it nor a name, so they stay byte-identical even with `from` set (#380 D4).  **#400:** `Workspace.browserProfileId?` (the profil navigateur attached to the workspace's browser panel; set by the human-only `browser:profileAttach` IPC and, at creation only, by an agent spawn handing on its own profile (#401's parent-must-hold-it rule); see `browser-panel.md` § Profils navigateur). **#480:** takes `account` (`orchestra workspace spawn --account`) and passes `accountFrom: from` to `createWorkspace`, so a child with no `--account` is pinned to the CALLER's account (also `--detached`; the first spawn into an `add-repo`-registered repo too). **#401:** takes `profile`+`key` (agent route only) → `decideSpawnProfile` at the RECORD BUILD: `createWorkspace`'s 4th param `profileAtCreation: () => BrowserProfileId | undefined` is a THUNK asked synchronously after the worktree add (deliberately NOT a `CreateWorkspaceInput` field — that type crosses the renderer IPC); an honoured pass writes the id into the new record, a refused one is reported in `SpawnResult.profile` (also on a kept child) and the child starts in navigation éphémère (see hooks-cli-socket.md `/spawn`). `dispatchWhoamiRequest({id, key})` also returns the held `browserProfile`, only to the vouched live session of `id`. |
 | `dispatchAgentSpawnRequest` | `:1589` | `/spawn` | **The AGENT spawn route (#382), hooks-server `/spawn` + the sandbox wire's `spawn` rpc.** `checkSpawnName(name, { noAgent: !!input.noAgent })` (`shared/naming-policy.ts`: required, sanitised, `<rôle>-<objet>[-<ticket>]`, rôle ∈ `ROLES`; #976: `boucle-` is no agent rôle — refused here, and the only name of a `--no-agent` spawn) FIRST — a missing/unknown name returns `{ok:false, error}` (restating `NAME_CONVENTION`) and creates nothing (an old CLI/skill sends no `name`); then `dispatchSpawnRequest({…, defaultKind:'spawned', branch: <checked name>, namedBy: from})`. The name rides the existing explicit-`branch` input, so a collision is suffixed by `freeBranchName` and the CLI prints the FINAL branch. `namedBy` is recorded for `--detached` children too (no `parentId`). **`exactName: true`** (follow-up): the name is exact — when it and `-2…-99` are all taken the spawn is refused (`ok:false`, no id, nothing created) instead of silently landing on a random branch with `namedByParent` set; concurrent same-name spawns serialise their NAME pick in `createWorkspace` (reserved until the branch exists) and suffix (`impl-x`, `impl-x-2`, …); an existing `impl-x/sub` branch also counts as taking `impl-x`. Human paths (pinned-Linear, accès mobile) pass no `exactName` and keep the random fallback. A `/spawn` with no `from` is a human at a terminal: a human-created workspace — name required, `namedByParent` unset. **The requirement is keyed on this route, never on `defaultKind`** (D4). **Sandbox:** `sandbox-manager.ts` `dispatchRpc('spawn')` calls it too (wire `spawn.name`, vendored copy synced) — dormant while sandbox agents are paused (ADR 0007), kept so the rule has one implementation. **#465 role pin:** with no `--model`/`--effort` the agent route takes the NAME PREFIX's model/effort (`resolveSpawnRoleDefaults`, `src/shared/fleet-roles.ts` — the ONE role table: ops/impl/verif/review/explo pin nothing = Settings default; `scribe-` = `claude-haiku-5-5`, effort low; an explicit flag wins per field — a `--model` alone keeps the role's effort, `--effort` alone keeps its model). Optional strict override `<ORCHESTRA_HOME>/fleet-roles.json` (`{role:{model?,effort?}}`, read per spawn by `src/main/fleet-roles-config.ts`; an unknown role/key refuses the spawn with the file path + named error, nothing created). Tests: `fleet-roles.test.ts` (+ 3 mutant arms), `fleet-roles-config.test.ts`. **#587 PR B:** right after the name check it calls `handSpawnRefusalFor(orchestraHome(), input.from, name, opts.viaFanoutStart)` — an `impl-` spawn by the coordinator of a run whose fanout state has `seatRecords=on` is refused (names `orchestra fanout start`); `reuseBranch` (input field, in-process only — `fanout start`'s respawn) makes `createWorkspace` keep the requested name as the existing branch and `createWorktree` reuse it; the 2nd argument `opts.viaFanoutStart` is set only in-process by the `fanout start` wiring, never from the socket body; any other name / state / switch off = unchanged (`src/shared/fanout-start.ts`, pinned by `src/main/fanout-start-wiring.test.ts`). |
 | `dispatchAttachRequest` | `:2067` | `/attach` | Re-parent under ANY workspace (#439: `decideAttachTarget` — self / unknown / archived / closed run / cycle refuse), or clear `parentId` to detach. Re-derives the run of the moved agent and its subtree on the bus (row, `parent_run_id`, unread mail follows) — see the #439 bullet under the re-parent reconcile. **Full-ancestry cycle check**: an OPS worktree can itself have a parent, so A→B→A is reachable. |
-| `dispatchSetRepoAssociationRequest` | `:1834` | `/setRepoAssociation` | File an `'orchestrator'`-KIND session under a repo's sidebar section (with its subtree), or clear it. Writes **`repoAssociation`, never `repoPath`** — see below. Refuses a git worktree (it already groups by its own repo) and any path not in `store.repos`. |
+| `dispatchSetRepoAssociationRequest` | `:1834` | `/setRepoAssociation` | File a scratch session that `delegates` under a repo's sidebar section (with its subtree), or clear it. Writes **`repoAssociation`, never `repoPath`** — see below. Refuses a git worktree (it already groups by its own repo) and any path not in `store.repos`. |
 | `dispatchVerifyLandedRequest` | `~:1590` | `/verifyLanded` | **Coordinator close-out check** (read-only): are ALL commits on a child's branch **tip** reachable from the target? Target = explicit `into` ref (repo-less coordinators) or the caller's own branch (`from`, must share the child's repo — the integration-branch case). Backed by `listUnmergedCommits` (git.ts, ref-validates first so a deleted branch fails loudly instead of reading "0 unmerged"; tests in `git-verify-landed.test.ts`). Exists because a child's "done"/"merged" report decays — agents keep committing after they report. NOT LANDED is not always a defect: deliberately-unmerged work (spikes) closes as INTENTIONALLY UNMERGED — the contracts forbid only the *silent* strand. **Exit codes** (`orchestra workspace verify-landed`): `0` LANDED · `2` NOT LANDED · `1` could-not-check, so a close-out gate can distinguish unmerged work from a failed check — never gate on `$?` being nonzero alone. See `hooks-cli-socket.md`. |
 | `dispatchWhoamiRequest` | `~:2440` | `/whoami` | A workspace's own record (id/name/branch/kind, **#440 `role` by position (`roleOf`: LEAD / OPS / worker), `runId` and `memberOfRunId`**, `parentId`, repo/base, vouched held profile). The only in-band way an agent learns its `parentId` — `/peers` excludes the caller — which is what makes "at most one sub-orchestrator level" checkable by its addressee. |
 | `dispatchPeersRequest` | `:1239` | `/peers` | List other live workspaces (`PeerInfo[]`; #232 DROPPED the PTY-derived `running` flag — nothing printed it: the CLI table is id/branch/[ex/]repo/status[/files/+-/note] — the `ex` column (`ex-<previous name>`, `PeerInfo.formerBranch`, #384) exists only when some peer was renamed — and the comms-resurface hook only counts `"id"` keys; `status` is the signal). `stats: true` adds each git peer's committed three-dot diff vs base (`getBranchDiffShortstat`, git.ts) — opt-in because the comms-resurface hook hits `/peers` every prompt and N git spawns on that path is the per-workspace × per-poll trap. |
@@ -525,7 +525,7 @@ All return `{ ok, ... }` envelopes; routed from `hooks-server.ts`. See
 
 ## Re-parenting re-derives the bus run (#142)
 
-A workspace's bus run id is its **nearest orchestrator** (`resolveWaveRunId` →
+A workspace's bus run id is its **nearest coordinator** (`resolveWaveRunId` →
 `runIdOf` in `shared/run-position.ts`, #134 D1/#432), derived at `createWorkspace` and baked into the
 member's env (`ORCHESTRA_RUN_ID`) + its `.orchestra/bus-switches` notice. So
 `attach`/`detach`/`adopt` change the **tree** but a RUNNING session keeps
@@ -696,7 +696,7 @@ stale `old` (only when parent-named differently since; a child that renamed ITSE
 path-prefix: the app would silently suffix it; an ARCHIVED workspace's row only has to be well-formed). A parent that left the store still names its child
 (`decideRename` compares ids only). A running vague = `activeWaveMemberIds` (`src/shared/naming-migration.ts:119`), the app's own `liveFleetRuns` rule
 read off the store (a live OPS with a parent and a live member below — through `parentId` OR the namer, so a `--detached` verifier is held too; `runs.closed_at`
-(#437) only mirrors archive/delete so the bus is never opened; a top-level orchestrator is a mission, its workers are not held). A finished-but-live vague has no close event and archiving an OPS
+(#437) only mirrors archive/delete so the bus is never opened; a top-level coordinator is a mission, its workers are not held). A finished-but-live vague has no close event and archiving an OPS
 archives its WHOLE subtree (`archiveWorkspace`), after which no rename is possible — so the operator declares a finished-but-live vague with `--closed <ops-id>`
 BEFORE archiving (the `skip-vague` PLAN line says so and prints the FULL id of every holding anchor — a member below two vagues needs both closed; `--closed` takes a full id or a unique prefix of 6+ characters, an ambiguous one lists the candidates); a table row of an archived workspace is a WARN and an apply with one is not green unless `--allow-gone`.
 The script reads only (store at the CLI's `appStoreFile` path, `git ls-remote`/`for-each-ref`/`symbolic-ref`; any unreadable input = rc 2, never an empty set), is a

@@ -74,7 +74,7 @@ reads them transiently to query usage.
   already carries a non-blank value (ambient or the account's own `env` — an explicit `0` wins). No-account (default login) is always ON unless
   ambient. Tests `shared/artifact-env.test.ts` +
   `main/artifact-env-wiring.test.ts`, mutants `node scripts/artifact-env-mutants.mjs`.
-- **Scratch default:** scratch/orchestrator sessions have no repo to take an
+- **Scratch default:** scratch sessions have no repo to take an
   account from, so creation pins the one account flagged `scratchDefault: true`
   (`scratchDefaultAccountId(accounts)`, pure; `createScratchLikeWorkspace` in
   `workspaces.ts`). `store.setAccounts` keeps the flag on at most one account
@@ -105,7 +105,7 @@ reads them transiently to query usage.
   `resumed` field of the reply / the CLI's `(resumed)` suffix are gone; the fleet-Pause row that skipped
   that resume with them.) Pure decision `planAccountMigration(current, rawTarget, known)`
   (`accounts.ts`) returns `error`/`noop`/`migrate` (empty target = default login).
-  Works for git workspaces AND scratch/orchestrator sessions (the pin drives
+  Works for git workspaces AND scratch sessions (the pin drives
   `CLAUDE_CONFIG_DIR` identically; a never-run session just has no transcript to
   move); refuses only an archived workspace. Reached from the socket
   `/migrateAccount` route, the `workspaces:migrateAccount` IPC, and the CLI

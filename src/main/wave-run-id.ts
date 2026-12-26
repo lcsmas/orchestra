@@ -1,4 +1,4 @@
-// The bus RUN id for a workspace = its NEAREST ORCHESTRATOR at or above it
+// The bus RUN id for a workspace = its NEAREST COORDINATOR at or above it
 // (LEAD ruling D1, ledger #135 §Decisions — this OVERTURNED the earlier
 // tree-root/walkToRootId model of #118 N2).
 //
@@ -7,7 +7,7 @@
 // tree root, EVERY wave resolves to the LEAD's run, so the switches would freeze
 // ONCE for the LEAD's lifetime and never per wave — breaking the "read at WAVE
 // start" granularity (#108 Q17) and making the canary's "flip → next wave"
-// impossible. So the anchor is the NEAREST orchestrator: the OPS gets its own
+// impossible. So the anchor is the NEAREST coordinator: the OPS gets its own
 // run, nested under the LEAD's via `parent_run_id`.
 //
 // #432 — the walks now live in `src/shared/run-position.ts` (the ONE module that decides run
@@ -16,7 +16,7 @@
 // PURE and dependency-free ON PURPOSE: `workspaces.ts` imports the Electron platform
 // seam and cannot load under `node --test`, so the walk lives here with the
 // store injected as a lookup, and its arms (the promoted-worktree capability, a
-// scratch orchestrator kind, the broken link, the cycle) run as plain unit tests.
+// scratch coordinator kind, the broken link, the cycle) run as plain unit tests.
 
 import {
   coordinates,
@@ -35,15 +35,15 @@ export function nodeOrchestrates(n: WaveNode): boolean {
 }
 
 /** The run id a workspace belongs to = its nearest coordinator at or above it. Delegates to `runIdOf`. */
-export function nearestOrchestratorId(
+export function nearestCoordinatorId(
   ws: WaveNode,
   lookup: (id: string) => WaveNode | undefined,
 ): string {
   return runIdOf(ws, lookup);
 }
 
-/** The run id of a new orchestrator's PARENT coordinator (or, with `anchorsRun`, run anchor), or null. */
-export function parentOrchestratorId(
+/** The run id of a new coordinator's PARENT coordinator (or, with `anchorsRun`, run anchor), or null. */
+export function parentCoordinatorId(
   ws: WaveNode,
   lookup: (id: string) => WaveNode | undefined,
   anchorsRun?: (id: string) => boolean,
@@ -51,7 +51,7 @@ export function parentOrchestratorId(
   return ancestorCoordinatorId(ws, lookup, anchorsRun);
 }
 
-/** #221 — the parent run for a NEW orchestrator. Delegates to `parentRunOf`. */
+/** #221 — the parent run for a NEW coordinator. Delegates to `parentRunOf`. */
 export function parentRunTarget(
   ws: WaveNode,
   lookup: (id: string) => WaveNode | undefined,
@@ -63,7 +63,7 @@ export function parentRunTarget(
 /**
  * Walk `parentId` up to the topmost RESOLVABLE ancestor and return its id (the
  * OLD tree-root model). RETAINED only for any caller that still needs the tree
- * root; the bus RUN anchor is `nearestOrchestratorId` now (D1). Do NOT use this
+ * root; the bus RUN anchor is `nearestCoordinatorId` now (D1). Do NOT use this
  * for run identity — it puts every wave on the LEAD's run.
  */
 export function walkToRootId(

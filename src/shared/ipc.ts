@@ -186,9 +186,9 @@ export interface OrchestraAPI {
   onHumanGatesUpdate: (cb: (gates: HumanGateView[]) => void) => () => void;
 
   // ---- Fleet Pause UI (#257, wave F ledger #281). The data layer of the Pause / Reprise controls: the READ is `pause:overview`; the WRITES are the SHIPPED writers
-  //      (`setRunPause` / `beginResume` / `releaseMembers`) run AS THE HUMAN (D-pick Q1: `PAUSE_HUMAN_BY`), their typed outcome returned untouched (a WORKER row's refusal is the UI's own, with a link to its orchestrator — an
+  //      (`setRunPause` / `beginResume` / `releaseMembers`) run AS THE HUMAN (D-pick Q1: `PAUSE_HUMAN_BY`), their typed outcome returned untouched (a WORKER row's refusal is the UI's own, with a link to its coordinator — an
   //      outcome, never a throw). Not pane channels (the Bus pane's registrar is read-only) — registered by src/main/pause-ui-host.ts. docs/codebase-map/pause-trap.md §UI.
-  /** The pause state of the whole fleet: carriers + rosters + Bilan, per-orchestrator controls, per-workspace badges. NEVER rejects (`available:false` + the reason). */
+  /** The pause state of the whole fleet: carriers + rosters + Bilan, per-coordinator controls, per-workspace badges. NEVER rejects (`available:false` + the reason). */
   pauseOverview: () => Promise<PauseUiOverview>;
   /** Memory banner (#289, D-pick3): the state for the initial paint (a pull is also a fresh read). NEVER rejects. */
   memoryBanner: () => Promise<MemoryBannerState>;
@@ -266,7 +266,7 @@ export interface OrchestraAPI {
    *  affects NEW workspaces — this relocates the pinned workspace's conversation
    *  transcript into the target account's config dir and re-pins it, auto-stopping
    *  and (if it was running) resuming the agent so `claude --continue` still works.
-   *  Rejects an unknown account id, an archived workspace, or a scratch/orchestrator
+   *  Rejects an unknown account id, an archived workspace, or a scratch
    *  session (no repo account). Resolves with the outcome. */
   migrateWorkspaceAccount: (
     id: string,
@@ -325,12 +325,8 @@ export interface OrchestraAPI {
   /** Create a scratch session: a throwaway, non-git working directory under
    * `~/.orchestra/scratch` with Claude Code ready to run. No repo, branch,
    * diff, merge, or PR — for starting something without wiring up a repo. */
-  createScratchWorkspace: () => Promise<Workspace>;
-  /** Create an orchestrator session: like a scratch session (throwaway, non-git,
-   * under `~/.orchestra/scratch`), but its agent launches with a brief to
-   * delegate work by spawning child workspaces. Those children nest under it in
-   * the sidebar's "Orchestrators" section. */
-  createOrchestratorWorkspace: () => Promise<Workspace>;
+  /** `delegates`: the agent starts with the brief to hand its work to agents it spawns; they nest under it. */
+  createScratchWorkspace: (delegates?: boolean) => Promise<Workspace>;
   archiveWorkspace: (id: string) => Promise<void>;
   unarchiveWorkspace: (id: string) => Promise<void>;
   /** #350: the launcher's Congé — the host archives the worker once it is between turns; returns the pending or applied Congé. */
@@ -367,7 +363,7 @@ export interface OrchestraAPI {
    *  workspace wears a persistent "come back to this later" indicator in the
    *  sidebar until the user selects it again or clears the tag by hand. */
   setUnread: (id: string, unread: boolean) => Promise<void>;
-  /** Re-parent an existing workspace: pass an orchestrator id to nest it under
+  /** Re-parent an existing workspace: pass a coordinator id to nest it under
    *  that coordinator, or `null` to detach it back to its own repo section. The
    *  parent must exist and be able to orchestrate, and the edge must not create
    *  a cycle. Idempotent. */

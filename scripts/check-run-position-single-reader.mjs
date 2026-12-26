@@ -21,6 +21,7 @@ const PATTERNS = [
   ['retired canOrchestrate flag', /\bcanOrchestrate\b/],
   ['.canOrchestrate', /\.canOrchestrate\b/],
   ['.ownsRun', /\.ownsRun\b/],
+  ['.delegates', /\.delegates\b/],
   ["'orchestrator' literal", /['"]orchestrator['"]/],
   ['canOrchestrate(', /\bcanOrchestrate\(/],
   ["kind === 'orchestrator'", /\bkind\s*[!=]==?\s*['"]orchestrator['"]/],
@@ -96,7 +97,7 @@ export function verdict(root) {
   if (retired.length) problems.push(`${retired.length} read(s) of the RETIRED canOrchestrate flag outside ${RETIRED_FLAG_ALLOWED.join(', ')} (a marker does not exempt it)`);
   if (outside.length) problems.push(`${outside.length} unmarked read(s) of the coordinator flag/kind outside ${MODULE}`);
   // positive control: the scan must see the module's own two reads, else the patterns are blind
-  for (const k of ['.ownsRun', "kind === 'orchestrator'"]) {
+  for (const k of ['.ownsRun', '.delegates']) {
     if (!inModule.some((h) => h.kind === k)) problems.push(`positive control: no \`${k}\` read found in ${MODULE}`);
   }
   return { hits, inModule, outside, problems, clean: problems.length === 0 };

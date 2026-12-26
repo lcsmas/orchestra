@@ -34,7 +34,7 @@ test('Sidebar: the ARCHIVED row (a third render path) shows it only for a rename
 test('Sidebar: the existing "(locked)" / "double-click to rename" tooltip text is kept on both paths', () => {
   assert.match(sidebar, /`\$\{nameTip\(w\)\} \(locked\)`/);
   assert.match(sidebar, /`\$\{nameTip\(w\)\} — double-click to rename`/);
-  assert.match(sidebar, /— orchestrator · double-click to rename/);
+  assert.match(sidebar, /— scratch session \(\$\{w\.delegates \? 'delegates its work' : 'not tracked by git'\}\) · double-click to rename/);
   assert.match(sidebar, /— spawned by this \$\{rootNoun\} · double-click to rename/);
 });
 

@@ -17,7 +17,7 @@ function deps(list: Workspace[], over: Partial<WaveRosterDeps> = {}): WaveRoster
     waitingAsked,
     workspaces: () => list,
     getWorkspace: (id) => list.find((w) => w.id === id),
-    // an orchestrator is its own run; a member's run is its parent's (one level is enough here)
+    // a coordinator is its own run; a member's run is its parent's (one level is enough here)
     runIdOf: (w) => (w.id.startsWith('ops') ? w.id : (w.parentId ?? w.id)),
     released: (r) => { releasedAsked.push([...r]); return new Set<string>(); },
     busWaiting: (r) => { waitingAsked.push([...r]); return new Set<string>(); },
@@ -136,7 +136,7 @@ test('through the decision: the roster\'s facts for the night of 2026-11-10 (mem
 // ── the coordinator's shape: who may be told ─────────────────────────────────────────────────────────────────────
 
 test('coordinatorHasParent — the three shapes of the review: LEAD→workers, a promoted top-level workspace→workers and the mixed LEAD→OPS + LEAD→direct workers have NO parent (never told); an OPS under a live LEAD has one', () => {
-  const lead = ws('opsLead'); // a top-level orchestrator: no parent
+  const lead = ws('opsLead'); // a top-level coordinator: no parent
   const direct = factsOf(deps([lead, ws('w1', { parentId: 'opsLead', ...task })]), 'opsLead')!;
   assert.equal(direct.coordinatorHasParent, false, 'LEAD → workers directly');
   const mixed = deps([lead, ws('ops2', { parentId: 'opsLead' }), ws('w2', { parentId: 'ops2', ...task }), ws('w3', { parentId: 'opsLead', ...task })]);

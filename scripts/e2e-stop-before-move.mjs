@@ -4,7 +4,7 @@
 // 15 ms until it is interrupted — an agent mid-turn writing into its cwd. The sandbox is a local HTTP server that records, AT THE
 // INSTANT it is hit, whether the agent session was still live and how many lines the agent had written.
 //
-//   adopt_live    ★ must-FAIL on master (its `stopPty(id)` stops a PTY that no longer exists): a live orchestrator adopts a repo →
+//   adopt_live    ★ must-FAIL on master (its `stopPty(id)` stops a PTY that no longer exists): a live coordinator adopts a repo →
 //                   ok, the session is NOT live afterwards, the copy of the agent's file in the new checkout equals the source's
 //                   FINAL content (no write after the snapshot), and the heartbeat stays frozen for 400 ms after the return
 //   adopt_idle    — control: no session → the same adopt works (the rig can adopt)
@@ -92,7 +92,7 @@ if (isAdopt) {
 fs.mkdirSync(path.join(wtPath, '.orchestra'), { recursive: true });
 const HB = isAdopt ? path.join(wtPath, '.orchestra', 'hb.log') : path.join(wtPath, 'hb.log');   // adopt copies `.orchestra/`; import ships untracked files
 await store.upsertWorkspace(isAdopt
-  ? { id: WS, name: 'coordinator', kind: 'orchestrator', repoPath: '', branch: 'coord', baseBranch: 'main', worktreePath: wtPath, status: 'idle', createdAt: Date.now(), hasInput: false }
+  ? { id: WS, name: 'coordinator', kind: 'scratch', delegates: true, repoPath: '', branch: 'coord', baseBranch: 'main', worktreePath: wtPath, status: 'idle', createdAt: Date.now(), hasInput: false }
   : { id: WS, name: 'worker', kind: 'worktree', repoPath, branch: 'agent-branch', baseBranch: 'main', worktreePath: wtPath, status: 'idle', createdAt: Date.now(), hasInput: false });
 
 // ── the fake CLI: a turn that never ends and writes into the agent's cwd until interrupted ──

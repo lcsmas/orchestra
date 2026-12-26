@@ -14,7 +14,7 @@ export const randomPrefix = () => Array.from({ length: 8 }, () => Math.floor(Mat
 export const uid = (n, prefix) => `${prefix}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const MAX_WORKERS = 10;
 
-/** `shape: 'plain'` (#438) = the SMALL run: ONE plain parent P (top-level, no orchestrator kind, owns the mission run from birth — #433/#434) with `nWorkers` children that are members of P's run, no LEAD, no OPS.
+/** `shape: 'plain'` (#438) = the SMALL run: ONE plain parent P (top-level, no coordinator kind, owns the mission run from birth — #433/#434) with `nWorkers` children that are members of P's run, no LEAD, no OPS.
  *  P is both `lead` and `ops` (the same id, worktree role key `ops`, branch `pc-ops`): every « coordinator » call of the drills lands on P. `childKind` fixes the children's kind (default `bg`). */
 export function fleetSpec(nWorkers, prefix = randomPrefix(), { shape = 'fleet', childKind = 'bg' } = {}) {
   if (!Number.isInteger(nWorkers) || nWorkers < 1 || nWorkers > MAX_WORKERS) throw new Error(`members must be 1..${MAX_WORKERS}, got ${nWorkers}`);

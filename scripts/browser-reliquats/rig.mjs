@@ -183,9 +183,9 @@ const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', env: 
 const WT = Object.fromEntries(Object.entries(ID).map(([k]) => [k, path.join(base, `wt-${k}`)]));
 for (const dir of Object.values(WT)) { fs.mkdirSync(dir, { recursive: true }); git(dir, 'init', '-q', '-b', 'main'); fs.writeFileSync(path.join(dir, 'a.txt'), 'base\n'); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'init'); }
 const mk = (k, extra) => store.upsertWorkspace({ id: ID[k], name: ID[k], kind: 'scratch', repoPath: '', baseBranch: '', branch: ID[k], worktreePath: WT[k], status: 'idle', createdAt: Date.now(), hasInput: true, ...extra });
-await mk('lead', { kind: 'orchestrator' });
-await mk('ops', { kind: 'orchestrator', parentId: ID.lead });
-await mk('other', { kind: 'orchestrator', parentId: ID.lead });
+await mk('lead', { kind: 'scratch', delegates: true });
+await mk('ops', { kind: 'scratch', delegates: true, parentId: ID.lead });
+await mk('other', { kind: 'scratch', delegates: true, parentId: ID.lead });
 await mk('a', { parentId: ID.ops, lastTask: 'rig task of a' });
 await mk('b', { parentId: ID.other, lastTask: 'rig task of b' });
 for (let i = 0; i < 100 && !(readSafe(STORE_FILE) ?? '').includes(`"${ID.b}"`); i++) await sleep(50);

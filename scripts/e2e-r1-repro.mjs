@@ -45,7 +45,7 @@ const WS_ID = 'ws-r1';
 await store.load?.();
 const RESET = Date.now() - 60_000;           // reset already passed
 await store.upsertWorkspace({
-  id: WS_ID, name: 'r1-subject', kind: 'orchestrator', repoPath: '',
+  id: WS_ID, name: 'r1-subject', kind: 'scratch', delegates: true, repoPath: '',
   worktreePath: tmpHome, status: 'idle', createdAt: Date.now(),
   lastStopReason: 'usage_limit', lastStopReasonAt: Date.now() - 120_000,
   usageLimitResetsAt: RESET,

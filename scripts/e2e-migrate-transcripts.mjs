@@ -75,7 +75,7 @@ const inScratch = (p) => path.resolve(p).startsWith(tmpHome + path.sep);
 
 // ── fixtures ──────────────────────────────────────────────────────────────────────────────────────────
 let wsSeq = 0;
-/** A scratch/orchestrator workspace (no repo needed) + N seeded transcripts under `srcCfg`. Returns what the clauses compare against. */
+/** A scratch workspace (no repo needed) + N seeded transcripts under `srcCfg`. Returns what the clauses compare against. */
 function mkWorkspace(srcCfg, accountId, nFiles = 8) {
   const id = `ws-mig-${++wsSeq}`;
   const worktreePath = path.join(tmpHome, 'cwd', id);
@@ -112,7 +112,7 @@ function diffSets(base, got) {
 async function setAccounts(list) { await store.setAccounts(list.map(([id, configDir]) => ({ id, label: id, configDir }))); }
 async function putWorkspace(w, accountId) {
   await store.upsertWorkspace({
-    id: w.id, name: w.id, kind: 'orchestrator', repoPath: '', branch: w.id, baseBranch: 'main', worktreePath: w.worktreePath,
+    id: w.id, name: w.id, kind: 'scratch', delegates: true, repoPath: '', branch: w.id, baseBranch: 'main', worktreePath: w.worktreePath,
     status: 'idle', createdAt: Date.now(), hasInput: false, ...(accountId ? { accountId } : {}),
   });
 }

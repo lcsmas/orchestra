@@ -367,7 +367,7 @@ check('does NOT fall back to the empty state', !htmlSeeded.includes('No agents r
 //
 // The fix for #38 is THREE INDEPENDENT LAYERS, and any ONE of them alone
 // prevents the crash:
-//   1. `repoSectionKeyOf` returns `?? null`      (orchestrator-repo-grouping.ts)
+//   1. `repoSectionKeyOf` returns `?? null`      (scratch-repo-grouping.ts)
 //   2. `groupRootsByRepo` collapses to `?? ''`   (Sidebar.tsx)
 //   3. the DnD sites route through `matchesDropTarget` (shared/dnd-drop-target.ts)
 //
@@ -379,7 +379,7 @@ check('does NOT fall back to the empty state', !htmlSeeded.includes('No agents r
 // section is NOT evidence that any individual layer is still present.
 //
 // Per-layer coverage therefore lives elsewhere, and that is deliberate:
-//   - layer 1 → `src/renderer/orchestrator-repo-grouping.test.ts`
+//   - layer 1 → `src/renderer/scratch-repo-grouping.test.ts`
 //   - layer 3 → `src/shared/dnd-drop-target.test.ts` (imports the real functions)
 //   - layer 3 at the call site → the bundle assertions immediately below, which
 //     are what make reverting ONLY the render-site guard fail this file

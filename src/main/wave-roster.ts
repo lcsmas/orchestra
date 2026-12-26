@@ -8,7 +8,7 @@ import { coordinatorOf } from '../shared/run-position.ts';
 export interface WaveRosterDeps {
   workspaces(): readonly Workspace[];
   getWorkspace(id: string): Workspace | undefined;
-  /** The run a workspace belongs to (its nearest orchestrator; itself when it has none). */
+  /** The run a workspace belongs to (its nearest coordinator; itself when it has none). */
   runIdOf(ws: Workspace): string;
   /** Members whose task is done AND released (`readReleasedReaders`, durable bus state). May throw (bus unreadable). */
   released(readers: ReadonlyArray<{ reader: string; runId: string }>): ReadonlySet<string>;

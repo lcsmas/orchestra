@@ -140,7 +140,7 @@ export type PauseUiAvailability = { ok: true } | { ok: false; code: PauseUiRefus
 /** The controls of one workspace row, resolved from the run it anchors. `anchored: false` = it coordinates no run (a worker). */
 export interface PauseUiControl {
   wsId: string;
-  /** The run the row's control acts on (a worker's = its orchestrator's run, where the UI REFUSES it — spec Q5: a worker row is not a wave). */
+  /** The run the row's control acts on (a worker's = its coordinator's run, where the UI REFUSES it — spec Q5: a worker row is not a wave). */
   runId: string;
   anchored: boolean;
   /** The run row's FROZEN `pause` switch (null = no run row). */
@@ -179,7 +179,7 @@ export interface PauseUiExplain {
   why: string;
   /** Short remedies, one per entry (a button label or a command). */
   fix: string[];
-  /** A follow-up the human can take with ONE more explicit gesture: « libérer aussi ces N » after a « tout libérer » left some below (a write, explicit), or a LINK to a worker's orchestrator (navigation). A refusal never carries a
+  /** A follow-up the human can take with ONE more explicit gesture: « libérer aussi ces N » after a « tout libérer » left some below (a write, explicit), or a LINK to a worker's coordinator (navigation). A refusal never carries a
    *  button that pauses / resumes ANOTHER row for the human (spec Q5: no shortcut). Absent = text only. */
   actions?: PauseUiExplainAction[];
 }
@@ -195,7 +195,7 @@ export type PauseUiExplainAction =
       ids: string[];
       label: string;
     }
-  // NAVIGATION only (spec Q5): select a workspace row (a worker's orchestrator). It acts on nothing and writes nothing.
+  // NAVIGATION only (spec Q5): select a workspace row (a worker's coordinator). It acts on nothing and writes nothing.
   | { kind: 'goto'; wsId: string; label: string };
 
 export interface ExplainCtx {
@@ -221,7 +221,7 @@ export interface ExplainCtx {
 const join = (xs: readonly string[]): string => (xs.length ? xs.join(', ') : 'personne');
 
 /** A row that is an AGENT, not a wave (a worker): pause / resume / release are decided from its ORCHESTRATOR's row. The human acts above every coordinator (spec Q1), so this is a UI rule, not the writers' hold rule:
- *  nothing was written, and the explanation LINKS to the orchestrator (navigation only, spec Q5 — no button that acts for the human). */
+ *  nothing was written, and the explanation LINKS to the coordinator (navigation only, spec Q5 — no button that acts for the human). */
 export function explainWorkerRow(verb: 'pause' | 'resume' | 'release', c: ExplainCtx): PauseUiExplain {
   const boss = c.runId; // the ROW that owns the run (a run id is its anchor row's workspace id) — not the coordinator handle, which may be a successor / not a row
   const noun = verb === 'pause' ? 'Pause' : verb === 'resume' ? 'Reprise' : 'Libération';

@@ -13,7 +13,7 @@ export function sendGated(db: BusDb, m: BusSendInput, log: { warn(msg: string, e
     log.warn(`memory-notice: liveness switch read failed for run ${m.runId} - treating as OFF`, e);
   }
   if (!on) return 'counted';
-  // The coordinator's `check` is own-run only: a run whose coordinator is not the recipient (a parent that is not an orchestrator) is unread mail - said, not hidden.
+  // The coordinator's `check` is own-run only: a run whose coordinator is not the recipient (a parent that is not a coordinator) is unread mail - said, not hidden.
   const coordinator = getRun(db, m.runId)?.coordinator ?? null;
   if (coordinator !== m.recipient) log.warn(`memory-notice: run ${m.runId} has coordinator ${coordinator ?? '(no run row)'}, not ${m.recipient} - this message may never be read`);
   send(db, m);

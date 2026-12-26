@@ -45,7 +45,7 @@ import type { ResilientWatcher } from '../shared/resilient-watch.ts';
 
 export interface TrapMember {
   wsId: string;
-  /** The member's OWN run (its nearest orchestrator). */
+  /** The member's OWN run (its nearest coordinator). */
   runId: string;
   worktreePath: string | null;
   /** Sandbox/remote member: its worktree and processes live in a container — the host trap does not apply. */

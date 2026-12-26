@@ -2,15 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   repoSectionKeyOf,
-  isRepoAssociatedOrchestrator,
-  partitionOrchestratorRoots,
-} from './orchestrator-repo-grouping.ts';
+  isRepoAssociatedSession,
+  partitionScratchRoots,
+} from './scratch-repo-grouping.ts';
 
 // A repo-less coordinator: kind 'orchestrator', EMPTY repoPath (it owns no
 // checkout — see the repoAssociation docblock for why that must stay empty).
 const orch = (id: string, repoAssociation?: string) => ({
   id,
-  kind: 'orchestrator' as const,
+  kind: 'scratch', delegates: true,
   repoPath: '',
   repoAssociation,
 });
@@ -21,16 +21,16 @@ const legacyGit = (id: string, repoPath: string) => ({ id, kind: undefined, repo
 
 // ─── repoSectionKeyOf ────────────────────────────────────────────────────────
 
-test('repoSectionKeyOf: an UNASSOCIATED orchestrator stays pinned (null)', () => {
+test('repoSectionKeyOf: an UNASSOCIATED coordinator stays pinned (null)', () => {
   assert.equal(repoSectionKeyOf(orch('a')), null);
 });
 
 // THE REGRESSION THIS MODULE EXISTS FOR. Before this feature the sidebar filed
-// sections purely on `kind`, so an orchestrator could never land in a repo
+// sections purely on `kind`, so a coordinator could never land in a repo
 // section — this assertion FAILS against that behaviour (it returned null for
-// every orchestrator), which is what makes it a real test rather than one that
+// every coordinator), which is what makes it a real test rather than one that
 // passes before and after.
-test('repoSectionKeyOf: an ASSOCIATED orchestrator files under its repo', () => {
+test('repoSectionKeyOf: an ASSOCIATED coordinator files under its repo', () => {
   assert.equal(repoSectionKeyOf(orch('a', '/home/u/dev/metarepo')), '/home/u/dev/metarepo');
 });
 
@@ -70,59 +70,59 @@ test('repoSectionKeyOf: a padded association is trimmed to a usable key', () => 
   assert.equal(repoSectionKeyOf(orch('a', '  /home/u/dev/metarepo  ')), '/home/u/dev/metarepo');
 });
 
-// ─── isRepoAssociatedOrchestrator ────────────────────────────────────────────
+// ─── isRepoAssociatedSession ────────────────────────────────────────────
 
-test('isRepoAssociatedOrchestrator: only a genuinely associated orchestrator', () => {
-  assert.equal(isRepoAssociatedOrchestrator(orch('a', '/repo')), true);
-  assert.equal(isRepoAssociatedOrchestrator(orch('a')), false);
-  assert.equal(isRepoAssociatedOrchestrator(orch('a', '  ')), false);
-  assert.equal(isRepoAssociatedOrchestrator(scratch('s')), false);
-  assert.equal(isRepoAssociatedOrchestrator(git('g', '/repo')), false);
+test('isRepoAssociatedSession: only a genuinely associated orchestrator', () => {
+  assert.equal(isRepoAssociatedSession(orch('a', '/repo')), true);
+  assert.equal(isRepoAssociatedSession(orch('a')), false);
+  assert.equal(isRepoAssociatedSession(orch('a', '  ')), false);
+  assert.equal(isRepoAssociatedSession(scratch('s')), false);
+  assert.equal(isRepoAssociatedSession(git('g', '/repo')), false);
 });
 
-// ─── partitionOrchestratorRoots ──────────────────────────────────────────────
+// ─── partitionScratchRoots ──────────────────────────────────────────────
 
-test('partitionOrchestratorRoots: splits pinned from repo-filed', () => {
+test('partitionScratchRoots: splits pinned from repo-filed', () => {
   const roots = [orch('a'), orch('b', '/repo1'), orch('c'), orch('d', '/repo2')];
-  const { pinned, inRepoSections } = partitionOrchestratorRoots(roots);
+  const { pinned, inRepoSections } = partitionScratchRoots(roots);
   assert.deepEqual(pinned.map((w) => w.id), ['a', 'c']);
   assert.deepEqual(inRepoSections.map((w) => w.id), ['b', 'd']);
 });
 
-test('partitionOrchestratorRoots: the two lists are complementary — no row lost or duplicated', () => {
+test('partitionScratchRoots: the two lists are complementary — no row lost or duplicated', () => {
   // The property that makes double-render/vanish structurally impossible.
   const roots = [orch('a'), orch('b', '/repo1'), orch('c'), orch('d', '  '), orch('e', '/repo2')];
-  const { pinned, inRepoSections } = partitionOrchestratorRoots(roots);
+  const { pinned, inRepoSections } = partitionScratchRoots(roots);
   assert.equal(pinned.length + inRepoSections.length, roots.length);
   const seen = [...pinned, ...inRepoSections].map((w) => w.id).sort();
   assert.deepEqual(seen, ['a', 'b', 'c', 'd', 'e']);
 });
 
-test('partitionOrchestratorRoots: order within each list is preserved', () => {
+test('partitionScratchRoots: order within each list is preserved', () => {
   const roots = [orch('z', '/r'), orch('y'), orch('x', '/r'), orch('w')];
-  const { pinned, inRepoSections } = partitionOrchestratorRoots(roots);
+  const { pinned, inRepoSections } = partitionScratchRoots(roots);
   assert.deepEqual(inRepoSections.map((w) => w.id), ['z', 'x']);
   assert.deepEqual(pinned.map((w) => w.id), ['y', 'w']);
 });
 
-test('partitionOrchestratorRoots: empty input yields two empty lists', () => {
-  const { pinned, inRepoSections } = partitionOrchestratorRoots([]);
+test('partitionScratchRoots: empty input yields two empty lists', () => {
+  const { pinned, inRepoSections } = partitionScratchRoots([]);
   assert.deepEqual(pinned, []);
   assert.deepEqual(inRepoSections, []);
 });
 
-// ─── repo-OWNING orchestrators (adopted a real checkout) ─────────────────────
+// ─── repo-OWNING coordinators (adopted a real checkout) ─────────────────────
 
 /** A coordinator that has adopted a repo: kind stays 'orchestrator' (it keeps
  * the coordinator identity) but it owns a REAL checkout, so `repoPath` is set. */
 const orchWithRepo = (id: string, repoPath: string, repoAssociation?: string) => ({
   id,
-  kind: 'orchestrator' as const,
+  kind: 'scratch', delegates: true,
   repoPath,
   repoAssociation,
 });
 
-test('repoSectionKeyOf: a repo-OWNING orchestrator files under its real repo', () => {
+test('repoSectionKeyOf: a repo-OWNING coordinator files under its real repo', () => {
   assert.equal(repoSectionKeyOf(orchWithRepo('a', '/home/u/dev/metarepo')), '/home/u/dev/metarepo');
 });
 
@@ -135,29 +135,29 @@ test('repoSectionKeyOf: repoPath WINS over a conflicting repoAssociation', () =>
   );
 });
 
-test('isRepoAssociatedOrchestrator: true for a repo-owning orchestrator with no association', () => {
-  // Must be true, or partitionOrchestratorRoots leaves it in the PINNED list
+test('isRepoAssociatedSession: true for a repo-owning coordinator with no association', () => {
+  // Must be true, or partitionScratchRoots leaves it in the PINNED list
   // while Sidebar's repo filter also picks it up → the row renders twice.
-  assert.equal(isRepoAssociatedOrchestrator(orchWithRepo('a', '/home/u/dev/metarepo')), true);
+  assert.equal(isRepoAssociatedSession(orchWithRepo('a', '/home/u/dev/metarepo')), true);
 });
 
-test('partitionOrchestratorRoots: a repo-owning orchestrator leaves the pinned list', () => {
+test('partitionScratchRoots: a repo-owning coordinator leaves the pinned list', () => {
   const rows = [orch('pinned'), orchWithRepo('adopted', '/home/u/dev/metarepo')];
-  const { pinned, inRepoSections } = partitionOrchestratorRoots(rows);
+  const { pinned, inRepoSections } = partitionScratchRoots(rows);
   assert.deepEqual(pinned.map((w) => w.id), ['pinned']);
   assert.deepEqual(inRepoSections.map((w) => w.id), ['adopted']);
 });
 
 // THE INVARIANT THAT CATCHES A DOUBLE-RENDER. Every root must land in exactly
 // one of the two lists: disjoint, and together covering the input.
-test('partitionOrchestratorRoots: the two lists are complementary and disjoint', () => {
+test('partitionScratchRoots: the two lists are complementary and disjoint', () => {
   const rows = [
     orch('pinned-a'),
     orch('assoc-b', '/home/u/dev/metarepo'),
     orchWithRepo('adopted-c', '/home/u/dev/orchestra'),
     orchWithRepo('both-d', '/home/u/dev/orchestra', '/home/u/dev/other'),
   ];
-  const { pinned, inRepoSections } = partitionOrchestratorRoots(rows);
+  const { pinned, inRepoSections } = partitionScratchRoots(rows);
   assert.equal(pinned.length + inRepoSections.length, rows.length);
   const ids = [...pinned, ...inRepoSections].map((w) => w.id).sort();
   assert.deepEqual(ids, ['adopted-c', 'assoc-b', 'both-d', 'pinned-a']);

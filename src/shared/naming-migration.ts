@@ -8,7 +8,7 @@ import { checkSpawnName, decideRename } from './naming-policy.ts';
 /** The Workspace fields the planner reads. */
 export type MigrationWorkspace = Pick<
   Workspace,
-  'id' | 'branch' | 'baseBranch' | 'repoPath' | 'parentId' | 'namedByParent' | 'formerBranch' | 'branchManuallySet' | 'archived' | 'kind' | 'ownsRun' | 'host'
+  'id' | 'branch' | 'baseBranch' | 'repoPath' | 'parentId' | 'namedByParent' | 'formerBranch' | 'branchManuallySet' | 'archived' | 'delegates' | 'ownsRun' | 'host'
 >;
 
 /** One row of the human-validated table. `old` (optional, recommended) is the branch the human validated the row
@@ -107,17 +107,17 @@ export const ACTION_LABEL: Record<RowAction, string> = {
 };
 
 /**
- * Ids of the workspaces that belong to a vague still running: for each live VAGUE anchor — a live orchestrator
+ * Ids of the workspaces that belong to a vague still running: for each live VAGUE anchor — a live coordinator
  * that has a parent (bus-run-anchor.ts: `parentRunId === null ? 'mission' : 'vague'`) — the anchor itself and
  * everything below it. "Live" is the app's own rule (`liveFleetRuns`, pause-memory.ts): the anchor is not archived
  * (nor sandbox-hosted) AND at least one live local workspace sits below it. `runs.closed_at` (#437) only mirrors archive/delete, so the
- * store is the whole truth. Archiving an orchestrator archives its WHOLE subtree
+ * store is the whole truth. Archiving a coordinator archives its WHOLE subtree
  * (archiveWorkspace), after which the app refuses every rename — so the operator DECLARES a finished-but-live vague
- * through `closed` (anchor ids): its members leave the set while they are still renamable. A top-level orchestrator is a
+ * through `closed` (anchor ids): its members leave the set while they are still renamable. A top-level coordinator is a
  * mission (not a vague): its workers are never held — leave them out of the table to keep their names.
  */
 export function activeWaveMemberIds(
-  workspaces: readonly Pick<Workspace, 'id' | 'parentId' | 'namedByParent' | 'archived' | 'kind' | 'ownsRun' | 'host'>[],
+  workspaces: readonly Pick<Workspace, 'id' | 'parentId' | 'namedByParent' | 'archived' | 'delegates' | 'ownsRun' | 'host'>[],
   closed: ReadonlySet<string> = new Set(),
 ): Set<string> {
   return new Set(waveHolders(workspaces, closed).keys());
@@ -126,7 +126,7 @@ export function activeWaveMemberIds(
 /** Same rule as {@link activeWaveMemberIds}, but each held member maps to the running-vague anchors that hold it (a workspace can hang below two: its parent's vague and
  *  its namer's) — `--closed` must release every one of them. */
 export function waveHolders(
-  workspaces: readonly Pick<Workspace, 'id' | 'parentId' | 'namedByParent' | 'archived' | 'kind' | 'ownsRun' | 'host'>[],
+  workspaces: readonly Pick<Workspace, 'id' | 'parentId' | 'namedByParent' | 'archived' | 'delegates' | 'ownsRun' | 'host'>[],
   closed: ReadonlySet<string> = new Set(),
 ): Map<string, string[]> {
   const byId = new Map(workspaces.map((w) => [w.id, w]));

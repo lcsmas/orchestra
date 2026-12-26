@@ -209,7 +209,7 @@ const lastNudge = new Map<string, number>();
  *  function only gathers inputs and executes the verdict, which is what makes
  *  the behaviour testable without Electron, a network, or a real usage limit.
  *
- *  COORDINATORS FIRST: the list is sorted so orchestrators are handled before
+ *  COORDINATORS FIRST: the list is sorted so coordinators are handled before
  *  their children within a single tick. A coordinator's first act after waking
  *  is to re-read its ledger and re-dispatch, so it must be up before the fleet
  *  starts asking it for work — which is exactly what did NOT happen in the

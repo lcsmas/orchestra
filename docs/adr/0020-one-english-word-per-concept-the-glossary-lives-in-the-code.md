@@ -9,7 +9,7 @@ The glossary named concepts in French with an English gloss, the CLI spoke Engli
 
 - **The source is `src/shared/glossary.ts`**; `GLOSSARY.md` is generated from it.
 - **`scripts/check-glossary.mjs`** (in `check:repo`) fails when the page is stale, when a term's `code` anchor no longer exists, or when a new identifier or file name of `src/` uses a banned word. The names that predate this decision are in `scripts/glossary-debt.json`, which only shrinks.
-- **"Orchestrator" is dropped**: it is not a role (roles follow position: LEAD, OPS, worker). It becomes an option of the **Scratch session**, « delegates work ».
+- **"Orchestrator" is dropped**: it is not a role (roles follow position: LEAD, OPS, worker). It became an option of the **Scratch session** (`delegates`), migrated at store load.
 - **Order of the renames**: internal names, then displayed texts, then stored values (`runs.kind = 'vague'`, `kind: 'orchestrator'`, the `boucle-` prefix), each stored value with its migration.
 
 The check proves names and anchors, not that a definition is true.

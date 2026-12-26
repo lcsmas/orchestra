@@ -40,15 +40,15 @@ Every agent has a run and the **bus** is the only channel between agents (`orche
 
 **Use cases:** a spawner checking on delegated work (`peers`), follow-up instructions after review (`message`), an agent asking the workspace that owns a subsystem to make a change instead of touching it cross-worktree.
 
-## Orchestrators
+## Sessions that delegate
 
-An **orchestrator** is a session whose whole job is coordination. Create one from the sidebar (🌿); any agent that spawns agents of its own becomes one by position — there is no promote (`orchestra workspace whoami` prints your role). Orchestrators:
+A **scratch session that delegates** has one job: coordinating. Create one from the sidebar's **+ New** menu; any agent that spawns agents of its own coordinates them too, by position (`orchestra workspace whoami` prints your role). They:
 
 - get a standing brief to **delegate, not implement** — re-asserted at every session start so it survives context compaction;
 - are **hard-blocked** (by a PreToolUse hook) from editing files that belong to a child workspace — the block message re-teaches delegation at the exact moment of the violation;
 - **group their fleet**: every workspace they spawn nests beneath them in the sidebar, so a whole project reads as one tree.
 
-**Use case:** "Build feature X across these three repos." The orchestrator plans, spawns one agent per repo, tracks them with `peers`/`read`, reviews their diffs, sends follow-ups, and reports to you — while each child works in its own isolated worktree.
+**Use case:** "Build feature X across these three repos." The session plans, spawns one agent per repo, tracks them with `peers`/`read`, reviews their diffs, sends follow-ups, and reports to you — while each child works in its own isolated worktree.
 
 ## Attach / detach
 

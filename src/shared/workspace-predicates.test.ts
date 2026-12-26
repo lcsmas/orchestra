@@ -9,8 +9,8 @@ import { coordinates as canOrchestrate } from './run-position.ts';
  * and every bug this file guards against came from conflating them. */
 const shapes = {
   scratch: { kind: 'scratch', repoPath: '', parentId: 'p' }, // parentId: a TOP-level workspace owns its mission (#433/#434), so the plain shapes have a parent
-  orchestratorRepoLess: { kind: 'orchestrator', repoPath: '' },
-  orchestratorRepoOwning: { kind: 'orchestrator', repoPath: '/r' },
+  orchestratorRepoLess: { kind: 'scratch', delegates: true, repoPath: '' },
+  orchestratorRepoOwning: { kind: 'scratch', delegates: true, repoPath: '/r' },
   worktree: { kind: 'worktree', repoPath: '/r', parentId: 'p' },
   promotedWorktree: { kind: 'worktree', repoPath: '/r', parentId: 'p', ownsRun: true },
   /** Pre-`kind` records: absent kind means git worktree. */
@@ -25,7 +25,7 @@ describe('isScratchLike', () => {
     assert.equal(isScratchLike(shapes.orchestratorRepoLess), true);
   });
 
-  it('is FALSE for an orchestrator that has adopted a repo', () => {
+  it('is FALSE for a coordinator that has adopted a repo', () => {
     // The whole point of the change: such a workspace owns a real worktree, so
     // teardown must `git worktree remove` it, rename must run `git branch -m`,
     // and the diff/merge/PR UI must appear.

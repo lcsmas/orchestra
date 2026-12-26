@@ -6,7 +6,7 @@
 // ~/.orchestra / ~/.claude*; every `claude` is a stub on a stripped PATH and the SDK query is a fake — no real CLI, no
 // network, no live bus. No arm calls `orchestra run pause|hold|resume` — it writes a scratch DB through bus-pause.ts.
 //
-// Fleet under test (seedFleet): run `ws-ops` (OPS, pause switch ON) ⊃ members m1 m2; run `ws-sub` (orchestrator under
+// Fleet under test (seedFleet): run `ws-ops` (OPS, pause switch ON) ⊃ members m1 m2; run `ws-sub` (coordinator under
 // the OPS, parent_run_id = ws-ops) ⊃ m3; an UNRELATED run `ws-xops` ⊃ xm. The pause is on `ws-ops`.
 //
 // Every arm: ok:true = the shipped behaviour. Each gate arm carries its own CONTROLS in the same process (the lift,
@@ -132,12 +132,12 @@ async function seedFleet({ pauseSwitch = true } = {}) {
   busRuns.startRun(db, { id: 'ws-ops', kind: 'vague', coordinator: 'ws-ops' }, sw);
   busRuns.startRun(db, { id: 'ws-sub', kind: 'vague', coordinator: 'ws-sub', parentRunId: 'ws-ops' }, sw);
   busRuns.startRun(db, { id: 'ws-xops', kind: 'vague', coordinator: 'ws-xops' }, ON);
-  await store.upsertWorkspace(mk('ws-ops', { kind: 'orchestrator' }));
+  await store.upsertWorkspace(mk('ws-ops', { kind: 'scratch', delegates: true }));
   await store.upsertWorkspace(mk('ws-m1', { parentId: 'ws-ops' }));
   await store.upsertWorkspace(mk('ws-m2', { parentId: 'ws-ops' }));
-  await store.upsertWorkspace(mk('ws-sub', { kind: 'orchestrator', parentId: 'ws-ops' }));
+  await store.upsertWorkspace(mk('ws-sub', { kind: 'scratch', delegates: true, parentId: 'ws-ops' }));
   await store.upsertWorkspace(mk('ws-m3', { parentId: 'ws-sub' }));
-  await store.upsertWorkspace(mk('ws-xops', { kind: 'orchestrator' }));
+  await store.upsertWorkspace(mk('ws-xops', { kind: 'scratch', delegates: true }));
   await store.upsertWorkspace(mk('ws-xm', { parentId: 'ws-xops' }));
 }
 const pause = () => busPause.setRunPause(db, 'ws-ops', true, 'ws-ops');
@@ -688,14 +688,14 @@ if (ARM === 'spawn') {
 
 // ═════════════════════════════════════════════════════════════════════════════
 } else if (ARM === 'live_tree') {
-  // review D1a F2 — the gate follows the LIVE workspace tree, not the write-once runs.parent_run_id: an orchestrator attached under the paused OPS
+  // review D1a F2 — the gate follows the LIVE workspace tree, not the write-once runs.parent_run_id: a coordinator attached under the paused OPS
   // AFTER creation, and a plain child of a run-anchoring plain parent (#221), are paused; a detached one is not. Through the REAL message gate + roster entry.
   useFakeSeam({ hasSession: (id) => id === 'ws-o2m' || id === 'ws-pc' });
   await seedFleet();
   const { wakeRosterEntry } = await import(`${REPO}/src/main/wake-roster.ts`);
   busRuns.startRun(db, { id: 'ws-o2', kind: 'vague', coordinator: 'ws-o2' }, ON);           // created TOP-LEVEL: parent_run_id NULL, forever
-  busRuns.startRun(db, { id: 'ws-pp', kind: 'mission', coordinator: 'ws-pp' }, ON);          // a run-anchoring PLAIN parent (#221): a mission row, no orchestrator
-  await store.upsertWorkspace(mk('ws-o2', { kind: 'orchestrator' }));
+  busRuns.startRun(db, { id: 'ws-pp', kind: 'mission', coordinator: 'ws-pp' }, ON);          // a run-anchoring PLAIN parent (#221): a mission row, no coordinator
+  await store.upsertWorkspace(mk('ws-o2', { kind: 'scratch', delegates: true }));
   await store.upsertWorkspace(mk('ws-o2m', { parentId: 'ws-o2' }));
   await store.upsertWorkspace(mk('ws-pp'));
   await store.upsertWorkspace(mk('ws-pc', { parentId: 'ws-pp' }));

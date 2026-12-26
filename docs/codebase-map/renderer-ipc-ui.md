@@ -211,7 +211,7 @@ A new setting = one entry in `SETTINGS_GROUPS` + one in `SettingsDialog` (the ty
 `openSettingsMenu(cdp, id)` (`scripts/lib/settings-menu.mjs`). It replaced 14 icon buttons (prototype branch `prototype/reglages`, variant B).
 
 ## Sidebar.tsx (~2700 lines — the big one)
-Workspace list with orchestrator nesting, drag-reorder, archive, delete.
+Workspace list with coordinator nesting, drag-reorder, archive, delete.
 - **Orca look (2026-10-31, layout "C" + glyph set "G2")** — research `docs/research/orca-sidebar-ui.md`,
   `orca-agent-rows-status.md`, `orca-coordinator-worker-semantics.md`; the picked prototype (all variants, switcher,
   states gallery) is kept on branch `prototype/sidebar-orca`. Styles in `src/renderer/sidebar-orca.css` (loaded after
@@ -251,7 +251,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   `notify-scope.ts` in activity-pty-terminal.md), and grey when they never ran a turn (`neverRan`).
 - **Header**: title + two quiet icon buttons (help / ⚙ settings, see § SettingsMenu) and a
   single accent-tinted **“+ New” menu** (`.new-menu`) holding the three session
-  kinds (repo workspace / scratch / orchestrator) — replaces the old trio of
+  kinds (repo workspace / scratch) — replaces the old trio of
   labeled header buttons; closes on outside click or Escape. Section headers
   keep per-kind `+` shortcuts.
 - **Footer strip** (bottom of the aside, in order): env notices →
@@ -273,12 +273,12 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   `.ws-item` is `position:relative` to anchor its pill. Archived rows
   deliberately render their buttons OUTSIDE the pill (inline, always visible) —
   that list is the delete-candidates view.
-- **SpawnForest** models orchestrator→children (`childrenOf`, `roots`,
+- **SpawnForest** models coordinator→children (`childrenOf`, `roots`,
   `rootOf`); `TreeRow = {ws, depth}`.
-- Sections: orchestrator trees (top) → scratch trees → repo groups (git
+- Sections: coordinator trees (top) → scratch trees → repo groups (git
   workspaces threaded as spawn trees) → archived (collapsible, multi-select
   delete). Collapse + dismissed env-notices persist to localStorage. The
-  Orchestrators and Scratch sections are both spawn trees of their ROOTS
+  Coordinators and Scratch sections are both spawn trees of their ROOTS
   (orchestrator-kind / scratch-kind forest roots + `flattenSubtree`), rendered
   by the shared `renderSpawnTreeRows` helper — so an agent spawned FROM a plain
   scratch session nests indented under it (it has a live parent, so it's not a
@@ -288,7 +288,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   `splitEmptyRepos` in `sidebar-tree.ts`; variants kept on branch `prototype/empty-repos`): opened rows carry GitHub / gear /
   `+` (right-click = base branch) and « N nested » = agents of that repo shown under a parent in another section. Open
   state in localStorage `orchestra.emptyReposOpen`; adding a repo opens it. No row in ANY repo ⇒ every repo keeps its section.
-- **Subtree collapse** (orchestrator + scratch sections + repo sections): any row with spawned
+- **Subtree collapse** (coordinator + scratch sections + repo sections): any row with spawned
   children gets a **right-aligned** chevron (`.ws-chevron`, `ChevronIcon`); folding is driven by the selection
   (see "Selection drives folding" above — the old persisted `orchestra.collapsedOrchestrators` set is no longer
   read). A collapsed row shows a `.ws-hidden-count` pill: one state dot per hidden agent (`HiddenAgentsDots`,
@@ -406,7 +406,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   vacuous no-op): row `pointerEvents:auto`, `cursor:pointer`, click re-selects it
   and the pane opens; the row keeps its own workspace-scoped actions. What is
   removed is only what a repo-less section cannot honour —
-  `repoSectionKeyOf` (`orchestrator-repo-grouping.ts:59`) returns `?? null` and
+  `repoSectionKeyOf` (`scratch-repo-grouping.ts:59`) returns `?? null` and
   `groupRootsByRepo` (`Sidebar.tsx:768`) collapses to `?? ''`, so a malformed
   record groups under the empty key; `repoLabel` (`:1448`) names it **"No
   repo"** rather than rendering a blank header — the row must stay visible,
@@ -421,7 +421,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   `repoPath`, covering every caller including IPC, not just this UI.
 - **Status note**: the agent-authored one-liner (`orchestra workspace status` →
   `Workspace.statusText`) renders as a muted single-line `.ws-status-note`
-  under the branch name on both the scratch/orchestrator and repo row
+  under the branch name on both the scratch and repo row
   templates; the tooltip (`statusNoteTitle`) carries the full text plus
   freshness ("updated 3m ago"). Absent field → no extra line.
 - Row actions: rename branch (inline), unread bookmark toggle (`UnreadToggle`
@@ -549,7 +549,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   workspace as En attente in its usual row, asleep or not (`withWaitGlyph`,
   `renderer/sidebar-tree.ts`, applied once in `Sidebar.tsx`).
 
-- **Fleet Pause UI — option A (issue #257, wave F ledger #281; D-pick pending, A built as the reversible default).** The human pauses / resumes / releases a fleet from the app; data layer + wire shapes in `docs/codebase-map/pause-trap.md` §UI. Renderer: store slice `pauseOverview` (`store.ts`, filled at load and replaced wholesale on the `pause:update` push; actions `pausePause|pauseResume|pauseRelease` take the reply's overview). **The building blocks are separate from the layout** so another option swaps the composition only: `src/renderer/components/pause/PauseBlocks.tsx` (badge, glyph, bar, refusal block `PauseExplain` (a worker refusal carries ONE navigation LINK to its orchestrator — `gotoWorkspace`; the only button is the release follow-up), action button, `useNowTick` — a clock mounted ONLY while a douce waits), `pause-actions.ts` (click handlers over the store + the ONE floating-panel store; "Libérer tout" sends `'all'` — the acting row's own run; the second gesture « Libérer aussi ces N » sends explicit ids), `src/shared/pause-ui-view.ts` (pure words/tones/countdown/headline/Bilan texts/selectors) and `src/renderer/pause-ui.css` (own sheet). **Option A layout**: `PauseRow.tsx` (status-glyph swap — only while the agent is HELD, `pauseHoldsGlyph` = en pause / bloqué; finit… / libéré / repris keep the activity glyph, the badge carries the state, badge on the name line, the orchestrator's note line + thin bar, dim, the hover buttons ⏸ / ■ / ▶ — each renders nothing while the fleet is not under a pause), `PauseMenu.tsx` (`PauseMenuHost`, portalled beside the sidebar: the douce / dure choice or a refusal explained; Esc / outside click close; an explanation carrying « Libérer aussi ces N » closes when its Reprise epoch changes), `BusPauseSection.tsx` (header card + Bilan table + Libérer per member on the Bus page, injected by `App.tsx` as `BusPane`'s `pauseSlot` so `BusPane.tsx` stays store-free for the render smokes). `Sidebar.tsx`: BOTH row render paths (pinned spawn trees, repo sections) carry the same five parts (`pause-ui-wiring.test.ts` pins the pairing) + one `<PauseMenuHost />`. Every element has a `data-pause-*` hook (the G3 drive never reads text to find things). Gates: `node scripts/pause-ui-render-smoke.mjs` (SSR over a seeded store, 52 checks; in `test:render` (dropped, #265)), `node scripts/pause-ui/mutate-unit.mjs` (189 in-place clause mutants: data layer, explainers, view helpers, components, wiring, coalescer, rev stamping, unreadable strip, missing-Bilan), `scripts/pause-ui/e2e-pause-ui.sh <app-dir|--packaged bin> --arms ipc,ui` (built app, contained sway, trusted hover/click, decoded screenshots, `--expect-red` on a build without the feature; the in-flight douce is state-injected — an idle fleet is confirmed within a sweep, the F2 canary drives the waiting phase for real). Known limits: a nested OPS row covered by an outer Reprise has no release control of its own (its ▶ explains, the carrier's Bus card releases); the Bilan shows the trap's report, not a live view; the sidebar's remedy for a refused row is text (hover the named row's ⏸ yourself).
+- **Fleet Pause UI — option A (issue #257, wave F ledger #281; D-pick pending, A built as the reversible default).** The human pauses / resumes / releases a fleet from the app; data layer + wire shapes in `docs/codebase-map/pause-trap.md` §UI. Renderer: store slice `pauseOverview` (`store.ts`, filled at load and replaced wholesale on the `pause:update` push; actions `pausePause|pauseResume|pauseRelease` take the reply's overview). **The building blocks are separate from the layout** so another option swaps the composition only: `src/renderer/components/pause/PauseBlocks.tsx` (badge, glyph, bar, refusal block `PauseExplain` (a worker refusal carries ONE navigation LINK to its coordinator — `gotoWorkspace`; the only button is the release follow-up), action button, `useNowTick` — a clock mounted ONLY while a douce waits), `pause-actions.ts` (click handlers over the store + the ONE floating-panel store; "Libérer tout" sends `'all'` — the acting row's own run; the second gesture « Libérer aussi ces N » sends explicit ids), `src/shared/pause-ui-view.ts` (pure words/tones/countdown/headline/Bilan texts/selectors) and `src/renderer/pause-ui.css` (own sheet). **Option A layout**: `PauseRow.tsx` (status-glyph swap — only while the agent is HELD, `pauseHoldsGlyph` = en pause / bloqué; finit… / libéré / repris keep the activity glyph, the badge carries the state, badge on the name line, the coordinator's note line + thin bar, dim, the hover buttons ⏸ / ■ / ▶ — each renders nothing while the fleet is not under a pause), `PauseMenu.tsx` (`PauseMenuHost`, portalled beside the sidebar: the douce / dure choice or a refusal explained; Esc / outside click close; an explanation carrying « Libérer aussi ces N » closes when its Reprise epoch changes), `BusPauseSection.tsx` (header card + Bilan table + Libérer per member on the Bus page, injected by `App.tsx` as `BusPane`'s `pauseSlot` so `BusPane.tsx` stays store-free for the render smokes). `Sidebar.tsx`: BOTH row render paths (pinned spawn trees, repo sections) carry the same five parts (`pause-ui-wiring.test.ts` pins the pairing) + one `<PauseMenuHost />`. Every element has a `data-pause-*` hook (the G3 drive never reads text to find things). Gates: `node scripts/pause-ui-render-smoke.mjs` (SSR over a seeded store, 52 checks; in `test:render` (dropped, #265)), `node scripts/pause-ui/mutate-unit.mjs` (189 in-place clause mutants: data layer, explainers, view helpers, components, wiring, coalescer, rev stamping, unreadable strip, missing-Bilan), `scripts/pause-ui/e2e-pause-ui.sh <app-dir|--packaged bin> --arms ipc,ui` (built app, contained sway, trusted hover/click, decoded screenshots, `--expect-red` on a build without the feature; the in-flight douce is state-injected — an idle fleet is confirmed within a sweep, the F2 canary drives the waiting phase for real). Known limits: a nested OPS row covered by an outer Reprise has no release control of its own (its ▶ explains, the carrier's Bus card releases); the Bilan shows the trap's report, not a live view; the sidebar's remedy for a refused row is text (hover the named row's ⏸ yourself).
 
 ## chime.ts (~517 lines) & debug.ts
 **chime.ts** synthesizes ~20 notification sounds with the Web Audio API (no

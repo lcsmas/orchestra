@@ -610,7 +610,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
     prompt is in `sdkPendingPrompts`, which the inbox-only recycle never touched),
     and `sdkStop`'s queued-turn withdrawal rolls back any bus wake ledger mark via
     the #172 seam so the #159 `already-woken` latch releases too. So the
-    orchestrator no longer has to mitigate (no defensive sequential spawn, no
+    coordinator no longer has to mitigate (no defensive sequential spawn, no
     babysat restart). Mutation-proven in `src/shared/session-wedge.test.ts`
     (dropping the proof-of-life guard reddens the slow-boot must-FAIL arm) and
     source-pinned in `src/main/session-watchdog.test.ts` (the recycle feed + the
@@ -1099,7 +1099,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   bundle → `ERR_REQUIRE_ESM` boot crash). **`settingSources` is
   `['user','project','local']`** — the `'local'` source (`.claude/settings.local.json`)
   is where Orchestra installs EVERY per-workspace hook (auto-rename nudge, inbox
-  delivery, comms-resurface, orchestrator reminder, field-guide, activity spool), so
+  delivery, comms-resurface, coordinator reminder, field-guide, activity spool), so
   omitting it (the pre-fix `['user','project']`) silently disabled all of them in
   structured mode — the branch never auto-renamed and peer messages never reached the
   agent. The terminal path spawns `claude` with no source restriction, so it loads all
@@ -1135,9 +1135,9 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   app upgrade; none was alive on the maintainer's host on 2026-10-16 — removable once that population is known empty). The spool hook (`ORCHESTRA_HOOK_SCRIPT`) gates only on
   `ORCHESTRA_WS_ID` and never reads the identity var; note `ORCHESTRA_EVENTS_DIR`
   alone can't decouple them since the hook defaults it to the same `getEventsDir()`
-  path. An **orchestrator** workspace
+  path. An **coordinator** workspace
   also gets its standing brief appended to the Claude Code system prompt on a FRESH
-  session (`systemPrompt: {preset:'claude_code', append: ORCHESTRATOR_BRIEF}`, gated on
+  session (`systemPrompt: {preset:'claude_code', append: DELEGATION_BRIEF_HEAD}`, gated on
   `!ws.sdkSessionId` so a resume doesn't duplicate it). When the consume loop ends/throws, a
   `reconcileExited(wsId)` floor (kept by #233, now unconditional) self-heals a stuck `running` status dot — once the
   SDK subprocess is gone the agent cannot be `running`.
@@ -2283,17 +2283,17 @@ Clicking the gauge opens a popover answering "what is filling my window?".
 ## Availability by workspace kind
 
 The structured view is available for **every** workspace kind — `worktree`
-(including promoted `canOrchestrate` worktrees), `scratch`, AND `orchestrator`.
+(including promoted `canOrchestrate` worktrees), `scratch`, AND `coordinator`.
 The main-process SDK path is kind-agnostic: `ensureSession` never checks
 `ws.kind`/`isScratchLike`, `buildSdkEnv` derives everything from
-`ws.branch`/`ws.worktreePath`/`ws.id` (scratch and orchestrator dirs live under
+`ws.branch`/`ws.worktreePath`/`ws.id` (scratch and coordinator dirs live under
 `~/.orchestra/scratch` and get `installOrchestraHooks` at creation, so their
 `.claude/settings.local.json` carries the same comms/inbox/rename/spawn hooks),
-and orchestrator sessions additionally get the `ORCHESTRATOR_BRIEF` appended
+and coordinator sessions additionally get the `DELEGATION_BRIEF_HEAD` appended
 (agent-sdk.ts, `ws.kind === 'orchestrator'`). The renderer used to hide the
 Structured tab + component for `isScratchLike` workspaces (App.tsx) — that gate
 was removed; only the **git-only** surfaces (Run, Diff, PR) stay gated off for
-scratch-like. So an orchestrator can coordinate (brief, `orchestra`
+scratch-like. So a coordinator can coordinate (brief, `orchestra`
 CLI = rename/peers/message/spawn/attach, skills, peer-comms delivery via
 `sdk-delivery.ts`) entirely from the structured view, at parity with the
 terminal path.

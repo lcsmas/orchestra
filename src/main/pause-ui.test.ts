@@ -39,16 +39,16 @@ function tree(db: bus.BusDb): void {
   busRuns.startRun(db, { id: 'Z', kind: 'mission', coordinator: 'Z' }, OFF);
 }
 const NODES: Array<WaveNode & { archived?: boolean }> = [
-  { id: 'L', kind: 'orchestrator' },
-  { id: 'O', kind: 'orchestrator', parentId: 'L' },
-  { id: 'S', kind: 'orchestrator', parentId: 'O' },
+  { id: 'L', kind: 'scratch', delegates: true },
+  { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' },
+  { id: 'S', kind: 'scratch', delegates: true, parentId: 'O' },
   { id: 'o1', parentId: 'O' },
   { id: 'o2', parentId: 'O' },
   { id: 's1', parentId: 'S' },
   { id: 'l1', parentId: 'L' },
-  { id: 'Z', kind: 'orchestrator' },
+  { id: 'Z', kind: 'scratch', delegates: true },
   { id: 'z1', parentId: 'Z' },
-  { id: 'plain' }, // a workspace with no orchestrator above and no run row
+  { id: 'plain' }, // a workspace with no coordinator above and no run row
   { id: 'gone', parentId: 'O', archived: true },
 ];
 const byId = new Map(NODES.map((w) => [w.id, w]));
@@ -85,7 +85,7 @@ function trap(db: bus.BusDb, carrier = 'L'): number {
 
 // ── reads ───────────────────────────────────────────────────────────────────────────────────────────────
 
-test('overview, nothing paused: no run, no badge; a control per ORCHESTRATOR row (anchored, switch read from the FROZEN flags), none for a worker', () => {
+test('overview, nothing paused: no run, no badge; a control per COORDINATOR row (anchored, switch read from the FROZEN flags), none for a worker', () => {
   const db = freshDb();
   tree(db);
   const o = readPauseOverview(db, deps);
@@ -121,7 +121,7 @@ test('overview survives a read that throws: available=false carrying the error, 
 
 // ── writes: the shipped writers, typed outcomes untouched ───────────────────────────────────────────────
 
-test('uiPause as an ORCHESTRATOR row = setRunPause AS THE HUMAN (Q1): paused_by is « humain », not the row; mode/deadline are the douce\'s, the members read "pausing" (UNKNOWN is not NONE)', () => {
+test('uiPause as a COORDINATOR row = setRunPause AS THE HUMAN (Q1): paused_by is « humain », not the row; mode/deadline are the douce\'s, the members read "pausing" (UNKNOWN is not NONE)', () => {
   const db = freshDb();
   tree(db);
   const r = uiPause(db, deps, { wsId: 'L', mode: 'soft' });
@@ -158,12 +158,12 @@ test('uiPause dure over a douce still waiting escalates it (the writer\'s own `e
   db.close();
 });
 
-test('REFUSAL — a WORKER row (Q5): the UI\'s typed `refused` (nothing written), explained + a LINK to its orchestrator (navigation, no shortcut); pause, resume and release alike', () => {
+test('REFUSAL — a WORKER row (Q5): the UI\'s typed `refused` (nothing written), explained + a LINK to its coordinator (navigation, no shortcut); pause, resume and release alike', () => {
   const db = freshDb();
   tree(db);
   const r = uiPause(db, deps, { wsId: 'o1', mode: 'hard' });
   assert.equal(r.outcome, 'refused');
-  assert.equal(r.runId, 'O', 'a worker\'s control targets ITS orchestrator\'s run');
+  assert.equal(r.runId, 'O', 'a worker\'s control targets ITS coordinator\'s run');
   assert.equal(r.actor, null, 'no writer ran: nobody acted');
   assert.equal(r.explain?.tone, 'error');
   assert.match(r.explain!.title, /Pause refusée — worker-1 est un agent, pas une vague/);
@@ -288,7 +288,7 @@ test('FULL CYCLE: pause → Bilan → progress "N/M en pause" → Reprise → "N
   assert.deepEqual(lead.result!.released, ['l1']);
   assert.deepEqual(lead.result!.below.slice().sort(), ['o1', 'o2', 's1'], "every worker of a run BELOW the lead's own is left to its coordinator");
   assert.ok(lead.explain.some((e) => e.tone === 'warn' && /laissé/.test(e.title)), 'below is explained, not silent');
-  // a WORKER row cannot release: the UI's refusal (Q5), nothing written, a link to its orchestrator
+  // a WORKER row cannot release: the UI's refusal (Q5), nothing written, a link to its coordinator
   const w = uiRelease(db, deps, { wsId: 'o1', targets: ['o2'] });
   assert.equal(w.result, null);
   assert.ok(w.explain.some((e) => e.tone === 'error' && e.actions?.[0]?.kind === 'goto'));
@@ -351,11 +351,11 @@ test("a member that JOINS the tree during the Reprise (not in the roster yet) re
   db.close();
 });
 
-test('an orchestrator row whose run names ANOTHER coordinator is NOT anchored — information, not a refusal: the human is above every coordinator and may still pause its run (Q1)', () => {
+test('a coordinator row whose run names ANOTHER coordinator is NOT anchored — information, not a refusal: the human is above every coordinator and may still pause its run (Q1)', () => {
   const db = freshDb();
   tree(db);
   busRuns.startRun(db, { id: 'R', kind: 'vague', coordinator: 'R2' }, ON); // the run id is R's workspace id, but its coordinator is a successor
-  const r: WaveNode = { id: 'R', kind: 'orchestrator' };
+  const r: WaveNode = { id: 'R', kind: 'scratch', delegates: true };
   NODES.push(r);
   byId.set('R', r);
   try {
@@ -522,7 +522,7 @@ test('a PLAIN run-anchoring parent (#221: a non-orchestrator whose run the host 
   const db = freshDb();
   tree(db);
   busRuns.startRun(db, { id: 'P', kind: 'mission', coordinator: 'P' }, ON); // the host's mission run for a plain parent
-  const P: WaveNode = { id: 'P', parentId: 'O' }; // UNDER an orchestrator's wave: the nearest orchestrator is O, but the row ANCHORS its own run P — the control acts on P
+  const P: WaveNode = { id: 'P', parentId: 'O' }; // UNDER a coordinator's wave: the nearest coordinator is O, but the row ANCHORS its own run P — the control acts on P
   const pc: WaveNode = { id: 'pc', parentId: 'P' };
   NODES.push(P, pc);
   byId.set('P', P);
@@ -649,18 +649,18 @@ test('R2-4: ⏸ on a CHILD of a plain run-anchoring parent is the UI\'s `refused
   const db = freshDb();
   tree(db);
   busRuns.startRun(db, { id: 'P', kind: 'mission', coordinator: 'P' }, ON);
-  const P: WaveNode = { id: 'P', parentId: 'O' }; // under an orchestrator's wave: P still anchors its OWN run
+  const P: WaveNode = { id: 'P', parentId: 'O' }; // under a coordinator's wave: P still anchors its OWN run
   const pc: WaveNode = { id: 'pc', parentId: 'P' };
   const pcc: WaveNode = { id: 'pcc', parentId: 'pc' };
   busRuns.startRun(db, { id: 'PA', kind: 'mission', coordinator: 'PA' }, ON);
   const extra: Array<WaveNode & { archived?: boolean }> = [
     { id: 'PA', parentId: 'O', archived: true }, // an ARCHIVED anchor: no line to point at
     { id: 'pa1', parentId: 'PA' },
-    { id: 'Q', kind: 'orchestrator', parentId: 'L' }, // an orchestrator WITHOUT a bus run: still the nearest run-owner
+    { id: 'Q', kind: 'scratch', delegates: true, parentId: 'L' }, // a coordinator WITHOUT a bus run: still the nearest run-owner
     { id: 'q1', parentId: 'Q' },
-    { id: 'RS', kind: 'orchestrator', parentId: 'L' }, // an orchestrator whose run names a SUCCESSOR coordinator (the link goes to THIS row, not to the handle)
+    { id: 'RS', kind: 'scratch', delegates: true, parentId: 'L' }, // a coordinator whose run names a SUCCESSOR coordinator (the link goes to THIS row, not to the handle)
     { id: 'rs1', parentId: 'RS' },
-    { id: 'QA', kind: 'orchestrator', parentId: 'L', archived: true }, // an ARCHIVED orchestrator: no row to link to
+    { id: 'QA', kind: 'scratch', delegates: true, parentId: 'L', archived: true }, // an ARCHIVED coordinator: no row to link to
     { id: 'qa1', parentId: 'QA' },
   ];
   busRuns.startRun(db, { id: 'RS', kind: 'vague', coordinator: 'RS2', parentRunId: 'L' }, ON);
@@ -673,26 +673,26 @@ test('R2-4: ⏸ on a CHILD of a plain run-anchoring parent is the UI\'s `refused
       assert.equal(r.outcome, 'refused', `${child}: the UI's refusal, not no-run`);
       assert.equal(r.runId, 'P', `${child}: explained against the run it sits in`);
       assert.match(r.explain!.title, new RegExp(`${child} est un agent, pas une vague`));
-      assert.match(r.explain!.why, /\(P\)/, 'the orchestrator named is the ANCHOR');
+      assert.match(r.explain!.why, /\(P\)/, 'the coordinator named is the ANCHOR');
       assert.deepEqual(r.explain!.actions, [{ kind: 'goto', wsId: 'P', label: 'Aller à P' }], 'a link to the anchor');
       assert.equal(getRunPause(db, 'P'), null, 'nothing written');
     }
     assert.equal(uiResume(db, deps, { wsId: 'pc' }).outcome, 'refused');
     const arch = uiPause(db, deps, { wsId: 'pa1', mode: 'soft' });
     assert.equal(arch.outcome, 'refused', 'an archived anchor is skipped: the next ancestor that exists is named');
-    assert.equal(arch.runId, 'O', 'the visible orchestrator above, not the archived row');
+    assert.equal(arch.runId, 'O', 'the visible coordinator above, not the archived row');
     assert.deepEqual(arch.explain!.actions, [{ kind: 'goto', wsId: 'O', label: 'Aller à wave-ops' }]);
     const q = uiPause(db, deps, { wsId: 'q1', mode: 'soft' });
-    assert.equal(q.outcome, 'refused', 'a worker under an orchestrator that has no bus run is still a worker row');
-    assert.equal(q.runId, 'Q', 'an orchestrator with no bus run is the nearest run-owner, not skipped for a run further up');
-    assert.equal(uiPause(db, deps, { wsId: 'Q', mode: 'soft' }).outcome, 'no-run', 'and clicking the orchestrator itself is the writer\'s no-run');
-    assert.deepEqual(q.explain!.actions, [{ kind: 'goto', wsId: 'Q', label: 'Aller à Q' }], 'an orchestrator with no bus run is still a row to link to (no empty « depuis la ligne de son orchestrateur. » without a name)');
+    assert.equal(q.outcome, 'refused', 'a worker under a coordinator that has no bus run is still a worker row');
+    assert.equal(q.runId, 'Q', 'a coordinator with no bus run is the nearest run-owner, not skipped for a run further up');
+    assert.equal(uiPause(db, deps, { wsId: 'Q', mode: 'soft' }).outcome, 'no-run', 'and clicking the coordinator itself is the writer\'s no-run');
+    assert.deepEqual(q.explain!.actions, [{ kind: 'goto', wsId: 'Q', label: 'Aller à Q' }], 'a coordinator with no bus run is still a row to link to (no empty « depuis la ligne de son orchestrateur. » without a name)');
     const succ = uiPause(db, deps, { wsId: 'rs1', mode: 'soft' });
     assert.equal(succ.outcome, 'refused');
     assert.deepEqual(succ.explain!.actions, [{ kind: 'goto', wsId: 'RS', label: 'Aller à RS' }], 'the link is the ROW that holds the control, not the successor coordinator handle RS2');
     const dead = uiPause(db, deps, { wsId: 'qa1', mode: 'soft' });
     assert.equal(dead.outcome, 'refused');
-    assert.equal(dead.runId, 'L', 'an archived orchestrator is skipped: the next live run owner is named');
+    assert.equal(dead.runId, 'L', 'an archived coordinator is skipped: the next live run owner is named');
     assert.deepEqual(dead.explain!.actions, [{ kind: 'goto', wsId: 'L', label: 'Aller à fleet-lead' }], 'never a link to a row that is not on screen');
     assert.equal(uiPause(db, deps, { wsId: 'plain', mode: 'soft' }).outcome, 'no-run', 'a row under NO run is still no-run');
     assert.equal(uiPause(db, deps, { wsId: 'P', mode: 'soft' }).outcome, 'paused', 'the anchor itself still pauses its own run');

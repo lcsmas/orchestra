@@ -206,10 +206,10 @@ test('decideResume: a coordinator still respects the CLOCK', () => {
 });
 
 test('isCoordinatorWorkspace: both routes to the coordinator role count', () => {
-  // Mirrors canOrchestrate: the `orchestrator` kind AND a promoted worktree.
+  // Mirrors canOrchestrate: the `coordinator` kind AND a promoted worktree.
   // Missing the promoted case would leave a real coordinator in the staggered
   // group, resuming late — the exact ordering failure #74 is about.
-  assert.equal(isCoordinatorWorkspace({ kind: 'orchestrator' }), true);
+  assert.equal(isCoordinatorWorkspace({ kind: 'scratch', delegates: true }), true);
   assert.equal(isCoordinatorWorkspace({ kind: 'worktree', parentId: 'p', ownsRun: true }), true);
   assert.equal(isCoordinatorWorkspace({ kind: 'worktree', parentId: 'p' }), false);
   assert.equal(isCoordinatorWorkspace({ kind: 'scratch', parentId: 'p' }), false);

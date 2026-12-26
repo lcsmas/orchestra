@@ -252,8 +252,8 @@ test('a PARTIAL release is reported before the failure: `release o1 ghost` relea
 // ── review r2 (R2r2-m2 / R2r2-m3): the CLI reads the LIVE tree from the app's store.json ─────────────────────────────────────────
 
 const STORE_WS = [
-  { id: 'L', kind: 'orchestrator' },
-  { id: 'O', kind: 'orchestrator', parentId: 'L' },
+  { id: 'L', kind: 'scratch', delegates: true },
+  { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' },
   { id: 'o1', parentId: 'O' },
   { id: 'o2', parentId: 'O' },
 ];
@@ -308,7 +308,7 @@ test('R2r2-m3 CLI live tree (store.json): a re-parented OPS is a host-RELEASED c
 });
 
 test('R2r2-m3 CLI: `run resume` survives an UNREADABLE store.json (absent / corrupt / a null entry) — the Reprise begins from the bus run tree, a re-parented OPS is a blocked worker the host sweep fixes later', needsBuild, (t) => {
-  for (const [label, store] of [['absent', null], ['corrupt', '{"workspaces":[{"id":"L"'], ['null entry', '{"workspaces":[null,{"id":"L","kind":"orchestrator"}]}']] as const) {
+  for (const [label, store] of [['absent', null], ['corrupt', '{"workspaces":[{"id":"L"'], ['null entry', '{"workspaces":[null,{"id":"L","kind": "scratch", "delegates": true}]}']] as const) {
     const h = reparentedFleet(t, STORE_WS);
     if (store === null) rmSync(path.join(h, 'userData', 'orchestra', 'store.json'), { force: true });
     else writeStore(h, store);

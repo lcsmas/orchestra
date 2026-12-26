@@ -543,7 +543,7 @@ export async function startHooksServer(): Promise<void> {
             });
           } else if (route === '/runRefreeze') {
             // #156 — ADMIN re-freeze of a FLAT mission's frozen switch flags. A
-            // flat orchestrator (plain children only, never a promoted sub-OPS)
+            // flat coordinator (plain children only, never a promoted sub-OPS)
             // never hits D1b's wave-boundary re-freeze, so its mission's flags are
             // stuck at its first anchor forever; this is the explicit operator path
             // to pick up a later flip. The gate (mission-only, refuse while a child

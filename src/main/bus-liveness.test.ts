@@ -914,7 +914,7 @@ function seedTwoRuns(db: BusDb): void {
   startRun(db, { id: 'run-open', kind: 'vague', coordinator: 'ws-ops-o' }, HOLD_ON);
 }
 /** One silent member per run, plus each run's OPS (keyed on its OWN run, as the
- *  production roster does — an orchestrator is its own run anchor). */
+ *  production roster does — a coordinator is its own run anchor). */
 function twoRunRoster(): LivenessMember[] {
   return [
     member({ reader: 'w-held', coordinator: 'ws-ops-h', runId: 'run-held' }),

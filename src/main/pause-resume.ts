@@ -53,7 +53,7 @@ export const HOST_SENDER = 'host';
 
 /**
  * The LIVE workspace tree — exactly what the gate and the trap walk (`parentId`, `kind`, `ownsRun`). `runs.parent_run_id` is write-once and a `runs` row
- * outlives a demotion, so the bus run tree misses a re-parented OPS and keeps an ex-orchestrator (review M3): coordinators, runs and release authority come from THIS
+ * outlives a demotion, so the bus run tree misses a re-parented OPS and keeps an ex-coordinator (review M3): coordinators, runs and release authority come from THIS
  * tree whenever it knows the workspace; the bus run tree is only the fallback for a workspace it does not know (or when no tree is registered). Registered by the host
  * (pause-trap-host.ts: the store) and by the store-less CLI (the app's store.json off disk).
  */
@@ -110,7 +110,7 @@ function liveStatus(tree: LiveTree, carrier: string, wsId: string): 'under' | 'e
 interface LiveClass {
   /** The workspace orchestrates ⇒ it coordinates the run whose id is its own workspace id (run id == anchor workspace id). */
   coordinator: boolean;
-  /** The run it belongs to (nearest orchestrator at or above it). */
+  /** The run it belongs to (nearest coordinator at or above it). */
   run: string;
   /** The run whose coordinator releases it: for a coordinator its PARENT run (the carrier for the top one); for a worker it is not used (its `run` is). */
   releaserRun: string;
@@ -133,8 +133,8 @@ function envRunOf(tree: LiveTree | null, wsId: string, pauseRecordRun: string | 
   if (tree && n) return runIdOf(n, (id) => tree.get(id));
   return pauseRecordRun ?? fallback;
 }
-/** The run `startId` belongs to INSIDE the carrier's wave: the nearest orchestrator at or above it, never above the carrier — and the CARRIER itself when none is found
- *  (a plain run-anchoring carrier, #221, is no orchestrator on the live tree: `runIdOf` would call each member its own standalone run). */
+/** The run `startId` belongs to INSIDE the carrier's wave: the nearest coordinator at or above it, never above the carrier — and the CARRIER itself when none is found
+ *  (a plain run-anchoring carrier, #221, is no coordinator on the live tree: `runIdOf` would call each member its own standalone run). */
 function runWithin(tree: LiveTree, carrier: string, startId: string): string {
   for (const id of liveChain(tree, startId)) {
     const n = tree.get(id);
@@ -228,7 +228,7 @@ export function readRoster(db: BusDb, carrierRunId: string, pausedAt: number): P
 
 /** Upsert a roster member by whoever writes first (the host, the CLI, the Pause douce). An existing row keeps its accusés and its role; a missing `member_run` is filled.
  *  `force` = the LIVE tree decided (review M3): the role is set to `m.role` in BOTH directions (the Pause douce enrolled it from the bus run tree, which keeps a demoted
- *  ex-orchestrator a "coordinator" and misses a run-less OPS) and a known `member_run` wins. Every branch is a NO-OP when nothing changes (`WHERE differs`): the host sweep
+ *  ex-coordinator a "coordinator" and misses a run-less OPS) and a known `member_run` wins. Every branch is a NO-OP when nothing changes (`WHERE differs`): the host sweep
  *  re-seeds on every pass, and a write would re-trigger the bus-dir watcher → sweep → write (the same guard the Pause douce's enrolment carries). */
 export function upsertRosterMember(
   db: BusDb,
@@ -330,7 +330,7 @@ function runNodes(db: BusDb, runIds: readonly string[]): RunNode[] {
 
 /**
  * Seed the roster of one epoch. COORDINATORS (role 'coordinator', `member_run` = the run it coordinates — the Pause douce's convention; its parent run is derived on the fly): the carrier's own
- * coordinator, every LIVE orchestrator under the carrier (live tree — a re-parented or run-less OPS counts, a demoted ex-orchestrator does not), and — only for a workspace
+ * coordinator, every LIVE coordinator under the carrier (live tree — a re-parented or run-less OPS counts, a demoted ex-coordinator does not), and — only for a workspace
  * the live tree does not know — the coordinators of the bus run tree. WORKERS (role 'worker', `member_run` = the run it belongs to): every Bilan member and any `extra` the
  * caller knows (the host sweep's live enumeration), their run read from the live tree when it knows them. Idempotent: rows already there keep their accusés.
  */
@@ -369,7 +369,7 @@ export function planRoster(
   const nodes = runNodes(db, subtreeRunIds);
   const busCoord = new Map<string, RunNode>(); // bus fallback: coordinator ws id → the run it coordinates (shallowest wins)
   for (const nd of nodes) if (!busCoord.has(nd.coordinator.toLowerCase())) busCoord.set(nd.coordinator.toLowerCase(), nd);
-  // `member_run` of a COORDINATOR = the run it coordinates (the Pause douce's convention: the member's own nearest orchestrator, itself included); its parent run is derived on the fly
+  // `member_run` of a COORDINATOR = the run it coordinates (the Pause douce's convention: the member's own nearest coordinator, itself included); its parent run is derived on the fly
   const coord = (wsId: string, ownRun: string) => void intents.push({ wsId, role: 'coordinator', memberRun: ownRun, live: true });
   const worker = (wsId: string, memberRun: string | null, live: boolean) =>
     // an UNKNOWN run stays NULL (a Bilan row the observer created has no `memberRun`): never a wrong default — a later live read fills it, and until then
@@ -379,7 +379,7 @@ export function planRoster(
   const carrierCoordinator = nodes.find((nd) => nd.id === carrierRunId)?.coordinator ?? carrierRunId; // the run's own coordinator, whatever the tree says
   coord(carrierCoordinator, carrierRunId);
   done.add(carrierCoordinator.toLowerCase());
-  // 1. every LIVE orchestrator at/under the carrier is a coordinator — the live truth (no `runs` row needed, none believed)
+  // 1. every LIVE coordinator at/under the carrier is a coordinator — the live truth (no `runs` row needed, none believed)
   if (tree) {
     for (const id of tree.ids()) {
       if (done.has(id.toLowerCase())) continue;
@@ -412,7 +412,7 @@ export function planRoster(
   for (const nd of nodes) {
     const key = nd.coordinator.toLowerCase();
     if (done.has(key) || busCoord.get(key) !== nd) continue;
-    if (tree && liveStatus(tree, carrierRunId, nd.coordinator) !== 'unknown') continue; // the live tree knows it and says it is NOT an orchestrator under the carrier: a `runs` row left by a demotion is not a coordinator
+    if (tree && liveStatus(tree, carrierRunId, nd.coordinator) !== 'unknown') continue; // the live tree knows it and says it is NOT a coordinator under the carrier: a `runs` row left by a demotion is not a coordinator
     coord(nd.coordinator, nd.id);
     done.add(key);
   }
@@ -830,8 +830,8 @@ export interface ReleaseResult {
   resumeTurns?: Array<{ wsId: string; text: string }>;
 }
 
-/** Who may release a member: the orchestrators ABOVE it on the LIVE tree (its own run's coordinator and every ancestor run's — the same walk the gate and the trap use) PLUS the
- *  carrier's own authority (whoever may pause/resume the run may release anyone in it: a plain run-anchoring carrier is no orchestrator, a member may have been re-parented out of the
+/** Who may release a member: the coordinators ABOVE it on the LIVE tree (its own run's coordinator and every ancestor run's — the same walk the gate and the trap use) PLUS the
+ *  carrier's own authority (whoever may pause/resume the run may release anyone in it: a plain run-anchoring carrier is no coordinator, a member may have been re-parented out of the
  *  live subtree, the carrier's workspace may be gone from the store — review: no topology may leave a member nobody can release). For a workspace the live tree does not know, the bus
  *  run tree too (the coordinator of its run or of an ancestor run). */
 function releasers(db: BusDb, tree: LiveTree | null, row: PauseMemberRow, carrierRunId: string): string[] {
@@ -871,7 +871,7 @@ function releaserRunOf(db: BusDb, tree: LiveTree | null, row: PauseMemberRow, ca
 }
 
 /** The runs `actor` coordinates (what `--all` is limited to): its own live run when it orchestrates, and the bus runs it coordinates — the CARRIER's run included, so the coordinator of a
- *  plain run-anchoring carrier (no orchestrator on the live tree, #221) still owns the members `runWithin` assigns to the carrier. */
+ *  plain run-anchoring carrier (no coordinator on the live tree, #221) still owns the members `runWithin` assigns to the carrier. */
 function ownRuns(db: BusDb, tree: LiveTree | null, actor: string): string[] {
   const out: string[] = [];
   const n = tree?.get(actor);

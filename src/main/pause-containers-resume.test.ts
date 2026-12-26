@@ -24,8 +24,8 @@ let n = 0;
 const ON = { ...DEFAULT_BUS_SWITCHES, pause: true };
 
 const NODES: WaveNode[] = [
-  { id: 'L', kind: 'orchestrator' },
-  { id: 'O', kind: 'orchestrator', parentId: 'L' },
+  { id: 'L', kind: 'scratch', delegates: true },
+  { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' },
   { id: 'o1', parentId: 'O' },
 ];
 const byId = new Map(NODES.map((w) => [w.id, w]));
@@ -442,7 +442,7 @@ test('#4-fu (seat 1 W6) with NO live workspace tree the bus run tree decides: a 
 
 test('#4-fu (seat 1 W5) a DANGLING live chain (the parent is missing from the live tree) falls back to the bus run tree', async () => {
   const { db } = nested();
-  const dangling: WaveNode[] = [{ id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'o1', parentId: 'O' }];
+  const dangling: WaveNode[] = [{ id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'o1', parentId: 'O' }];
   setLiveTreeSource(() => ({ get: (id) => dangling.find((w) => w.id === id), ids: () => dangling.map((w) => w.id) }));
   assert.equal(beginResume(db, 'O', 'O'), 'resuming');
   assert.equal(containersOwed(db, 'O'), false, 'the live chain dangles at L: the bus tree still says L stands');

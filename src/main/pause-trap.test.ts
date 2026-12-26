@@ -1365,7 +1365,7 @@ test('REPRISE: a CLI-started turn on a RELEASED member is left alone; the same o
   const w2 = member(rig, 'w2', 'W');
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c); // the Bilan rows the Reprise seeds its roster from
-  const nodes = new Map([['W', { id: 'W', kind: 'orchestrator' }], ['w1', { id: 'w1', parentId: 'W' }], ['w2', { id: 'w2', parentId: 'W' }]]);
+  const nodes = new Map([['W', { id: 'W', kind: 'scratch', delegates: true }], ['w1', { id: 'w1', parentId: 'W' }], ['w2', { id: 'w2', parentId: 'W' }]]);
   rig.deps.carrierFor = (m) => pausedCarrierForWorkspace(rig.db, nodes.get(m.wsId)!, (id) => nodes.get(id));
   assert.equal(beginResume(rig.db, 'W', 'ops-w'), 'resuming');
   assert.deepEqual(releaseMembers(rig.db, 'W', 'ops-w', ['w1']).released, ['w1']);

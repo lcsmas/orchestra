@@ -24,7 +24,7 @@
 //
 // The wake half (the reader is woken to `check --run <newRun>`) and the send
 // half (a `send` lands in the new run) are the packaged drive VERIFY-G owns; the
-// pure run-derive (nearestOrchestratorId) is wave-run-id.test.ts and the restart
+// pure run-derive (nearestCoordinatorId) is wave-run-id.test.ts and the restart
 // env rebuild is the source-binding test.
 
 import { execFileSync } from 'node:child_process';

@@ -1,7 +1,7 @@
 // #142 — re-parenting a RUNNING workspace must re-derive its bus run id.
 //
 // THE GAP #142 CLOSES (ledger #135 review-F2 finding R2, carved out by ruling
-// D3): the run id (nearest orchestrator, #134 D1) is derived at createWorkspace
+// D3): the run id (nearest coordinator, #134 D1) is derived at createWorkspace
 // and baked into the member's env (`ORCHESTRA_RUN_ID`) + its
 // `.orchestra/bus-switches` notice. `orchestra attach/detach`, adopt and demote
 // change the TREE but not the RUNNING session: its sends keep landing in the OLD
@@ -54,7 +54,7 @@ export interface ReparentCandidate {
 /**
  * Decide what a single re-parented workspace needs. The anchor CHANGING is the
  * necessary condition for any action — an attach/detach that leaves the nearest
- * orchestrator the same (e.g. re-parenting under a coordinator that resolves to
+ * coordinator the same (e.g. re-parenting under a coordinator that resolves to
  * the SAME run) is a genuine no-op, and issuing a restart there would be a
  * gratuitous conversation interruption.
  *

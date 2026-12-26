@@ -193,10 +193,10 @@ async function seed({ pauseSwitch = true, aLimitedMs = 3_600_000, realFlusher = 
   await store.setAccounts([{ id: 'acct-a', label: 'A', configDir: acctDir('acct-a') }, { id: 'acct-b', label: 'B', configDir: acctDir('acct-b') }]);
   busRuns.startRun(db, { id: 'ws-ops', kind: 'vague', coordinator: 'ws-ops' }, pauseSwitch ? (wake ? ON : { ...ON, wake: false }) : OFFSW);
   busRuns.startRun(db, { id: 'ws-xops', kind: 'vague', coordinator: 'ws-xops' }, ON);
-  await store.upsertWorkspace(mk('ws-ops', { kind: 'orchestrator', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-ops', { kind: 'scratch', delegates: true, accountId: 'acct-a' }));
   await store.upsertWorkspace(mk('ws-m1', { parentId: 'ws-ops', accountId: 'acct-a' }));
   await store.upsertWorkspace(mk('ws-m2', { parentId: 'ws-ops', accountId: 'acct-a' }));
-  await store.upsertWorkspace(mk('ws-xops', { kind: 'orchestrator' }));
+  await store.upsertWorkspace(mk('ws-xops', { kind: 'scratch', delegates: true }));
   await store.upsertWorkspace(mk('ws-xm', { parentId: 'ws-xops', accountId: 'acct-b' }));
   useFakeSeam();
   pq.startPromptQueueFlusher();   // registers the limit-stop observer (the real wiring) AND arms a real 20 s interval
@@ -473,7 +473,7 @@ if (ARM === 'limit_pause') {
   // a pause+wake ON carrier would never be woken: the auto Pause must not land (nothing written). Control: the unrelated wake-ON run pauses.
   await seed();
   busRuns.startRun(db, { id: 'ws-sub', kind: 'vague', coordinator: 'ws-sub', parentRunId: 'ws-ops' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: false });
-  await store.upsertWorkspace(mk('ws-sub', { kind: 'orchestrator', parentId: 'ws-ops', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-sub', { kind: 'scratch', delegates: true, parentId: 'ws-ops', accountId: 'acct-a' }));
   await store.upsertWorkspace(mk('ws-m3', { parentId: 'ws-sub', accountId: 'acct-a' }));
   const runsBefore = allRuns();
   await activity.markStoppedOnUsageLimit('ws-m3', Date.now() + 3_600_000);
@@ -489,7 +489,7 @@ if (ARM === 'limit_pause') {
   // under the carrier in the live tree would never be woken by the Reprise — no auto Pause. Control in the same arm: the same OPS with wake ON lets the pause land.
   await seed();
   busRuns.startRun(db, { id: 'ws-att', kind: 'vague', coordinator: 'ws-att' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: false });   // top-level run, wake OFF
-  await store.upsertWorkspace(mk('ws-att', { kind: 'orchestrator', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-att', { kind: 'scratch', delegates: true, accountId: 'acct-a' }));
   await store.upsertWorkspace(mk('ws-attm', { parentId: 'ws-att', accountId: 'acct-a' }));
   await store.upsertWorkspace({ ...ws('ws-att'), parentId: 'ws-ops' });                                  // the human ATTACHES it under the carrier
   const runsBefore = allRuns();
@@ -499,7 +499,7 @@ if (ARM === 'limit_pause') {
   await activity.markStoppedOnUsageLimit('ws-m1', Date.now() + 3_600_000);   // control: a member that is NOT below the attached OPS… still blocked (the OPS is an addressee of the carrier)
   rec('pausedByOtherMember', run('ws-ops').paused_at !== null);
   busRuns.startRun(db, { id: 'ws-att2', kind: 'vague', coordinator: 'ws-att2' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: true });   // control arm: wake ON
-  await store.upsertWorkspace(mk('ws-att2', { kind: 'orchestrator', parentId: 'ws-xops', accountId: 'acct-b' }));
+  await store.upsertWorkspace(mk('ws-att2', { kind: 'scratch', delegates: true, parentId: 'ws-xops', accountId: 'acct-b' }));
   await store.upsertWorkspace(mk('ws-att2m', { parentId: 'ws-att2', accountId: 'acct-b' }));
   await activity.markStoppedOnUsageLimit('ws-att2m', Date.now() + 3_600_000);
   rec('pausedControl', run('ws-xops').paused_at !== null);
@@ -516,7 +516,7 @@ if (ARM === 'limit_pause') {
   rec('paused', run('ws-ops').paused_at !== null);
   trapDone();
   busRuns.startRun(db, { id: 'ws-late', kind: 'vague', coordinator: 'ws-late' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: false });
-  await store.upsertWorkspace(mk('ws-late', { kind: 'orchestrator', parentId: 'ws-ops', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-late', { kind: 'scratch', delegates: true, parentId: 'ws-ops', accountId: 'acct-a' }));
   await pq.__tickForTests();
   await pq.__tickForTests();
   rec('resumedWhileHeld', resumeStarted() !== null);
@@ -533,7 +533,7 @@ if (ARM === 'limit_pause') {
   // Same hold, but the carrier has an UNPAUSED ancestor coordinator (ws-lead, wake ON): the escalation goes to IT, in ITS run — not to the paused carrier, not to a human gate.
   await seed({ aLimitedMs: 0 });
   busRuns.startRun(db, { id: 'ws-lead', kind: 'mission', coordinator: 'ws-lead' }, ON);
-  await store.upsertWorkspace(mk('ws-lead', { kind: 'orchestrator', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-lead', { kind: 'scratch', delegates: true, accountId: 'acct-a' }));
   await store.upsertWorkspace({ ...ws('ws-ops'), parentId: 'ws-lead' });
   await activity.markStoppedOnUsageLimit('ws-m1', Date.now() + 3_600_000);
   await sleep(25);
@@ -542,7 +542,7 @@ if (ARM === 'limit_pause') {
   rec('leadPaused', run('ws-lead').paused_at !== null);
   trapDone();
   busRuns.startRun(db, { id: 'ws-late', kind: 'vague', coordinator: 'ws-late' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: false });
-  await store.upsertWorkspace(mk('ws-late', { kind: 'orchestrator', parentId: 'ws-ops', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-late', { kind: 'scratch', delegates: true, parentId: 'ws-ops', accountId: 'acct-a' }));
   await pq.__tickForTests();
   await pq.__tickForTests();
   rec('escalations', db.prepare("SELECT recipient, run_id FROM messages WHERE kind = 'escalation'").all().map((e) => `${e.recipient}@${e.run_id}`));

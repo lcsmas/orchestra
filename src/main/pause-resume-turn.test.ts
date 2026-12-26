@@ -23,7 +23,7 @@ const ON = { ...DEFAULT_BUS_SWITCHES, pause: true };
 let n = 0;
 
 /** L (the no-agent loop run) ⊃ workers: t1 / t2 interrupted mid-turn, t3 idle at the pause, t4 spared as the pauser ('exempt'). */
-const NODES: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, ...['t1', 't2', 't3', 't4'].map((id) => ({ id, parentId: 'L' }))];
+const NODES: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, ...['t1', 't2', 't3', 't4'].map((id) => ({ id, parentId: 'L' }))];
 const INTERRUPT: Record<string, string> = { t1: 'interrupted', t2: 'attached-then-interrupted', t3: 'idle', t4: 'exempt' };
 
 function rig(by = 'L') {

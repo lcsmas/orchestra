@@ -162,7 +162,7 @@ export function startRun(
  *     WHERE clause is the guard, so a caller cannot re-freeze a vague row even by
  *     mistake. G4b asserts an OPS row is byte-identical across a member spawn.
  *   - WAVE-BOUNDARY ONLY (the caller fires this only when a mission spawns/
- *     promotes a child orchestrator, never on member spawn). A mission has no
+ *     promotes a child coordinator, never on member spawn). A mission has no
  *     mid-wave members of its OWN to split, so re-freezing it is not a late
  *     freeze of anything that governs a running member (members obey the OPS
  *     row, which is untouched here).
@@ -202,7 +202,7 @@ export type RefreezeMissionOutcome =
  * ADMIN RE-FREEZE (#156): the explicit, safe path a FLAT mission needs.
  *
  * THE GAP #156 CLOSES: `bus-run-anchor.ts` D1b re-freezes a mission row ONLY when a
- * nested OPS launches under it (a wave boundary). An orchestrator that runs FLAT —
+ * nested OPS launches under it (a wave boundary). A coordinator that runs FLAT —
  * plain children only, never a promoted sub-OPS — hits that boundary NEVER, so its
  * mission keeps the flags frozen at its first anchor forever and can never pick up
  * a later switch flip. This is the operator-driven re-freeze that boundary can't
@@ -501,7 +501,7 @@ export function countOpenRuns(db: BusDb, isOn: (runId: string) => boolean): { on
  * Returns `{ ids, depth }` — `ids` always includes `readerRunId` (even with no
  * row yet), `depth` maps every run id in `ids` to its distance from a top-level
  * mission (root = 0). One query reads the whole edge set; the tree is walked in
- * memory (the `runs` table is one row per orchestrator). Bounded against a
+ * memory (the `runs` table is one row per coordinator). Bounded against a
  * malformed `parent_run_id` cycle by `seen` sets.
  */
 export function getRelatedRunIds(

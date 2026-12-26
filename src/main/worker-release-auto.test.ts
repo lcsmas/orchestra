@@ -45,7 +45,7 @@ function world(t: { after: (fn: () => void) => void }): World {
   mkdirSync(path.join(home, 'userData', 'orchestra'), { recursive: true });
   const ws = (id: string, name: string, extra: Partial<Workspace> = {}): Workspace => ({ id, name, branch: name, status: 'idle', ...extra }) as Workspace;
   const store = new Map<string, Workspace>([
-    [L, ws(L, 'launcher', { kind: 'orchestrator', ownsRun: true })],
+    [L, ws(L, 'launcher', { kind: 'scratch', delegates: true, ownsRun: true })],
     [W, ws(W, 'worker', { parentId: L, namedByParent: L })],
   ]);
   const persist = () => writeFileSync(path.join(home, 'userData', 'orchestra', 'store.json'), JSON.stringify({ workspaces: [...store.values()] }));

@@ -13,7 +13,7 @@ You'll also want the [`claude`](https://docs.anthropic.com/claude-code) CLI (log
 An empty Orchestra shows the welcome screen with three entry points, mirrored by the buttons in the sidebar header:
 
 - **+ New workspace** (`Repo`) — register a git repo, then create workspaces off it. This is the main path.
-- **⚡ Scratch session** — a throwaway agent with no repo and no git. Perfect for quick questions, experiments, or as a future [orchestrator](multi-agent.md#orchestrators).
+- **⚡ Scratch session** — a throwaway agent with no repo and no git. Perfect for quick questions, experiments, or to [hand work to other agents](multi-agent.md#sessions-that-delegate).
 - **🌿 Orchestrator** — a coordinator agent that delegates work to child agents instead of coding itself.
 
 The **?** button in the sidebar header opens the in-app feature guide any time.

@@ -139,7 +139,7 @@ export interface ReaderPendingState {
    * current pending seq at once (not the stale one, not after the bound).
    *
    * Read for the reader's WAVE-ANCHOR run (the roster's `runId` =
-   * `resolveWaveRunId(ws)` = the reader's nearest orchestrator), NOT the mail run:
+   * `resolveWaveRunId(ws)` = the reader's nearest coordinator), NOT the mail run:
    * #166 bumps the run whose anchor IS the restarting workspace (an OPS is its own
    * anchor), and a downward LEAD->OPS ruling sits in the LEAD's (ancestor) run whose
    * generation the OPS restart never touches.
@@ -439,7 +439,7 @@ function boundedReArmed(previous: WakeLedgerEntry, now: number): boolean {
 
 /**
  * The #200 COORDINATOR-RESTART re-arm test. True when the reader's ANCHOR-run
- * coordinator generation (its `runId` = nearest orchestrator) has strictly
+ * coordinator generation (its `runId` = nearest coordinator) has strictly
  * ADVANCED past the generation this ledger entry was recorded under — i.e. the
  * coordinator of that run (an OPS/LEAD) `orchestra restart`ed since the last wake
  * (#128/#166 bump the anchor run's generation on a coordinator-replacement

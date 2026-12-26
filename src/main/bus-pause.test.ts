@@ -222,7 +222,7 @@ function wsMap(nodes: WaveNode[]): (id: string) => WaveNode | undefined {
   const m = new Map(nodes.map((w) => [w.id, w]));
   return (id) => m.get(id);
 }
-const OPS: WaveNode = { id: 'O', kind: 'orchestrator' };
+const OPS: WaveNode = { id: 'O', kind: 'scratch', delegates: true };
 const MEMBER: WaveNode = { id: 'm1', parentId: 'O' };
 
 test('GATE: AUTO on a member of a paused run → the exact refusal; HUMAN → null; resolved at GATE time', () => {
@@ -230,14 +230,14 @@ test('GATE: AUTO on a member of a paused run → the exact refusal; HUMAN → nu
   busRuns.startRun(db, { id: 'O', kind: 'vague', coordinator: 'O' }, ON);
   busRuns.startRun(db, { id: 'P', kind: 'vague', coordinator: 'P' }, ON);
   setRunPause(db, 'O', true, 'O');
-  let nodes: WaveNode[] = [OPS, MEMBER, { id: 'P', kind: 'orchestrator' }];
+  let nodes: WaveNode[] = [OPS, MEMBER, { id: 'P', kind: 'scratch', delegates: true }];
   const deps = { getWorkspace: (id: string) => wsMap(nodes)(id), getBus: () => db };
   assert.equal(pauseRefusalWith(deps, MEMBER, 'auto'), 'run en pause — orchestra run resume --run O');
   assert.equal(pauseRefusalWith(deps, OPS, 'auto'), 'run en pause — orchestra run resume --run O', "the OPS is a member of its own run");
   assert.equal(pauseRefusalWith(deps, MEMBER, 'human'), null, 'HUMAN allowed, un-pauses nothing');
   assert.notEqual(activePauseFor(db, 'O'), null, '…and the human call did not lift it');
   // re-parent m1 under P: the SAME workspace now resolves to a different run → not paused (no stale env snapshot)
-  nodes = [OPS, { id: 'm1', parentId: 'P' }, { id: 'P', kind: 'orchestrator' }];
+  nodes = [OPS, { id: 'm1', parentId: 'P' }, { id: 'P', kind: 'scratch', delegates: true }];
   assert.equal(pauseRefusalWith(deps, { id: 'm1', parentId: 'P' }, 'auto'), null);
   db.close();
 });
@@ -267,24 +267,24 @@ test('GATE: a paused run whose switch is OFF is byte-identical to no pause (null
 });
 
 // ── F2 (review D1a): the gate walks the LIVE workspace tree, not the write-once runs.parent_run_id ───────────────────────
-test('F2 LIVE TREE: an orchestrator attached under a paused run AFTER creation (parent_run_id stays NULL) is paused; detaching un-pauses it', () => {
+test('F2 LIVE TREE: a coordinator attached under a paused run AFTER creation (parent_run_id stays NULL) is paused; detaching un-pauses it', () => {
   const { db } = freshDb();
   busRuns.startRun(db, { id: 'O', kind: 'vague', coordinator: 'O' }, ON);
   busRuns.startRun(db, { id: 'O2', kind: 'vague', coordinator: 'O2' }, ON); // created top-level: parent_run_id NULL forever
   setRunPause(db, 'O', true, 'O');
-  let o2: WaveNode = { id: 'O2', kind: 'orchestrator' };
+  let o2: WaveNode = { id: 'O2', kind: 'scratch', delegates: true };
   const nodes = () => new Map<string, WaveNode>([['O', OPS], ['O2', o2], ['m', { id: 'm', parentId: 'O2' }]]);
   const deps = { getWorkspace: (id: string) => nodes().get(id), getBus: () => db };
   assert.equal(pauseRefusalWith(deps, nodes().get('m'), 'auto'), null, 'pre-state: O2 is top-level, not under O');
-  o2 = { id: 'O2', kind: 'orchestrator', parentId: 'O' };  // attach under the paused OPS (the store re-parents; the run row does not)
+  o2 = { id: 'O2', kind: 'scratch', delegates: true, parentId: 'O' };  // attach under the paused OPS (the store re-parents; the run row does not)
   assert.equal(busRuns.getRun(db, 'O2')?.parent_run_id, null, 'control: parent_run_id is write-once — still NULL');
   assert.equal(pauseRefusalWith(deps, nodes().get('m'), 'auto'), 'run en pause — orchestra run resume --run O', 'member of the re-parented run is paused');
-  o2 = { id: 'O2', kind: 'orchestrator' };                 // detach again → not paused (a stale parent_run_id never pauses it)
+  o2 = { id: 'O2', kind: 'scratch', delegates: true };                 // detach again → not paused (a stale parent_run_id never pauses it)
   assert.equal(pauseRefusalWith(deps, nodes().get('m'), 'auto'), null);
   db.close();
 });
 
-test('F2 LIVE TREE: a plain child of a RUN-ANCHORING plain parent (#221 mission row, no orchestrator) is paused with the parent as carrier', () => {
+test('F2 LIVE TREE: a plain child of a RUN-ANCHORING plain parent (#221 mission row, no coordinator) is paused with the parent as carrier', () => {
   const { db } = freshDb();
   busRuns.startRun(db, { id: 'P', kind: 'mission', coordinator: 'P' }, ON);
   setRunPause(db, 'P', true, 'P');
@@ -300,11 +300,11 @@ test('F2 FALLBACK: parent_run_id is used ONLY when the live chain reaches a work
   tree(db); // L ⊃ O ⊃ S ; X — run tree on the bus
   setRunPause(db, 'O', true, 'ops-ws');
   // S's workspace is present, its parent OPS workspace 'O' is GONE from the store (deleted) while the run row lives on
-  const nodes = new Map<string, WaveNode>([['S', { id: 'S', kind: 'orchestrator', parentId: 'O' }], ['m', { id: 'm', parentId: 'S' }]]);
+  const nodes = new Map<string, WaveNode>([['S', { id: 'S', kind: 'scratch', delegates: true, parentId: 'O' }], ['m', { id: 'm', parentId: 'S' }]]);
   const deps = { getWorkspace: (id: string) => nodes.get(id), getBus: () => db };
   assert.equal(pauseRefusalWith(deps, nodes.get('m'), 'auto'), 'run en pause — orchestra run resume --run O', 'dangling ancestor → bus run tree fallback finds the carrier');
   // same shape but the chain is fully in the store and S has NO live parent: the stale parent_run_id must NOT pause it
-  const live = new Map<string, WaveNode>([['S', { id: 'S', kind: 'orchestrator' }], ['m', { id: 'm', parentId: 'S' }]]);
+  const live = new Map<string, WaveNode>([['S', { id: 'S', kind: 'scratch', delegates: true }], ['m', { id: 'm', parentId: 'S' }]]);
   assert.equal(pauseRefusalWith({ getWorkspace: (id: string) => live.get(id), getBus: () => db }, live.get('m'), 'auto'), null);
   db.close();
 });

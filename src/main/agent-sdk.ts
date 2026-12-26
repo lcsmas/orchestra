@@ -50,7 +50,7 @@ import {
   workspaceAccount,
   workspaceAccountConfigDir,
   mangleProjectDir,
-  orchestratorBrief,
+  delegationBrief,
   createWorkspace,
   resolveWaveRunId,
   ensureTopLevelRun,
@@ -174,7 +174,7 @@ import type {
 import { makeRestartNotice, classifyConsumeTermination } from '../shared/restart-notice.ts';
 import { childEnv } from '../shared/child-env.ts';
 import { notifyTurnEnd } from './handoff-seam.ts';
-import { isCoordinatorKind } from '../shared/run-position.ts';
+import { isDelegating } from '../shared/run-position.ts';
 import {
   enabledPluginInstalls,
   firstSentenceOfDescription,
@@ -943,7 +943,7 @@ async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): P
   // so a leaked parent id makes `whoami`/`peers`/`rename`/`message`/`spawn`
   // resolve to the WRONG workspace (the parent's) — observed live as
   // `orchestra whoami` printing `id  <parent-id>` (→ empty record) from an
-  // orchestrator's structured session. Delete them up front (like
+  // coordinator's structured session. Delete them up front (like
   // CLAUDE_CONFIG_DIR) so ONLY the explicit assignment below governs them.
   delete env.ORCHESTRA_WS_ID;
   delete env.ORCHESTRA_EVENTS_DIR;
@@ -965,7 +965,7 @@ async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): P
   await applyAccountEnv(env, ws);
   env.ORCHESTRA_BRANCH = ws.branch;
   env.ORCHESTRA_KIND = ws.kind ?? 'worktree';
-  // #134 — the WAVE run id (nearest-orchestrator anchor). The STRUCTURED session
+  // #134 — the WAVE run id (own-or-parent anchor). The STRUCTURED session
   // is the only agent surface (sdkStartAndDeliver), so without this its CLI
   // verbs (send/check/ack/ask/gate) and the mirror resolve ORCHESTRA_RUN_ID →
   // 'default'/host- instead of the wave — the same G9-class miss as the run row,
@@ -2003,7 +2003,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
   // (start FRESH) for a missing id, the '' cleared marker, OR a phantom id, and
   // the real id (resume) only when its transcript exists. Everything downstream
   // that meant "resuming?" now reads THIS resolved value, not raw truthiness, so
-  // a phantom fresh-start also gets the orchestrator brief a fresh session is due.
+  // a phantom fresh-start also gets the coordinator brief a fresh session is due.
   //
   // REMOTE/SANDBOX (reviewer-restart F1): the transcript-exists probe is a
   // LOCAL-disk check (`transcriptDir` = local account config dir + mangled
@@ -2073,7 +2073,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // this only adds the human-readable summary.
       agentProgressSummaries: true,
       // MUST include 'local': Orchestra writes ALL its per-workspace hooks
-      // (auto-rename nudge, inbox delivery, comms-resurface, orchestrator
+      // (auto-rename nudge, inbox delivery, comms-resurface, coordinator
       // reminder, field-guide, activity spool) into
       // `<worktree>/.claude/settings.local.json` — the SDK's `'local'` setting
       // source (sdk.d.ts: "'local' - Local settings (.claude/settings.local.json)").
@@ -2081,7 +2081,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // loads all three by default and those hooks fire. Passing only
       // ['user','project'] here silently EXCLUDED the file every Orchestra hook
       // lives in — so in structured mode the branch was never auto-renamed, peer
-      // messages were never delivered into context, and the orchestrator brief
+      // messages were never delivered into context, and the coordinator brief
       // reminder never re-surfaced. Matching the terminal path means loading all
       // three. (Skills are `.claude/skills/` — project-discovered — so they load
       // regardless; only the settings-file hooks needed 'local'.)
@@ -2183,8 +2183,8 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // blank. The captured session id is persisted on `ws.sdkSessionId` as the
       // stream reports it (see consume()). Absent → a fresh session.
       ...(resumeId ? { resume: resumeId } : {}),
-      // Orchestrator brief: an
-      // orchestrator's standing delegation brief is appended to the Claude Code
+      // Coordinator brief: an
+      // coordinator's standing delegation brief is appended to the Claude Code
       // system prompt on a FRESH session only — on resume the persisted session
       // already carries it, so re-appending would duplicate it. Keyed on the RESOLVED `resumeId`, not
       // raw `ws.sdkSessionId`: a phantom-id fresh-start (#178) IS a fresh session
@@ -2194,12 +2194,12 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // across compaction is still the orchestrator-instruction SessionStart hook
       // (now loaded via the 'local' source above); this is the richer one-time
       // onboarding.
-      ...(!resumeId && isCoordinatorKind(ws)
+      ...(!resumeId && isDelegating(ws)
         ? {
             systemPrompt: {
               type: 'preset' as const,
               preset: 'claude_code' as const,
-              append: orchestratorBrief(ws),
+              append: delegationBrief(ws),
             },
           }
         : {}),
@@ -5380,7 +5380,7 @@ export async function sdkRestart(
   // #166 — a structured restart REPLACES the coordinator process on the same
   // run, so bump the coordinator generation so the successor's buildSdkEnv
   // presents the new one and the old process's in-flight writes are fenced.
-  // Gated (in the helper) on the ws being its own orchestrator anchor — a plain
+  // Gated (in the helper) on the ws being its own coordinator anchor — a plain
   // member restart no-ops, never fencing the live anchor. Done here, past every
   // early return, so a refused restart (mid-turn guard below) does NOT bump.
   const bumpCoordinatorIfSelf = () => {

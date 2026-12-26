@@ -18,7 +18,7 @@ import type { PauseMode } from '../shared/pause-lifecycle';
 import type { PauseUiOverview, PauseUiReleaseResult, PauseUiWriteResult } from '../shared/pause-ui';
 
 export const PAUSE_UI_IPC_CHANNELS: ReadonlyArray<{ channel: string; writes: boolean; what: string }> = [
-  { channel: 'pause:overview', writes: false, what: 'read the pause overview: carriers + rosters + Bilan, per-orchestrator controls, per-workspace badges' },
+  { channel: 'pause:overview', writes: false, what: 'read the pause overview: carriers + rosters + Bilan, per-coordinator controls, per-workspace badges' },
   { channel: 'pause:pause', writes: true, what: 'setRunPause (douce | dure) as the HUMAN (D-pick Q1)' },
   { channel: 'pause:resume', writes: true, what: 'beginResume (the structured Reprise) + the hold lift, as the HUMAN' },
   { channel: 'pause:release', writes: true, what: 'releaseMembers (<ws>… | all) as the HUMAN (`all` = the clicked row\'s own run)' },
@@ -41,7 +41,7 @@ export function realPauseUiDeps(): PauseUiDeps {
 function treeKey(deps: PauseUiDeps): string {
   return deps
     .listWorkspaces()
-    .map((w) => `${w.id}|${w.parentId ?? ''}|${w.kind ?? ''}|${w.ownsRun ? 1 : 0}|${deps.labelOf(w.id) ?? ''}`) // run-position: non-run — cache key of the tree shape, not a decision
+    .map((w) => `${w.id}|${w.parentId ?? ''}|${w.delegates ? 1 : 0}|${w.ownsRun ? 1 : 0}|${deps.labelOf(w.id) ?? ''}`) // run-position: non-run — cache key of the tree shape, not a decision
     .sort()
     .join('\n');
 }

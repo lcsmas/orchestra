@@ -95,7 +95,7 @@ test('SIDEBAR: both row render paths (the pinned spawn trees AND the repo sectio
   const sb = codeOf('src/renderer/components/Sidebar.tsx');
   const count = (needle: string) => sb.split(needle).length - 1;
   for (const part of ['<PauseAwareGlyph wsId={w.id}>', '<PauseRowBadge wsId={w.id} />', '<PauseRowNote wsId={w.id}>', '<PauseRowBar wsId={w.id} />', '<PauseRowActions wsId={w.id} rect={{ top: r.top, bottom: r.bottom, right: r.right }} />', '${pauseDimClass(pauseOverview, w.id)}']) {
-    assert.equal(count(part), 2, `${part} — once per render path (they must change together or the two kinds of orchestrator drift apart)`);
+    assert.equal(count(part), 2, `${part} — once per render path (they must change together or the two kinds of coordinator drift apart)`);
   }
   assert.equal(count('<PauseMenuHost />'), 1, 'one floating panel host');
   assert.ok(sb.includes('const pauseOverview = useStore((s) => s.pauseOverview);'), 'the row class reads the store slice');
@@ -186,7 +186,7 @@ test('« Libérer tout » sends \'all\' (the acting row\'s OWN run) — pinned i
   assert.ok(codeOf('src/main/pause-ui-host.ts').includes("targets: targets === 'all' ? 'all' :"), "the host forwards 'all' as is (never expands it)");
 });
 
-test('an explanation action is routed by KIND: « Libérer aussi » → the explicit release; the orchestrator LINK → navigation only (spec Q5) — in the floating panel AND on the Bus card', () => {
+test('an explanation action is routed by KIND: « Libérer aussi » → the explicit release; the coordinator LINK → navigation only (spec Q5) — in the floating panel AND on the Bus card', () => {
   for (const f of ['src/renderer/components/pause/PauseMenu.tsx', 'src/renderer/components/pause/BusPauseSection.tsx']) {
     const code = codeOf(f);
     assert.ok(/a\.kind === 'release' \? [^]*?runReleaseMany\(a\.wsId, a\.ids, a\.carrierRunId, [^)]*\)[^]*? : gotoWorkspace\(a\.wsId\)/.test(code), `${f}: release → runReleaseMany, anything else → gotoWorkspace`);

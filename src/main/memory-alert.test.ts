@@ -42,7 +42,7 @@ interface World {
   busOverride: { db: bus.BusDb | null; fail: number };
 }
 
-/** L (mission, coordinator L) ⊃ O (vague) ⊃ w1 ; L ⊃ X ⊃ x1 ; R (an unrelated root whose coordinator workspace is GONE — #441: no run is "deaf" any more, a `delivery` switch no longer exists) ; Q (a second root) ⊃ q1. Workspace id == run id for orchestrators. */
+/** L (mission, coordinator L) ⊃ O (vague) ⊃ w1 ; L ⊃ X ⊃ x1 ; R (an unrelated root whose coordinator workspace is GONE — #441: no run is "deaf" any more, a `delivery` switch no longer exists) ; Q (a second root) ⊃ q1. Workspace id == run id for coordinators. */
 function world(sw: { R?: BusSwitches; late?: boolean } = {}): World {
   fs.mkdirSync(ROOT, { recursive: true });
   const db = bus.openBus(path.join(ROOT, `b${n++}.sqlite`));
@@ -51,7 +51,7 @@ function world(sw: { R?: BusSwitches; late?: boolean } = {}): World {
   busRuns.startRun(db, { id: 'X', kind: 'vague', coordinator: 'X', parentRunId: 'L' }, ON);
   busRuns.startRun(db, { id: 'R', kind: 'mission', coordinator: 'R' }, sw.R ?? ON);
   const ws = new Map<string, AutoWorkspace & { host?: { kind: string } }>([
-    ['L', { id: 'L', kind: 'orchestrator' }],
+    ['L', { id: 'L', kind: 'scratch', delegates: true }],
     ['O', { id: 'O', parentId: 'L', ownsRun: true }],
     ['X', { id: 'X', parentId: 'L', ownsRun: true }],
     ['w1', { id: 'w1', parentId: 'O' }],
@@ -348,10 +348,10 @@ test('EPISODE toggle OFF: with the Admission toggle OFF the guard still measures
 test('LEAD rule: the coordinator of every ROOT run carrying a live local fleet whose coordinator is live — one row each; non-root coordinators, runs without a live fleet and a gone coordinator are not told (#441: a pre-update run frozen with delivery OFF is read like any other)', () => {
   const w = world();
   busRuns.startRun(w.db, { id: 'Q', kind: 'mission', coordinator: 'Q' }, ON);
-  w.ws.set('Q', { id: 'Q', kind: 'orchestrator' });
+  w.ws.set('Q', { id: 'Q', kind: 'scratch', delegates: true });
   w.ws.set('q1', { id: 'q1', parentId: 'Q' });
   busRuns.startRun(w.db, { id: 'E', kind: 'mission', coordinator: 'E' }, ON); // a root with NO workspace below it
-  w.ws.set('E', { id: 'E', kind: 'orchestrator' });
+  w.ws.set('E', { id: 'E', kind: 'scratch', delegates: true });
   assert.deepEqual(alertRecipients(w.db, w.deps), [{ runId: 'L', coordinator: 'L' }, { runId: 'Q', coordinator: 'Q' }], 'R (coordinator gone), E (no fleet), O and X (not roots) are not told');
   w.at(12);
   w.at(5);
@@ -367,7 +367,7 @@ test('LEAD rule: the coordinator of every ROOT run carrying a live local fleet w
 test('LEAD rule: a coordinator that is gone is not told even when the run\'s anchor workspace is live (coordinator ≠ anchor)', () => {
   const w = world();
   busRuns.startRun(w.db, { id: 'Z', kind: 'mission', coordinator: 'zc' }, ON);
-  w.ws.set('Z', { id: 'Z', kind: 'orchestrator' });
+  w.ws.set('Z', { id: 'Z', kind: 'scratch', delegates: true });
   w.ws.set('z1', { id: 'z1', parentId: 'Z' });
   assert.ok(!alertRecipients(w.db, w.deps).some((r) => r.runId === 'Z'), 'zc is not a workspace: nobody to read the row');
   w.ws.set('zc', { id: 'zc', archived: true });
@@ -545,7 +545,7 @@ test('RETRY: an unavailable bus at the settle time re-arms the timer (bounded) a
   // a send that throws after the first recipient: the episode is already marked told — the next edge does not write it again
   const v = world();
   busRuns.startRun(v.db, { id: 'Q', kind: 'mission', coordinator: 'Q' }, ON);
-  v.ws.set('Q', { id: 'Q', kind: 'orchestrator' });
+  v.ws.set('Q', { id: 'Q', kind: 'scratch', delegates: true });
   v.ws.set('q1', { id: 'q1', parentId: 'Q' });
   let inserts = 0;
   v.busOverride.db = new Proxy(v.db, {

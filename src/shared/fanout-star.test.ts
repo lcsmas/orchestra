@@ -208,7 +208,7 @@ test('#724 skills of a loop member: genericSkillsFor drops, by CONTENT, every sk
   assert.match(inst, /generic\.evict\.map\(\(name\) => rm\(path\.join\(skillsDir, name\)/);
   assert.match(inst, /loopRun \? removeVerifiedFanoutSkill\(skillsDir\) : installVerifiedFanoutSkill\(/);
   // the hook scripts it carries: none teaches a raw send either
-  const ORCHESTRATOR_ONLY = new Set(['ORCHESTRATOR_INSTRUCTION_SCRIPT', 'ORCHESTRATOR_GUARD_SCRIPT']); // fire only for an orchestrator-kind session (a coordinator), never for a member
+  const ORCHESTRATOR_ONLY = new Set(['COORDINATOR_INSTRUCTION_SCRIPT', 'COORDINATOR_GUARD_SCRIPT']); // fire only for a coordinator-kind session (a coordinator), never for a member
   for (const m of wsSource.matchAll(/\bw\('[^']+', ([A-Z_]+)\)/g)) if (!ORCHESTRATOR_ONLY.has(m[1])) assert.doesNotMatch(constText(m[1]), /orchestra send\b/, `hook script ${m[1]}`);
 });
 

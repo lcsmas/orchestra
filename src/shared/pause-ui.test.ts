@@ -35,7 +35,7 @@ test('explainPauseOutcome: a success explains nothing; every refusal names what 
   assert.doesNotMatch(worker.why, /fleet-lead/, 'the ancestor is NOT named: no wider shortcut (Q5)');
   assert.match(worker.why, /Rien n'a été écrit/);
   assert.deepEqual(worker.fix, []);
-  assert.deepEqual(worker.actions, [{ kind: 'goto', wsId: 'O', label: 'Aller à wave-ops' }], 'ONE link to the orchestrator — navigation, never an action that pauses for the human (spec Q5)');
+  assert.deepEqual(worker.actions, [{ kind: 'goto', wsId: 'O', label: 'Aller à wave-ops' }], 'ONE link to the coordinator — navigation, never an action that pauses for the human (spec Q5)');
   assert.match(explainPauseOutcome('switch-off', ctx)!.why, /figé au démarrage de la vague/);
   assert.match(explainPauseOutcome('no-run', ctx)!.title, /Pas de run/);
   assert.equal(explainPauseOutcome('already-paused', ctx)!.tone, 'info');
@@ -47,7 +47,7 @@ test('explainPauseOutcome: a success explains nothing; every refusal names what 
   assert.equal(explainPauseOutcome('???', ctx), null, 'an outcome the UI does not know is not invented');
 });
 
-test('explainResumeOutcome: refused links to the orchestrator; not-paused on a COVERED run names the ancestor; already-resuming is informational', () => {
+test('explainResumeOutcome: refused links to the coordinator; not-paused on a COVERED run names the ancestor; already-resuming is informational', () => {
   assert.equal(explainResumeOutcome('resuming', ctx), null);
   assert.match(explainResumeOutcome('refused', ctx)!.title, /Reprise refusée — worker est un agent, pas une vague/);
   assert.deepEqual(explainResumeOutcome('refused', ctx)!.actions, [{ kind: 'goto', wsId: 'O', label: 'Aller à wave-ops' }]);

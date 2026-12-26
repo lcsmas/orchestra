@@ -145,8 +145,7 @@ const api: OrchestraAPI = {
 
   listWorkspaces: () => ipcRenderer.invoke('workspaces:list'),
   createWorkspace: (input) => ipcRenderer.invoke('workspaces:create', input),
-  createScratchWorkspace: () => ipcRenderer.invoke('workspaces:createScratch'),
-  createOrchestratorWorkspace: () => ipcRenderer.invoke('workspaces:createOrchestrator'),
+  createScratchWorkspace: (delegates) => ipcRenderer.invoke('workspaces:createScratch', delegates),
   archiveWorkspace: (id) => ipcRenderer.invoke('workspaces:archive', id),
   unarchiveWorkspace: (id) => ipcRenderer.invoke('workspaces:unarchive', id),
   releaseWorkspace: (id) => ipcRenderer.invoke('workspaces:release', id),

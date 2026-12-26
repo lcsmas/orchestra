@@ -25,7 +25,7 @@ function world(t: { after: (fn: () => void) => void }): string {
   mkdirSync(path.join(home, 'userData', 'orchestra'), { recursive: true });
   const ws = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ id, name, ...extra });
   writeFileSync(path.join(home, 'userData', 'orchestra', 'store.json'), JSON.stringify({ workspaces: [
-    ws(LEAD, 'lead', { kind: 'orchestrator' }),
+    ws(LEAD, 'lead', { kind: 'scratch', delegates: true }),
     ws(LOOP, 'loop', { parentId: LEAD, ownsRun: true, noAgent: true }), ws(A, 'impl-a', { parentId: LOOP }), ws(B, 'impl-b', { parentId: LOOP }),
     ws(OPS, 'ops', { parentId: LEAD, ownsRun: true }), ws(W1, 'w1', { parentId: OPS }), ws(W2, 'w2', { parentId: OPS }),
   ] }));

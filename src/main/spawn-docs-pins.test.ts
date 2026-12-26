@@ -26,12 +26,12 @@ function template(name: string): string {
   assert.ok(end > start, `end of ${name} not found`);
   return new Function('NAME_CONVENTION', 'SPACE_NAME_MAX', `return \`${ws.slice(start, end)}\n\`;`)(NAME_CONVENTION, SPACE_NAME_MAX) as string;
 }
-/** `const ORCHESTRATOR_BRIEF_HEAD = "…" + "…" + \`…\`;` evaluated. */
+/** `const DELEGATION_BRIEF_HEAD = "…" + "…" + \`…\`;` evaluated. */
 function briefHead(): string {
-  const i = ws.indexOf('const ORCHESTRATOR_BRIEF_HEAD =');
+  const i = ws.indexOf('const DELEGATION_BRIEF_HEAD =');
   assert.notEqual(i, -1);
   const end = ws.indexOf(';\n\n', i);
-  return new Function('NAME_CONVENTION', `return (${ws.slice(i + 'const ORCHESTRATOR_BRIEF_HEAD ='.length, end)});`)(NAME_CONVENTION) as string; // parenthesised: `return` + newline would be ASI → undefined
+  return new Function('NAME_CONVENTION', `return (${ws.slice(i + 'const DELEGATION_BRIEF_HEAD ='.length, end)});`)(NAME_CONVENTION) as string; // parenthesised: `return` + newline would be ASI → undefined
 }
 
 test('CONTROL: the extractor evaluates real templates (escapes resolved, NAME_CONVENTION interpolated)', () => {
@@ -39,7 +39,7 @@ test('CONTROL: the extractor evaluates real templates (escapes resolved, NAME_CO
   assert.match(skill, /^---\nname: orchestra-spawn\n/);
   assert.ok(skill.includes('$ORCHESTRA_SOCK'), 'a `\\$` escape resolves to `$`');
   assert.ok(!skill.includes('${NAME_CONVENTION}') && skill.includes(NAME_CONVENTION), 'the interpolation is evaluated, not left as source');
-  assert.ok(briefHead().startsWith('You are an orchestrator.'));
+  assert.ok(briefHead().startsWith('This session delegates its work.'));
 });
 
 test('orchestrator brief: every spawn MUST carry --name, the convention, no wave codes (the sentence, not just any mention)', () => {

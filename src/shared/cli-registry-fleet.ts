@@ -16,7 +16,7 @@ const readOn = mk(false, true);
 
 export const FLEET_REGISTRY_ENTRIES: CliRegistryEntry[] = [
   // run — the fleet Pause (the window's Pause / Reprise buttons, run as the human)
-  writeOn('run', 'pause', 'pausePause', 'Pause the run of an orchestrator workspace: soft (douce) or hard (dure)', [pos('mode')]),
+  writeOn('run', 'pause', 'pausePause', 'Pause the run of a coordinator workspace: soft (douce) or hard (dure)', [pos('mode')]),
   writeOn('run', 'resume', 'pauseResume', 'Start the structured Reprise of a paused run'),
   writeOn('run', 'release', 'pauseRelease', 'Release members during a Reprise: workspace ids, or `all` (the run of <target>)', [pos('members', 'string[]'), flag('carrierRunId', 'string', null)]),
   read('run', 'overview', 'pauseOverview', 'The pause state of the whole fleet: carriers, rosters, Bilan, per-workspace badges'),

@@ -304,7 +304,7 @@ test('workspaces.ts takes MAX_AUTO_RENAMES / sanitizeBranchName / the decisions 
   const m = workspacesSrc.match(/import \{([^}]*)\} from '\.\.\/shared\/naming-policy\.ts';/);
   assert.ok(m, 'workspaces.ts imports ../shared/naming-policy.ts');
   const names = m![1].split(',').map((s) => s.trim().replace(/^type\s+/, '')).filter(Boolean).sort();
-  // #382 adds checkSpawnName (dispatchAgentSpawnRequest) and NAME_CONVENTION (the generated spawn skill + orchestrator brief).
+  // #382 adds checkSpawnName (dispatchAgentSpawnRequest) and NAME_CONVENTION (the generated spawn skill + coordinator brief).
   assert.deepEqual(names, ['MAX_AUTO_RENAMES', 'NAME_CONVENTION', 'RenamePin', 'checkSpawnName', 'decideRename', 'initialNaming', 'namerName', 'pinAdvancesGate', 'pinFields', 'sanitizeBranchName']);
 });
 
@@ -316,7 +316,7 @@ test('spawn: createWorkspace (the one git-workspace creation path, spawn include
   assert.equal([...code(workspacesSrc).matchAll(/createdAt: Date\.now\(\)/g)].length, 2, 'exactly two Workspace-record creation sites (git + scratch-like)');
 });
 
-test('scratch / orchestrator creation takes its naming fields from initialNaming() too', () => {
+test('scratch creation takes its naming fields from initialNaming() too', () => {
   const b = body(workspacesSrc, 'async function createScratchLikeWorkspace(');
   assert.match(b, /\.\.\.initialNaming\(\),/);
 });

@@ -94,6 +94,6 @@
 .pause-unreadable > svg { margin-top: 1px; color: var(--yellow); flex: none; }
 .pause-unreadable b { color: var(--text); font-weight: 600; }
 
-/* a link to a worker's orchestrator inside a refusal (navigation only — spec Q5) */
+/* a link to a worker's coordinator inside a refusal (navigation only — spec Q5) */
 .pause-link { margin-top: 6px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 11.5px; cursor: pointer; text-align: left; }
 .pause-link:hover { text-decoration: underline; }

@@ -1,4 +1,5 @@
 import { platform } from './platform';
+import { migrateDelegatingKind } from '../shared/run-position';
 import { migrateBaseUrlsIntoKeystore } from './secrets';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -181,6 +182,8 @@ class Store {
         ws.ownsRun = true; // run-position: non-run — the migration write
         mutated = true;
       }
+      // ADR 0020: `kind: 'orchestrator'` became a scratch session that delegates.
+      if (migrateDelegatingKind(ws)) mutated = true;
       if (hadFlag) {
         delete legacy.canOrchestrate; // run-position: non-run — the retired flag is dropped from the record
         mutated = true;

@@ -638,7 +638,7 @@ function exitWith(code: number): never {
  *
  *     $ orchestra promote deadbeef-not-real
  *     unknown workspace: deadbeef-not-real
- *     Promoted undefined to orchestrator     <-- unreachable in intent
+ *     Promoted undefined to coordinator     <-- unreachable in intent
  *     RC=0                                   <-- a refusal reported as success
  *
  * A `fail()` reached BEFORE any socket call (usage errors, unknown command)
@@ -791,6 +791,7 @@ interface OfflineRecord {
   archived?: unknown;
   parentId?: unknown;
   kind?: unknown;
+  delegates?: unknown;
   ownsRun?: unknown;
   noAgent?: unknown;
   conge?: { outcome?: unknown };
@@ -822,14 +823,14 @@ function toWaveNodes(ws: readonly OfflineRecord[]): Map<string, WaveNode> {
     nodes.set(w.id, {
       id: w.id,
       parentId: typeof w.parentId === 'string' ? w.parentId : undefined,
-      kind: typeof w.kind === 'string' ? w.kind : undefined,
+      delegates: w.delegates === true || w.kind === 'orchestrator', // run-position: non-run — marshals the persisted field (or the kind it replaced, before the first load by a new host)
       ownsRun: w.ownsRun === true, // run-position: non-run — marshals the persisted field into the RunNode the module reads (the app's store load migrated any older flag into it, #440)
     });
   }
   return nodes;
 }
 
-/** The persisted workspace tree (`id → {parentId, kind, ownsRun}`) — empty on any read/parse failure. Used by `run resume` to ask the
+/** The persisted workspace tree (`id → {parentId, delegates, ownsRun}`) — empty on any read/parse failure. Used by `run resume` to ask the
  *  LIVE tree which ancestor still pauses a run (store-less verb: the app may be down). */
 export function offlineWaveNodes(file: string = appStoreFile()): Map<string, WaveNode> {
   try {
@@ -935,7 +936,7 @@ export function offlineHandleCandidates(file: string = appStoreFile(), opts: { r
 }
 
 function handleCandidatesOf(ws: readonly OfflineRecord[], released: boolean): HandleCandidate[] {
-  // #221 — the recipient's wave run (nearest orchestrator, else itself) from the persisted
+  // #221 — the recipient's wave run (nearest coordinator, else itself) from the persisted
   // records, so the offline path proves reachability like the socket path does.
   const nodes = toWaveNodes(ws);
   return ws
@@ -1805,7 +1806,7 @@ async function main(rawArgv: string[]): Promise<void> {
     }
 
     case 'adopt-repo': {
-      // Gives a repo-LESS orchestrator a real checkout, so its agent can read
+      // Gives a repo-LESS coordinator a real checkout, so its agent can read
       // the repo's docs/scripts and its git-tracked project skills. Unlike
       // set-repo (a display-only grouping preference) this creates a worktree.
       const { present: noRestart, rest: afterNoRestart } = takeBoolFlag(args, '--no-restart');
@@ -1921,7 +1922,7 @@ async function main(rawArgv: string[]): Promise<void> {
         // refusal above (which fires from a marker FILE before any bus is opened)
         // — both can be present, and neither clobbers the other. The `default`
         // sentinel is EXEMPTED: it never gets a `runs` row (rows are created only
-        // at orchestrator anchors, #134) and is the documented manual/standalone
+        // at coordinator anchors, #134) and is the documented manual/standalone
         // fallback, so refusing it would break every unanchored send. This is only
         // for a run id that looks anchored (a uuid) but has no row — the F-C4-2b
         // shape (a typo'd/stale $ORCHESTRA_RUN_ID). Done AFTER openBusForVerb (it
@@ -2250,7 +2251,7 @@ async function main(rawArgv: string[]): Promise<void> {
     case 'whoami': {
       // A workspace's view of its own record. Notably `parent`: an agent has
       // no other in-band way to learn it (peers excludes the caller) — this is what
-      // makes tree-shape rules like "at most one sub-orchestrator level"
+      // makes tree-shape rules like "at most one OPS level"
       // checkable by the agent they address. #440: `role` is by POSITION.
       const id = selfWorkspaceId();
       if (!id) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');

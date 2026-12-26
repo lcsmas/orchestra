@@ -104,7 +104,7 @@ export function sizeText(bytes: number): string {
 export function pauseRecordAttention(b: PauseUiRecordLine | null): Array<{ tone: 'error' | 'warn' | 'info'; text: string }> {
   if (!b) return [];
   const out: Array<{ tone: 'error' | 'warn' | 'info'; text: string }> = [];
-  // a workspace with no git worktree (a scratch session, an ORCHESTRATOR) cannot be snapshotted — the trap records "not a git repository" for every such member on every pause: expected, not an alarm
+  // a workspace with no git worktree (a scratch session, a COORDINATOR) cannot be snapshotted — the trap records "not a git repository" for every such member on every pause: expected, not an alarm
   if (b.error && b.snapshotRef === null && /not a git repository/i.test(b.error)) out.push({ tone: 'info', text: "pas un dépôt git : rien n'a pu être snapshotté (workspace scratch / orchestrateur, sans worktree)" });
   else if (b.error) out.push({ tone: 'error', text: `erreur : ${b.error}` });
   for (const x of b.survivors) out.push({ tone: 'error', text: `encore vivant après la pause : ${x.cmd} (pid ${x.pid}) — ${x.reason}` });
@@ -203,7 +203,7 @@ export function pauseStateOf(o: PauseUiOverview | null | undefined, wsId: string
   return o?.byWorkspace[wsId] ?? null;
 }
 
-/** The control of an ORCHESTRATOR row (null for a worker row, an unloaded overview, or a bus that is down). */
+/** The control of a COORDINATOR row (null for a worker row, an unloaded overview, or a bus that is down). */
 export function controlOf(o: PauseUiOverview | null | undefined, wsId: string): PauseUiControl | null {
   return o?.controls[wsId] ?? null;
 }
@@ -222,7 +222,7 @@ export function coveringRun(o: PauseUiOverview | null | undefined, ctl: PauseUiC
 
 // ── sidebar row parts ─────────────────────────────────────────────────────────────────────────────────
 
-/** The orchestrator row's note line while its run holds a pause / Reprise (mockup A2–A4): "Pause douce · 5/7 · dure dans 1:50" · "En pause · 7/7 · depuis 8 min" · "Reprise · 3/7 repris · 3 bloqués". */
+/** The coordinator row's note line while its run holds a pause / Reprise (mockup A2–A4): "Pause douce · 5/7 · dure dans 1:50" · "En pause · 7/7 · depuis 8 min" · "Reprise · 3/7 repris · 3 bloqués". */
 export function rowNoteText(run: PauseUiRun, now: number): { tone: PauseTone; text: string; fraction: number } {
   const { done, total } = run.progress;
   const fraction = total > 0 ? Math.min(1, done / total) : 0;

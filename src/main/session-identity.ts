@@ -111,7 +111,7 @@ export function createSessionKeyRegistry(
 
 export interface IdentityServiceDeps {
   registry: Pick<SessionKeyRegistry, 'verify'>;
-  /** The workspace's CURRENT wave run (nearest orchestrator at or above it), or null when the workspace is unknown. */
+  /** The workspace's CURRENT wave run (nearest coordinator at or above it), or null when the workspace is unknown. */
   runIdFor(wsId: string): string | null;
   /** The run's current coordinator generation (0 = unfenced). THROW when it cannot be read (the service then cannot vouch). */
   generationOf(runId: string): number;

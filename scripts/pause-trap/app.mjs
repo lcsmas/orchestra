@@ -105,8 +105,8 @@ if (phase === 'first') {
     for (const [name, content] of Object.entries(w.files ?? {})) fs.writeFileSync(path.join(W[w.id], name), content);
   }
   const mk = (id, extra) => store.upsertWorkspace({ id, name: id, kind: 'scratch', repoPath: '', baseBranch: '', branch: id, worktreePath: W[id], status: 'idle', createdAt: Date.now(), hasInput: true, ...extra });
-  await mk('lead', { kind: 'orchestrator' });
-  await mk('ops', { kind: 'orchestrator', parentId: 'lead' });
+  await mk('lead', { kind: 'scratch', delegates: true });
+  await mk('ops', { kind: 'scratch', delegates: true, parentId: 'lead' });
   for (const w of workers) await mk(w.id, { parentId: 'ops', lastTask: `rig task of ${w.id}` });
   const db = busMod.getBus();
   const sw = { ...DEFAULT_BUS_SWITCHES, pause: pauseSwitch, ...(cfg.wakeSwitch === true ? { wake: true } : {}) }; // #290: the memory arms freeze `wake` ON (a Reprise can wake its coordinators) — except the wake-OFF arm; every other arm keeps the default OFF

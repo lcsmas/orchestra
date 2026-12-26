@@ -38,7 +38,6 @@ import {
   archiveWorkspace,
   createWorkspace,
   createScratchWorkspace,
-  createOrchestratorWorkspace,
   deleteWorkspace,
   deleteWorkspaces,
   dispatchAttachRequest,
@@ -320,7 +319,6 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   listWorkspaces: 'workspaces:list',
   createWorkspace: 'workspaces:create',
   createScratchWorkspace: 'workspaces:createScratch',
-  createOrchestratorWorkspace: 'workspaces:createOrchestrator',
   archiveWorkspace: 'workspaces:archive',
   unarchiveWorkspace: 'workspaces:unarchive',
   releaseWorkspace: 'workspaces:release',
@@ -784,14 +782,12 @@ export const apiHandlers: ApiHandlerTable = {
 
   createWorkspace: (input: CreateWorkspaceInput) => createWorkspace(input),
 
-  createScratchWorkspace: () => createScratchWorkspace(),
-
-  createOrchestratorWorkspace: () => createOrchestratorWorkspace(),
+  createScratchWorkspace: (delegates) => createScratchWorkspace(delegates),
 
   archiveWorkspace: (id) => {
     sdkStopMany([id]);
     // NOTE: the browser panel is torn down inside archiveWorkspace() itself, so
-    // the whole orchestrator subtree is covered and every caller gets it — not
+    // the whole coordinator subtree is covered and every caller gets it — not
     // just this handler.
     return archiveWorkspace(id);
   },
@@ -1145,7 +1141,7 @@ export const apiHandlers: ApiHandlerTable = {
   findChecks: async (id) => {
     const ws = store.getWorkspace(id);
     if (!ws) throw new Error('workspace not found');
-    // Non-git sessions (scratch, orchestrator) have no branch to run CI on.
+    // Non-git sessions (scratch, coordinator) have no branch to run CI on.
     if (isScratchLike(ws) || !ws.repoPath) {
       return { state: 'none' as const };
     }

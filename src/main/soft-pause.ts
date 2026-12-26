@@ -153,7 +153,7 @@ export function memberRole(db: BusDb, wsId: string, memberRun: string | null): '
 
 export interface MemberIdentity {
   wsId: string;
-  /** The member's own run (its nearest orchestrator) — whose coordinator releases it at Reprise. */
+  /** The member's own run (its nearest coordinator) — whose coordinator releases it at Reprise. */
   memberRun: string | null;
 }
 

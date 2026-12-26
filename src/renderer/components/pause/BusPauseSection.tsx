@@ -16,7 +16,7 @@ function PauseRecordRow({ run, m, onRelease }: { run: PauseUiRun; m: PauseUiMemb
   const missing = b ? null : noPauseRecordState(run); // no Bilan row: still owed ('pending') or never coming ('absent')
   const doing = b && (b.wasDoing.turnRunning || b.wasDoing.inFlight.length > 0 || b.wasDoing.bgTasks.length > 0) ? wasDoingText(b) : null;
   const killed = b ? b.killed.slice(0, 4) : [];
-  // info-only lines (a remote member's "non applicable", the not-a-git note of an orchestrator, trap notes) do NOT open a detail row on their own: they would sit under every idle member
+  // info-only lines (a remote member's "non applicable", the not-a-git note of a coordinator, trap notes) do NOT open a detail row on their own: they would sit under every idle member
   const hasDetail = attention.some((x) => x.tone !== 'info') || killed.length > 0 || doing !== null;
   return (
     <Fragment>

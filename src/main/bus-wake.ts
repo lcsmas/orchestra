@@ -541,7 +541,7 @@ export function readPendingReaders(
       pendingRunIds: pendingThroughSeq > 0 ? pendingRunIds : undefined,
       switchRunId: pendingThroughSeq > 0 ? switchRunId : undefined,
       // #200: the reader's ANCHOR-run coordinator generation this sweep. `runId` is
-      // the reader's wave anchor (resolveWaveRunId = nearest orchestrator), so for a
+      // the reader's wave anchor (resolveWaveRunId = nearest coordinator), so for a
       // member this IS its OPS run. A coordinator restart bumps that run's generation
       // (#128/#166); comparing it against the ledger entry's recorded generation lets
       // `decideWake` re-arm a stale latch inherited across a SESSION restart — for

@@ -302,7 +302,7 @@ export interface PauseGateDeps {
 }
 
 /** The pause carrier governing `ws` through the LIVE workspace tree: `ws` itself and every ancestor along the store's `parentId`
- *  chain are each checked as a possible carrier (a run id == its orchestrator's workspace id, or a run-anchoring plain parent's).
+ *  chain are each checked as a possible carrier (a run id == its coordinator's workspace id, or a run-anchoring plain parent's).
  *  `runs.parent_run_id` is write-once (never re-pointed by attach/detach/demote), so it is used ONLY as the fallback when the chain
  *  reaches a workspace that is no longer in the store. Exported for the liveness roster (the SILENCE seam uses the SAME walk). */
 export function pausedCarrierForWorkspace(

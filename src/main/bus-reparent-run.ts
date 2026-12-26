@@ -5,7 +5,7 @@
 import type { BusDb } from './bus.ts';
 import { getRelatedRunIds } from './bus-runs.ts';
 import { computeAnchorInfo, maybeStartRunAtAnchor, runAnchorProbe, type BusRunAnchorDeps } from './bus-run-anchor.ts';
-import { coordinates, coordinatorOf, isCoordinatorKind, memberRunOf, runIdOf, type RunNode } from '../shared/run-position.ts';
+import { coordinates, coordinatorOf, isDelegating, memberRunOf, runIdOf, type RunNode } from '../shared/run-position.ts';
 import { moveRefusal, strandedExchanges, type OpenExchange } from '../shared/move-exchanges.ts';
 import { pausedCarrierForWorkspace } from './bus-pause.ts';
 
@@ -233,7 +233,7 @@ export function moveRefusalFor(db: BusDb, all: ReadonlyArray<RunNode & { branch?
     return runClosedAt(db, runIdOf(other, (y) => all.find((w) => w.id === y))) == null;
   });
   if (exchanges.length === 0) return null;
-  const linkOnly = ws.ownsRun === true && !isCoordinatorKind(ws) && !all.some((w) => w.parentId === id); // run-position: non-run — simulating the ownership WRITE of an attach
+  const linkOnly = ws.ownsRun === true && !isDelegating(ws) && !all.some((w) => w.parentId === id); // run-position: non-run — simulating the ownership WRITE of an attach
   const after = all.map((w) =>
     w.id === id ? { ...w, parentId: newParentId ?? undefined, ...(newParentId && linkOnly ? { ownsRun: undefined } : {}) }
       : newParentId && w.id === newParentId ? { ...w, ownsRun: true } : w);

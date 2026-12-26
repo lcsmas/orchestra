@@ -27,7 +27,7 @@ import { isWakeOrder } from '../shared/bus-wake.ts';
 //
 // The wake FIRE ledger records `wokeRunId` = the run the last wake's mail sat in
 // (src/main/bus-wake.ts). `orchestra restart` rebuilds the reader's env, re-running
-// `resolveWaveRunId(ws)` (= nearestOrchestratorId over the LIVE tree), so the run a
+// `resolveWaveRunId(ws)` (= nearestCoordinatorId over the LIVE tree), so the run a
 // reader belongs to — and therefore its `getRelatedRunIds` set — can SHIFT across a
 // restart (the reason `reconcileRunAfterReparent` exists, workspaces.ts). When the
 // run the ledger's high-water was recorded against DROPS OUT of the reader's new

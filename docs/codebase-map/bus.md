@@ -510,7 +510,7 @@ frozen with a `delivery` key keeps it in the JSON but every reader ignores it, s
 | `src/main/bus-runs.ts` | Run rows + their frozen flags; `busSwitch()` |
 | `src/main/bus-settings.ts` | The LIVE switches (store-backed) — deliberately a different module from the frozen read |
 | `src/shared/run-position.ts` | #432/#434 — the ONE module deciding run membership + coordination: `coordinates` (owns a run) / `runIdOf` (own run, else the DIRECT parent's) / `parentRunOf` (+ `coordinatorOf`, `memberRunOf`, `coordinatorRoleOf`, `isCoordinatorKind`, `isPlainOwnAnchor`, `COORDINATOR_HOOK_GATE`); guarded by `scripts/check-run-position-single-reader.mjs` |
-| `src/main/wave-run-id.ts` | thin delegates of run-position under their old names (`nearestOrchestratorId`, `nodeOrchestrates`, `parentOrchestratorId`, `parentRunTarget`) + `walkToRootId` (retained, not the run anchor) |
+| `src/main/wave-run-id.ts` | thin delegates of run-position under their old names (`nearestCoordinatorId`, `nodeOrchestrates`, `parentCoordinatorId`, `parentRunTarget`) + `walkToRootId` (retained, not the run anchor) |
 | `src/main/bus-pane.ts` | The read-only IPC and the snapshot assembly |
 | `src/renderer/components/BusPane.tsx` | The pane, incl. the bus-unavailable state |
 | `src/renderer/components/BusSwitchSettings.tsx` | Flipping the live switches (a WRITE, deliberately not a pane channel) |
@@ -611,14 +611,14 @@ half wake=off" split the freeze exists to prevent. `runId` is the workspace's
 run ANCHOR = **since #434 the run it OWNS, else its DIRECT parent's** (the "nearest orchestrator" walk below is the pre-#434 rule, kept
 for its history; a plain parent owns a vague from its first spawn — see workspaces.md "#434"). It was (LEAD ruling D1, ledger #135 — this
 OVERTURNED the earlier tree-root model of #118 N2): `resolveWaveRunId(ws)` calls
-`runIdOf(ws, store.getWorkspace)` (`src/shared/run-position.ts`, #432; the old `nearestOrchestratorId` delegates to it), which returns `ws` if it
+`runIdOf(ws, store.getWorkspace)` (`src/shared/run-position.ts`, #432; the old `nearestCoordinatorId` delegates to it), which returns `ws` if it
 `coordinates` else the first coordinating ancestor (an OPS is a promoted
 worktree carrying the flag — NOT `kind==='orchestrator'` alone), else `ws` (a
 plain standalone spawn is its own run). The pure walk lives in
 `src/main/wave-run-id.ts` (store-free, unit-tested: member→OPS not LEAD, a
 capability-flag promoted worktree is the anchor, standalone→self, broken link,
 cycle). `walkToRootId` is retained there for any tree-root caller but is NOT the
-run anchor. `parentOrchestratorId` gives the nested `parent_run_id`. **#134 now
+run anchor. `parentCoordinatorId` gives the nested `parent_run_id`. **#134 now
 CREATES the run row here-adjacent** (see the #134 section).
 
 **#433 — a row-less workspace prints no notice; the "anchors no run (standalone)" line is gone** (it was #182's). Every
@@ -912,7 +912,7 @@ OPS run `0d4e3866` read generation 1 post-restart, the mail's mission run
 `0524718f` still 0). So `coordinatorRestarted(pending, prev)`
 (`src/shared/bus-wake.ts`): the reader's ANCHOR-run generation
 (`ReaderPendingState.readerRunGeneration`, read for the roster `runId` =
-`resolveWaveRunId(ws)` = nearest orchestrator, NOT the mail run) strictly exceeding
+`resolveWaveRunId(ws)` = nearest coordinator, NOT the mail run) strictly exceeding
 the entry's recorded `WakeLedgerEntry.wokeGeneration` re-arms BOTH axes (OR'd into
 `batchActive`/`gateActive`). Fires exactly once: the fire records the current
 generation, so `current > recorded` is false next sweep and the ordinary
@@ -1586,7 +1586,7 @@ F1–F5 are folded in below:
   skips it FIRST (after no-task / no-coordinator), hung calls included. **Unknown ⇒
   not held**: a run with no row, a NULL column, or an unreadable read (try/catch,
   logged) can only over-escalate. A run's OPS is keyed on its OWN run (an
-  orchestrator is its own anchor), so holding run X silences X's workers AND X's
+  coordinator is its own anchor), so holding run X silences X's workers AND X's
   OPS→LEAD escalation.
 - **One escalation per silence (F2):** the sweep's ledger-prune probe
   (`decideEscalation({...state, held:false, fleetActive:false}, …)`) ignores both
@@ -1704,7 +1704,7 @@ module that consumes the seams below.
 - **The one gate helper — `pauseRefusal(ws, origin)`** (`src/main/pause-gate.ts`, the twin of `sandboxPausedMessage`; decision
   `pauseRefusalWith` `src/main/bus-pause.ts`, pure half `src/shared/bus-pause.ts`). Resolves the pause **at gate time through the LIVE
   workspace tree** (`pausedCarrierForWorkspace`): the workspace and every ancestor along the store's `parentId` chain are each checked as a
-  possible carrier (run id == its orchestrator's — or a run-anchoring plain parent's — workspace id), never `$ORCHESTRA_RUN_ID`. `runs.parent_run_id`
+  possible carrier (run id == its coordinator's — or a run-anchoring plain parent's — workspace id), never `$ORCHESTRA_RUN_ID`. `runs.parent_run_id`
   is written by `startRun` (`INSERT OR IGNORE`) and, since #439, RE-POINTED by `repointRun` on an attach/detach of the run's coordinator (`kind` follows: mission/vague), so it is consulted ONLY as a fallback when the chain
   reaches a workspace that is gone from the store (review D1a F2). Returns `run en pause — orchestra run resume --run <carrier>` or null.
   `origin: 'human'` is **never refused and never even reads the bus**. Unknown ⇒ not paused (no row, unreadable read — logged). **Fail-open when the
@@ -1744,7 +1744,7 @@ module that consumes the seams below.
 - **Not done here** (by design): usage-limit auto (#256), canary (#258) — the UI (#257) is in `docs/codebase-map/pause-trap.md` §UI. `orchestra bus status` prints a `pause:` line (phase + "N/M en pause — manquent : …") only while a pause governs the run (#254; the older reply shape is unchanged when not paused). The Pause douce (#254) and the structured Reprise (#255) are in `docs/codebase-map/pause-trap.md`; while a Reprise is open `/busStatus` also carries `reprise` ("N/M repris — manquent : …" + who is still BLOCKED, #255).
 
 Gates: `src/shared/bus-pause.test.ts`, `src/main/bus-pause.test.ts` (schema v8→v9, writer matrix, propagation, switch OFF inert, gate
-decision), `src/main/bus-pause-liveness.test.ts` (row 15, the shipped roster + real sweep, incl. an orchestrator re-parented after creation), `src/cli/run-pause.test.ts` (built CLI, app down),
+decision), `src/main/bus-pause-liveness.test.ts` (row 15, the shipped roster + real sweep, incl. a coordinator re-parented after creation), `src/cli/run-pause.test.ts` (built CLI, app down),
 `src/main/pause-gates.test.ts` + `scripts/e2e-pause-gates.mjs` (24 arms incl. `hang_selftest`, scratch `ORCHESTRA_HOME`/`HOME`/`CLAUDE_CONFIG_DIR`; an arm that hangs prints `ok:false` JSON + exit 1 at `PAUSE_RIG_DEADLINE_MS`, default 75 s — never a silent exit 13),
 `src/main/pause-gates-wiring.test.ts` (Electron-bound sites, HUMAN enumeration, docs).
 
@@ -1822,7 +1822,7 @@ would-have-fenced event is recorded, so the OFF state is observable. Ships OFF.
 | `src/shared/bus-switches.ts` | The `fencing` mechanism added to the enum/labels/wire map. |
 | `src/cli/bus-verbs.ts` + `src/cli/index.ts` | `fenced(ctx, verb, write)` runs the send/ack/gate-resolve write (and, #204, `run hold|resume`) THROUGH `fencedWrite` (one IMMEDIATE tx, F1); `--generation` / `$ORCHESTRA_COORDINATOR_GENERATION`; `busSwitch(db,runId,'fencing')` read at the boundary. |
 | `src/renderer/components/BusPane.tsx` | `data-run-generation` per run. |
-| `src/main/bus-run-anchor.ts` | **#166 PRODUCER GATE** `shouldBumpCoordinatorGeneration(anchor, runRowExists)` — pure: bump IFF `anchorIsOrchestrator && wsId===anchorId && runRowExists` (excludes members = never fence the live anchor; excludes first-start = stays gen 0). |
+| `src/main/bus-run-anchor.ts` | **#166 PRODUCER GATE** `shouldBumpCoordinatorGeneration(anchor, runRowExists)` — pure: bump IFF `anchorCoordinates && wsId===anchorId && runRowExists` (excludes members = never fence the live anchor; excludes first-start = stays gen 0). |
 | `src/main/workspaces.ts` | **#166 PRODUCER** `maybeBumpCoordinatorOnReplacement(ws)` (gate → `bumpCoordinatorGeneration`, best-effort D1); the agent-PTY launcher's replacement bump + env plumbing was deleted with it (#233); `buildSdkEnv` plumbs `ORCHESTRA_COORDINATOR_GENERATION` (gen>0 only). The `markPtyRestartPending`/`consumePtyRestartPending` pending-replacement flag and the branch-switch agent `pty:restart` are gone (#232). |
 | `src/main/agent-sdk.ts` | **#166** `buildSdkEnv` plumbs `ORCHESTRA_COORDINATOR_GENERATION` (parity); `sdkRestart` bumps on both branches, non-fresh AFTER the mid-turn guard (a refused restart never bumps). |
 | `src/main/restart-workspace.ts` + `src/main/api-handlers.ts` | **#166** the SDK restart (`sdkRestart` → `maybeBumpCoordinatorOnReplacement`) is the only coordinator-replacement bump since #232; the PTY restart effect and the toolbar live-PTY restart that marked/consumed a pending flag are gone. |
@@ -2420,35 +2420,35 @@ the freeze was vacuous.
 - `setWakeRoster` hardcoded `runId:'default'`; `setWakeSwitchReader` /
   `setAskGateSwitchReader` were never wired → `() => false` for every run.
 
-## The anchor is the NEAREST ORCHESTRATOR (D1 — NOT the tree root)
+## The anchor is the NEAREST COORDINATOR (D1 — NOT the tree root)
 
 > **#440 note:** "promoted" / "the capability flag" in this section and the paragraph above are HISTORICAL (#134 era). Since #434/#440 an OPS is a workspace with a parent that owns a run (`ownsRun`, set at its first spawn) — there is no promote verb and no flag; `orchestra workspace whoami` prints the role by position.
 
-The topology is LEAD (long-lived orchestrator) → OPS (promoted worktree, one per
+The topology is LEAD (long-lived coordinator) → OPS (promoted worktree, one per
 wave) → members. If the anchor were the tree root, every wave would freeze on the
 LEAD's lifetime run — no per-wave flip. So `resolveWaveRunId(ws)` =
 `runIdOf(ws, store.getWorkspace)` (`src/shared/run-position.ts`, pure, #432; `wave-run-id.ts` delegates):
 `ws` if it `coordinates` (kind `'orchestrator'` OR the capability flag — an OPS
 is a *promoted worktree*, so NEVER key on kind alone), else the first
 coordinating ancestor, else `ws` (a plain standalone spawn is its own run).
-`parentOrchestratorId` gives the OPS's `parent_run_id` = the LEAD's run → **nested
+`parentCoordinatorId` gives the OPS's `parent_run_id` = the LEAD's run → **nested
 LEAD→OPS = two run rows.** `walkToRootId` is retained for tree-root callers but is
 NOT the run anchor.
 
 **#221 — a run-less PLAIN parent gets a mission run when it spawns a child** (written "promotes" before #440 — historic wording; a promote is now a first spawn / an attach). A
-hand-made LEAD that was never promoted has no orchestrator and no run, so its promoted
+hand-made LEAD that was never promoted has no coordinator and no run, so its promoted
 OPS used to become a ROOT mission (LEAD→OPS mail refused by #155 — the LEAD's run has no
 row; OPS→LEAD landed in a run the LEAD is never woken for). `parentRunOf`
 (`run-position.ts`; `parentRunTarget` in `wave-run-id.ts` delegates) now resolves the child's `parent_run_id` as: first ancestor that is an
-orchestrator **or already anchors a run row** (`parentOrchestratorId(ws, lookup,
+coordinator **or already anchors a run row** (`parentCoordinatorId(ws, lookup,
 anchorsRun)`), else the DIRECT parent when it resolves (`implicit`). `computeAnchorInfo`
 (`bus-run-anchor.ts`, pure — `resolveAnchorInfo` in `workspaces.ts` delegates with the
 store lookup + `runAnchorProbe`) carries that as `parentRunId` + `parentRunImplicit`, and
 `maybeStartRunAtAnchor` starts the parent's MISSION row (coordinator = the parent, live
 switches frozen) BEFORE the child's row (a parent-start failure aborts before the child →
-no dangling pointer). The parent is NOT an orchestrator: its record, `canOrchestrate`,
+no dangling pointer). The parent is NOT a coordinator: its record, `canOrchestrate`,
 sentinel and `resolveWaveRunId` (= itself) are untouched. Idempotent (`startRun` is
-INSERT-OR-IGNORE; a 2nd child reaches the row via the run-anchoring walk); an orchestrator
+INSERT-OR-IGNORE; a 2nd child reaches the row via the run-anchoring walk); a coordinator
 parent, a run-anchoring parent, a plain member of an OPS, a top-level or dangling-parent
 promote are unchanged. No schema change. Existing root-mission OPS rows are NOT migrated.
 
@@ -2469,13 +2469,13 @@ it from `store.json` when the app is down) and `send` / `ask --to` / `gate open 
 canonicalize the handle and pass `toRunId` → `assertRecipientReachable` treats a row-less
 recipient with `toRunId === to` (own anchor, nobody's member) like an anchored one:
 unreachable → loud refusal naming `orchestra bus message`. A member (`toRunId ≠ to`), a legacy
-orchestrator a child run points at, `--to human`, and an older app (no `runId`) are not
+coordinator a child run points at, `--to human`, and an older app (no `runId`) are not
 judged. Each verb names ITSELF in its unknown/ambiguous-handle refusal
 (`resolveHandle(raw, candidates, verb)`). **Sandbox:** the in-container hook socket forwards
 no `/resolveHandle` and there is no store, so `send`, `ask --to` and `gate open --to` all
 refuse "matches no workspace" (MEASURED on master: only `send` did — `ask`/`gate open` parked
 a row in the in-container bus nobody reads); `--to human` still works. ACCEPTED GAPS (first review round): a
-plain P with a #221 row re-parented under an orchestrator collapses into that run (its OPS
+plain P with a #221 row re-parented under a coordinator collapses into that run (its OPS
 children leave the related set); a demoted ex-orchestrator intermediate with a stale row
 wins the walk (and its P4 gate opens); the field root-mission OPS row is not repaired
 (a live-bus write is the LEAD's call).
@@ -2483,17 +2483,17 @@ wins the walk (and its P4 gate opens); the field root-mission OPS row is not rep
 ## Where the run starts — `maybeStartRunAtAnchor` (`src/main/bus-run-anchor.ts`)
 
 `startBusRunAndWriteNotice` (the workspace-creation / promote chokepoints in `workspaces.ts`; the agent-PTY launcher that
-once also called it was deleted, #233) resolves `resolveAnchorInfo(ws)` = `{ anchorId, anchorIsOrchestrator,
+once also called it was deleted, #233) resolves `resolveAnchorInfo(ws)` = `{ anchorId, anchorCoordinates,
 parentRunId }` ONCE and calls `maybeStartRunAtAnchor(deps, anchor)`:
 
-- **Fires when a workspace BECOMES an orchestrator** (spawn-as-orchestrator: the
+- **Fires when a workspace BECOMES a coordinator** (spawn-as-orchestrator: the
   anchor is itself) AND **lazily** when a MEMBER launches under a pre-existing
-  orchestrator whose row is missing (a LEAD/OPS promoted before this shipped). **#433:** a
+  coordinator whose row is missing (a LEAD/OPS promoted before this shipped). **#433:** a
   TOP-LEVEL workspace (no resolvable parent — `isParentless`: none set, or a dangling link) also owns a run from
-  birth: `AnchorInfo.anchorOwnsRun = anchorIsOrchestrator || (anchorId===ws.id && isParentless)` is the gate
+  birth: `AnchorInfo.anchorOwnsRun = anchorCoordinates || (anchorId===ws.id && isParentless)` is the gate
   `maybeStartRunAtAnchor` checks (a MISSION row, coordinator = itself, switches frozen from the live set). A plain
   workspace WITH a parent still gets NO row (its run is #434). `shouldBumpCoordinatorGeneration` is unchanged
-  (keys on `anchorIsOrchestrator`).
+  (keys on `anchorCoordinates`).
 - **App-start migration (#433).** `startRunsForParentless(deps, nodes, lookup)` (`bus-run-anchor.ts`, pure) starts the
   mission of every parentless node without a row — it never touches a session or the store, and never re-freezes
   (a parentless anchor has `parentRunId` null). `startRunsForParentlessWorkspaces()` (`workspaces.ts`) feeds it the live
@@ -2509,7 +2509,7 @@ parentRunId }` ONCE and calls `maybeStartRunAtAnchor(deps, anchor)`:
 - ~~`/promote` also called it via `startRunForPromoted`~~ — removed with promote/demote (#440): an OPS's own row is created at its agent's FIRST SPAWN (`ensureParentOwnsRun` → `maybeStartRunAtAnchor`, #434), not at a role switch.
 - **Idempotent, freeze-once (F1):** `startRun` is INSERT-OR-IGNORE on the `runs`
   row existence; a `getRun` short-circuit skips the INSERT when the row exists.
-- **`kind`** = `'mission'` for a top-level orchestrator (parentRunId null),
+- **`kind`** = `'mission'` for a top-level coordinator (parentRunId null),
   `'vague'` for a nested one — the discriminator `refreezeRun` gates on.
 - **D1b mission re-freeze:** when a NEW nested (OPS) run is created,
   `refreezeRun(db, parentRunId, live, WAVE_REFREEZE_KEEPS_FROZEN)` UPDATEs the parent **mission** row's flags
@@ -2552,9 +2552,9 @@ Tests: `src/main/bus-run-close.test.ts` (built CLI vs real bus + store.json; rea
 ## The FLAT-mission gap and the admin refreeze (`orchestra run refreeze`, #156)
 
 D1b re-freezes a mission ONLY at a wave boundary — a NEW nested (OPS) run created
-under it. A **FLAT orchestrator** (plain children only, never a promoted sub-OPS)
+under it. A **FLAT coordinator** (plain children only, never a promoted sub-OPS)
 crosses that boundary NEVER, so its mission stays frozen at its first anchor
-forever and can never pick up a later switch flip (live: the bloc2 orchestrator
+forever and can never pick up a later switch flip (live: the bloc2 coordinator
 `36773f53` froze all-OFF and could not adopt promoted delivery+wake). #156 adds the
 explicit operator path:
 
@@ -2655,8 +2655,8 @@ an own-run-retrieval must-FAIL that shows the permanent loop as RED.
 
 ## Gates
 
-- `src/main/wave-run-id.test.ts` — `nearestOrchestratorId` (member→OPS not LEAD;
-  capability-flag anchor; standalone→self; broken link; cycle) + `parentOrchestratorId`
+- `src/main/wave-run-id.test.ts` — `nearestCoordinatorId` (member→OPS not LEAD;
+  capability-flag anchor; standalone→self; broken link; cycle) + `parentCoordinatorId`
   (OPS→LEAD; LEAD→null; skip-plain-wrapper). A tree-root mutant reddens 4 arms.
 - `src/main/bus-run-anchor.test.ts` — G3 row-created-at-anchor (+ must-FAIL noop
   `startRun` → ABSENT), G5 member anchors on OPS + lazy-creates it (+ nearest≠tree-root
@@ -2676,7 +2676,7 @@ an own-run-retrieval must-FAIL that shows the permanent loop as RED.
   `maybeStartRunAtAnchor` + `startRun` on a real bus, plus the BUILT CLI `send`/`check`
   and the real `sweepBusWake` in an isolated `ORCHESTRA_HOME`: promote under a run-less
   parent → mission+vague; run-anchoring ancestor above a plain intermediate; unchanged
-  arms (orchestrator/run-anchoring/member/top-level/dangling); idempotence; D1 (down bus,
+  arms (coordinator/run-anchoring/member/top-level/dangling); idempotence; D1 (down bus,
   throwing start/read); LEAD↔OPS mail+wake in BOTH directions with the OLD topology
   (master primitives) as the failing control. (the #171/#221 promote-refresh rig drove the removed promote verb; retired by #440.)
 - `src/main/wave-run-anchor-wiring.test.ts` — source guards for the un-importable
@@ -2692,8 +2692,8 @@ an own-run-retrieval must-FAIL that shows the permanent loop as RED.
 - **G9** packaged boot + spawn-notice under real Electron — owned by VERIFY-F.
 
 `workspaces.ts` is un-importable under `node --test` (its `./platform`
-dir-import), so the seam decision is pure exports (`nearestOrchestratorId` /
-`parentOrchestratorId`, wave-run-id.ts) and the effect is a platform-free function
+dir-import), so the seam decision is pure exports (`nearestCoordinatorId` /
+`parentCoordinatorId`, wave-run-id.ts) and the effect is a platform-free function
 (`maybeStartRunAtAnchor`) the integration test drives for real — never a
 re-implementation.
 

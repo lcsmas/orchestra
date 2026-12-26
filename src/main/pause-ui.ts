@@ -4,7 +4,7 @@
 //
 // WHO ACTS (spec Q1, ledger #281 D-pick): the HUMAN. The writers get `{ human: true }` (the ONLY in-process callers — enumerated by pause-gates-wiring.test.ts): the coordinator rule is skipped (the human is above
 // every coordinator) and `paused_by` / `released_by` / the `reprise` sender / the Consigne / the Bilan say « humain » (`PAUSE_HUMAN_BY`), never the run's coordinator. What a row may do is a UI rule (spec Q5): a WORKER
-// row is not a wave — the typed outcome `refused` (UI-emitted, nothing written) explains it and LINKS to its orchestrator; the writers' own `refused` is the CLI's.
+// row is not a wave — the typed outcome `refused` (UI-emitted, nothing written) explains it and LINKS to its coordinator; the writers' own `refused` is the CLI's.
 
 import type { BusDb } from './bus.ts';
 import { getRun, runHoldAuthority, setRunHold } from './bus-runs.ts';
@@ -207,7 +207,7 @@ function liveChainIds(deps: PauseUiDeps, wsId: string): string[] {
 }
 
 /**
- * THE READ: every pause carrier with its roster / progress / Bilan, the controls of every ORCHESTRATOR row, and a state per workspace under a pause (sidebar badges).
+ * THE READ: every pause carrier with its roster / progress / Bilan, the controls of every COORDINATOR row, and a state per workspace under a pause (sidebar badges).
  * Never throws; a missing bus or a failing read is `available: false` + the reason (an empty overview must never read as "nothing is paused").
  */
 export function readPauseOverview(db: BusDb | null, deps: PauseUiDeps): PauseUiOverview {
@@ -263,8 +263,8 @@ export function readPauseOverview(db: BusDb | null, deps: PauseUiDeps): PauseUiO
     // runs whose coordinator IS their own id (the app's anchor rule): one read, not one per workspace
     const anchoredRuns = new Set((db.prepare('SELECT id, coordinator FROM runs').all() as Array<{ id: string; coordinator: string }>).filter((r) => isCoordinatorHandle(r.coordinator, r.id)).map((r) => r.id));
     for (const ws of workspaces) {
-      // a row gets a control when it ANCHORS a run: an orchestrator, or a plain workspace the host gave a mission run (#221: a parent that spawned children). A worker row's control is explained by
-      // the UI's own `refused` at click time (Q5: it has an orchestrator above and no run of its own) with a link to that orchestrator.
+      // a row gets a control when it ANCHORS a run: a coordinator, or a plain workspace the host gave a mission run (#221: a parent that spawned children). A worker row's control is explained by
+      // the UI's own `refused` at click time (Q5: it has a coordinator above and no run of its own) with a link to that coordinator.
       const ownsRun = anchoredRuns.has(ws.id);
       if (!coordinates(ws) && !ownsRun) continue;
       const runId = ownsRun ? ws.id : runIdOf(ws, deps.getWorkspace);
@@ -311,7 +311,7 @@ const _releaseShape = (r: ReleaseResult): PauseUiReleaseRaw => r;
 void _outcomesCovered;
 void _releaseShape;
 
-/** A worker row (not a wave): its nearest run owner is ANOTHER row. The refusal is the UI's (Q5): nothing is written, the explanation links to the orchestrator. */
+/** A worker row (not a wave): its nearest run owner is ANOTHER row. The refusal is the UI's (Q5): nothing is written, the explanation links to the coordinator. */
 function isWorkerRow(t: { runId: string }, wsId: string): boolean {
   return t.runId !== wsId;
 }
@@ -330,7 +330,7 @@ function ctxFor(db: BusDb, deps: PauseUiDeps, runId: string, actor: string, cove
   return { label: labeler(deps), runLabel: labeler(deps)(runId), runId, actorLabel: labeler(deps)(actor), mayBe: auth ? [auth.coordinator, ...auth.ancestors] : [], cover };
 }
 
-/** The run a workspace row's control acts on: the run it ANCHORS (its own id, when the bus has a run whose coordinator is that row — an orchestrator, or a plain run-anchoring parent #221), else the nearest
+/** The run a workspace row's control acts on: the run it ANCHORS (its own id, when the bus has a run whose coordinator is that row — a coordinator, or a plain run-anchoring parent #221), else the nearest
  *  ancestor's that ANCHORS a run or orchestrates (a worker: the UI REFUSES it and the explanation links to that row), else the row itself (`no-run`). */
 function targetOf(db: BusDb | null, deps: PauseUiDeps, wsId: string): { ws: WaveNode; runId: string } | null {
   const ws = deps.getWorkspace(wsId);
@@ -340,7 +340,7 @@ function targetOf(db: BusDb | null, deps: PauseUiDeps, wsId: string): { ws: Wave
 
 /** The first row at or above `ws` that orchestrates or anchors a bus run (R2-4: a child of a plain run-anchoring parent is explained against THAT parent, not as « no run »). `ws` itself when none. `ws` ITSELF counts even when archived; an archived ANCESTOR is skipped (no row to point at). */
 function nearestRunOf(db: BusDb | null, ws: WaveNode, deps: PauseUiDeps): string {
-  // an archived (or vanished) row has no line to point at: skipped, the next ancestor is named instead — an orchestrator included
+  // an archived (or vanished) row has no line to point at: skipped, the next ancestor is named instead — a coordinator included
   const usable = (id: string): boolean => {
     const w = deps.getWorkspace(id);
     return !!w && !w.archived;

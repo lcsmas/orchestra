@@ -68,7 +68,7 @@ const db = bus.openBus(path.join(HOME, 'bus.sqlite'));
 const sw = { ...DEFAULT_BUS_SWITCHES, pause: true };
 busRuns.startRun(db, { id: 'M', kind: 'mission', coordinator: 'M' }, sw);
 busRuns.startRun(db, { id: 'W', kind: 'vague', coordinator: 'W', parentRunId: 'M' }, sw);
-const NODES = [{ id: 'M', kind: 'orchestrator' }, { id: 'W', kind: 'orchestrator', parentId: 'M' }, { id: WS, parentId: 'W' }];
+const NODES = [{ id: 'M', kind: 'scratch', delegates: true }, { id: 'W', kind: 'scratch', delegates: true, parentId: 'M' }, { id: WS, parentId: 'W' }];
 reprise.setLiveTreeSource(() => ({ get: (id) => NODES.find((n) => n.id === id), ids: () => NODES.map((n) => n.id) }));
 const MEMBER = { wsId: WS, runId: 'W', worktreePath: path.join(BASE, 'wt'), remote: false, status: null, lastTask: null };
 fs.mkdirSync(MEMBER.worktreePath, { recursive: true });

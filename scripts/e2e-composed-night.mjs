@@ -246,8 +246,8 @@ busRuns.startRun(db, { id: 'ws-sub2', kind: 'vague', coordinator: 'ws-sub2', par
 busRuns.startRun(db, { id: 'ws-xm2', kind: 'mission', coordinator: 'ws-xm2' }, OFF_SW);
 busRuns.startRun(db, { id: 'ws-off', kind: 'mission', coordinator: 'ws-off' }, OFF_SW);
 busRuns.startRun(db, { id: 'ws-man', kind: 'mission', coordinator: 'ws-man' }, { ...DEFAULT_BUS_SWITCHES, wake: true, pause: true, liveness: true });   // a run a HUMAN pauses by hand (pause switch ON, delivery OFF: no alert row)
-await store.upsertWorkspace(mk('ws-ops', { kind: 'orchestrator' }));
-await store.upsertWorkspace(mk('ws-sub', { kind: 'orchestrator', parentId: 'ws-ops', hibernatedAt: now0 - 120_000, hasInput: false, sdkSessionId: undefined, lastTask: 'SUB-BRIEF' }));   // a coordinator that still OWES its brief: its (re)start goes through the delivery seam
+await store.upsertWorkspace(mk('ws-ops', { kind: 'scratch', delegates: true }));
+await store.upsertWorkspace(mk('ws-sub', { kind: 'scratch', delegates: true, parentId: 'ws-ops', hibernatedAt: now0 - 120_000, hasInput: false, sdkSessionId: undefined, lastTask: 'SUB-BRIEF' }));   // a coordinator that still OWES its brief: its (re)start goes through the delivery seam
 await store.upsertWorkspace(mk('ws-m1', { parentId: 'ws-ops' }));
 await store.upsertWorkspace(mk('ws-m2', { parentId: 'ws-ops' }));
 await store.upsertWorkspace(mk('ws-m3', { parentId: 'ws-ops', hibernatedAt: now0 - 60_000 }));
@@ -257,16 +257,16 @@ await store.upsertWorkspace(mk('ws-m7', { parentId: 'ws-ops' }));
 await store.upsertWorkspace(mk('ws-m8', { parentId: 'ws-ops' }));   // the workspace the human has OPEN (the active pane): a Veille guard
 await store.upsertWorkspace(mk('ws-m5', { parentId: 'ws-ops', sdkPendingPrompts: [{ id: 'p1', text: 'PENDING-PROMPT', origin: 'human' }] }));
 await store.upsertWorkspace(mk('ws-s1', { parentId: 'ws-sub', hibernatedAt: now0 - 90_000 }));   // a worker of the SUB-OPS (asleep): makes the sub-OPS run a live fleet run of its own
-await store.upsertWorkspace(mk('ws-off', { kind: 'orchestrator' }));
+await store.upsertWorkspace(mk('ws-off', { kind: 'scratch', delegates: true }));
 await store.upsertWorkspace(mk('ws-off1', { parentId: 'ws-off' }));
 await store.upsertWorkspace(mk('ws-xm'));
 // #288 AC2, one member per remaining Veille guard (idle fleet members of the pause-OFF run with a live session: ONE guard each is all that spares them)
 await store.upsertWorkspace(mk('ws-g-host', { parentId: 'ws-off', host: { kind: 'sandbox', endpoint: 'sandbox.invalid:1' } }));   // sandbox-hosted: its process lives elsewhere
 await store.upsertWorkspace(mk('ws-g-arch', { parentId: 'ws-off', archived: true }));
-await store.upsertWorkspace(mk('ws-man', { kind: 'orchestrator' }));
+await store.upsertWorkspace(mk('ws-man', { kind: 'scratch', delegates: true }));
 await store.upsertWorkspace(mk('ws-man1', { parentId: 'ws-man' }));
 await store.upsertWorkspace(mk('ws-xm2', { hibernatedAt: now0 - 50_000 }));                                  // a top-level session (NO coordinator), asleep
-await store.upsertWorkspace(mk('ws-sub2', { kind: 'orchestrator', parentId: 'ws-ops', hibernatedAt: now0 - 100_000 }));   // a SECOND sub-OPS, asleep, last in the roster: its Consigne wake must still go out before the earlier arrivals
+await store.upsertWorkspace(mk('ws-sub2', { kind: 'scratch', delegates: true, parentId: 'ws-ops', hibernatedAt: now0 - 100_000 }));   // a SECOND sub-OPS, asleep, last in the roster: its Consigne wake must still go out before the earlier arrivals
 for (const id of ['ws-g-host', 'ws-g-arch']) liveSet.add(id);
 for (const id of ['ws-ops', 'ws-m1', 'ws-m2', 'ws-m4', 'ws-m5', 'ws-m6', 'ws-m7', 'ws-off', 'ws-off1', 'ws-xm', 'ws-man', 'ws-man1', 'ws-m8']) liveSet.add(id);
 hibAct?.noteActiveWorkspace('ws-m8');

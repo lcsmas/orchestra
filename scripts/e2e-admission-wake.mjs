@@ -175,9 +175,9 @@ const now0 = Date.now();
 const mk = (id, extra = {}) => ({ id, name: id, kind: 'scratch', repoPath: '', worktreePath: tmpHome, status: 'idle', createdAt: now0 - 40 * 60_000, hasInput: true, sdkSessionId: `sess-${id}`, ...extra });
 const ON = { ...DEFAULT_BUS_SWITCHES, wake: true, liveness: true };
 busRuns.startRun(db, { id: 'ws-ops', kind: 'vague', coordinator: 'ws-ops' }, ON);
-await store.upsertWorkspace(mk('ws-ops', { kind: 'orchestrator' }));
+await store.upsertWorkspace(mk('ws-ops', { kind: 'scratch', delegates: true }));
 busRuns.startRun(db, { id: 'ws-sub', kind: 'vague', coordinator: 'ws-sub', parentRunId: 'ws-ops' }, ON);
-await store.upsertWorkspace(mk('ws-sub', { kind: 'orchestrator', parentId: 'ws-ops' }));
+await store.upsertWorkspace(mk('ws-sub', { kind: 'scratch', delegates: true, parentId: 'ws-ops' }));
 for (const id of ['ws-m1', 'ws-m2', 'ws-m3']) await store.upsertWorkspace(mk(id, { parentId: 'ws-ops', hibernatedAt: now0 - 60_000 }));   // asleep: in Veille, no session
 await store.upsertWorkspace(mk('ws-xm'));
 const wsRec = (id) => store.getWorkspace(id);

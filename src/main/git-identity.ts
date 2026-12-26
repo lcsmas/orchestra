@@ -107,7 +107,7 @@ export async function ensureWorktreeGitIdentity(repoPath: string, worktreePath: 
   }
 }
 
-/** The per-workspace entry every lifecycle path calls: only a local git worktree gets an identity (scratch / orchestrator-without-repo have no
+/** The per-workspace entry every lifecycle path calls: only a local git worktree gets an identity (scratch-without-repo have no
  *  git; a sandbox workspace's checkout lives in its container). */
 export async function ensureWorkspaceGitIdentity(
   ws: Pick<Workspace, 'kind' | 'repoPath' | 'worktreePath' | 'host'>,

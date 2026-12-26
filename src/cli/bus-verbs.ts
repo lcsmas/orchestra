@@ -93,7 +93,7 @@ export function unknownRunRefusalMessage(runId: string): string {
     `sent to it would be ORPHANED — never woken (the wake switch safe-defaults OFF for an ` +
     `unknown run) and invisible to every run-scoped 'check'.\n` +
     `  This usually means $ORCHESTRA_RUN_ID is stale or typo'd (it should be your wave ANCHOR ` +
-    `= your nearest orchestrator's run, not your own workspace id).\n` +
+    `= your nearest coordinator's run, not your own workspace id).\n` +
     `  fix: run 'orchestra agent restart' to re-derive this workspace's run anchor, or correct/unset ` +
     `$ORCHESTRA_RUN_ID (or pass --run <anchor-run-id>) before sending.`
   );
@@ -486,7 +486,7 @@ export interface SendArgs {
  *  able to forge. Every other kind carries NO capability and passes untokened:
  *  `dispatch` (mints the token), gates, questions, heartbeats, escalations,
  *  handoffs — and `status` (#165). `status` resolves no dispatch and is the
- *  fleet's highest-volume kind; most senders (LEAD, orchestrators, agents
+ *  fleet's highest-volume kind; most senders (LEAD, coordinators, agents
  *  between dispatches) hold no token, so gating it made status unusable the
  *  moment `capability` flipped ON. A status FROM a token-holder MAY carry `--cap`
  *  for attribution, but it is never REQUIRED — an untokened status is accepted. */

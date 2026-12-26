@@ -46,7 +46,7 @@ interface World { home: string; db: BusDb; storeFile: string }
 function writeStore(w: World, patch: Record<string, Rec> = {}, drop: string[] = []): void {
   const rec = (id: string, extra: Rec = {}): Rec => ({ id, name: `ws-${id.slice(-2)}`, kind: 'worktree', ...extra, ...(patch[id] ?? {}) });
   const all = [
-    rec(LEAD, { kind: 'orchestrator' }),
+    rec(LEAD, { kind: 'scratch', delegates: true }),
     rec(OPS, { parentId: LEAD, ownsRun: true }),
     rec(W, { parentId: OPS }),
     rec(W2, { parentId: OPS }),

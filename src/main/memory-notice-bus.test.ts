@@ -28,7 +28,7 @@ test('round 2 F6: liveness ON ⇒ the message is written; liveness OFF ⇒ «cou
   assert.deepEqual(warns, [], 'a matching coordinator is not a warning');
 });
 
-test('round 2 F6: a run whose coordinator is NOT the recipient (a parent that is not an orchestrator: unread mail) is written but SAID; an unknown run reads as OFF', () => {
+test('round 2 F6: a run whose coordinator is NOT the recipient (a parent that is not a coordinator: unread mail) is written but SAID; an unknown run reads as OFF', () => {
   const warns: string[] = [];
   const log = { warn: (m: string) => warns.push(m) };
   assert.equal(sendGated(db, msg('run-on', 'someone-else'), log), 'sent');

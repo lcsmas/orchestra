@@ -24,7 +24,7 @@ const ws = (n: string, extra: Partial<MigrationWorkspace> = {}): MigrationWorksp
 /** A fixture store: a LEAD, a RUNNING vague (OPS + 2 workers), a CLOSED vague (archived OPS + 1 live worker) and every edge. */
 function fixtureStore(): MigrationWorkspace[] {
   return [
-    ws('1ead', { id: LEAD, branch: 'lead-main', kind: 'orchestrator' }),
+    ws('1ead', { id: LEAD, branch: 'lead-main', kind: 'scratch', delegates: true }),
     ws('0b5a', { id: OPS_RUNNING, branch: 'wave-g-ops', parentId: LEAD, ownsRun: true }),
     ws('w1', { parentId: OPS_RUNNING }), // member of the RUNNING vague
     ws('w2', { parentId: OPS_RUNNING }),
@@ -145,7 +145,7 @@ test('a --detached member (no parentId, only the NAMER) of a running vague is he
   assert.ok(held.has(id('md')), 'the namer edge counts as membership');
   assert.equal(actionOf(planMigration(inputs({ workspaces: store, table: [{ id: id('md'), new: 'verif-detache-1' }] })).rows, 'md'), 'skip-vague');
   // the vague is running BECAUSE of the detached member alone
-  const onlyDetached = [ws('1ead', { id: LEAD, kind: 'orchestrator' }), ws('0b5a', { id: OPS_RUNNING, parentId: LEAD, ownsRun: true }), ws('md', { namedByParent: OPS_RUNNING })];
+  const onlyDetached = [ws('1ead', { id: LEAD, kind: 'scratch', delegates: true }), ws('0b5a', { id: OPS_RUNNING, parentId: LEAD, ownsRun: true }), ws('md', { namedByParent: OPS_RUNNING })];
   assert.deepEqual([...activeWaveMemberIds(onlyDetached)].sort(), [OPS_RUNNING, id('md')].sort());
   assert.equal(activeWaveMemberIds(onlyDetached, new Set([OPS_RUNNING])).size, 0, '--closed releases it');
 });
@@ -449,10 +449,10 @@ test('idempotent, vague close: re-running after the close plans exactly the defe
   assert.deepEqual(planMigration(inputs({ workspaces: store, activeWaveMembers: activeWaveMemberIds(store, new Set([OPS_RUNNING])) })).renames, []);
 });
 
-test('activeWaveMemberIds: a vague is a LIVE orchestrator with a parent and a live member below it', () => {
+test('activeWaveMemberIds: a vague is a LIVE coordinator with a parent and a live member below it', () => {
   const base = fixtureStore();
   assert.deepEqual([...activeWaveMemberIds(base)].sort(), [OPS_RUNNING, id('w1'), id('w2')].sort());
-  // a mission (top-level orchestrator) is not a vague
+  // a mission (top-level coordinator) is not a vague
   assert.ok(!activeWaveMemberIds(base).has(LEAD));
   // no live member left below the OPS → the vague is over
   const emptied = base.map((w) => (w.parentId === OPS_RUNNING ? { ...w, archived: true } : w));

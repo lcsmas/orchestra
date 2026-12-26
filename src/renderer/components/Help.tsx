@@ -33,7 +33,7 @@ const SECTIONS: HelpSection[] = [
     items: [
       { name: 'Workspace', desc: 'Branch + isolated worktree + live agent, cut from the repo’s base branch. Archive removes worktree and branch in one step.' },
       { name: 'Scratch session', desc: 'A throwaway agent with no repo and no git — for quick questions and experiments. One click, zero setup.' },
-      { name: 'Orchestrator', desc: 'A coordinator agent that delegates instead of coding: it spawns child agents and the sidebar nests them beneath it. A guard hook blocks it from editing children’s files.' },
+      { name: 'Scratch session that delegates', desc: 'A session with no repo that delegates instead of coding: it spawns child agents and the sidebar nests them beneath it. A guard hook keeps it from editing children’s files.' },
       { name: 'Setup scripts', desc: 'Per-repo setup / archive scripts (gear icon on the repo header) run automatically at workspace creation and at archive time.' },
     ],
   },
@@ -45,7 +45,7 @@ const SECTIONS: HelpSection[] = [
       { name: 'Spawn', desc: '`orchestra workspace spawn --name impl-sidebar-lent-123 --task "…"` — new branch, new worktree, new agent, nested under the spawner. `--name` is required: `<rôle>-<objet>[-<ticket>]`, rôle = ops, impl, verif, review, explo or scribe. Spawned agents can spawn too.' },
       { name: 'Peer comms', desc: 'Agents list siblings (`orchestra workspace peers`) and message each other — messages queue in an inbox if the peer is stopped.' },
       { name: 'Naming', desc: 'A workspace you create names itself: it gets a placeholder name, then the agent renames its branch once it understands the task. A spawned agent is named by the agent that spawned it and is not asked to rename itself.' },
-      { name: 'Attach / detach', desc: 'Re-parent any existing workspace under an orchestrator (or pop it back out) to organize a fleet after the fact.' },
+      { name: 'Attach / detach', desc: 'Re-parent any existing workspace under a coordinator (or pop it back out) to organize a fleet after the fact.' },
     ],
   },
   {

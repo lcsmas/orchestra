@@ -54,7 +54,7 @@ interface Rig {
   cursor: number;
 }
 
-/** L (lead) ⊃ O (ops, own run) ⊃ w1 w2 ; L ⊃ X (ops, own run) ⊃ x1. Workspace id == run id for orchestrators (the gates' walk). */
+/** L (lead) ⊃ O (ops, own run) ⊃ w1 w2 ; L ⊃ X (ops, own run) ⊃ x1. Workspace id == run id for coordinators (the gates' walk). */
 function rig(sw: { L?: BusSwitches; O?: BusSwitches; X?: BusSwitches } = {}, o: { childFirst?: boolean } = {}): Rig {
   fs.mkdirSync(ROOT, { recursive: true });
   const db = bus.openBus(path.join(ROOT, `b${n++}.sqlite`));
@@ -64,7 +64,7 @@ function rig(sw: { L?: BusSwitches; O?: BusSwitches; X?: BusSwitches } = {}, o: 
   if (o.childFirst) { startO(); startL(); } else { startL(); startO(); }
   busRuns.startRun(db, { id: 'X', kind: 'vague', coordinator: 'X', parentRunId: 'L' }, sw.X ?? ON);
   const ws = new Map<string, AutoWorkspace>([
-    ['L', { id: 'L', kind: 'orchestrator' }],
+    ['L', { id: 'L', kind: 'scratch', delegates: true }],
     ['O', { id: 'O', parentId: 'L', ownsRun: true }],
     ['X', { id: 'X', parentId: 'L', ownsRun: true }],
     ['w1', { id: 'w1', parentId: 'O' }],
@@ -1071,13 +1071,13 @@ test('REPRISE no-wake addressee: a DIFFERENT addressee set escalates again; the 
   assert.equal(parseAutoHeld(runRow(r.db, 'O').pause_auto as string, T0), null, 'hold cleared');
 });
 
-test('INTEGRATION addressees (R4-3): a PLAIN run-anchoring carrier\'s `reprise` row is sent in the run of its nearest ORCHESTRATOR (envRunOf), and the guard checks THAT run — the carrier\'s own run having wake ON must not hide a wake-OFF run the row lands in', () => {
+test('INTEGRATION addressees (R4-3): a PLAIN run-anchoring carrier\'s `reprise` row is sent in the run of its nearest COORDINATOR (envRunOf), and the guard checks THAT run — the carrier\'s own run having wake ON must not hide a wake-OFF run the row lands in', () => {
   const r = rig();
-  // D: an orchestrator (run D, wake OFF) above a plain workspace X that anchors a mission run X (wake ON, pause ON) — #221
+  // D: a coordinator (run D, wake OFF) above a plain workspace X that anchors a mission run X (wake ON, pause ON) — #221
   busRuns.startRun(r.db, { id: 'D', kind: 'vague', coordinator: 'D' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: false });
   busRuns.startRun(r.db, { id: 'X2', kind: 'mission', coordinator: 'X2' }, ON);
   r.ws.set('D', { id: 'D', ownsRun: true });
-  r.ws.set('X2', { id: 'X2', parentId: 'D' }); // plain: not an orchestrator
+  r.ws.set('X2', { id: 'X2', parentId: 'D' }); // plain: not a coordinator
   r.ws.set('wx', { id: 'wx', parentId: 'X2' });
   assert.deepEqual(resumeAddressees(r.db, 'X2', ['X2']), [{ wsId: 'X2', runId: 'D' }], 'the row lands in run D — where the sweep reads the coordinator\'s mail');
   const before = allRuns(r.db);
@@ -1105,7 +1105,7 @@ test('REPRISE no-wake addressee (target): an ancestor coordinator that is itself
   const r = rig();
   busRuns.startRun(r.db, { id: 'G', kind: 'mission', coordinator: 'G' }, ON);
   r.db.prepare("UPDATE runs SET parent_run_id = 'G' WHERE id = 'L'").run(); // G above L? keep it simple: make G the top, L = A (middle), O the carrier
-  r.ws.set('G', { id: 'G', kind: 'orchestrator' });
+  r.ws.set('G', { id: 'G', kind: 'scratch', delegates: true });
   r.ws.get('L')!.parentId = 'G';
   // G is RESUMING: its own coordinator was released, A (= L) was NOT — so L is still governed by G's pause and cannot read
   r.db.prepare("UPDATE runs SET paused_at = ?, paused_by = 'G', pause_mode = 'hard', pause_trap_at = ?, resume_started_at = ? WHERE id = 'G'").run(T0 - 5_000, T0 - 4_000, T0 - 3_000);

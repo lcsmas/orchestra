@@ -45,7 +45,7 @@ const MUTANTS = [
   M('M23_taken_holds_archived_names', PL, 'for (const w of input.workspaces) if (!w.archived) taken.add(w.branch);', 'for (const w of input.workspaces) taken.add(w.branch);'),
   M('M24_taken_ignores_workspaces', PL, 'for (const w of input.workspaces) if (!w.archived) taken.add(w.branch);', ''),
   // ── planner: which vagues are running ──
-  M('M25_mission_counts_as_vague', PL, "    if (!a.parentId) continue; // a top-level orchestrator runs a mission, not a vague (an OPS whose parent left the store stays a vague: held is the safe side)\n", ''),
+  M('M25_mission_counts_as_vague', PL, "    if (!a.parentId) continue; // a top-level coordinator runs a mission, not a vague (an OPS whose parent left the store stays a vague: held is the safe side)\n", ''),
   M('M26_empty_vague_still_active', PL, '|| !hasLiveBelow.has(a.id) ||', '||'),
   M('M27_archived_ops_still_active', PL, 'if (!coordinates(a) || !live(a) ||', 'if (!coordinates(a) ||'),
   M('M28_sandbox_counts_live', PL, "w.host?.kind !== 'sandbox'", 'true'),

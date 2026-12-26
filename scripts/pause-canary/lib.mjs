@@ -218,11 +218,11 @@ export async function makeRig({ label, spec, apiUrl, appBin, claudeBin, storeExt
     git(wt(k), 'config', 'user.email', 'pc@x'); git(wt(k), 'config', 'user.name', 'pc');
     return { id, name: `pc-${k}`, repoPath: repo, worktreePath: wt(k), branch: branchOf(k), baseBranch: 'master', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: acct.id, sdkSessionId: '', ...extra };
   };
-  // plain (#438): ONE plain parent — top-level, NO orchestrator kind, NO capability flag; `ownsRun` is what its first spawn records (#434) — and its children (parentId = P, a task each)
+  // plain (#438): ONE plain parent — top-level, NO coordinator kind, NO capability flag; `ownsRun` is what its first spawn records (#434) — and its children (parentId = P, a task each)
   const wsList = [
     ...(spec.shape === 'plain'
       ? [mk('ops', spec.ops, { ownsRun: true })]
-      : [mk('lead', spec.lead, { ownsRun: true, kind: 'orchestrator' }), mk('ops', spec.ops, { ownsRun: true, kind: 'orchestrator', parentId: spec.lead })]),
+      : [mk('lead', spec.lead, { ownsRun: true, kind: 'scratch', delegates: true }), mk('ops', spec.ops, { ownsRun: true, kind: 'scratch', delegates: true, parentId: spec.lead })]),
     ...spec.workers.map((w) => mk(w.k, w.id, { parentId: spec.ops, lastTask: `pc task ${w.k}` })),
   ];
   fs.writeFileSync(path.join(H, 'userData/orchestra/store.json'), JSON.stringify({ repos: [], workspaces: wsList, accounts: [acct, acctB], ...storeExtra }, null, 2));

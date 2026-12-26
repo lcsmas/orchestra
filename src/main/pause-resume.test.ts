@@ -63,10 +63,10 @@ function tree(db: bus.BusDb, sw: BusSwitches = ON): void {
 
 /** The live workspace tree matching the runs above + workers: o1/o2 under O, s1 under S, x1 under X, l1 plain under L. */
 const NODES: WaveNode[] = [
-  { id: 'L', kind: 'orchestrator' },
-  { id: 'O', kind: 'orchestrator', parentId: 'L' },
-  { id: 'S', kind: 'orchestrator', parentId: 'O' },
-  { id: 'X', kind: 'orchestrator', parentId: 'L' },
+  { id: 'L', kind: 'scratch', delegates: true },
+  { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' },
+  { id: 'S', kind: 'scratch', delegates: true, parentId: 'O' },
+  { id: 'X', kind: 'scratch', delegates: true, parentId: 'L' },
   { id: 'o1', parentId: 'O' },
   { id: 'o2', parentId: 'O' },
   { id: 's1', parentId: 'S' },
@@ -163,7 +163,7 @@ test('RESUMING: stamps resume_started_at, keeps paused_at, releases ONLY the fou
     assert.equal(by.get(w)!.releasedAt, null, `${w} stays BLOCKED`);
   }
   assert.equal(by.get('o1')!.memberRun, 'O');
-  assert.equal(by.get('O')!.memberRun, 'O', "a coordinator's `member_run` is the run it coordinates (the Pause douce's convention: its own nearest orchestrator); the host releases it");
+  assert.equal(by.get('O')!.memberRun, 'O', "a coordinator's `member_run` is the run it coordinates (the Pause douce's convention: its own nearest coordinator); the host releases it");
   assert.equal(by.get('L')!.memberRun, 'L', 'the top coordinator: the carrier itself');
   assert.deepEqual(runsOwingPauseTrap(db), [], 'a RESUMING carrier owes no host trap');
   db.close();
@@ -857,7 +857,7 @@ test('M3 RE-PARENTED OPS: O\'s run was created top-level (parent_run_id NULL) an
   // the Bilan was written when the trap thought o1/o2 belonged to run L (stale `memberRun`): the LIVE tree says their run is O — live wins
   for (const [ws, run] of [['L', 'L'], ['O', 'O'], ['o1', 'L'], ['o2', 'L']] as const) insertBilanRow(db, 'L', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
-  const nodes: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'o1', parentId: 'O' }, { id: 'o2', parentId: 'O' }];
+  const nodes: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'o1', parentId: 'O' }, { id: 'o2', parentId: 'O' }];
   withLiveTree(nodes, () => {
     assert.equal(beginResume(db, 'L', 'L'), 'resuming');
     const roster = new Map(readRoster(db, 'L', pausedAt).map((r) => [r.wsId, r]));
@@ -881,12 +881,12 @@ test('M3 RE-PARENTED OPS: O\'s run was created top-level (parent_run_id NULL) an
 test('M3 DEMOTED ex-orchestrator: a `runs` row survives a demotion — the live tree says D is a plain worker, so the host does NOT release it as a coordinator (it waits for its OPS)', () => {
   const { db } = freshDb();
   tree(db);
-  busRuns.startRun(db, { id: 'D', kind: 'vague', coordinator: 'D', parentRunId: 'O' }, ON); // D was an orchestrator once
+  busRuns.startRun(db, { id: 'D', kind: 'vague', coordinator: 'D', parentRunId: 'O' }, ON); // D was a coordinator once
   assert.equal(setRunPause(db, 'L', true, 'L'), 'paused');
   const pausedAt = getRunPause(db, 'L')!.pausedAt;
   for (const [ws, run] of [['L', 'L'], ['O', 'O'], ['D', 'O']] as const) insertBilanRow(db, 'L', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
-  const nodes: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'D', kind: 'scratch', parentId: 'O' }];
+  const nodes: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'D', kind: 'scratch', parentId: 'O' }];
   withLiveTree(nodes, () => {
     beginResume(db, 'L', 'L');
     const d = readRoster(db, 'L', pausedAt).find((r) => r.wsId === 'D')!;
@@ -897,20 +897,20 @@ test('M3 DEMOTED ex-orchestrator: a `runs` row survives a demotion — the live 
   db.close();
 });
 
-test('M3 RUN-LESS OPS: an orchestrator with NO `runs` row is a coordinator on the live tree — host-released, told in its own run, and its worker is released by it', () => {
+test('M3 RUN-LESS OPS: a coordinator with NO `runs` row is a coordinator on the live tree — host-released, told in its own run, and its worker is released by it', () => {
   const { db } = freshDb();
   busRuns.startRun(db, { id: 'L', kind: 'mission', coordinator: 'L' }, ON); // R has no row at all
   assert.equal(setRunPause(db, 'L', true, 'L'), 'paused');
   const pausedAt = getRunPause(db, 'L')!.pausedAt;
   for (const [ws, run] of [['L', 'L'], ['R', 'R'], ['rw', 'R']] as const) insertBilanRow(db, 'L', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
-  const nodes: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, { id: 'R', kind: 'orchestrator', parentId: 'L' }, { id: 'rw', parentId: 'R' }];
+  const nodes: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'R', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'rw', parentId: 'R' }];
   withLiveTree(nodes, () => {
     beginResume(db, 'L', 'L');
     const row = reprRows(db).find((r) => r.recipient === 'R')!;
     assert.deepEqual([row.run_id, row.sender], ['R', 'host']);
     assert.ok(row.body.includes('• rw [br-rw]'), row.body);
-    assert.deepEqual(releaseMembers(db, 'L', 'R', 'all').released, ['rw'], 'R is the orchestrator above rw, with no runs row');
+    assert.deepEqual(releaseMembers(db, 'L', 'R', 'all').released, ['rw'], 'R is the coordinator above rw, with no runs row');
   });
   assert.equal(readCarrierColumns(db, 'L')!.pausedAt, null);
   db.close();
@@ -992,7 +992,7 @@ test('MUTANT-b confirmedVia: the Consigne says how the member\'s Pause was taken
 test('M3 vs the Pause douce\'s enrolment: rows the douce enrolled from the BUS run tree are overruled by the live tree — a run-less OPS becomes a coordinator, a demoted ex-orchestrator a worker, a re-parented OPS keeps its own run', () => {
   const { db } = freshDb();
   busRuns.startRun(db, { id: 'L', kind: 'mission', coordinator: 'L' }, ON);
-  busRuns.startRun(db, { id: 'D', kind: 'vague', coordinator: 'D', parentRunId: 'L' }, ON); // D was an orchestrator once (its runs row stays)
+  busRuns.startRun(db, { id: 'D', kind: 'vague', coordinator: 'D', parentRunId: 'L' }, ON); // D was a coordinator once (its runs row stays)
   assert.equal(setRunPause(db, 'L', true, 'L'), 'paused');
   const pausedAt = getRunPause(db, 'L')!.pausedAt;
   // what the Pause douce wrote at pause time: roles from the BUS tree (D = coordinator because runs.coordinator says so; R has no row ⇒ worker)
@@ -1002,7 +1002,7 @@ test('M3 vs the Pause douce\'s enrolment: rows the douce enrolled from the BUS r
   enrol.run('L', pausedAt, 'R', 'worker', 'R');
   for (const [ws, run] of [['L', 'L'], ['D', 'D'], ['R', 'R']] as const) insertBilanRow(db, 'L', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
-  const nodes: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, { id: 'D', kind: 'scratch', parentId: 'L' }, { id: 'R', kind: 'orchestrator', parentId: 'L' }];
+  const nodes: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'D', kind: 'scratch', parentId: 'L' }, { id: 'R', kind: 'scratch', delegates: true, parentId: 'L' }];
   withLiveTree(nodes, () => {
     beginResume(db, 'L', 'L');
     const roster = new Map(readRoster(db, 'L', pausedAt).map((r) => [r.wsId, r]));
@@ -1023,7 +1023,7 @@ test('M3 DEMOTED ex-orchestrator with NO Bilan row / not enumerated: the bus-coo
   const pausedAt = getRunPause(db, 'L')!.pausedAt;
   for (const [ws, run] of [['L', 'L'], ['O', 'O']] as const) insertBilanRow(db, 'L', ws, pausedAt, run); // D is in NO Bilan row and no `extra`
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
-  const nodes: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'D', kind: 'scratch', parentId: 'O' }];
+  const nodes: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'D', kind: 'scratch', parentId: 'O' }];
   withLiveTree(nodes, () => {
     beginResume(db, 'L', 'L');
     assert.equal(readRoster(db, 'L', pausedAt).some((r) => r.wsId === 'D'), false, 'the live tree knows D and says it is a plain workspace: no roster row from the stale `runs` row');
@@ -1032,7 +1032,7 @@ test('M3 DEMOTED ex-orchestrator with NO Bilan row / not enumerated: the bus-coo
   db.close();
 });
 
-test('M3 UNRELATED wave: an orchestrator elsewhere in the live tree (another LEAD\'s OPS, not under the carrier) is NEVER seeded as a coordinator, never host-released, never sent a reprise row', () => {
+test('M3 UNRELATED wave: a coordinator elsewhere in the live tree (another LEAD\'s OPS, not under the carrier) is NEVER seeded as a coordinator, never host-released, never sent a reprise row', () => {
   const { db } = freshDb();
   tree(db);
   assert.equal(setRunPause(db, 'L', true, 'L'), 'paused');
@@ -1040,8 +1040,8 @@ test('M3 UNRELATED wave: an orchestrator elsewhere in the live tree (another LEA
   for (const [ws, run] of [['L', 'L'], ['O', 'O']] as const) insertBilanRow(db, 'L', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
   const nodes: WaveNode[] = [
-    { id: 'L', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L' },
-    { id: 'Z', kind: 'orchestrator' }, { id: 'z1', parentId: 'Z' }, // ANOTHER wave, not under L
+    { id: 'L', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' },
+    { id: 'Z', kind: 'scratch', delegates: true }, { id: 'z1', parentId: 'Z' }, // ANOTHER wave, not under L
   ];
   withLiveTree(nodes, () => {
     beginResume(db, 'L', 'L');
@@ -1105,7 +1105,7 @@ test('DELIVERY run (#434): a plain carrier P that OWNS a run under L reads its m
   const pausedAt = getRunPause(db, 'P')!.pausedAt;
   for (const [ws, run] of [['P', 'P'], ['w1', 'P']] as const) insertBilanRow(db, 'P', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'P');
-  const nodes: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, { id: 'P', kind: 'scratch', parentId: 'L', ownsRun: true }, { id: 'w1', parentId: 'P' }];
+  const nodes: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'P', kind: 'scratch', parentId: 'L', ownsRun: true }, { id: 'w1', parentId: 'P' }];
   withLiveTree(nodes, () => {
     assert.equal(beginResume(db, 'P', 'P'), 'resuming');
     assert.deepEqual(reprRows(db).filter((r) => r.recipient === 'P').map((r) => r.run_id), ['P'], 'P reads its mail in its own run: the host\'s coordinator row goes THERE');
@@ -1127,9 +1127,9 @@ test('DANGLING carrier chain: the carrier workspace is gone from the store — O
   for (const [ws, run] of [['L', 'L'], ['O', 'O'], ['o1', 'O']] as const) insertBilanRow(db, 'L', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
   // L's workspace was deleted: the live chain of O stops at a parent the tree no longer has
-  // o3 hangs under a plain workspace whose own parent is ALSO gone: its live chain names no orchestrator at all — only the bus run tree (its Bilan run O) can say who releases it
+  // o3 hangs under a plain workspace whose own parent is ALSO gone: its live chain names no coordinator at all — only the bus run tree (its Bilan run O) can say who releases it
   insertBilanRow(db, 'L', 'o3', pausedAt, 'O');
-  const nodes: WaveNode[] = [{ id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'o1', parentId: 'O' }, { id: 'o3', parentId: 'xp' }, { id: 'xp', parentId: 'gone' }];
+  const nodes: WaveNode[] = [{ id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'o1', parentId: 'O' }, { id: 'o3', parentId: 'xp' }, { id: 'xp', parentId: 'gone' }];
   withLiveTree(nodes, () => {
     assert.equal(beginResume(db, 'L', 'L'), 'resuming');
     const roster = new Map(readRoster(db, 'L', pausedAt).map((r) => [r.wsId, r]));
@@ -1156,8 +1156,8 @@ test('RE-PARENTED-OUT member: a Bilan\'d worker the store later moved under ANOT
   const pausedAt = getRunPause(db, 'L')!.pausedAt;
   for (const [ws, run] of [['L', 'L'], ['O', 'O'], ['m1', 'O']] as const) insertBilanRow(db, 'L', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
-  // m1 now hangs under Z, a top-level orchestrator that is NOT in L's wave (a COMPLETE chain: not dangling)
-  const nodes: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'Z', kind: 'orchestrator' }, { id: 'm1', parentId: 'Z' }];
+  // m1 now hangs under Z, a top-level coordinator that is NOT in L's wave (a COMPLETE chain: not dangling)
+  const nodes: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'Z', kind: 'scratch', delegates: true }, { id: 'm1', parentId: 'Z' }];
   withLiveTree(nodes, () => {
     assert.equal(beginResume(db, 'L', 'L'), 'resuming');
     assert.equal(readRoster(db, 'L', pausedAt).find((r) => r.wsId === 'm1')?.role, 'worker', 'a workspace of ANOTHER wave on a complete chain is a plain worker, never a coordinator');
@@ -1216,7 +1216,7 @@ function reparentedFleet(): { db: bus.BusDb; pausedAt: number; nodes: WaveNode[]
   const pausedAt = getRunPause(db, 'L')!.pausedAt;
   for (const [ws, run] of [['L', 'L'], ['O', 'O'], ['o1', 'O'], ['o2', 'O']] as const) insertBilanRow(db, 'L', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
-  const nodes: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'o1', parentId: 'O' }, { id: 'o2', parentId: 'O' }];
+  const nodes: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'o1', parentId: 'O' }, { id: 'o2', parentId: 'O' }];
   return { db, pausedAt, nodes };
 }
 
@@ -1246,7 +1246,7 @@ test('R2r2-m2a UNREADABLE tree at `run resume`: a re-parented OPS begins as a bl
 test('R2r2-m2a the LATE host release is for Bilan\'d coordinators ONLY: a sub-OPS that joined during the Reprise (no Bilan row) stays BLOCKED until its own parent releases it; a coordinator the LEAD already released by hand is not released twice', () => {
   const { db, pausedAt, nodes } = reparentedFleet();
   assert.equal(beginResume(db, 'L', 'L'), 'resuming');
-  const withJoiner: WaveNode[] = [...nodes, { id: 'S', kind: 'orchestrator', parentId: 'O' }, { id: 's1', parentId: 'S' }];
+  const withJoiner: WaveNode[] = [...nodes, { id: 'S', kind: 'scratch', delegates: true, parentId: 'O' }, { id: 's1', parentId: 'S' }];
   withLiveTree(withJoiner, () => {
     // the LEAD releases O by hand BEFORE the sweep ran
     assert.deepEqual(releaseMembers(db, 'L', 'L', ['O']).released, ['O']);
@@ -1281,12 +1281,12 @@ test('R2r2-m3 `releasers` admits only ORCHESTRATORS above the member, not any li
   const pausedAt = getRunPause(db, 'L')!.pausedAt;
   for (const [ws, run] of [['L', 'L'], ['O', 'O'], ['p', 'O'], ['m', 'O']] as const) insertBilanRow(db, 'L', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
-  const nodes: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'p', kind: 'scratch', parentId: 'O' }, { id: 'm', parentId: 'p' }];
+  const nodes: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'p', kind: 'scratch', parentId: 'O' }, { id: 'm', parentId: 'p' }];
   withLiveTree(nodes, () => {
     beginResume(db, 'L', 'L');
     const r = releaseMembers(db, 'L', 'p', ['m']);
     assert.deepEqual([r.released, r.refused.map((x) => x.wsId)], [[], ['m']], 'a plain workspace above m is no coordinator');
-    assert.deepEqual(r.refused[0].mayBe.sort(), ['L', 'O'], 'only the orchestrators (and the carrier\'s own) are named');
+    assert.deepEqual(r.refused[0].mayBe.sort(), ['L', 'O'], 'only the coordinators (and the carrier\'s own) are named');
     assert.deepEqual(releaseMembers(db, 'L', 'O', ['m']).released, ['m']);
   });
   db.close();
@@ -1348,7 +1348,7 @@ test('R2r2-m3 a workspace that coordinates TWO runs of the subtree is homed in t
 test('R2r2-m2a the LATE pass\'s coordinator body names only the coordinators released WITH it: a sub-OPS left blocked (no Bilan row) is not announced as released', () => {
   const { db, nodes } = reparentedFleet();
   assert.equal(beginResume(db, 'L', 'L'), 'resuming'); // degraded begin
-  const withJoiner: WaveNode[] = [...nodes, { id: 'S', kind: 'orchestrator', parentId: 'O' }, { id: 's1', parentId: 'S' }];
+  const withJoiner: WaveNode[] = [...nodes, { id: 'S', kind: 'scratch', delegates: true, parentId: 'O' }, { id: 's1', parentId: 'S' }];
   withLiveTree(withJoiner, () => {
     sweepResume({ getBus: () => db, members: () => [{ wsId: 'o1', runId: 'O' }, { wsId: 's1', runId: 'S' }], subtree: runSubtreeIds });
   });
@@ -1368,7 +1368,7 @@ test('R2r2-m2b `resumeStatusView` trusts the LIVE chain over a STALE bus parent:
   for (const [ws, run] of [['L1', 'L1'], ['O', 'O'], ['o1', 'O']] as const) insertBilanRow(db, 'L1', ws, at('L1'), run);
   for (const [ws, run] of [['B1', 'B1'], ['b1', 'B1']] as const) insertBilanRow(db, 'B1', ws, at('B1'), run);
   for (const c of ['L1', 'B1']) db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(at(c) + 1, c);
-  const nodes: WaveNode[] = [{ id: 'L1', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L1' }, { id: 'o1', parentId: 'O' }, { id: 'B1', kind: 'orchestrator' }, { id: 'b1', parentId: 'B1' }];
+  const nodes: WaveNode[] = [{ id: 'L1', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L1' }, { id: 'o1', parentId: 'O' }, { id: 'B1', kind: 'scratch', delegates: true }, { id: 'b1', parentId: 'B1' }];
   withLiveTree(nodes, () => {
     assert.equal(beginResume(db, 'L1', 'L1'), 'resuming');
     assert.equal(beginResume(db, 'B1', 'B1'), 'resuming');
@@ -1385,20 +1385,20 @@ test('#434 an ORPHAN re-attached under Q (its link-only ownership cleared) is a 
   const pausedAt = getRunPause(db, 'Q')!.pausedAt;
   for (const [ws, run] of [['Q', 'Q'], ['D', 'Q']] as const) insertBilanRow(db, 'Q', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'Q');
-  const reattached: WaveNode[] = [{ id: 'Q', kind: 'orchestrator' }, { id: 'D', kind: 'worktree', parentId: 'Q' }];
+  const reattached: WaveNode[] = [{ id: 'Q', kind: 'scratch', delegates: true }, { id: 'D', kind: 'worktree', parentId: 'Q' }];
   withLiveTree(reattached, () => {
     assert.equal(beginResume(db, 'Q', 'Q'), 'resuming');
     const d = readRoster(db, 'Q', pausedAt).find((r) => r.wsId === 'D')!;
     assert.deepEqual([d.role, d.memberRun], ['worker', 'Q']);
   });
   // the regression arm: the SAME orphan still carrying the persisted dangling-link ownership is its own mission, a coordinator Q cannot reach as a member
-  const stale: WaveNode[] = [{ id: 'Q', kind: 'orchestrator' }, { id: 'D', kind: 'worktree', parentId: 'Q', ownsRun: true }];
+  const stale: WaveNode[] = [{ id: 'Q', kind: 'scratch', delegates: true }, { id: 'D', kind: 'worktree', parentId: 'Q', ownsRun: true }];
   const planned = withLiveTree(stale, () => planRoster(db, 'Q', pausedAt, ['Q']));
   assert.equal(planned.find((i) => i.wsId === 'D')?.role, 'coordinator', 'control: ownership left set → coordinator of its own run (what attach must clear)');
   db.close();
 });
 
-// #434 / spec NOT-VERIFIED #2 — MEASURED: how the Pause classes a PLAIN parent that owns a vague (`ownsRun`, no orchestrator kind or flag).
+// #434 / spec NOT-VERIFIED #2 — MEASURED: how the Pause classes a PLAIN parent that owns a vague (`ownsRun`, no coordinator kind or flag).
 test('#434 a plain parent that owns a run is classed COORDINATOR of its own run AND a member of its parent\'s run: the host releases it, it releases ITS worker, the LEAD\'s --all leaves that worker to it', () => {
   const { db } = freshDb();
   busRuns.startRun(db, { id: 'L', kind: 'mission', coordinator: 'L' }, ON);
@@ -1407,7 +1407,7 @@ test('#434 a plain parent that owns a run is classed COORDINATOR of its own run 
   const pausedAt = getRunPause(db, 'L')!.pausedAt;
   for (const [ws, run] of [['L', 'L'], ['P', 'P'], ['c1', 'P']] as const) insertBilanRow(db, 'L', ws, pausedAt, run);
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 1, 'L');
-  const nodes: WaveNode[] = [{ id: 'L', kind: 'orchestrator' }, { id: 'P', kind: 'worktree', parentId: 'L', ownsRun: true }, { id: 'c1', kind: 'worktree', parentId: 'P' }];
+  const nodes: WaveNode[] = [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'P', kind: 'worktree', parentId: 'L', ownsRun: true }, { id: 'c1', kind: 'worktree', parentId: 'P' }];
   withLiveTree(nodes, () => {
     assert.equal(beginResume(db, 'L', 'L'), 'resuming');
     const roster = new Map(readRoster(db, 'L', pausedAt).map((r) => [r.wsId, r]));

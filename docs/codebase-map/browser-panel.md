@@ -714,7 +714,7 @@ ipcMain. Design mode adds three on the same path: `browserDesignArm` /
 preload. Panel teardown rides the workspace-delete handlers
 (`browserPanel.destroyPanel(id)` beside `sdkStopMany`) **and the archive path** —
 `archiveWorkspace` (`workspaces.ts:579`) calls `destroyPanel` for every workspace
-in the archived subtree, so an orchestrator archives its children's panels too.
+in the archived subtree, so a coordinator archives its children's panels too.
 
 ## Tab memory (#394)
 

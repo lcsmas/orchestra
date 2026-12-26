@@ -36,7 +36,7 @@ const needsBuild = {
 // Real runs anchor on the coordinator: run id == coordinator ws id == its handle.
 const COORD = 'a6a6a6a6-0000-4000-8000-0000000000c0';
 const MEMBER = 'a6a6a6a6-0000-4000-8000-0000000000e1';
-const LEAD = 'a6a6a6a6-0000-4000-8000-0000000000d0'; // the coordinator's OWN parent orchestrator (own run)
+const LEAD = 'a6a6a6a6-0000-4000-8000-0000000000d0'; // the coordinator's OWN parent (own run)
 const RUN = COORD;
 
 interface Cli {

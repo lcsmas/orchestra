@@ -125,11 +125,11 @@ test('`run status` names the phase and the roster of a Pause douce ("N/M en paus
   assert.equal(js.roster.phase, 'pausing');
 });
 
-test('`run confirm pause` with a READABLE store walks the live tree from the caller\'s own workspace (no roster, no env run) and records its OWN run (nearest orchestrator); it drops the member\'s undelivered order file', needsBuild, (t) => {
+test('`run confirm pause` with a READABLE store walks the live tree from the caller\'s own workspace (no roster, no env run) and records its OWN run (nearest coordinator); it drops the member\'s undelivered order file', needsBuild, (t) => {
   const h = home(t);
   const dir = path.join(h, 'userData', 'orchestra');
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [], accounts: [], workspaces: [{ id: 'L', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'w1', parentId: 'O' }] }));
+  writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ repos: [], accounts: [], workspaces: [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'w1', parentId: 'O' }] }));
   assert.equal(cli(h, ['run', 'pause', '--run', 'O']).code, 0);
   const p = withDb(h, (db) => getRunPause(db, 'O'))!;
   const orders = path.join(h, 'pause-orders');

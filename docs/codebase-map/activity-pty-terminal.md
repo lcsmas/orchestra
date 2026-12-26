@@ -616,7 +616,7 @@ ignored flag would run the default mode, which is `after` since #230 (`args_self
   `/proc/*/environ`, e.g. under bwrap, reads as unreferenced — KEEP backstops it) and lacking `KEEP-UNTIL-CLEAN` (written at
   start, removed only by a 0-FAIL run, so failed/crashed runs keep their forensics), never the invocation's own dir; the
   wrapper deletes nothing. The invoker's config dir is only PROTECTED: a missing one is a warning and skips its cases.
-- **#230 arms** (`boot: { kinds: true }` seeds a SCRATCH and an ORCHESTRATOR record beside the worktree ws; `activateWorkspace` clicks a
+- **#230 arms** (`boot: { kinds: true }` seeds a SCRATCH and a COORDINATOR record beside the worktree ws; `activateWorkspace` clicks a
   sidebar row at a point that hit-tests to the ROW, not the account badge that swallows a mid-row click):
   `no_tab_bar` (no workspace tab, no Run / Diff / file-pane control, the message list on screen), `every_kind_no_agent_pty` (opening each of the three kinds creates no agent PTY,
   no agent xterm mounted — `agentXterms` = xterms outside `.modal` — and shows the Agent view), `stored_terminal_pref` (`localStorage['orchestra:defaultAgentView']='terminal'` + `Page.reload` →

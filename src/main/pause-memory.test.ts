@@ -58,7 +58,7 @@ interface Rig {
   storeReady: boolean;
 }
 
-/** L (mission) ⊃ O (vague, own run) ⊃ w1 w2 ; L ⊃ X (vague) ⊃ x1 ; R (an unrelated root run) ⊃ r1. Workspace id == run id for orchestrators (the gates' walk). `sw` = the frozen switches per run. */
+/** L (mission) ⊃ O (vague, own run) ⊃ w1 w2 ; L ⊃ X (vague) ⊃ x1 ; R (an unrelated root run) ⊃ r1. Workspace id == run id for coordinators (the gates' walk). `sw` = the frozen switches per run. */
 function rig(sw: { L?: BusSwitches; O?: BusSwitches; X?: BusSwitches; R?: BusSwitches } = {}, o: { childFirst?: boolean } = {}): Rig {
   fs.mkdirSync(ROOT, { recursive: true });
   const db = bus.openBus(path.join(ROOT, `b${n++}.sqlite`));
@@ -75,13 +75,13 @@ function rig(sw: { L?: BusSwitches; O?: BusSwitches; X?: BusSwitches; R?: BusSwi
   busRuns.startRun(db, { id: 'X', kind: 'vague', coordinator: 'X', parentRunId: 'L' }, sw.X ?? ON);
   busRuns.startRun(db, { id: 'R', kind: 'mission', coordinator: 'R' }, sw.R ?? OFF);
   const ws = new Map<string, AutoWorkspace & { host?: { kind: string } }>([
-    ['L', { id: 'L', kind: 'orchestrator' }],
+    ['L', { id: 'L', kind: 'scratch', delegates: true }],
     ['O', { id: 'O', parentId: 'L', ownsRun: true }],
     ['X', { id: 'X', parentId: 'L', ownsRun: true }],
     ['w1', { id: 'w1', parentId: 'O' }],
     ['w2', { id: 'w2', parentId: 'O' }],
     ['x1', { id: 'x1', parentId: 'X' }],
-    ['R', { id: 'R', kind: 'orchestrator' }],
+    ['R', { id: 'R', kind: 'scratch', delegates: true }],
     ['r1', { id: 'r1', parentId: 'R' }],
   ]);
   const r: Rig = { db, ws, clock: { now: T0 }, calls: { reprise: [], logs: [] }, deps: undefined as unknown as MemoryPauseDeps, ledger: newMemoryPauseLedger(), storeReady: true };
@@ -314,7 +314,7 @@ test('IMPOSE level read after an app restart: the ledger is empty, the snapshot 
   const fresh = newMemoryPauseLedger(); // a restarted host
   assert.deepEqual(applyMemoryPause(r.deps, view(), fresh, 'level').imposed, [{ runId: 'L', outcome: 'already' }], 'the persisted memory Pause is recognised, not duplicated');
   busRuns.startRun(r.db, { id: 'N', kind: 'mission', coordinator: 'N' }, ON);
-  r.ws.set('N', { id: 'N', kind: 'orchestrator' });
+  r.ws.set('N', { id: 'N', kind: 'scratch', delegates: true });
   r.ws.set('n1', { id: 'n1', parentId: 'N' }); // a fleet: a worker below it
   assert.deepEqual(applyMemoryPause(r.deps, view(), fresh, 'level').imposed.map((e) => [e.runId, e.outcome]), [['N', 'paused']]);
 });

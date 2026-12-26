@@ -145,7 +145,7 @@ interface State {
   humanGates: HumanGateView[];
   /** « T'attend » (#1135): the open waits; replaced wholesale on every `human-waits:update` push. */
   humanWaits: HumanWait[];
-  /** Fleet Pause state (#257): carriers + rosters + Bilan, per-orchestrator controls, per-workspace badges. The bus is the source of truth; this is a cache replaced
+  /** Fleet Pause state (#257): carriers + rosters + Bilan, per-coordinator controls, per-workspace badges. The bus is the source of truth; this is a cache replaced
    *  WHOLESALE on every `pause:update` push and by every write's own reply (a snapshot cannot drift). null = not loaded yet; `available:false` = the bus is down (say so — never
    *  paint it as "nothing is paused"). */
   pauseOverview: PauseUiOverview | null;
@@ -255,8 +255,7 @@ interface State {
   addRepo: () => Promise<RepoEntry | null>;
   removeRepo: (repoPath: string) => Promise<void>;
   createWorkspace: (input: CreateWorkspaceInput) => Promise<void>;
-  createScratchWorkspace: () => Promise<void>;
-  createOrchestratorWorkspace: () => Promise<void>;
+  createScratchWorkspace: (delegates?: boolean) => Promise<void>;
   addRepoOnly: () => Promise<void>;
   archive: (id: string) => Promise<void>;
   unarchive: (id: string) => Promise<void>;
@@ -579,9 +578,9 @@ export const useStore = create<State>((set, get) => ({
     }));
   },
 
-  createScratchWorkspace: async () => {
+  createScratchWorkspace: async (delegates) => {
     try {
-      const ws = await window.orchestra.createScratchWorkspace();
+      const ws = await window.orchestra.createScratchWorkspace(delegates);
       set((s) => ({
         workspaces: s.workspaces.some((x) => x.id === ws.id)
           ? s.workspaces.map((x) => (x.id === ws.id ? { ...x, ...ws } : x))
@@ -590,20 +589,6 @@ export const useStore = create<State>((set, get) => ({
       }));
     } catch (e) {
       void dialog.error('Could not create scratch session', (e as Error).message);
-    }
-  },
-
-  createOrchestratorWorkspace: async () => {
-    try {
-      const ws = await window.orchestra.createOrchestratorWorkspace();
-      set((s) => ({
-        workspaces: s.workspaces.some((x) => x.id === ws.id)
-          ? s.workspaces.map((x) => (x.id === ws.id ? { ...x, ...ws } : x))
-          : [...s.workspaces, ws],
-        activeId: ws.id,
-      }));
-    } catch (e) {
-      void dialog.error('Could not create orchestrator session', (e as Error).message);
     }
   },
 

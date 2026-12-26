@@ -104,7 +104,7 @@ const shimFile = path.join(REAL_HOME, '.local', 'bin', 'orchestra');
 const shimHash = () => { try { return md5(shimFile); } catch { return 'absent'; } };
 
 // ── world ────────────────────────────────────────────────────────────────────
-// OPS (orchestrator, pinned tree, idle, status note) ─ C1 (autoUnread child, linked PR), C2 (waiting child)
+// OPS (coordinator, pinned tree, idle, status note) ─ C1 (autoUnread child, linked PR), C2 (waiting child)
 // P (promoted worktree, repo section) ─ K1, K2 (never ran)      R (root, autoUnread, no kids)      L (root, no kids)
 const ID = { ops: 'ws-sor-ops', c1: 'ws-sor-c1', c2: 'ws-sor-c2', p: 'ws-sor-p', k1: 'ws-sor-k1', k2: 'ws-sor-k2', r: 'ws-sor-r', l: 'ws-sor-l', m: 'ws-sor-m' };
 const BR = { c1: 'worker-done-c1', c2: 'worker-asks-c2', p: 'promoted-lead-p', k1: 'kid-one-k1', k2: 'kid-two-k2', r: 'root-unseen-r', l: 'root-leaf-l', m: 'other-repo-m' };
@@ -125,7 +125,7 @@ function seedWorld(home) {
   const now = Date.now();
   const base = { baseBranch: 'main', createdAt: now, status: 'idle', agent: 'claude', accountId: account.id };
   const opsDir = path.join(home, 'scratch', 'ops'); fs.mkdirSync(opsDir, { recursive: true });
-  const ops = { ...base, id: ID.ops, name: 'ops-wave', kind: 'orchestrator', repoPath: '', worktreePath: opsDir, branch: 'ops-wave', baseBranch: '', setupStatus: 'ok', lastTurnStartAt: now - 60000, statusText: NOTE, statusTextAt: now - 120000 };
+  const ops = { ...base, id: ID.ops, name: 'ops-wave', kind: 'scratch', delegates: true, repoPath: '', worktreePath: opsDir, branch: 'ops-wave', baseBranch: '', setupStatus: 'ok', lastTurnStartAt: now - 60000, statusText: NOTE, statusTextAt: now - 120000 };
   const mk = (key, extra) => ({ ...base, id: ID[key], name: `sor-repo · ${BR[key]}`, repoPath: repoDir, worktreePath: wt(key, BR[key]), branch: BR[key], lastTurnStartAt: now - 30000, ...extra });
   const c1 = mk('c1', { parentId: ID.ops, autoUnread: true, linkedPrs: [PR(1)], linkedLinearKey: 'NMC-2541' });
   const c2 = mk('c2', { parentId: ID.ops }); // a seeded non-idle status is reset at boot: states are driven through the spool

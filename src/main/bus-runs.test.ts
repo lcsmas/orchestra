@@ -617,7 +617,7 @@ test('busSwitch(db, runId, "receipts") reads the FROZEN receipts flag, not live 
 
 // ═══ #156 — ADMIN re-freeze of a FLAT mission (refreezeMissionRun) ════════════
 //
-// A FLAT orchestrator (plain children only, never a promoted sub-OPS) never hits
+// A FLAT coordinator (plain children only, never a promoted sub-OPS) never hits
 // bus-run-anchor.ts D1b's wave-boundary re-freeze, so its mission keeps the flags
 // frozen at its first anchor forever. `refreezeMissionRun` is the explicit,
 // gated operator path. Every arm drives the SHIPPED pure function against a real

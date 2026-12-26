@@ -193,7 +193,7 @@ try {
   const ws1 = await wsList();
   const created = ws1.filter((w) => !ws0.some((o) => o.id === w.id));
   const w = created[0];
-  clause('turn/one-top-level-workspace-in-default-repo', created.length === 1 && w.id === fl1.workspaceId && w.parentId === null && w.repoPath === world.repo && w.accountId === 'acc-slack' && w.kind !== 'orchestrator', `new workspaces ${JSON.stringify(created)}; fil lié → ${fl1.workspaceId}`);
+  clause('turn/one-top-level-workspace-in-default-repo', created.length === 1 && w.id === fl1.workspaceId && w.parentId === null && w.repoPath === world.repo && w.accountId === 'acc-slack' && !w.delegates, `new workspaces ${JSON.stringify(created)}; fil lié → ${fl1.workspaceId}`);
   clause('turn/default-permission-mode-and-model', (w.sdkPermissionMode ?? 'bypassPermissions') === 'bypassPermissions', `sdkPermissionMode=${w.sdkPermissionMode ?? '<unset ⇒ bypassPermissions>'} model=${w.model ?? '<default>'}`);
   await waitFor(() => fakeApi.requests.some((r) => r.type === 'model' && r.marks?.includes('slack')), 90000, 'the mention text in a model request');
   clause('turn/prompt-reached-the-real-cli', modelReqs() > model0, `fake API model requests ${model0} -> ${modelReqs()}; one carries the mention text (sentinel)`);

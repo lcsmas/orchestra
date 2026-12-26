@@ -200,14 +200,14 @@ MUTANTS.push(
   { id: 'nearest-run-archived-anchor', file: 'src/main/pause-ui.ts', find: 'return !!w && !w.archived;', rep: 'return !!w;', tests: ['src/main/pause-ui.test.ts'], expect: /R2-4/ },
 );
 
-// ── D-pick delta (Q1 the UI acts as the HUMAN; Q3 both release paths exist; Q5 worker refusal = explanation + LINK to its orchestrator)
+// ── D-pick delta (Q1 the UI acts as the HUMAN; Q3 both release paths exist; Q5 worker refusal = explanation + LINK to its coordinator)
 const SH = 'src/shared/pause-ui.ts', GATES = 'src/main/pause-gates-wiring.test.ts', CLI_STATUS = 'src/cli/run-status.test.ts', LIFE = 'src/shared/pause-lifecycle.ts', CONS = 'src/shared/resume-brief.ts';
 const BP = 'src/main/bus-pause.ts', BR = 'src/main/bus-runs.ts', PR = 'src/main/pause-resume.ts', UIM = 'src/main/pause-ui.ts', UIT = 'src/main/pause-ui.test.ts';
 const RULE_PAUSE = "if (!human && (!who || ![auth.coordinator, ...auth.ancestors].some((c) => isCoordinatorHandle(c, who)))) {";
 MUTANTS.push(
   // the writers: the human skips the coordinator rule ONLY through the option; recorded as the human
   { id: 'human-pause-who-is-actor', file: BP, find: "const who = human ? PAUSE_HUMAN_BY : (actor?.trim() ?? '');", rep: "const who = actor?.trim() ?? '';", tests: [UIT], expect: /Q1 writers/ },
-  { id: 'human-pause-rule-not-skipped', file: BP, find: RULE_PAUSE, rep: "if ((!who || ![auth.coordinator, ...auth.ancestors].some((c) => isCoordinatorHandle(c, who)))) {", tests: [UIT], expect: /Q1 writers|uiPause as an ORCHESTRATOR row/ },
+  { id: 'human-pause-rule-not-skipped', file: BP, find: RULE_PAUSE, rep: "if ((!who || ![auth.coordinator, ...auth.ancestors].some((c) => isCoordinatorHandle(c, who)))) {", tests: [UIT], expect: /Q1 writers|uiPause as a COORDINATOR row/ },
   { id: 'human-pause-string-is-a-credential', file: BP, find: RULE_PAUSE, rep: "if (!human && who !== PAUSE_HUMAN_BY && (!who || ![auth.coordinator, ...auth.ancestors].some((c) => isCoordinatorHandle(c, who)))) {", tests: [UIT], expect: /Q1 writers/ },
   { id: 'human-hold-who-is-actor', file: BR, find: "const who = human ? PAUSE_HUMAN_BY : (actor?.trim() ?? '');", rep: "const who = actor?.trim() ?? '';", tests: [UIT], expect: /Q1 writers|uiResume = `orchestra run resume`/ },
   { id: 'human-hold-rule-not-skipped', file: BR, find: RULE_PAUSE, rep: "if ((!who || ![auth.coordinator, ...auth.ancestors].some((c) => isCoordinatorHandle(c, who)))) {", tests: [UIT], expect: /Q1 writers|uiResume = `orchestra run resume`/ },
@@ -230,18 +230,18 @@ MUTANTS.push(
   { id: 'actor-text-fr-for-en', file: LIFE, find: "(lang === 'fr' ? 'un humain' : 'a human (from the Orchestra app)')", rep: "(lang === 'fr' ? 'a human (from the Orchestra app)' : 'un humain')", tests: [SHARED], expect: /actorText/ },
   { id: 'actor-text-human-verbatim', file: LIFE, find: "return by === PAUSE_HUMAN_BY ? (", rep: "return by === 'never' ? (", tests: [SHARED], expect: /actorText/ },
   { id: 'actor-text-empty-not-null', file: LIFE, find: "if (by === null || by === undefined || by === '') return null;", rep: "if (by === null || by === undefined) return null;", tests: [SHARED], expect: /actorText/ },
-  { id: 'human-constant-renamed', file: LIFE, find: "export const PAUSE_HUMAN_BY = 'humain';", rep: "export const PAUSE_HUMAN_BY = 'human';", tests: [SHARED, UIT], expect: /actorText|uiPause as an ORCHESTRATOR row/ },
+  { id: 'human-constant-renamed', file: LIFE, find: "export const PAUSE_HUMAN_BY = 'humain';", rep: "export const PAUSE_HUMAN_BY = 'human';", tests: [SHARED, UIT], expect: /actorText|uiPause as a COORDINATOR row/ },
   // the UI layer: the human acts; a worker row is not a wave
-  { id: 'ui-pause-human-option-dropped', file: UIM, find: 'setRunPause(db, t.runId, true, actor, req.mode, { human: true })', rep: 'setRunPause(db, t.runId, true, actor, req.mode)', tests: [UIT], expect: /uiPause as an ORCHESTRATOR row/ },
+  { id: 'ui-pause-human-option-dropped', file: UIM, find: 'setRunPause(db, t.runId, true, actor, req.mode, { human: true })', rep: 'setRunPause(db, t.runId, true, actor, req.mode)', tests: [UIT], expect: /uiPause as a COORDINATOR row/ },
   { id: 'ui-resume-human-option-dropped', file: UIM, find: "beginResume(db, t.runId, actor, { reason: 'manual', human: true })", rep: "beginResume(db, t.runId, actor, { reason: 'manual' })", tests: [UIT], expect: /FULL CYCLE|uiResume|R2-1/ },
   { id: 'ui-release-human-option-dropped', file: UIM, find: '{ human: true, ownRuns: [t.runId] }', rep: 'undefined', tests: [UIT], expect: /FULL CYCLE|record the HUMAN/ },
   { id: 'ui-release-ownruns-empty', file: UIM, find: '{ human: true, ownRuns: [t.runId] }', rep: '{ human: true, ownRuns: [] }', tests: [UIT], expect: /FULL CYCLE/ },
   { id: 'ui-worker-row-allowed', file: UIM, find: 'return t.runId !== wsId;', rep: 'return false;', tests: [UIT], expect: /REFUSAL — a WORKER row/ },
-  { id: 'ui-worker-row-inverted', file: UIM, find: 'return t.runId !== wsId;', rep: 'return t.runId === wsId;', tests: [UIT], expect: /REFUSAL — a WORKER row|uiPause as an ORCHESTRATOR row/ },
+  { id: 'ui-worker-row-inverted', file: UIM, find: 'return t.runId !== wsId;', rep: 'return t.runId === wsId;', tests: [UIT], expect: /REFUSAL — a WORKER row|uiPause as a COORDINATOR row/ },
   { id: 'ui-worker-resume-not-refused', file: UIM, find: "if (isWorkerRow(t, req.wsId)) return { outcome: 'refused', runId: t.runId, actor: null, explain: explainWorkerRow('resume'", rep: "if (false) return { outcome: 'refused', runId: t.runId, actor: null, explain: explainWorkerRow('resume'", tests: [UIT], expect: /REFUSAL — a WORKER row|uiResume/ },
   { id: 'ui-worker-release-not-refused', file: UIM, find: "if (isWorkerRow(t, req.wsId)) return { result: null,", rep: "if (false) return { result: null,", tests: [UIT], expect: /REFUSAL — a WORKER row|FULL CYCLE/ },
-  { id: 'ui-pausedby-label-raw', file: UIM, find: "pv.pausedBy === PAUSE_HUMAN_BY ? actorText(pv.pausedBy, 'fr') : pv.pausedBy === PAUSE_AUTO_BY ? \"l'hôte (limite d'usage)\" : label(pv.pausedBy)", rep: "pv.pausedBy === PAUSE_AUTO_BY ? \"l'hôte (limite d'usage)\" : label(pv.pausedBy)", tests: [UIT], expect: /uiPause as an ORCHESTRATOR row|record the HUMAN/ },
-  // Q5: the worker refusal links to the orchestrator and offers nothing that acts
+  { id: 'ui-pausedby-label-raw', file: UIM, find: "pv.pausedBy === PAUSE_HUMAN_BY ? actorText(pv.pausedBy, 'fr') : pv.pausedBy === PAUSE_AUTO_BY ? \"l'hôte (limite d'usage)\" : label(pv.pausedBy)", rep: "pv.pausedBy === PAUSE_AUTO_BY ? \"l'hôte (limite d'usage)\" : label(pv.pausedBy)", tests: [UIT], expect: /uiPause as a COORDINATOR row|record the HUMAN/ },
+  // Q5: the worker refusal links to the coordinator and offers nothing that acts
   { id: 'worker-refusal-no-link', file: SH, find: "...(boss ? { actions: [{ kind: 'goto' as const, wsId: boss, label: `Aller à ${c.label(boss)}` }] } : {}),", rep: '', tests: [SHARED, UIT], expect: /explainPauseOutcome|REFUSAL — a WORKER row/ },
   { id: 'worker-refusal-link-to-ancestor', file: SH, find: 'const boss = c.runId;', rep: 'const boss = c.mayBe[0] ?? c.runId;', tests: [SHARED, UIT], expect: /explainPauseOutcome|explainResumeOutcome|REFUSAL — a WORKER row|R2-4/ },
   { id: 'worker-refusal-offers-a-shortcut', file: SH, find: "    fix: [],\n    ...(boss ?", rep: "    fix: [`Mettre ${c.label(c.mayBe[c.mayBe.length - 1] ?? 'x')} en pause`],\n    ...(boss ?", tests: [SHARED, UIT], expect: /explainPauseOutcome|REFUSAL — a WORKER row/ },
@@ -249,9 +249,9 @@ MUTANTS.push(
   { id: 'worker-refusal-label-wrong', file: SH, find: "label: `Aller à ${c.label(boss)}` }", rep: "label: `Aller à ${boss}` }", tests: [SHARED], expect: /explainPauseOutcome/ },
   { id: 'avail-no-run-still-checked', file: SH, find: "if (!i.runKnown) return {", rep: "if (false) return {", tests: [SHARED], expect: /availabilityFor/ },
   // renderer: the link is navigation only
-  { id: 'blk-goto-wrong-row', file: BLK, find: 'data-pause-fix="goto" data-pause-for={a.wsId}', rep: 'data-pause-fix="goto" data-pause-for="x"', tests: [SMOKE], expect: /LINKS to its orchestrator/ },
-  { id: 'blk-goto-is-a-button', file: BLK, find: 'className="pause-link" data-pause-fix="goto"', rep: 'className="pause-btn pause-btn-go" data-pause-fix="goto"', tests: [SMOKE], expect: /LINKS to its orchestrator/ },
-  { id: 'blk-goto-label-dropped', file: BLK, find: '{a.label} →', rep: '→', tests: [SMOKE], expect: /LINKS to its orchestrator/ },
+  { id: 'blk-goto-wrong-row', file: BLK, find: 'data-pause-fix="goto" data-pause-for={a.wsId}', rep: 'data-pause-fix="goto" data-pause-for="x"', tests: [SMOKE], expect: /LINKS to its coordinator/ },
+  { id: 'blk-goto-is-a-button', file: BLK, find: 'className="pause-link" data-pause-fix="goto"', rep: 'className="pause-btn pause-btn-go" data-pause-fix="goto"', tests: [SMOKE], expect: /LINKS to its coordinator/ },
+  { id: 'blk-goto-label-dropped', file: BLK, find: '{a.label} →', rep: '→', tests: [SMOKE], expect: /LINKS to its coordinator/ },
   { id: 'goto-no-setactive', file: ACT, find: '  st.setActive(wsId);\n  return true;', rep: '  return true;', tests: [SMOKE, WIRING], expect: /Aller à wave-ops|routed by KIND/ },
   { id: 'goto-archived-allowed', file: ACT, find: 'w.id === wsId && !w.archived', rep: 'w.id === wsId', tests: [SMOKE, WIRING], expect: /no longer exists|routed by KIND/ },
   { id: 'goto-panel-not-closed', file: ACT, find: '  usePausePanel.getState().close();\n  st.setActive(wsId);', rep: '  st.setActive(wsId);', tests: [SMOKE, WIRING], expect: /Aller à wave-ops|routed by KIND/ },

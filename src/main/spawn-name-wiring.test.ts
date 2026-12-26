@@ -167,7 +167,7 @@ test('end to end — a child born named-by-parent: policy off ⇒ env 0 ⇒ the 
   assert.equal(renameHookOutput(nudgeActive(named) ? '1' : '0'), '');
 });
 
-test('the spawn skill and the orchestrator brief carry --name and the convention verbatim (single-sourced)', () => {
+test('the spawn skill and the coordinator brief carry --name and the convention verbatim (single-sourced)', () => {
   assert.match(workspacesSrc, /orchestra workspace spawn --name impl-politique-nommage-381 --task/);
   assert.match(workspacesSrc, /orchestra workspace spawn --detached --name explo-/);
   assert.ok(workspacesSrc.includes('${NAME_CONVENTION}'), 'the skill/brief interpolate NAME_CONVENTION');
