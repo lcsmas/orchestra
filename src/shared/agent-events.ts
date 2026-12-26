@@ -1774,6 +1774,7 @@ export function foldEvent(session: AgentSession, event: AgentEvent): AgentSessio
         // The rewind target for this turn, when Orchestra minted one (locally
         // submitted turns) or the history backfill recovered it from disk.
         ...(event.rewindId ? { rewindId: event.rewindId } : {}),
+        ...(event.sourceUuids ? { sourceUuids: event.sourceUuids } : {}),
         done: true,
       });
       // A message read MID-TURN did not start a turn: restarting the clock here would make the footer report the

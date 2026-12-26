@@ -232,6 +232,7 @@
   "src/shared/workspace-cleanup.test.ts"
  ],
  "excluded": {
+    "src/main/inflight-history.test.ts": "reads its captured transcript, not the sources; it bundles the renderer (seconds); the CI suite runs it",
   "src/shared/rig-turn.test.ts": "queues real process trees, several seconds; the CI suite runs it",
   "scripts/chrome-sync-rig/chrome-sync.rig.test.ts": "a rig: it boots real processes; its own test:* script runs it in CI",
   "src/shared/rig-shutdown.test.ts": "starts and kills process trees, several seconds; the CI suite runs it",

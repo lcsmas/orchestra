@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { runTurnMessagesArm, runInflightArm, ensureBuilt } from './harness.mjs';
+import { runTurnMessagesArm, runInflightMeasureArm, ensureBuilt } from './harness.mjs';
 
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 ensureBuilt(repo);
@@ -28,7 +28,7 @@ function arms(run, key, names) {
   };
 }
 const arm = arms(runTurnMessagesArm, 'turnMessages', ['several', 'watchdog', 'receipt-timeout', 'crash', 'late', 'cli-turn', 'pause-human', 'pause-auto', 'pause-takeback', 'wake-dropped', 'single']);
-const measured = arms(runInflightArm, 'inflight', ['image', 'permission', 'question', 'interrupt-keep', 'interrupt-takeback', 'restart-kill', 'restart-close', 'restart-interrupt-close']);
+const measured = arms(runInflightMeasureArm, 'inflight', ['image', 'permission', 'question', 'interrupt-keep', 'interrupt-takeback', 'restart-kill', 'restart-close', 'restart-interrupt-close']);
 
 test('1. everything keyed on the message of the turn accepts a set', async () => {
   const r = await arm('several');

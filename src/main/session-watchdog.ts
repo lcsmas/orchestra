@@ -89,6 +89,7 @@ import { bootWedgeEscalationBody } from '../shared/bus-liveness.ts';
 import { sdkSessionLive } from './sdk-delivery';
 import {
   recoverPendingPrompts,
+  sdkHistory,
   sdkGateProbe,
   sdkReleaseStrandedGate,
   sdkStop,
@@ -396,14 +397,13 @@ export async function recycleSession(
   //    a FRESH session, resuming `ws.sdkSessionId`), tagged with its origin, and
   //    cancels any the transcript already consumed. With no live session after
   //    the stop, `livePromptIds` is empty, so a boot-wedge prompt (never
-  //    consumed) is correctly re-sent. An EMPTY history is passed because the
-  //    consumed-multiset only needs to cancel prompts the transcript shows ran —
-  //    a boot wedge ran none, so nothing cancels and the opening prompt is
-  //    redelivered. This brings the fresh session UP, which the inbox release
+  //    consumed) is correctly re-sent. The transcript history is passed: a stalled
+  //    turn may have read messages, a boot wedge ran none. This brings the fresh session UP, which the inbox release
   //    below then reuses. */
   const hadPending = normalizePendingPromptCount(wsId) > 0;
   if (hadPending) {
-    await recoverPendingPrompts(wsId, []).catch((e) =>
+    // #1213: what the transcript shows as read (opening or in flight) is never re-sent.
+    await recoverPendingPrompts(wsId, await sdkHistory(wsId).catch(() => [])).catch((e) =>
       log.warn(`session-watchdog: opening-prompt recovery failed for ${wsId}`, e),
     );
   }

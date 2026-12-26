@@ -89,7 +89,7 @@ export function dropLiveEchoes<T extends EchoRow>(history: readonly T[], live: r
   return history.filter((m) => !(isEchoable(m) && seen.has(echoKey(m))));
 }
 
-type TurnRow = EchoRow & { id: string; rewindId?: string; messageId?: string; reasoning?: string };
+type TurnRow = EchoRow & { id: string; rewindId?: string; sourceUuids?: string[]; messageId?: string; reasoning?: string };
 
 /** Same assistant text block, live and on disk: same API message, and the live text is a piece of the disk text (all of it, its head while still streaming, or its tail when the window attached mid-block). */
 const sameTextBlock = (h: TurnRow, l: TurnRow): boolean =>
@@ -126,7 +126,9 @@ export function mergeHistoryIntoLive<T extends TurnRow, L extends TurnRow>(histo
   const liveIds = new Set(live.map((m) => m.id));
   const { cut, liveRow } = sharedFrom(history, live);
   const rows = liveRow ? live.map((m) => (m === liveRow ? withHead(m, history[cut].text!) : m)) : live;
-  return [...dropLiveEchoes(history.slice(0, cut).filter((m) => !liveIds.has(m.id)), live), ...rows];
+  // #1213: an in-flight history row has no `rewindId`; it is the live row carrying one of its send uuids.
+  const sent = new Set(live.flatMap((m) => (m.role === 'user' ? [m.rewindId, ...(m.sourceUuids ?? [])] : [])).filter(Boolean));
+  return [...dropLiveEchoes(history.slice(0, cut).filter((m) => !liveIds.has(m.id) && !m.sourceUuids?.some((u) => sent.has(u))), live), ...rows];
 }
 
 export function dedupeHistoryAgainstLive(opts: {

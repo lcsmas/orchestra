@@ -188,9 +188,14 @@ completion, relaunch reattach + transcript, explicit-stop kill).
     restores the bubble, `running`, and the status dot. Entries the
     transcript covers just clear (the turn ran, possibly detached).
     ⚠️ **Consumption is decided by IDENTITY, not by text (issue #57 fault a).**
-    Entries are `PendingPrompt{id,key,text,peer?}` (`src/shared/pending-prompts.ts`),
-    not bare strings, and `recoverPendingPrompts` compares `pendingPromptKey`
-    against the keys of the backfilled transcript's user messages. The old
+    Entries are `PendingPrompt{id,key,text,at?,peer?}` (`src/shared/pending-prompts.ts`),
+    not bare strings. `unreadPrompts` (#1213) decides: read = a history message
+    carries the entry's `id` (its `rewindId` or `sourceUuids`: opening, in-flight
+    or merged), else `pendingPromptKey` matches a message no pending id claims and
+    not older than `at` — so an earlier « continue » never cancels a later unread
+    one. Both recovery callers pass the real history (never `[]`), and, the history
+    being the transcript's 4 MB tail, `sentIdsOnDisk` looks the send uuids up in
+    the WHOLE file (`readSendIds`). The old
     predicate — `!userTexts.some((t) => t.includes(p))` — was unsound for
     INTER-AGENT messages: `sdkSend` stores the full `formatPeerMessage`
     envelope while the backfill strips the header and reply footer to render a

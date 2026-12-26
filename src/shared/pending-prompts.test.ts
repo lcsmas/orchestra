@@ -12,6 +12,7 @@ import {
   filterUnconsumedPrompts,
   normalizePendingPrompts,
   pendingPromptKey,
+  unreadPrompts,
 } from './pending-prompts.ts';
 
 // #441 — the CURRENT one-command reply footer formatPeerMessage emits; the #169 two-alternative footer and the pre-#169 one still strip.
@@ -263,4 +264,19 @@ test('a slash command that did NOT run stays recoverable: other name, other args
   for (const text of ['/my-plugin:review all the rest', '/my-plugin:implement the first', 'implement all the rest', 'my-plugin:implement all the rest']) {
     assert.equal(filterUnconsumedPrompts(pending, countConsumedKeys([{ text }])).length, 1, text);
   }
+});
+
+// #1213 — « was it read? »: by send uuid first, then by body, never against a message older than the prompt.
+test('unreadPrompts: a send uuid (opening or in flight) or a later message of the same body marks a prompt read', () => {
+  const p = (id: string, text: string, at?: number) => ({ id, key: pendingPromptKey({ text }), text, ...(at === undefined ? {} : { at }) });
+  const history = [
+    { text: 'continue', rewindId: 'old', at: 10 },
+    { text: 'whatever the line says', rewindId: 'a', at: 110 },
+    { text: 'in flight', sourceUuids: ['b'], at: 120 },
+    { text: 'resent body', rewindId: 'other', at: 130 },
+  ];
+  const owed = [p('a', 'first', 100), p('b', 'second', 100), p('c', 'continue', 100), p('d', 'resent body', 100)];
+  assert.deepEqual(unreadPrompts(owed, history).map((x) => x.id), ['c']);
+  assert.deepEqual(unreadPrompts([p('e', 'continue')], history), [], 'an entry with no send time matches any occurrence, as before');
+  assert.equal(normalizePendingPrompts([p('f', 'x', 7)])[0].at, 7, 'the send time survives the store');
 });

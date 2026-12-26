@@ -180,7 +180,7 @@ const report = (attempt) => reportedDeliveryFor(attempt);
     ['sdkSend invokes the passed registrar', /onTurnQueued\?\.\(/.test(code)],
     ['NO module-global watcher registrar survives', !/^let pendingWatcherResolve/m.test(code)],
     ['a timed-out turn is withdrawn from the queue', /dequeueUnstartedTurn\(/.test(code)],
-    ['consumption is counted as a multiset', /countConsumedKeys\(/.test(code)],
+    ['consumption is counted as a multiset', /unreadPrompts\(/.test(code)],
   ];
   let drift = 0;
   console.log('\n  source-binding guard (does the model still match agent-sdk.ts?)');

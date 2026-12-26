@@ -370,8 +370,8 @@ test('#174 guard: recycleSession re-delivers the opening prompt via recoverPendi
   // existing honest re-delivery — it must be called on the recycle path.
   assert.match(
     src,
-    /recoverPendingPrompts\(wsId,\s*\[\]\)/,
-    'recycle must re-send pending opening prompts (empty history = nothing consumed)',
+    /recoverPendingPrompts\(wsId,\s*await sdkHistory\(wsId\)/,
+    'recycle must re-send pending prompts, judged against the transcript history (#1213)',
   );
   // And it must be GATED on there actually being a pending prompt, so an ordinary
   // stall recycle (inbox mail, no pending prompt) is unaffected.

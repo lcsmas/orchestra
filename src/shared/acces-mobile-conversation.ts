@@ -3,6 +3,8 @@
 // line, pending questions. No fs, no Electron: node --test drives it with real folded fixtures.
 
 import type { AgentAnswerableEvent, AgentImage, AgentSession, RenderMessage } from './types.ts';
+import { isPeerMessage, peerSender } from './peer-messages.ts';
+import { isTaskNoticeMessage, parseTaskNotice } from './task-notices.ts';
 import { clip, oneLine, reasoningDuration, toolLabel, toolLine, type ToolState } from './tool-line.ts';
 
 // The label function lives in tool-line.ts (the desktop's render-item builder calls the same one — #374); re-exported for callers.
@@ -11,7 +13,7 @@ export { toolLabel };
 export type PhoneLine =
   /** `rewindId`: the turn can be rewound from the phone (the desktop bubble's rewind target); absent on a message read
    *  mid-turn or a turn with no id (externally originated, pre-feature history). `waiting`: sent, not yet read (#1214). */
-  | { id: string; kind: 'user'; text: string; at?: number; attachments?: ('image' | 'pdf')[]; rewindId?: string; waiting?: true }
+  | { id: string; kind: 'user'; text: string; at?: number; attachments?: ('image' | 'pdf')[]; rewindId?: string; waiting?: true; from?: string }
   | { id: string; kind: 'assistant'; text: string; streaming: boolean; at?: number }
   /** A thinking block: open (`running`, no text yet) or settled with its summary; a settled block without one is not sent. */
   | { id: string; kind: 'thinking'; title: string; text: string; running: boolean; at?: number }
@@ -83,6 +85,10 @@ function lineOf(m: RenderMessage): PhoneLine | null {
       const atts = (m.images ?? []).map((i) => (i.mediaType === 'application/pdf' ? ('pdf' as const) : ('image' as const)));
       if (!t && !atts.length) return null;
       const line: Extract<PhoneLine, { kind: 'user' }> = { id: m.id, kind: 'user', text: clip(t, MAX_PHONE_TEXT), at };
+      // A task notice is the CLI's, not a message (#1213); an agent's message keeps its sender (a compact row, as on the desktop).
+      const notice = isTaskNoticeMessage(m) ? parseTaskNotice(m.text) : null;
+      if (notice) return { id: m.id, kind: 'notice', text: oneLine([notice.label, notice.detail].filter(Boolean).join(' · '), 300), error: notice.tone === 'fail', at };
+      if (isPeerMessage(m)) line.from = peerSender(m);
       if (atts.length) line.attachments = atts;
       if (m.rewindId) line.rewindId = m.rewindId;
       return line;

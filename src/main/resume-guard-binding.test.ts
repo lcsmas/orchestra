@@ -230,7 +230,7 @@ test('#179: sdkRestart replaces the raw turnGate refusal with decideRestartGuard
   // parallel one (D3: route fresh-starts through recoverPendingPrompts).
   assert.ok(
     callsUncommented(body, "guard === 'fresh'") &&
-      callsUncommented(body, 'recoverPendingPrompts(wsId, [])'),
+      callsUncommented(body, 'recoverPendingPrompts(wsId, await sdkHistory(wsId)'),
     'the never-started restart must converge by redelivering via recoverPendingPrompts (#174/#179)',
   );
 });

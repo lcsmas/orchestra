@@ -642,14 +642,17 @@ const ARM_FNS2 = {
     const own = await hostCall(ctx, '/browser', { id: W1.id, key: W1.key });
     const token = new URL(own.wsUrl).pathname.split('/')[1];
     const scan = () => fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n)).filter((n) => { try { return fs.readFileSync(`/proc/${n}/cmdline`, 'utf8').includes(token); } catch { return false; } });
-    const ctlProc = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 4000)', token], { stdio: 'ignore' }); // positive control: the scan CAN see a token in an argv
+    const ctlProc = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 4000)', '--', token], { stdio: ['ignore', 'ignore', 'pipe'] }); // positive control: the scan CAN see a token in an argv (`--`: a base64url token may start with `-`)
+    let ctlSaid = '';
+    ctlProc.stderr.on('data', (d) => (ctlSaid += d));
     const during = cli(ctx, W1, ['wait', '1500']);
     await sleep(600);
     const seen = scan();
     await during;
     const ctlPid = String(ctlProc.pid);
+    const ctlExit = ctlProc.exitCode; // non-null = the control died before the scan
     try { ctlProc.kill('SIGKILL'); } catch {}
-    clause(A, 'ctl/scan-sees-a-token-in-an-argv', seen.includes(ctlPid), `scanning /proc/*/cmdline for the proxy token found pid(s) ${seen.join(',') || 'none'}; the planted control process is ${ctlPid}`);
+    clause(A, 'ctl/scan-sees-a-token-in-an-argv', seen.includes(ctlPid), `scanning /proc/*/cmdline for the proxy token found pid(s) ${seen.join(',') || 'none'}; the planted control process is ${ctlPid}${ctlExit === null ? '' : ` (it had exited ${ctlExit}: ${ctlSaid.trim().slice(0, 200)})`}`);
     clause(A, 'token-in-no-cmdline-while-a-call-runs', seen.filter((n) => n !== ctlPid).length === 0, `during \`orchestra browser wait 1500\` no process other than the planted control carries the token in its argv: ${seen.filter((n) => n !== ctlPid).join(',') || 'none'}`);
   },
 

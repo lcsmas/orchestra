@@ -205,3 +205,13 @@ test('merge: reasoning the live fold already shows is not repeated from disk, ev
   ];
   assert.deepEqual(mergeHistoryIntoLive(history, live).map((m) => m.id), ['h1', 'l2', 'l3']);
 });
+
+// #1213 — a live row holds an in-flight message the backfill reads back under another id.
+test('mergeHistoryIntoLive: an in-flight history row the live fold already holds is not repeated', () => {
+  const history = [
+    { id: 'h1', role: 'user', text: 'mine', sourceUuids: ['s1'] },
+    { id: 'h2', role: 'user', text: 'not live', sourceUuids: ['s2'] },
+  ];
+  const live = [{ id: 'l1', role: 'user', text: 'mine', rewindId: 's1' }];
+  assert.deepEqual(mergeHistoryIntoLive(history, live).map((m) => m.id), ['h2', 'l1']);
+});

@@ -23,7 +23,7 @@
 // ── What this file gates ────────────────────────────────────────────────────
 //
 // The decision is pure, so it is EXECUTED here rather than grepped: the tests
-// compose `partitionLivePrompts` + `filterUnconsumedPrompts` exactly as
+// compose `partitionLivePrompts` + `unreadPrompts` exactly as
 // `recoverPendingPrompts` does, and the first one FAILS on the pre-fix
 // composition (which was `filterUnconsumedPrompts(pending, …)` with no live
 // partition at all) — see `test('unfixed composition …')`, which reproduces the
@@ -43,6 +43,7 @@ import path from 'node:path';
 import {
   countConsumedKeys,
   filterUnconsumedPrompts,
+  unreadPrompts,
   partitionLivePrompts,
   pendingPromptKey,
   type PendingPrompt,
@@ -64,8 +65,7 @@ function decide(
   transcriptUserTexts: readonly string[],
 ): { resend: PendingPrompt[]; keptInStore: PendingPrompt[] } {
   const { live, recoverable } = partitionLivePrompts(pending, liveIds);
-  const consumed = countConsumedKeys(transcriptUserTexts.map((text) => ({ text })));
-  return { resend: filterUnconsumedPrompts(recoverable, consumed), keptInStore: live };
+  return { resend: unreadPrompts(recoverable, transcriptUserTexts.map((text) => ({ text })), pending.map((p) => p.id)), keptInStore: live };
 }
 
 const BRIEF = 'Review PR 1566 and report the import-builder findings.';
@@ -206,7 +206,7 @@ test('wiring: recoverPendingPrompts partitions on the LIVE session before recove
   );
   assert.match(
     body,
-    /filterUnconsumedPrompts\(\s*recoverable\s*,/,
+    /unreadPrompts\(\s*recoverable\s*,/,
     'the transcript filter must run over `recoverable`, never over the full `pending` list',
   );
   assert.doesNotMatch(

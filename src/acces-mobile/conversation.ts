@@ -265,6 +265,24 @@ export const CONVERSATION_JS = `(function () {
     return row;
   }
 
+  // Another agent's message (#1213): the desktop's compact row — sender and first line, the whole text on a tap.
+  function peerRow(l) {
+    var row = el('div', 'peer-row');
+    var head = el('button', 'tl ph'); head.type = 'button';
+    head.appendChild(el('span', 'tg', '⇄')); head.appendChild(el('span', 'ph-from', l.from));
+    var line = el('span', 'ph-x', l.text.slice(0, 400).replace(/\\s+/g, ' ').trim()), body = null;
+    function paint() {
+      var on = !!thinkOpen[l.id];
+      head.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (on) { if (line.parentNode) head.removeChild(line); body = el('div', 'peer-b', l.text); row.appendChild(body); }
+      else { if (body) row.removeChild(body); body = null; head.appendChild(line); }
+    }
+    head.addEventListener('click', function () { thinkOpen[l.id] = !thinkOpen[l.id]; paint(); });
+    row.appendChild(head);
+    paint();
+    return row;
+  }
+
   function render(c) {
     lastConv = c;
     var list = root.querySelector('.conv-lines');
@@ -289,7 +307,7 @@ export const CONVERSATION_JS = `(function () {
         return;
       }
       tools = null;
-      if (l.kind === 'user') { row = el('div', 'msg user u' + (l.waiting ? ' waiting' : ''), l.text); if (l.attachments && l.attachments.length) row.appendChild(el('div', 'msg-atts', attLabel(l.attachments))); if (l.waiting) row.appendChild(el('div', 'msg-atts', 'En attente : lu dès la fin des outils en cours')); }
+      if (l.kind === 'user') { row = l.from ? peerRow(l) : el('div', 'msg user u' + (l.waiting ? ' waiting' : ''), l.text); if (l.attachments && l.attachments.length) row.appendChild(el('div', 'msg-atts', attLabel(l.attachments))); if (l.waiting) row.appendChild(el('div', 'msg-atts', 'En attente : lu dès la fin des outils en cours')); }
       else if (l.kind === 'assistant') {
         row = l.text.indexOf('html-render') >= 0 ? assistantBlocRow(l, blocOn) : null;
         if (!row) { row = el('div', 'msg assistant a md' + (l.streaming ? ' streaming' : '')); row.appendChild(md(l.text)); }
@@ -817,6 +835,9 @@ body.v1{background:var(--surface);color:var(--text);font:15px/1.4 -apple-system,
 .v1 .tl.ok .tg{color:var(--green)} .v1 .tl.running .tg,.v1 .tl.running{color:var(--work)} .v1 .tl.error,.v1 .tl.error .tg{color:var(--red)}
 .v1 .th{width:100%;padding:0;text-align:left;font-family:inherit} .v1 .th .tg,.v1 .th .th-t{color:#b3a1e6} .v1 .th .th-t{flex:none}
 .v1 .th .th-x{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.v1 .ph{width:100%;padding:0;text-align:left;font-family:inherit} .v1 .ph .tg,.v1 .ph .ph-from{color:var(--accent);flex:none}
+.v1 .ph .ph-x{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.v1 .peer-b{margin:2px 0 8px 22px;font-size:14px;line-height:1.5;color:var(--dim);white-space:pre-wrap;word-break:break-word}
 .v1 .think-b{margin:2px 0 8px 22px;font-size:14px;line-height:1.5;color:var(--dim);word-break:break-word}
 .v1 .notice{font:12.5px var(--mono);color:var(--faint)} .v1 .notice.error{color:var(--red)}
 .v1 .working{margin:0 20px 8px;font-size:13.5px;color:var(--work);display:flex;align-items:center;flex-wrap:wrap;gap:10px}

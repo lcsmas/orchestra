@@ -928,7 +928,7 @@ function MeasuredRow({
 // standalone TodoWrite card). A `tool-group` item routes through <ToolGroup>: one line per tool,
 // a click opens that tool's ToolCard.
 
-function ItemSlot({ item }: { item: RenderItem }) {
+export function ItemSlot({ item }: { item: RenderItem }) {
   if (item.kind === 'tool-group') return <ToolGroup rows={item.rows} />;
   if (item.kind === 'peer-group') return <PeerMessageGroup messages={item.messages} />;
   if (item.kind === 'task-notices') return <TaskNoticeGroup items={item.items} />;
