@@ -839,6 +839,7 @@ function emitFrom(session: Session, msg: SdkMessage): AgentEvent[] {
       // reconnect/keeper-reattach can land on a different CLI build than the
       // one that started the session.
       session.capabilities = ev.capabilities ?? [];
+      session.pump?.(); // a message typed before this init can go now (#1214)
       if (ev.slashCommands) {
         // init repeats every request: relearn only when the list moved.
         if (session.slashCommands?.join() !== ev.slashCommands.join()) {
@@ -1261,6 +1262,10 @@ const waitingById = (session: Session, id: string | undefined): WaitingEntry | u
 const waitingByUuid = (session: Session, uuid: string | undefined): WaitingEntry | undefined =>
   uuid === undefined ? undefined : session.waiting.find((w) => w.uuid === uuid);
 
+/** The CLI says it queues, names and takes back messages (2.1.355). Without it (older CLI, before the first init)
+ *  nothing is handed mid-turn: a message waits for the turn's end and is read as it opens the next one. */
+const readsMidTurn = (session: Session): boolean => session.capabilities?.includes('msg_lifecycle_v1') === true;
+
 /** Everything sent that the model has not read: Orchestra's queue, plus what the CLI holds. */
 const unrunEntries = (session: Session): Array<{ uuid: string | undefined; text: string }> => [
   ...session.queue.map((m) => ({ uuid: m.uuid as string | undefined, text: queueEntryText(m) })),
@@ -1292,7 +1297,7 @@ function openTurn(session: Session, msg: SDKUserMessage, human: boolean, hasOpen
  *  priority `next`, until a frame names it. */
 function handOver(session: Session, msg: SDKUserMessage, midTurn: boolean): SDKUserMessage {
   const w = waitingByUuid(session, msg.uuid);
-  if (w?.atOnce) {
+  if (w?.atOnce && readsMidTurn(session)) {
     w.handed = true;
     return { ...(midTurn ? namingPdfFiles(session.wsId, msg, w.images) : msg), priority: 'next' };
   }
@@ -1369,6 +1374,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
   const next = (): number => {
     if (session.holdHanding > 0) return -1;
     if (session.turnGate === null) return session.queue.length > 0 ? 0 : -1;
+    if (!readsMidTurn(session)) return -1;
     return session.queue.findIndex((m) => waitingByUuid(session, m.uuid)?.atOnce === true);
   };
   for (;;) {
@@ -1417,7 +1423,7 @@ async function takeBackFromCli(session: Session, id: string, timeoutMs = 5_000):
   if (typeof q.cancelAsyncMessage !== 'function') return false;
   // The SDK writes the message after `promptStream` yields it: a cancel that overtakes it answers « not queued ».
   const deadline = Date.now() + 2_000;
-  while (session.capabilities?.includes('msg_lifecycle_v1') && !session.cliReceived.has(id) && Date.now() < deadline) {
+  while (!session.cliReceived.has(id) && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 10));
   }
   session.takingBack.add(id);
@@ -1614,8 +1620,6 @@ async function consume(session: Session): Promise<void> {
         const gone = waitingByUuid(session, life.command_uuid);
         if (gone?.handed) discardWaiting(session, gone);
       }
-      // A CLI that names no turn: whatever it holds is taken as read when the turn ends.
-      if (msg.type === 'result' && !session.cliNamesTurns) noteRead(session, session.waiting.filter((w) => w.handed).map((w) => w.uuid));
       session.resultOfAnotherTurn = msg.type === 'result' && resultEndsAnotherTurn({ gateUuid: session.gateTurnUuid, named, cliNamesTurns: session.cliNamesTurns === true, originKind: (msg as { origin?: { kind?: string } }).origin?.kind });
       const emitted = emitFrom(session, msg);
       // #227 D7: init is proof of LIFE, not of delivery. While the claimed brief's first turn is undecided this message may decide it:
