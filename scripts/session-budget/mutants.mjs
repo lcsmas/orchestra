@@ -19,8 +19,18 @@ export const MUTANTS = {
   },
   'ik-cut-is-error': {
     file: '/src/main/agent-sdk.ts',
-    find: /        if \(\(msg as \{ subtype\?: string \}\)\.subtype === 'error_during_execution'\) session\.interruptRequested = true; \/\/ #1215: the cut reply\n/g,
+    find: /          session\.interruptRequested = true; \/\/ no error row, no retry\n/g,
     replace: '',
+  },
+  'ik-cut-drops-the-turn': {
+    file: '/src/main/agent-sdk.ts',
+    find: /          session\.resultOfAnotherTurn = true;\n        \}\n        session\.readNowUuid = undefined;\n/g,
+    replace: '        }\n        session.readNowUuid = undefined;\n',
+  },
+  'ik-takes-theirs': {
+    file: '/src/main/agent-sdk.ts',
+    find: /q\.uuid && typedByAPerson\.has\(q\) && !deliveryWatchers\.has\(q\.uuid\)/g,
+    replace: 'q.uuid && session.humanTurns.has(q.uuid)',
   },
   'ik-no-take-back': {
     file: '/src/main/agent-sdk.ts',

@@ -275,6 +275,32 @@ const SCENARIOS = {
     const replies = conversation('cut').filter((m) => m.role === 'assistant').length;
     return { readAfterMs, replies, once: occurrences('cut', 'NOW-cut'), running: view(ws).running };
   },
+  // 1c: the reply cut, the message's own turn is still the app's: running until it ends.
+  async cutSlow() {
+    const ws = await workspace('cutslow');
+    await apiHandlers.agentSdkSend(ws, 'SLOW-cutslow think hard');
+    await until(() => requestsOf('cutslow').length === 1, 'cutslow: the slow reply to be requested');
+    await sleep(500);
+    await apiHandlers.agentSdkSendNow(ws, 'SLOW-again'); // its own reply takes 5 s
+    await readOf('cutslow', 'SLOW-again');
+    await sleep(1500);
+    const gated = sdk.sdkRunningTurn(ws) !== null && sdk.sdkRunningTurn(ws) !== 'cli';
+    await until(() => sdk.sdkRunningTurn(ws) === null, 'cutslow: the turn to end');
+    return { gated };
+  },
+  // 2b: an agent's `agent send` and a slash command waiting are not taken along.
+  async theirs() {
+    const ws = await running('theirs');
+    await cli(['agent', 'send', ws, 'AGENTSEND-theirs', '--json'], true);
+    await apiHandlers.agentSdkSend(ws, '/context');
+    await apiHandlers.agentSdkSend(ws, 'WAIT-theirs');
+    await apiHandlers.agentSdkSendNow(ws, 'DRAFT-theirs');
+    await readOf('theirs', 'DRAFT-theirs');
+    const joined = requestsOf('theirs').flatMap((r) => r.messages).find((m) => textsOf(m).some((t) => t === 'DRAFT-theirs'));
+    const took = textsOf(joined);
+    await until(() => userTexts(conversation('theirs')).some((t) => t.includes('AGENTSEND-theirs')), 'theirs: the agent message, later');
+    return { took };
+  },
   // 6a: Escape stops the turn; the waiting messages are then read, in order.
   async escape() {
     const ws = await running('esc');

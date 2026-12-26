@@ -499,7 +499,9 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `(image)` for an image-only one), so history shows one bubble each. `promptStream` yields it
   past the turn gate (`takeReadNow`). Measured CLI 2.1.355: a running command moves to the
   background; a reply being written with no tool is CUT and that turn ends
-  `error_during_execution` — `readNowPending` labels it an interrupt (no error row, no retry).
+  `error_during_execution` without naming the message — `readNowUuid` labels it an interrupt (no
+  error row, no retry) and hands the turn gate to the message. Only what a person typed is taken
+  back (`typedByAPerson`): not an agent's `agent send`, a released inbox message or a slash command.
   `now` is the human's alone: `refuseAgentReadNow` (`cli-self-approval.ts`) refuses an agent on
   `/call`; host and peer messages go through `sdkSend`, which never sets it.
   Rigs: `pnpm run test:inflight-keys` (session path, mutant arms) and

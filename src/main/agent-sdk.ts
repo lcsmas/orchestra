@@ -463,9 +463,9 @@ interface Session {
    *  OUR OWN action instead of pattern-matching /abort/ against arbitrary error
    *  text (which relabeled genuine crashes as interrupts). */
   interruptRequested?: boolean;
-  /** #1215: a Ctrl/Cmd+Enter message joined the running turn. With no tool to background, the CLI cuts the reply being written and
-   *  ends that turn `error_during_execution`: the human's doing, like a Stop, not a failure. Cleared at every result. */
-  readNowPending?: boolean;
+  /** #1215: the Ctrl/Cmd+Enter message handed to a turn already running. With no tool to background, the CLI cuts the reply being
+   *  written: that turn ends `error_during_execution` without naming it, and goes on as this message's. Cleared at every result. */
+  readNowUuid?: string;
   /** Latched when a `rate-limit` notice is seen during the CURRENT turn (#74),
    *  carrying the reset time in epoch MS (null = reported without one).
    *
@@ -1343,6 +1343,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     // the whole duration of the turn it just started.
     settleDelivery(msg.uuid, true);
     if (humanTurn) markPauseHumanTurn(session.wsId); // the pause trap's turn-start observer lets exactly this start through
+    if (msg.priority === 'now' && session.unexplainedTurnSeen) session.readNowUuid = msg.uuid; // #1215: it cuts a CLI-started turn
     session.lastTurnInput = queueEntryText(msg); // #789
     session.localTurn = isLocalCommand(session.lastTurnInput); // #1135: a built-in's turn is neither a newer turn nor a message to judge
     if (!session.localTurn) {
@@ -1363,7 +1364,7 @@ function takeReadNow(session: Session): SDKUserMessage | null {
   settleDelivery(msg.uuid, true);
   session.gateTurnHuman = true;
   markPauseHumanTurn(session.wsId);
-  session.readNowPending = true;
+  session.readNowUuid = msg.uuid;
   return msg;
 }
 
@@ -1444,9 +1445,16 @@ async function consume(session: Session): Promise<void> {
       const named = namedTurnUuids(msg as Parameters<typeof namedTurnUuids>[0]);
       if (named.length) session.cliNamesTurns = true;
       session.resultOfAnotherTurn = msg.type === 'result' && resultEndsAnotherTurn({ gateUuid: session.gateTurnUuid, named, cliNamesTurns: session.cliNamesTurns === true, originKind: (msg as { origin?: { kind?: string } }).origin?.kind });
-      if (msg.type === 'result' && session.readNowPending) {
-        session.readNowPending = false;
-        if ((msg as { subtype?: string }).subtype === 'error_during_execution') session.interruptRequested = true; // #1215: the cut reply
+      // #1215: a reply cut by Ctrl/Cmd+Enter is no failure, and the turn is not over — the gate passes to the `now` message.
+      let cutByReadNow = false;
+      if (msg.type === 'result' && session.readNowUuid) {
+        cutByReadNow = (msg as { subtype?: string }).subtype === 'error_during_execution' && !named.includes(session.readNowUuid);
+        if (cutByReadNow) {
+          session.interruptRequested = true; // no error row, no retry
+          session.gateTurnUuid = session.readNowUuid;
+          session.resultOfAnotherTurn = true;
+        }
+        session.readNowUuid = undefined;
       }
       const emitted = emitFrom(session, msg);
       // #227 D7: init is proof of LIFE, not of delivery. While the claimed brief's first turn is undecided this message may decide it:
@@ -1494,6 +1502,7 @@ async function consume(session: Session): Promise<void> {
         session.sawResult = true;
         session.unexplainedTurnSeen = false;
         session.mainTurnSeen = false;
+        if (cutByReadNow) session.interruptRequested = false; // not a Stop: the row stays `running` for the message's turn
         // Turn boundary — the interrupt (if any) is fully accounted for, so
         // reset the flag: it must not linger and mislabel/suppress a FUTURE
         // turn's genuine error as interrupt fallout. (emitFrom already ran for
@@ -2988,6 +2997,10 @@ export function sdkQueueSetCoalesce(wsId: string, id: string, on: boolean): bool
   return true;
 }
 
+/** #1215: the queued messages a Ctrl/Cmd+Enter may take along — typed by a person, and not a slash command (it runs when the turn
+ *  ends). An agent's `agent send` and a released inbox message carry the human origin too, and are neither. */
+const typedByAPerson = new WeakSet<SDKUserMessage>();
+
 /** #1215: what a Ctrl/Cmd+Enter adds to a send: the waiting messages taken back, joined in FRONT of the draft in one `now` message. */
 interface ReadNow {
   taken: SDKUserMessage[];
@@ -3018,7 +3031,7 @@ export async function sdkSendNow(wsId: string, text: string, images?: AgentImage
   // Nothing runs: there is nothing to cut in on, so this is a plain send.
   if (!session || sdkRunningTurn(wsId) === null) return draft ? sdkSend(wsId, text, images, undefined, undefined, false, false, 'human') : null;
   const taken: SDKUserMessage[] = [];
-  for (const m of session.queue.filter((q) => q.uuid && session.humanTurns.has(q.uuid))) {
+  for (const m of session.queue.filter((q) => q.uuid && typedByAPerson.has(q) && !deliveryWatchers.has(q.uuid))) {
     if (await sdkQueueRemove(wsId, m.uuid!)) taken.push(m);
   }
   if (!draft && !taken.length) return null;
@@ -3141,8 +3154,10 @@ async function sendTurn(
   // the last turn is prepended to THIS message as `<local-command-stdout>` context
   // so the agent sees what the user ran. Drained once — it belongs to exactly one
   // turn. The blocks precede the user's own text, matching CC's ordering.
-  const localContext = session.pendingLocalContext;
-  session.pendingLocalContext = [];
+  // #1215: an empty composer adds nothing of its own — the message is the taken-back ones: no bubble, and the output stays owed.
+  const drafted = !readNow || text.trim() !== '' || !!images?.length;
+  const localContext = drafted ? session.pendingLocalContext : [];
+  if (drafted) session.pendingLocalContext = [];
   const contextPrefix = localContext.length > 0 ? localContext.join('\n') + (text ? '\n\n' : '') : '';
   const sendText = contextPrefix + text;
   // #162: coalesce a fresh WAKE ORDER into an UNSTARTED wake-order turn already
@@ -3202,8 +3217,6 @@ async function sendTurn(
         ]
       : sendText;
   const taken = readNow?.taken ?? [];
-  // #1215: an empty composer adds nothing of its own — the message is the taken-back ones, and there is no bubble to echo.
-  const drafted = !readNow || text.trim() !== '' || !!images?.length;
   const content = taken.length
     ? [
         ...taken.flatMap((m) => joinedPart(m.message.content)),
@@ -3245,6 +3258,7 @@ async function sendTurn(
     // The human origin is what makes the CLI background a running command instead of waiting for it (measured, #1211).
     ...(readNow ? { priority: 'now' as const, origin: { kind: 'human' as const } } : {}),
   };
+  if (origin === 'human' && !peerOrigin && !agentIsCalling() && !text.trimStart().startsWith('/')) typedByAPerson.add(msg);
   if (origin === 'human') {
     session.humanTurns.add(rewindId);
     notePauseHumanTurn(wsId); // D1b: the trap's turn-start observer lets a turn with a fresh HUMAN mark through

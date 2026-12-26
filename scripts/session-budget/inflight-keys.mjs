@@ -3,6 +3,8 @@
 // bubbles the window folds, and on the built CLI for the human-only rule. One line per clause:
 //   background  read before the command ends; the command moves to the background and finishes
 //   cut         during a reply with no command: the reply is cut, the message read at once, no error row
+//   cutSlow     the message that cut a reply keeps the turn (running, gated) until its own reply ends
+//   theirs      an agent's `agent send` and a waiting slash command are not taken along
 //   joined      the waiting messages + the draft reach the model as ONE message, in order, once each; one bubble each
 //   gone        a message no longer waiting when it is taken back is not sent
 //   read        a message read just before Ctrl+Enter is not sent again
@@ -21,6 +23,8 @@ const all = (xs, v) => Array.isArray(xs) && xs.length > 0 && xs.every((x) => x =
 export const CLAUSES = {
   background: (r) => r.duringCommand === true && r.movedToBackground === true && r.commandFinished === true,
   cut: (r) => r.errors?.length === 0 && r.readAfterMs < 3000 && r.replies === 0 && r.once === 1 && r.running === false,
+  cutSlow: (r) => r.errors?.length === 0 && r.gated === true,
+  theirs: (r) => JSON.stringify(r.took) === JSON.stringify(['WAIT-theirs', 'DRAFT-theirs']),
   joined: (r) => r.waitingBefore === 2 && r.duringCommand === true && r.joinedMessage === true && r.order === true && all(r.once, 1) && r.waitingAfter === 0
     && JSON.stringify(r.bubbles.slice(1)) === JSON.stringify(['WAIT1-join', 'WAIT2-join', 'DRAFT-join'].map((text) => ({ text, queued: false }))),
   gone: (r) => r.removed === true && r.first === 1 && r.second === 0 && r.draft === 1,
@@ -36,6 +40,8 @@ export const CLAUSES = {
 const MUTANT_ARMS = {
   'ik-now-is-next': ['background'],
   'ik-cut-is-error': ['cut'],
+  'ik-cut-drops-the-turn': ['cutSlow'],
+  'ik-takes-theirs': ['theirs'],
   'ik-no-take-back': ['joined'],
   'ik-resend-gone': ['gone'],
   'ik-empty-noop': ['empty'],
@@ -60,7 +66,7 @@ if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').hre
     }
     for (const name of scenarios) {
       const got = r.scenarios[name] ?? { error: 'not run' };
-      const pass = !got.error && CLAUSES[name](got) && (name === 'cut' || got.errors.length === 0);
+      const pass = !got.error && CLAUSES[name](got) && (name.startsWith('cut') || got.errors.length === 0);
       // A mutant arm must fail on what it OBSERVED: a scenario that broke proves nothing, except a wait for the very thing removed.
       const red = !pass && (!got.error || /to reach the model/.test(got.error));
       const ok = wantRed ? red : pass;
