@@ -23,7 +23,7 @@ export const CLAUSES = {
   // 4: cancel — never received; too late, the human is told (false).
   'cancel': ['cancel', (r) => r.removed === true && JSON.stringify(r.trayAfter) === '["Y-KEEP me"]' && r.never && r.keptOther && r.lateRemove === false],
   // 5: edit — only the new text, order kept; too late, false and nothing sent twice.
-  'edit': ['edit', (r) => r.edited === true && JSON.stringify(r.trayAfter) === '["E-A first","E-B-NEW second","E-C third"]' && r.noOld && r.orderKept && r.once && r.lateEdit === false && r.nothingTwice && r.afterEdit && r.idsKept],
+  'edit': ['edit', (r) => r.edited === true && JSON.stringify(r.trayAfter) === '["E-A first","E-B-NEW second","E-C third"]' && r.noOld && r.orderKept && r.once && r.lateEdit === false && r.nothingTwice && r.afterEdit && r.idsKept && r.escaped],
   // 7: image + PDF follow the same rule.
   'attachments': ['image', (r) => r.waiting && r.sameTurn && r.kinds.includes('image') && r.pdfGiven && r.shown === 2],
   // 8: with a question pending the message stays waiting, and is read after the answer.
@@ -32,8 +32,10 @@ export const CLAUSES = {
   // #1212, for the fanout loop); a message that opens the next turn keeps it « working ».
   'clock-same-turn': ['steer', (r) => r.elapsedFrom && r.clock.after.startedAt >= r.clock.started && r.clock.after.endedAt >= r.clock.after.startedAt && r.clock.running === null && r.clock.foldRunning === false],
   'clock-next-turn': ['text', (r) => typeof r.between.running === 'string' && r.between.clock.startedAt >= r.between.clock.endedAt && r.runningWhileSecond && r.after === null],
+  // #1215: joined messages are one message for the model, one bubble each for the human, none with Rewind.
+  'joined-parts': ['parts', (r) => r.set === true && JSON.stringify(r.shown) === '["J-ONE","J-TWO"]' && r.rewindable === 0 && r.midTurn && r.sent === 1 && r.gone === false],
   // 10: a restart with an unread message delivers it exactly once, with its picture.
-  'restart': ['restart', (r) => r.before.tray.length === 1 && r.before.sent === 0 && r.once && r.image && r.pendingLeft === 0],
+  'restart': ['restart', (r) => r.before.tray.length === 1 && r.before.sent === 0 && r.once && r.image && r.pendingLeft === 0 && r.keptOnFailure],
 };
 
 export function judge(res) {
@@ -52,7 +54,8 @@ export function judge(res) {
 /** Each mutant removes one behaviour (mutants.mjs `if-*`) and must fail exactly these clauses. */
 export const PROOF = {
   'if-hold-until-turn-end': ['same-turn', 'read-on-name', 'edit', 'attachments', 'question', 'clock-same-turn'],
-  'if-read-at-send': ['read-on-name', 'next-turn', 'cancel', 'edit', 'attachments', 'question', 'restart'],
+  'if-no-parts': ['joined-parts'],
+  'if-read-at-send': ['read-on-name', 'next-turn', 'cancel', 'edit', 'attachments', 'question', 'joined-parts', 'restart'],
   'if-no-take-back': ['cancel', 'edit'],
   'if-resend-same-uuid': ['edit'],
   'if-slash-as-text': ['slash'],

@@ -50,6 +50,8 @@ export interface PendingSlackRequest {
   key?: string;
   /** #1078: the prompt sent — set where private turns exist (a listening workspace): only the turn that carries it is posted. */
   prompt?: string;
+  /** #1214: the prompt of an unbound demande — a turn that read it with an older one answers both. */
+  text?: string;
 }
 
 /** #850: a message the fil lié agent asked to post (`orchestra slack reply`) and Slack has not confirmed — persisted so an app restart still delivers it (until `/slack/replied`). */

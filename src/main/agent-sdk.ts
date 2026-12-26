@@ -1259,6 +1259,8 @@ type WaitingEntry = Waiting<SDKUserMessage> & {
   peerOrigin?: PeerOrigin;
   /** The `!command` output prepended to the SDK message, kept across an edit. */
   prefix: string;
+  /** Messages joined into this one ({@link sdkQueueParts}): each shows as its own bubble, with no Rewind. */
+  parts?: Array<{ text: string; images?: AgentImage[] }>;
 };
 
 const waitingById = (session: Session, id: string | undefined): WaitingEntry | undefined =>
@@ -1268,7 +1270,9 @@ const waitingByUuid = (session: Session, uuid: string | undefined): WaitingEntry
 
 /** The CLI says it queues, names and takes back messages (2.1.355). Without it (older CLI, before the first init)
  *  nothing is handed mid-turn: a message waits for the turn's end and is read as it opens the next one. */
-const readsMidTurn = (session: Session): boolean => session.capabilities?.includes('msg_lifecycle_v1') === true;
+const readsMidTurn = (session: Session): boolean =>
+  session.capabilities === undefined ? session.unexplainedTurnSeen === true : session.capabilities.includes('msg_lifecycle_v1');
+// (unknown + a turn running = a keeper reattach: the CLI Orchestra launched supports it, and its init is a turn away)
 
 /** CLI 2.1.355 drops a PDF from a message it reads MID-TURN (an image passes; measured #1214): each one is written to
  *  the worktree's git-ignored `.orchestra/attachments/` and named in the message, so the model can Read it. */
@@ -1300,7 +1304,10 @@ function namingPdfFiles(wsId: string, msg: SDKUserMessage, images: AgentImage[] 
 /** A read message leaves the tray and enters the conversation at this point (#1212's `markMessagesRead` has settled its receipt). */
 function showRead(session: Session, w: WaitingEntry, opensTurn: boolean): void {
   session.waiting.splice(session.waiting.indexOf(w), 1);
-  emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, opensTurn ? w.uuid : undefined, !opensTurn, w.peerOrigin));
+  if (w.parts) {
+    // The parts' own uuids are in no transcript line: no rewind target on any of them.
+    for (const p of w.parts) emit(session.wsId, makeUserMessage(session.ctx, p.text, p.images, undefined, true, w.peerOrigin));
+  } else emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, opensTurn ? w.uuid : undefined, !opensTurn, w.peerOrigin));
   if (!opensTurn) void dropPendingPromptById(session.wsId, w.uuid); // read mid-turn: never sent again
 }
 
@@ -1534,24 +1541,25 @@ function hasPendingAnswer(session: Session): boolean {
   return session.queue.some((m) => !!m.uuid && session.answerTurns.has(m.uuid)) || [...session.gateTurnMessages].some(([u, m]) => m.awaiting && session.answerTurns.has(u));
 }
 
-/** Take a message the CLI holds back. True = the model will never read it; false = already read (or no answer). */
-async function takeBackFromCli(session: Session, id: string, timeoutMs = 5_000): Promise<boolean> {
+/** Take a message the CLI holds back. `taken` = the model will never read it; `read` = the CLI had it already;
+ *  `unanswered` = no answer (hung CLI). */
+async function takeBackFromCli(session: Session, id: string, timeoutMs = 5_000): Promise<'taken' | 'read' | 'unanswered'> {
   const q = session.q as Query & { cancelAsyncMessage?: (uuid: string) => Promise<boolean> };
-  if (typeof q.cancelAsyncMessage !== 'function') return false;
+  if (typeof q.cancelAsyncMessage !== 'function') return 'unanswered';
   // The SDK writes the message after `promptStream` yields it: a cancel that overtakes it answers « not queued ».
   const deadline = Date.now() + 2_000;
   while (!session.cliReceived.has(id) && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 10));
   }
   session.takingBack.add(id);
-  let taken = false;
+  let answer: 'taken' | 'read' | 'unanswered' = 'unanswered';
   try {
-    taken = (await withTimeout(q.cancelAsyncMessage(id), timeoutMs, 'cancelAsyncMessage')) === true;
+    answer = (await withTimeout(q.cancelAsyncMessage(id), timeoutMs, 'cancelAsyncMessage')) === true ? 'taken' : 'read';
   } catch (err) {
     log.warn(`agent-sdk: could not take back message ${id} for ${session.wsId}`, err);
   }
-  if (!taken) session.takingBack.delete(id);
-  return taken;
+  if (answer !== 'taken') session.takingBack.delete(id);
+  return answer;
 }
 
 /** Run one edit / cancel with nothing handed to the CLI meanwhile. */
@@ -1615,20 +1623,37 @@ function requeue(session: Session, back: WaitingEntry[]): void {
   session.pump?.();
 }
 
+/** Uuids of messages a restart is carrying over: their pending prompts are live, not to be recovered. */
+const restartCarrying = new Set<string>();
+
+/** A restart that fails puts the messages it took in the conversation, as not delivered; their pending prompts stay. */
+async function carrying(wsId: string, carried: WaitingEntry[], restart: () => Promise<void>): Promise<void> {
+  try {
+    await restart();
+  } catch (err) {
+    for (const w of carried) {
+      if (restartCarrying.delete(w.uuid)) emit(wsId, makeUserMessage(cursorFor(wsId), w.text, w.images, undefined, true, w.peerOrigin));
+    }
+    throw err;
+  }
+}
+
 /** A restart replaces the process: take the person's unread messages out of the old session, to hand them to the new one. */
 function takeWaiting(session: Session): Promise<WaitingEntry[]> {
   return queueOp(session, async () => {
     const carried: WaitingEntry[] = [];
     for (const w of session.waiting.filter((x) => x.atOnce && x.handed).reverse()) {
-      if (await takeBackFromCli(session, w.uuid)) carried.unshift(w);
+      // Unanswered = a hung CLI the restart is about to kill: it cannot deliver it.
+      if ((await takeBackFromCli(session, w.uuid)) !== 'read') carried.unshift(w);
     }
     carried.push(...session.waiting.filter((x) => x.atOnce && !x.handed));
     for (const w of carried) {
       const qi = session.queue.findIndex((m) => m.uuid === w.uuid);
       if (qi >= 0) session.queue.splice(qi, 1);
       session.waiting.splice(session.waiting.indexOf(w), 1);
-      detachFromTurn(session, w.uuid);
-      await dropPendingPromptById(session.wsId, w.uuid);
+      restartCarrying.add(w.uuid); // its pending prompt stays until the successor holds it: a failed restart loses nothing
+      // #1212's detach forgets the pending prompt with the turn membership: record it again, in order.
+      if (detachFromTurn(session, w.uuid)) void appendPendingPrompt(session.wsId, { id: w.uuid, key: pendingPromptKey({ text: w.text }), text: w.text });
     }
     emitQueueUpdate(session);
     return carried;
@@ -1640,6 +1665,7 @@ async function giveWaiting(session: Session, carried: WaitingEntry[]): Promise<v
   if (carried.length === 0) return;
   const turnRunning = session.turnGate !== null;
   for (const w of carried) {
+    const old = w.uuid;
     const uuid = randomUUID();
     w.uuid = uuid;
     w.handed = false;
@@ -1648,6 +1674,8 @@ async function giveWaiting(session: Session, carried: WaitingEntry[]): Promise<v
     session.humanTurns.add(uuid);
     sentThisRun.add(uuid);
     await appendPendingPrompt(session.wsId, { id: uuid, key: pendingPromptKey({ text: w.text }), text: w.text });
+    await dropPendingPromptById(session.wsId, old);
+    restartCarrying.delete(old);
     session.queue.push(w.msg);
   }
   if (turnRunning) log.info(`agent-sdk: ${carried.length} unread message(s) join the running turn after the restart of ${session.wsId}`);
@@ -1713,6 +1741,8 @@ async function consume(session: Session): Promise<void> {
       // #1212: a result naming ANY message of the held turn ends that turn.
       session.resultOfAnotherTurn = msg.type === 'result' && resultEndsAnotherTurn({ gateUuid: named.find((u) => session.gateTurnMessages.has(u)) ?? session.gateTurnUuid, named, cliNamesTurns: session.cliNamesTurns === true, originKind: (msg as { origin?: { kind?: string } }).origin?.kind });
       markMessagesRead(session, named, streamNow);
+      // A CLI that turned out not to name what it read (reattached, older): what it holds is read when its turn ends.
+      if (msg.type === 'result' && !readsMidTurn(session)) noteRead(session, session.waiting.filter((w) => w.handed).map((w) => w.uuid));
       if (named.length) noteRead(session, named); // #1214: BEFORE the frame is emitted — the message sits above the reply to it
       // A message the CLI cancelled on its own (a cancel-pending mark) will never be read.
       const life = msg as { type?: string; state?: string; command_uuid?: string };
@@ -3194,7 +3224,7 @@ export async function sdkQueueRemove(wsId: string, id: string): Promise<boolean>
   return queueOp(session, async () => {
     const w = waitingById(session, id);
     if (!w) return false;
-    if (w.handed && !(await takeBackFromCli(session, w.uuid))) return false;
+    if (w.handed && (await takeBackFromCli(session, w.uuid)) !== 'taken') return false;
     if (!session.waiting.includes(w)) return false; // read while we asked
     discardWaiting(session, w);
     return true;
@@ -3211,6 +3241,7 @@ export async function sdkQueueEdit(wsId: string, id: string, text: string): Prom
     const rewrite = (): void => {
       void replacePendingPrompt(wsId, w.text, text);
       w.text = text;
+      delete w.parts; // the edited text replaces the joined ones
       w.msg = { ...w.msg, message: { ...w.msg.message } };
       setQueueEntryText(w.msg, w.prefix + text);
       const qi = session.queue.findIndex((m) => m.uuid === w.uuid);
@@ -3224,7 +3255,7 @@ export async function sdkQueueEdit(wsId: string, id: string, text: string): Prom
     // The CLI cannot edit in place: take back it and all after it, then hand them again in order.
     const back: WaitingEntry[] = [];
     for (const x of takeBackOrder(session.waiting, id)) {
-      if (!(await takeBackFromCli(session, x.uuid))) break;
+      if ((await takeBackFromCli(session, x.uuid)) !== 'taken') break;
       back.unshift(x);
     }
     const got = back[0] === w;
@@ -3237,6 +3268,16 @@ export async function sdkQueueEdit(wsId: string, id: string, text: string): Prom
 /** Test/rig seam: how many messages Orchestra has not handed to the CLI yet (the waiting list also holds the handed, unread ones). */
 export function __unhandedCountForTests(wsId: string): number {
   return sessions.get(wsId)?.queue.length ?? 0;
+}
+
+/** A waiting message that carries SEVERAL messages (#1215 joins the waiting ones with the draft): once read, each part is
+ *  its own bubble, without Rewind. Call right after the `sdkSend` that returned `id`. False = it is not waiting. */
+export function sdkQueueParts(wsId: string, id: string, parts: Array<{ text: string; images?: AgentImage[] }>): boolean {
+  const session = sessions.get(wsId);
+  const w = session && waitingById(session, id);
+  if (!w) return false;
+  w.parts = parts;
+  return true;
 }
 
 /** #896 — the waiting messages as the tray shows them (the CLI's `agent queue-list`). [] with no live session. */
@@ -3962,7 +4003,10 @@ async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): 
   }
   // "Absent from the transcript" != "lost": a prompt still queued behind
   // session init is absent too. Ask the live session (#112, session-keeper.md).
-  const { live, recoverable } = partitionLivePrompts(pending, livePromptIds(wsId));
+  const split = partitionLivePrompts(pending, livePromptIds(wsId));
+  // #1214: a restart under way holds its carried messages itself — recovering them too would send them twice.
+  const live = [...split.live, ...split.recoverable.filter((p) => restartCarrying.has(p.id))];
+  const recoverable = split.recoverable.filter((p) => !restartCarrying.has(p.id));
   if (live.length > 0) {
     log.info(
       `agent-sdk: ${live.length} pending prompt(s) for ${wsId} are still live in this session — not recovering`,
@@ -4339,27 +4383,30 @@ async function interruptCancellingQueued(session: Session): Promise<void> {
   // `cancel_queued` cannot see them: without this they would be delivered as
   // fresh turns the moment the interrupt settles — the user hits Escape and the
   // agent keeps going. Clear locally and republish so the tray empties too.
-  // What the CLI holds unread is taken back first; a message it has read stays waiting until a frame names it.
-  const held = session.waiting.filter((w) => w.handed).reverse();
-  const taken = await Promise.all(held.map((w) => takeBackFromCli(session, w.uuid, 2_000)));
-  const gone = new Set<string>(held.filter((_, i) => taken[i]).map((w) => w.uuid));
-  if (session.queue.length > 0 || gone.size > 0) {
-    // Tell every sender still holding a delivery receipt that its message was
-    // thrown away rather than run (issue #57 fault b) — before the array is
-    // emptied, while the entries are still readable.
-    for (const m of session.queue) {
-      settleDelivery(m.uuid, false);
-      rollbackWakeForWithdrawnTurn(session.wsId, queueEntryText(m));
-      if (m.uuid) gone.add(m.uuid);
+  // In line with edits and cancels: one under way would otherwise hand its messages back after this Stop.
+  await queueOp(session, async () => {
+    // What the CLI holds unread is taken back first; a message it has read stays waiting until a frame names it.
+    const held = session.waiting.filter((w) => w.handed).reverse();
+    const taken = await Promise.all(held.map((w) => takeBackFromCli(session, w.uuid, 2_000)));
+    const gone = new Set<string>(held.filter((_, i) => taken[i] === 'taken').map((w) => w.uuid));
+    if (session.queue.length > 0 || gone.size > 0) {
+      // Tell every sender still holding a delivery receipt that its message was
+      // thrown away rather than run (issue #57 fault b) — before the array is
+      // emptied, while the entries are still readable.
+      for (const m of session.queue) {
+        settleDelivery(m.uuid, false);
+        rollbackWakeForWithdrawnTurn(session.wsId, queueEntryText(m));
+        if (m.uuid) gone.add(m.uuid);
+      }
+      session.queue.length = 0;
+      for (const uuid of gone) detachFromTurn(session, uuid);
+      for (const w of session.waiting.filter((x) => gone.has(x.uuid))) {
+        session.waiting.splice(session.waiting.indexOf(w), 1);
+        emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));
+      }
+      emitQueueUpdate(session);
     }
-    session.queue.length = 0;
-    for (const uuid of gone) detachFromTurn(session, uuid);
-    for (const w of session.waiting.filter((x) => gone.has(x.uuid))) {
-      session.waiting.splice(session.waiting.indexOf(w), 1);
-      emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));
-    }
-    emitQueueUpdate(session);
-  }
+  });
   const supported = supportsCancelQueued(session.capabilities);
   const req = (session.q as unknown as ControlRequester).request;
   if (supported && typeof req === 'function') {
@@ -5746,99 +5793,101 @@ export async function sdkRestart(
   }
   // #1214: the person's unread messages follow the restart, sent once.
   const carried = live ? await takeWaiting(live) : [];
-  if (guard === 'stalled') {
-    // Started turn, stream silent ≥ RESTART_STALL_MS: tear down (conversation
-    // kept), then redeliver still-owed prompts against the real transcript so
-    // one that did run is not re-sent. Same recipe as the watchdog recycle.
+  await carrying(wsId, carried, async () => {
+    if (guard === 'stalled') {
+      // Started turn, stream silent ≥ RESTART_STALL_MS: tear down (conversation
+      // kept), then redeliver still-owed prompts against the real transcript so
+      // one that did run is not re-sent. Same recipe as the watchdog recycle.
+      bumpCoordinatorIfSelf();
+      const trigger: RestartTrigger = opts.trigger ?? 'cli';
+      if (live) {
+        live.restartRequested = trigger;
+        live.interruptRequested = false;
+      }
+      log.info(`agent-sdk: restart of stalled turn for ${wsId} — tearing down and redelivering pending prompts`);
+      await recordRestart(wsId, trigger);
+      await sdkStop(wsId).catch((e) => log.warn(`agent-sdk: stop failed during stalled restart for ${wsId}`, e));
+      await killKeeper(wsId).catch(() => {
+        /* already gone */
+      });
+      const history = await sdkHistory(wsId).catch(() => [] as AgentEvent[]);
+      await recoverPendingPrompts(wsId, history).catch((e) =>
+        log.warn(`agent-sdk: pending-prompt recovery failed during stalled restart for ${wsId}`, e),
+      );
+      await giveWaiting(await ensureSession(wsId), carried);
+      return;
+    }
+    if (guard === 'fresh') {
+      // A never-started session wedged on its opening turn. CONVERGE (#179 D2):
+      // tear it down and route through the EXISTING #174 redelivery seam
+      // (recoverPendingPrompts) so the opening prompt is redelivered EXACTLY once —
+      // the same recipe recycleSession uses (session-watchdog.ts). seam (a) above
+      // has already dropped any phantom id, so the fresh session does not resume a
+      // corpse. This replaces the process, so bump the coordinator generation.
+      bumpCoordinatorIfSelf();
+      // #148 intent marker: the teardown makes the keeper synthesize exit(-1); mark
+      // it as an intentional restart so the wedged session's consume-loop catch
+      // renders a NEUTRAL row, not the red error box. `live` is non-null here (the
+      // 'fresh' verdict requires a live session).
+      if (live) live.restartRequested = opts.trigger ?? 'cli';
+      log.info(
+        `agent-sdk: restart of never-started session ${wsId} — tearing down the wedged ` +
+          `opening turn and redelivering fresh (issue #179)`,
+      );
+      await sdkStop(wsId).catch((e) =>
+        log.warn(`agent-sdk: stop failed during never-started restart for ${wsId}`, e),
+      );
+      await killKeeper(wsId).catch(() => {
+        /* already gone — the common case after a graceful stop */
+      });
+      // Redeliver the opening prompt through the honest, exactly-once seam. With
+      // no live session after the stop, `livePromptIds` is empty and the boot
+      // wedge consumed no transcript, so the opening prompt is re-sent once (it
+      // lazy-starts a FRESH session via sdkSend → ensureSession). Empty history:
+      // a boot wedge ran nothing, so nothing cancels.
+      await recoverPendingPrompts(wsId, []).catch((e) =>
+        log.warn(`agent-sdk: opening-prompt recovery failed during restart for ${wsId}`, e),
+      );
+      if (carried.length > 0) await giveWaiting(await ensureSession(wsId), carried);
+      return;
+    }
+    // Past the mid-turn guard: this restart WILL replace the process → bump now,
+    // before the teardown + ensureSession that rebuilds the env.
     bumpCoordinatorIfSelf();
+    // #148: mark the intent BEFORE the teardown that makes the keeper synthesize
+    // exit(-1). The consume-loop catch reads `restartRequested` to render a
+    // neutral row instead of the red error box. Set it on the live session (if
+    // any) so the catch sees it; if there is no in-memory session (a detached
+    // keeper), there is no consume loop to catch anything and no error row to
+    // suppress — the persisted record below still gives the reopened pane its row.
     const trigger: RestartTrigger = opts.trigger ?? 'cli';
     if (live) {
       live.restartRequested = trigger;
+      // D-H2: deterministic precedence. The teardown below rides the SDK
+      // `interrupt()` (sdkStop), so a racing user interrupt could otherwise leave
+      // `interruptRequested` set and make the rendered label depend on timing.
+      // Clear it HERE — scoped to the restart path (a genuine standalone interrupt
+      // never enters sdkRestart, so it keeps its flag and still renders
+      // "Interrupted by user"). The classifier's restart-before-interrupted order
+      // is the primary guard; this keeps the session flag itself consistent.
       live.interruptRequested = false;
     }
-    log.info(`agent-sdk: restart of stalled turn for ${wsId} — tearing down and redelivering pending prompts`);
+    // Persist the record NOW (before teardown), scoped to the session being
+    // resumed, so a REOPENED pane rebuilds the same neutral row (backfill==live,
+    // #57). `sdkHistory` interleaves it by `at`. The live catch will ALSO emit the
+    // row into the running pane, but a remount rebuilds the transcript from
+    // history, so the two never double (same as #145's live-vs-backfill wake).
     await recordRestart(wsId, trigger);
-    await sdkStop(wsId).catch((e) => log.warn(`agent-sdk: stop failed during stalled restart for ${wsId}`, e));
-    await killKeeper(wsId).catch(() => {
-      /* already gone */
-    });
-    const history = await sdkHistory(wsId).catch(() => [] as AgentEvent[]);
-    await recoverPendingPrompts(wsId, history).catch((e) =>
-      log.warn(`agent-sdk: pending-prompt recovery failed during stalled restart for ${wsId}`, e),
-    );
-    await giveWaiting(await ensureSession(wsId), carried);
-    return;
-  }
-  if (guard === 'fresh') {
-    // A never-started session wedged on its opening turn. CONVERGE (#179 D2):
-    // tear it down and route through the EXISTING #174 redelivery seam
-    // (recoverPendingPrompts) so the opening prompt is redelivered EXACTLY once —
-    // the same recipe recycleSession uses (session-watchdog.ts). seam (a) above
-    // has already dropped any phantom id, so the fresh session does not resume a
-    // corpse. This replaces the process, so bump the coordinator generation.
-    bumpCoordinatorIfSelf();
-    // #148 intent marker: the teardown makes the keeper synthesize exit(-1); mark
-    // it as an intentional restart so the wedged session's consume-loop catch
-    // renders a NEUTRAL row, not the red error box. `live` is non-null here (the
-    // 'fresh' verdict requires a live session).
-    if (live) live.restartRequested = opts.trigger ?? 'cli';
-    log.info(
-      `agent-sdk: restart of never-started session ${wsId} — tearing down the wedged ` +
-        `opening turn and redelivering fresh (issue #179)`,
-    );
-    await sdkStop(wsId).catch((e) =>
-      log.warn(`agent-sdk: stop failed during never-started restart for ${wsId}`, e),
-    );
+    await sdkStop(wsId);
     await killKeeper(wsId).catch(() => {
       /* already gone — the common case after a graceful stop */
     });
-    // Redeliver the opening prompt through the honest, exactly-once seam. With
-    // no live session after the stop, `livePromptIds` is empty and the boot
-    // wedge consumed no transcript, so the opening prompt is re-sent once (it
-    // lazy-starts a FRESH session via sdkSend → ensureSession). Empty history:
-    // a boot wedge ran nothing, so nothing cancels.
-    await recoverPendingPrompts(wsId, []).catch((e) =>
-      log.warn(`agent-sdk: opening-prompt recovery failed during restart for ${wsId}`, e),
-    );
-    if (carried.length > 0) await giveWaiting(await ensureSession(wsId), carried);
-    return;
-  }
-  // Past the mid-turn guard: this restart WILL replace the process → bump now,
-  // before the teardown + ensureSession that rebuilds the env.
-  bumpCoordinatorIfSelf();
-  // #148: mark the intent BEFORE the teardown that makes the keeper synthesize
-  // exit(-1). The consume-loop catch reads `restartRequested` to render a
-  // neutral row instead of the red error box. Set it on the live session (if
-  // any) so the catch sees it; if there is no in-memory session (a detached
-  // keeper), there is no consume loop to catch anything and no error row to
-  // suppress — the persisted record below still gives the reopened pane its row.
-  const trigger: RestartTrigger = opts.trigger ?? 'cli';
-  if (live) {
-    live.restartRequested = trigger;
-    // D-H2: deterministic precedence. The teardown below rides the SDK
-    // `interrupt()` (sdkStop), so a racing user interrupt could otherwise leave
-    // `interruptRequested` set and make the rendered label depend on timing.
-    // Clear it HERE — scoped to the restart path (a genuine standalone interrupt
-    // never enters sdkRestart, so it keeps its flag and still renders
-    // "Interrupted by user"). The classifier's restart-before-interrupted order
-    // is the primary guard; this keeps the session flag itself consistent.
-    live.interruptRequested = false;
-  }
-  // Persist the record NOW (before teardown), scoped to the session being
-  // resumed, so a REOPENED pane rebuilds the same neutral row (backfill==live,
-  // #57). `sdkHistory` interleaves it by `at`. The live catch will ALSO emit the
-  // row into the running pane, but a remount rebuilds the transcript from
-  // history, so the two never double (same as #145's live-vs-backfill wake).
-  await recordRestart(wsId, trigger);
-  await sdkStop(wsId);
-  await killKeeper(wsId).catch(() => {
-    /* already gone — the common case after a graceful stop */
+    // Resumes ws.sdkSessionId (query({resume})) → same transcript, fresh CLI that
+    // re-reads CLAUDE.md/settings. A workspace that only ever ran the terminal
+    // agent (hasInput, no sdkSessionId) is not routed here — see classifyRestartMode;
+    // it goes through sdkWakeRestart, which adopts its terminal transcript first.
+    await giveWaiting(await ensureSession(wsId), carried);
   });
-  // Resumes ws.sdkSessionId (query({resume})) → same transcript, fresh CLI that
-  // re-reads CLAUDE.md/settings. A workspace that only ever ran the terminal
-  // agent (hasInput, no sdkSessionId) is not routed here — see classifyRestartMode;
-  // it goes through sdkWakeRestart, which adopts its terminal transcript first.
-  await giveWaiting(await ensureSession(wsId), carried);
 }
 
 /** Restart a LEGACY terminal-only workspace (`hasInput`, no `sdkSessionId`) into

@@ -249,6 +249,17 @@ const scenarios = {
     await waitTurns(ws3, 1);
     await sleep(800);
     const afterEdit = cancelledAfterEdit === true && requestsWith('F-CANCEL').length === 0 && copies('F-B-NEW') === 1;
+    // Escape pressed while an edit is under way: nothing it took back is handed again.
+    const ws4 = await workspace('ws-if-edit-escape');
+    await send(ws4, 'P5D RUN-TOOL4');
+    await waitTool(ws4);
+    await send(ws4, 'G-OLD first');
+    await sleep(500);
+    const editing = sdk.sdkQueueEdit(ws4, trayId(ws4, 'G-OLD first'), 'G-NEW first');
+    await sdk.sdkInterrupt(ws4);
+    await editing;
+    await sleep(2500);
+    const escaped = requestsWith('G-NEW').length === 0 && tray(ws4).length === 0;
     const ws2 = await workspace('ws-if-edit-read');
     await send(ws2, 'P5B RUN-TOOL2');
     await waitTool(ws2);
@@ -261,6 +272,7 @@ const scenarios = {
     return {
       edited,
       idsKept,
+      escaped,
       afterEdit,
       cancelledAfterEdit,
       trayAfter,
@@ -305,6 +317,18 @@ const scenarios = {
     const req = toolResultRequest('Q-STEER');
     return { whilePending, answered: answered.ok, readAfter: !!req && !!userEvent(ws, 'Q-STEER meanwhile') && of(ws, 'turn-end').length === 1 };
   },
+  // #1215's join: one message carrying several parts shows each part, none rewindable.
+  async parts() {
+    const ws = await workspace('ws-if-parts');
+    await send(ws, 'P11 RUN-TOOL3');
+    await waitTool(ws);
+    const id = await send(ws, 'J-ONE\n\nJ-TWO');
+    const set = sdk.sdkQueueParts(ws, id, [{ text: 'J-ONE' }, { text: 'J-TWO' }]);
+    await waitTurns(ws, 1);
+    await sleep(500);
+    const shown = of(ws, 'user-message').filter((e) => e.text.startsWith('J-'));
+    return { set, shown: shown.map((e) => e.text), rewindable: shown.filter((e) => e.rewindId).length, midTurn: shown.every((e) => e.midTurn === true), sent: copies('J-TWO'), gone: sdk.sdkQueueParts(ws, id, []) };
+  },
   // Criterion 10: the session restarts while a message is unread.
   async restart() {
     const ws = await workspace('ws-if-restart');
@@ -320,7 +344,20 @@ const scenarios = {
     await until('the tray to empty', () => tray(ws).length === 0);
     await sleep(2500);
     const last = requestsWith('R-UNREAD').at(-1);
+    // A restart that fails (the worktree is gone) loses nothing: the text is in the conversation, its pending prompt stays.
+    const ws5 = await workspace('ws-if-restart-fail');
+    await send(ws5, 'P10B RUN-TOOL30');
+    await waitTool(ws5);
+    await send(ws5, 'R2-KEPT note');
+    await sleep(500);
+    sdk.__backdateStreamForTests(ws5, 30 * 60_000);
+    await store.upsertWorkspace({ ...store.getWorkspace(ws5), worktreePath: path.join(root, 'gone-worktree') });
+    let failed = false;
+    await sdk.sdkRestart(ws5, { fresh: false, trigger: 'toolbar' }).catch(() => { failed = true; });
+    await sleep(500);
+    const keptOnFailure = failed && !!userEvent(ws5, 'R2-KEPT note') && (store.getWorkspace(ws5)?.sdkPendingPrompts ?? []).some((p) => p.text === 'R2-KEPT note');
     return {
+      keptOnFailure,
       before,
       once: times(JSON.stringify(last?.messages ?? []), 'R-UNREAD') === 1 && of(ws, 'user-message').filter((e) => e.text === 'R-UNREAD with a picture').length === 1,
       image: (last?.attachments ?? []).some((a) => a.type === 'image'),

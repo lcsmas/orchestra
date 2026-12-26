@@ -624,7 +624,8 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   still wait for the turn's end.
   **Read** = a CLI frame names the uuid (`user_message_uuids`, `noteRead` → `showRead`; the folded messages are named by a
   `system/status` frame before the reply): the entry leaves the tray and the `user-message` is emitted there, `midTurn` with no
-  `rewindId` (the fold does not restart the clock). A turn's result with handed messages unread re-arms the gate for the turn
+  `rewindId` (the fold does not restart the clock). `sdkQueueParts(wsId, id, parts)` marks a waiting message that joins several
+  (#1215's Ctrl+Enter): once read, one `midTurn` bubble per part and no Rewind. A turn's result with handed messages unread re-arms the gate for the turn
   the CLI then starts (`openHandedTurn`); its first naming gives the opener its `rewindId` (the CLI records a batch under its
   LAST member's uuid). Read sets the Pause's human turn and appends to `lastTurnInput` (Slack's reply rule).
   **Edit / cancel** (`sdkQueueEdit` / `sdkQueueRemove`, both `Promise<boolean>`, `false` = already read): the CLI cannot edit

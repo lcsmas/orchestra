@@ -26,8 +26,8 @@ export const MUTANTS = {
   },
   'if-no-take-back': {
     file: '/src/main/agent-sdk.ts',
-    find: /    taken = \(await withTimeout\(q\.cancelAsyncMessage\(id\), timeoutMs, 'cancelAsyncMessage'\)\) === true;\n/g,
-    replace: '    taken = true;\n',
+    find: /    answer = \(await withTimeout\(q\.cancelAsyncMessage\(id\), timeoutMs, 'cancelAsyncMessage'\)\) === true \? 'taken' : 'read';\n/g,
+    replace: "    answer = 'taken';\n",
   },
   // A re-sent message keeps its uuid: the CLI drops it.
   'if-resend-same-uuid': {
@@ -54,6 +54,12 @@ export const MUTANTS = {
     replace: 'opensTurn ? w.uuid : undefined, false, w.peerOrigin));\n',
   },
   // A restart no longer carries the unread messages over (the pending-prompt recovery has no pictures).
+  // Joined messages (#1215) show as one bubble again.
+  'if-no-parts': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  if \(w\.parts\) \{\n/g,
+    replace: '  if (false) {\n',
+  },
   'if-no-carry': {
     file: '/src/main/agent-sdk.ts',
     find: /  const carried = live \? await takeWaiting\(live\) : \[\];\n/g,
