@@ -430,6 +430,12 @@ _Code_: `src/shared/effort-defaults.ts#EffortDefaults`
 
 ### Agent view
 
+**In-flight message**:
+A message sent to an agent during its turn that the agent reads in that same turn, once
+its running tools have finished; nothing is interrupted.
+_Avoid_: interruption, steering, urgent message
+_French_: Message en vol
+
 **Background task**:
 Work an agent starts and does not wait for — a sub-agent, a backgrounded shell command, or
 a Monitor. It outlives the turn that started it.

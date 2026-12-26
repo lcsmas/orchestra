@@ -459,6 +459,13 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
   // Agent view
   {
     section: 'Agent view',
+    name: 'In-flight message',
+    french: 'Message en vol',
+    definition: 'A message sent to an agent during its turn that the agent reads in that same turn, once its running tools have finished; nothing is interrupted.',
+    avoid: 'interruption, steering, urgent message',
+  },
+  {
+    section: 'Agent view',
     name: 'Background task',
     french: 'Tâche de fond',
     definition: 'Work an agent starts and does not wait for — a sub-agent, a backgrounded shell command, or a Monitor. It outlives the turn that started it.',
