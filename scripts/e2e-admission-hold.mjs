@@ -185,10 +185,10 @@ const mk = (id, extra = {}) => ({ id, name: id, kind: 'scratch', repoPath: '', w
 const ON = { ...DEFAULT_BUS_SWITCHES, wake: true, liveness: true, pause: true };
 async function seedFleet() {
   busRuns.startRun(db, { id: 'ws-ops', kind: 'vague', coordinator: 'ws-ops' }, ON);
-  await store.upsertWorkspace(mk('ws-ops', { kind: 'orchestrator' }));
+  await store.upsertWorkspace(mk('ws-ops', { kind: 'scratch', delegates: true }));
   await store.upsertWorkspace(mk('ws-m1', { parentId: 'ws-ops' }));
   await store.upsertWorkspace(mk('ws-m2', { parentId: 'ws-ops' }));
-  await store.upsertWorkspace(mk('ws-sub', { kind: 'orchestrator', parentId: 'ws-ops', lastTask: 'SUB-BRIEF' }));   // a coordinator that still owes its brief
+  await store.upsertWorkspace(mk('ws-sub', { kind: 'scratch', delegates: true, parentId: 'ws-ops', lastTask: 'SUB-BRIEF' }));   // a coordinator that still owes its brief
   await store.upsertWorkspace(mk('ws-xm'));
 }
 const repoDir = path.join(tmpHome, 'repo');
@@ -351,7 +351,7 @@ if (ARM === 'release_selfsample') {
 if (ARM === 'pause_other_run') {
   const busPause = await import(`${REPO}/src/main/bus-pause.ts`);
   busRuns.startRun(db, { id: 'ws-ops2', kind: 'vague', coordinator: 'ws-ops2' }, ON);
-  await store.upsertWorkspace(mk('ws-ops2', { kind: 'orchestrator' }));
+  await store.upsertWorkspace(mk('ws-ops2', { kind: 'scratch', delegates: true }));
   await store.upsertWorkspace({ ...mk('ws-m4', { parentId: 'ws-ops2' }), sdkSessionId: 'sess-m4', hasInput: true });
   await store.upsertWorkspace({ ...wsRec('ws-m1'), sdkSessionId: 'sess-m1', hasInput: true });
   useFakeSeam({ hasSession: (id) => id === 'ws-m1' || id === 'ws-m4' });

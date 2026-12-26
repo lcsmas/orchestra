@@ -9,7 +9,7 @@ function fake(opts: { linked?: Record<string, string>; result?: Awaited<ReturnTy
   const deps: SlackReplyDeps = {
     verify: (_id, key) => (key === 'good' ? 'ok' : key === 'old' ? 'superseded' : 'unregistered'),
     isLiveWorkspace: (id) => id !== 'gone',
-    filLieKeyOf: (id) => (opts.linked ?? { ws1: 'T:C1:111' })[id],
+    linkedThreadKeyOf: (id) => (opts.linked ?? { ws1: 'T:C1:111' })[id],
     post: async (id, text) => {
       posts.push({ id, text });
       return opts.result ?? { ok: true, ts: '1733740800.000100' };
@@ -27,7 +27,7 @@ test('the fil lié workspace posts its text; the reply carries Slack\'s ts', asy
 
 test('ONLY the caller\'s own workspace: a channel / thread / workspace id sent by the caller is ignored, a non-fil-lié caller is refused with a reason', async () => {
   const f = fake({ linked: { ws1: 'T:C1:111' } });
-  const r = await slackReplyReply({ id: 'ws1', key: 'good', text: 'hi', channel: 'C9', threadTs: '1.1', filLieKey: 'T:C9:1.1', workspaceId: 'ws2' }, f.deps);
+  const r = await slackReplyReply({ id: 'ws1', key: 'good', text: 'hi', channel: 'C9', threadTs: '1.1', linkedThreadKey: 'T:C9:1.1', workspaceId: 'ws2' }, f.deps);
   assert.ok(r.ok);
   assert.deepEqual(f.posts, [{ id: 'ws1', text: 'hi' }], 'posted as the verified caller, not the claimed one');
   const spawned = await slackReplyReply({ id: 'ws-spawned', key: 'good', text: 'hi' }, f.deps); // an agent the fil lié agent spawned

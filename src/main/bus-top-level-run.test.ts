@@ -60,7 +60,7 @@ function world(t: { after: (fn: () => void) => void }): World {
     storeFile,
     JSON.stringify({
       workspaces: [
-        rec(LEAD, { kind: 'orchestrator' }),
+        rec(LEAD, { kind: 'scratch', delegates: true }),
         rec(OPS, { parentId: LEAD, ownsRun: true }),
         rec(WORKER, { parentId: OPS }),
         rec(T1),

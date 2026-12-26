@@ -70,7 +70,7 @@ for (const verb of ['promote', 'demote']) {
   });
 }
 
-test('orchestra --help lists both as removed (never as a way to make an orchestrator)', needsBuild, async () => {
+test('orchestra --help lists both as removed (never as a way to make a coordinator)', needsBuild, async () => {
   const r = await drive(['--help']);
   assert.match(r.stdout, /promote\s+Removed/);
   assert.match(r.stdout, /demote\s+Removed/);
@@ -92,7 +92,7 @@ test('whoami prints the role by position and the run, for a LEAD, an OPS and a w
   assert.match(worker.stdout, /^role {2,}worker$/m);
   assert.match(worker.stdout, /^run {2,}ops-5 \(member: owned by its parent\)$/m);
   assert.doesNotMatch(worker.stdout, /^member of/m);
-  for (const r of [lead, ops, worker]) assert.doesNotMatch(r.stdout, /^orchestrator /m, 'the old yes/no orchestrator row is gone');
+  for (const r of [lead, ops, worker]) assert.doesNotMatch(r.stdout, /^coordinator /m, 'the old yes/no coordinator row is gone');
 });
 
 test('whoami against a host that does not report a role says so, never invents one', needsBuild, async () => {

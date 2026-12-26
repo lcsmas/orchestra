@@ -77,7 +77,7 @@ initPlatform({ getUserDataDir: () => path.join(home, 'userData'), getLogsDir: ()
 const { store } = await imp('main/store.ts');
 const bus = await imp('main/bus.ts');
 const runs = await imp('main/bus-runs.ts');
-const { nearestOrchestratorId } = await imp('main/wave-run-id.ts');
+const { nearestCoordinatorId } = await imp('main/wave-run-id.ts');
 const { DEFAULT_BUS_SWITCHES, LIVE_SWITCH_DEFAULTS } = await imp('shared/bus-switches.ts');
 
 // ── scratch git repo + worktrees ──
@@ -118,9 +118,9 @@ await store.save();
 // ── bus: master's schema + its own startRun/send ──
 const db = bus.openBus(path.join(home, 'bus.sqlite'));
 const ON = { ...LIVE_SWITCH_DEFAULTS, delivery: true, wake: true, askGate: true, liveness: true, fencing: true, capability: true, receipts: true };
-// Run membership by MASTER's own rule (wave-run-id.nearestOrchestratorId): only anchors get a row; the run-less stay run-less.
+// Run membership by MASTER's own rule (wave-run-id.nearestCoordinatorId): only anchors get a row; the run-less stay run-less.
 const lookup = (i) => { const w = store.getWorkspace(i); return w && { id: w.id, parentId: w.parentId, kind: w.kind, canOrchestrate: w.canOrchestrate }; };
-const runOf = (name) => nearestOrchestratorId(lookup(ids[name]), lookup);
+const runOf = (name) => nearestCoordinatorId(lookup(ids[name]), lookup);
 runs.startRun(db, { id: ids.L, kind: 'mission', coordinator: ids.L }, ON);
 runs.startRun(db, { id: ids.O, kind: 'vague', coordinator: ids.O, parentRunId: ids.L }, ON);
 runs.startRun(db, { id: ids.Ar, kind: 'mission', coordinator: ids.Ar }, ON);

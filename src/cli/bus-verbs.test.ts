@@ -9,8 +9,8 @@ import {
   BUS_KINDS,
   resolveRunId,
   describeBusOpenFailure,
-  lotToOutput,
-  renderLotMarkdown,
+  batchToOutput,
+  renderBatchMarkdown,
   resolveBusIdentity,
   verbAck,
   verbAsk,
@@ -151,7 +151,7 @@ function rig(t: { after: (fn: () => void) => void }): Rig {
 
 /** a check message minus #774's additive `new` flag — what the pre-#774 contract carried */
 const oldShape = ({ new: _n, ...rest }: { new: boolean }): Record<string, unknown> => rest;
-const lastJson = (r: Rig): ReturnType<typeof lotToOutput> =>
+const lastJson = (r: Rig): ReturnType<typeof batchToOutput> =>
   JSON.parse(r.out[r.out.length - 1]);
 
 // ─── identity ───────────────────────────────────────────────────────────────
@@ -302,7 +302,7 @@ test('a message arriving mid-lot is folded into the next check as NEW, and ack c
 
 test('check on an empty bus prints an empty lot, not a refusal', (t) => {
   // COVERS: check()'s `messages.length === 0` early return, mapped by
-  // lotToOutput(). A reader woken by #117 will often find nothing; that must be
+  // batchToOutput(). A reader woken by #117 will often find nothing; that must be
   // an ordinary RC-0 answer, not an error it has to distinguish from a fault.
   const r = rig(t);
   verbCheck(r.ctx('w1'), { ackPrevious: false, markdown: false, limit: 100 });
@@ -710,8 +710,8 @@ test('the empty markdown render says so instead of printing an empty lot header'
   assert.match(r.out[0], /No pending messages for w1 in run run-cli/);
 });
 
-test('renderLotMarkdown and lotToOutput are pure over a lot', () => {
-  const o = lotToOutput(
+test('renderBatchMarkdown and batchToOutput are pure over a lot', () => {
+  const o = batchToOutput(
     { runId: 'r', handle: 'h' },
     {
       delivery: { id: 7, run_id: 'r', reader: 'h', from_seq: 3, to_seq: 4, taken_at: 0, acked_at: null },
@@ -734,7 +734,7 @@ test('renderLotMarkdown and lotToOutput are pure over a lot', () => {
   assert.equal(o.from, 3);
   assert.equal(o.to, 4);
   assert.equal(o.count, 1);
-  assert.match(renderLotMarkdown(o), /seq 4\.\.4/);
+  assert.match(renderBatchMarkdown(o), /seq 4\.\.4/);
 });
 
 // ─── the ABI diagnosis ──────────────────────────────────────────────────────
@@ -1560,13 +1560,13 @@ test('#436 (was #221) — a recipient whose own run has NO ROW is refused loudly
   assert.deepEqual(bus.check(r.db, 'w-plain', 'w-plain').messages.map((m) => m.body), ['now found']);
 });
 
-test('#221 must-PASS — a member (toRunId ≠ to), a legacy orchestrator with a child pointer, and an unknown toRunId still deliver', (t) => {
+test('#221 must-PASS — a member (toRunId ≠ to), a legacy coordinator with a child pointer, and an unknown toRunId still deliver', (t) => {
   const r = rig(t);
   startRun(r.ctx('x').db, { id: 'lead221', kind: 'mission', coordinator: 'lead221' }, DEFAULT_BUS_SWITCHES);
   startRun(r.ctx('x').db, { id: 'ops221', kind: 'vague', coordinator: 'ops221', parentRunId: 'lead221' }, DEFAULT_BUS_SWITCHES);
   // A MEMBER of the OPS run (row-less, resolves to ops221): not judged, as before.
   verbSend(r.ctx('lead221', undefined, 'lead221'), { kind: 'status', to: 'm1', toRunId: 'ops221', thread: null, body: 'to member' });
-  // A LEGACY orchestrator with NO row that a child run points at (dangling parent_run_id): related via the pointer.
+  // A LEGACY coordinator with NO row that a child run points at (dangling parent_run_id): related via the pointer.
   startRun(r.ctx('x').db, { id: 'kid221', kind: 'vague', coordinator: 'kid221', parentRunId: 'legacy221' }, DEFAULT_BUS_SWITCHES);
   verbSend(r.ctx('kid221', undefined, 'kid221'), { kind: 'status', to: 'legacy221', toRunId: 'legacy221', thread: null, body: 'to legacy lead' });
   // Older app without `runId` in /resolveHandle → undefined → not judged (backward compatible).

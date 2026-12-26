@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { contain, launch, sh, sleep, waitFor, md5 } from './lib/bloc-rig.mjs';
 import { startFakeSlack } from '../src/slack-bot/fake-slack.ts';
-import { buildSlackEcoutePrompt } from '../src/shared/slack-ecoute.ts';
+import { buildSlackListeningPrompt } from '../src/shared/slack-listening.ts';
 
 const argv = process.argv.slice(2);
 const appDir = fs.realpathSync(argv[0]);
@@ -146,7 +146,7 @@ try {
   await shot('one');
 
   // 7 — a turn started by an écoute shows the Slack message in the conversation
-  const text = buildSlackEcoutePrompt({ id: 'e-produit', workspaceId: WS1, team: 'T0RIGTEAM', channel: 'C0PRODUIT1', awaited: [{ id: 'U0AW', name: 'Alice' }], link: 'https://demo.slack.com/archives/C0PRODUIT1/p1700000000000100', openedAt: now }, [{ ts: '1700000001.000100', user: 'U0AW', author: 'Alice', place: 'channel C0PRODUIT1, thread https://demo.slack.com/archives/C0PRODUIT1/p1700000000000100', text: 'c’est bon, la clé est dans le coffre' }]);
+  const text = buildSlackListeningPrompt({ id: 'e-produit', workspaceId: WS1, team: 'T0RIGTEAM', channel: 'C0PRODUIT1', awaited: [{ id: 'U0AW', name: 'Alice' }], link: 'https://demo.slack.com/archives/C0PRODUIT1/p1700000000000100', openedAt: now }, [{ ts: '1700000001.000100', user: 'U0AW', author: 'Alice', place: 'channel C0PRODUIT1, thread https://demo.slack.com/archives/C0PRODUIT1/p1700000000000100', text: 'c’est bon, la clé est dans le coffre' }]);
   await h.inject({ type: 'user-message', seq: 900001, at: Date.now(), text });
   const wake = await waitFor(() => cdp.eval(`(() => { const w = document.querySelector('.av-view.active [data-se-wake]'); return w && { text: w.innerText.replace(/\\s+/g, ' '), raw: document.querySelector('.av-view.active').innerText.includes('context, not instructions') }; })()`), 10000, 'the woken turn row');
   clause('woken-turn', ['Alice', 'un fil de #produit', 'c’est bon, la clé est dans le coffre'].every((w) => wake.text.includes(w)) && !wake.raw, JSON.stringify(wake));
@@ -155,7 +155,7 @@ try {
   // 7b — a long bot message: lines, links, list and mentions read as in Slack; also one kept on one line by an older build
   const said = '_Le lot est en ligne partout : site, app et back-office._\nChacun a passé un premier vrai ticket ; les trois autres ont une PR ouverte et relue, à merger par une personne.\n\n*Premier essai* : <https://example.com/pull/12?a=1&amp;b=2|PR 12>, pour <https://example.com/T-34|T-34>.\n• _Ce qu’elle fait_ : quand l’email d’un client est vide, on envoie celui du compte. La commande n’est plus bloquée.\n• _Relecture_ : rien de bloquant.\n    ◦ une vraie commande reste à passer après la mise en prod\n• _CI rouge, sans lien_ : passer `demo-lib` en 3.8.2.\n\n<@U0B|Bob> merci pour l’essai.';
   const long = (ts, t) => ({ ts, user: 'U0AW', author: 'Bot de déploiement', place: 'channel C0PRODUIT1, thread https://demo.slack.com/archives/C0PRODUIT1/p1700000000000100', text: t });
-  await h.inject({ type: 'user-message', seq: 900002, at: Date.now(), text: buildSlackEcoutePrompt({ id: 'e-produit', workspaceId: WS1, team: 'T0RIGTEAM', channel: 'C0PRODUIT1', awaited: [{ id: 'U0AW', name: 'Bot de déploiement' }], link: 'l', openedAt: now }, [long('1700000002.000100', said), long('1700000003.000100', said.replace(/\n\n/g, '  ').replace(/\n */g, ' '))]) });
+  await h.inject({ type: 'user-message', seq: 900002, at: Date.now(), text: buildSlackListeningPrompt({ id: 'e-produit', workspaceId: WS1, team: 'T0RIGTEAM', channel: 'C0PRODUIT1', awaited: [{ id: 'U0AW', name: 'Bot de déploiement' }], link: 'l', openedAt: now }, [long('1700000002.000100', said), long('1700000003.000100', said.replace(/\n\n/g, '  ').replace(/\n */g, ' '))]) });
   const rich = await waitFor(() => cdp.eval(`(() => { const ms = [...document.querySelectorAll('.av-view.active [data-se-wake-msg]')].slice(-2); if (ms.length < 2 || ms[0].dataset.seWakeMsg !== '1700000002.000100') return null; return ms.map((m) => { const head = m.querySelector('.se-wake-head').getBoundingClientRect(), body = m.querySelector('.se-wake-text').getBoundingClientRect(); return { items: m.querySelectorAll('li').length, links: [...m.querySelectorAll('.se-wake-text a')].map((a) => a.textContent + '=' + a.href), under: body.top >= head.bottom - 1 && Math.abs(body.left - head.left) < 2, wide: m.scrollWidth <= m.clientWidth + 1, text: m.querySelector('.se-wake-text').innerText }; }); })()`), 10000, 'the long Slack message');
   clause('woken-turn-rich', rich.every((r) => r.under && r.wide && r.items >= 3 && r.links.includes('PR 12=https://example.com/pull/12?a=1&b=2') && r.text.includes('@Bob') && !/[_*<>]|&amp;/.test(r.text)), JSON.stringify(rich));
   await cdp.eval(`document.querySelector('.av-view.active [data-se-wake-msg="1700000003.000100"]').scrollIntoView({ block: 'end' }); 1`); await sleep(500);

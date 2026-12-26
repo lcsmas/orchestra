@@ -104,7 +104,7 @@ test('host: no scope ⇒ null and nothing runs; the entries are bounded + locked
   assert.match(facade, /hasScope: \(wsId\) => core\.memberHasScope\(wsId, realScopeEnv\(\), log\),/);
   assert.match(facade, /killKeeperIfHeld,\n  log,\n\};/);
   assert.match(facade, /const io: core\.HostIo = \{ log, pidOf: readTrackedKeeperPid \};/, 'the tracked keeper is the keeper client\'s own pid read');
-  assert.match(host, /killReliquats: \(only\) => killReliquats\(wsId, \{ \.\.\.scopeDeps, scopes: \(\) => scopeDeps\.scopes\(wsId\)\.filter\(\(s\) => only\.some\(\(o\) => o\.unit === s\.unit\)\) \}, kill, \{ keeperPid: null, cliPid: null \}\),/, 'the identity-checked kill of #325, over THIS member\'s DEAD scopes only');
+  assert.match(host, /killLeftovers: \(only\) => killLeftovers\(wsId, \{ \.\.\.scopeDeps, scopes: \(\) => scopeDeps\.scopes\(wsId\)\.filter\(\(s\) => only\.some\(\(o\) => o\.unit === s\.unit\)\) \}, kill, \{ keeperPid: null, cliPid: null \}\),/, 'the identity-checked kill of #325, over THIS member\'s DEAD scopes only');
   assert.match(host, /liveKeeperUnit: \(\) => trackedKeeperUnit\(wsId, e, io\.pidOf\),/);
   assert.match(host, /parseProcCgroupV2\(e\.readFile\(`\$\{e\.procRoot\}\/\$\{pid\}\/cgroup`\)\)/, 'the tracked keeper is placed by ITS OWN /proc cgroup');
   assert.match(host, /ownsUnit: \(unit\) => scopeGenForWorkspace\(scopePrefix\(e\), wsId, unit\) !== null,/);

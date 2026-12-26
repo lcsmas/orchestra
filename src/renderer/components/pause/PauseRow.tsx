@@ -1,4 +1,4 @@
-// Fleet Pause, option A (#257) — the parts the sidebar rows compose: the status-glyph swap, the per-agent badge, the orchestrator's progress note + thin bar, the dim, and the
+// Fleet Pause, option A (#257) — the parts the sidebar rows compose: the status-glyph swap, the per-agent badge, the coordinator's progress note + thin bar, the dim, and the
 // hover action buttons (⏸ → the douce / dure choice · ■ dure maintenant · ▶ reprendre · ▶ libérer les N bloqués). Each reads ONE store slice (`pauseOverview`) and renders
 // nothing when the fleet is not under a pause, so an ordinary row is byte-for-byte what it was. Kept apart from Sidebar.tsx (two render paths) and from the building blocks
 // (PauseBlocks.tsx) so another option swaps THIS file and nothing else.
@@ -40,14 +40,14 @@ function NoteLine({ wsId }: { wsId: string }) {
   );
 }
 
-/** The orchestrator's note line: the progress of the pause it holds, else the agent's own status note. */
+/** The coordinator's note line: the progress of the pause it holds, else the agent's own status note. */
 export function PauseRowNote({ wsId, children }: { wsId: string; children: ReactNode }) {
   const o = useStore(selectPauseOverview);
   const run = runOfControl(o, controlOf(o, wsId));
   return run && run.phase !== 'active' ? <NoteLine wsId={wsId} /> : <>{children}</>;
 }
 
-/** The thin bar under an orchestrator row holding a pause: "N/M en pause" / "N/M repris". */
+/** The thin bar under a coordinator row holding a pause: "N/M en pause" / "N/M repris". */
 export function PauseRowBar({ wsId }: { wsId: string }) {
   const o = useStore(selectPauseOverview);
   const run = runOfControl(o, controlOf(o, wsId));
@@ -73,7 +73,7 @@ export function PauseRowActions({ wsId, rect, onDone }: { wsId: string; rect: Pa
   const choose = () => usePausePanel.getState().show({ kind: 'choose', wsId, anchor: rect });
   const btns: Btn[] = [];
   if (ctl) {
-    // an orchestrator row: the control follows the phase of the run it anchors
+    // a coordinator row: the control follows the phase of the run it anchors
     if (ctl.phase === 'pausing') {
       btns.push({ kind: 'hard', title: 'Pause dure maintenant', tone: 'warn', icon: 'stop', onClick: () => void runPause(wsId, 'hard', rect) });
       btns.push({ kind: 'resume', title: 'Reprendre la vague', tone: 'go', icon: 'play', onClick: () => void runResume(wsId, rect) });
@@ -92,7 +92,7 @@ export function PauseRowActions({ wsId, rect, onDone }: { wsId: string; rect: Pa
       btns.push({ kind: 'soft', title: 'Mettre la vague en pause…', icon: 'pause', onClick: ctl.can.pauseSoft.ok ? choose : () => void runPause(wsId, 'soft', rect) });
     }
   } else if (!under) {
-    // a worker row: the click is the UI's own `refused` (Q5), explained with a LINK to its orchestrator — nothing is written
+    // a worker row: the click is the UI's own `refused` (Q5), explained with a LINK to its coordinator — nothing is written
     btns.push({ kind: 'soft', title: 'Mettre en pause…', icon: 'pause', onClick: () => void runPause(wsId, 'soft', rect) });
   }
   if (btns.length === 0) return null;

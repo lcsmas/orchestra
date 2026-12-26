@@ -116,11 +116,11 @@
   --glyph-question: oklch(70.5% 0.213 47.604);  /* tw orange-500 — Orca's --agent-question (dark) */
   --glyph-done: oklch(69.6% 0.17 162.48);       /* tw emerald-500 */
   --glyph-inactive: oklch(55.6% 0 0);           /* tw neutral-500 */
-  /* Session-kind accents — scratch (amber) and orchestrator (green) tint the
+  /* Session-kind accents — scratch (amber) and scratch that delegates (green) tint the
      sidebar sections, toolbar chips, and glyphs so the same concept always
      wears the same color. */
   --scratch: #e3b341;
-  --orchestrator: #7ee787;
+  --delegates: #7ee787;
   /* Shared subtle hover wash for quiet (borderless) controls. */
   --hover-bg: rgba(255, 255, 255, 0.05);
   /* Focus treatment derived from the accent — one pair of values for every
@@ -517,7 +517,7 @@ input:focus, textarea:focus, select:focus {
 }
 .new-menu-item-icon.repo { color: var(--accent); }
 .new-menu-item-icon.scratch { color: var(--scratch); }
-.new-menu-item-icon.orchestrator { color: var(--orchestrator); }
+.new-menu-item-icon.delegates { color: var(--delegates); }
 .new-menu-item-body {
   display: flex;
   flex-direction: column;
@@ -1162,11 +1162,8 @@ input:focus, textarea:focus, select:focus {
   align-items: center;
   color: var(--scratch);
 }
-/* Orchestrators get their own pinned section above scratch, tinted green (the
+/* Coordinators get their own pinned section above scratch, tinted green (the
    🌿 leaf / spawn-tree cue) to set them apart from the gold scratch group. */
-.orchestrator-section { border-bottom: 1px solid var(--border); }
-.orchestrator-section .repo-name { color: var(--orchestrator); }
-.orchestrator-section .scratch-glyph { color: var(--orchestrator); }
 .repo-header {
   display: flex;
   justify-content: space-between;
@@ -1415,14 +1412,14 @@ input:focus, textarea:focus, select:focus {
 .repo-section.repo-dragging { opacity: 0.5; }
 .repo-section.repo-drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
 .repo-section.repo-drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
-/* Orchestrator → spawned-children tree. Base indent only — sidebar-orca.css (2026-10-31) overrides it with
+/* Coordinator → spawned-children tree. Base indent only — sidebar-orca.css (2026-10-31) overrides it with
    Orca's 18px step plus a 1px rail and tick per child. Historical note: there used to be
    no connector glyph and no vertical rail. The old `╰─` was a text character in
    the flex flow, so it needed margin/line-height fudging to sit right and it
    consumed width on every child.
 
    The indent CLAMPS at depth 3. `flattenSubtree` imposes no depth limit
-   (sub-orchestrators nest arbitrarily), and an unclamped 16px-per-level ramp
+   (OPS nest arbitrarily), and an unclamped 16px-per-level ramp
    runs the branch name off the right edge on a deep chain. Past level 3 the
    rows stop stepping right; they are still ordered depth-first under their
    parent, and the chevron on each ancestor is what makes the structure
@@ -1471,7 +1468,7 @@ input:focus, textarea:focus, select:focus {
 /* (The old `.ws-item:has(.ws-chevron) .ws-row-actions { right: 26px }` dodge is
    gone with the strip itself — the actions now float outside the sidebar, so
    nothing inside the row competes with the chevron for the right edge.) */
-/* Count pill on a collapsed orchestrator row: how many spawned agents are
+/* Count pill on a collapsed coordinator row: how many spawned agents are
    folded away. Tinted by the most urgent hidden status so a hidden agent that
    errored or is waiting for input still shows through the fold. */
 .ws-hidden-count {
@@ -2019,11 +2016,11 @@ input:focus, textarea:focus, select:focus {
    inside the sidebar flex row the `gap` does the spacing, so drop it here. */
 .ws-pills > * { margin-left: 0; }
 .ws-meta { flex: 1; min-width: 0; }
-/* Login badge for orchestrator/scratch rows, sitting directly after the branch
+/* Login badge for scratch rows, sitting directly after the branch
    name on the same line so showing which login the session uses costs no extra
    vertical space. The inner .account-badge.inline owns the text style; the row's
    own gap spaces it from the name. */
-/* Orchestrator/scratch rows that carry a login badge baseline-align their items
+/* Scratch rows that carry a login badge baseline-align their items
    so the badge's text sits on the branch name's baseline. The default row uses
    flex-start (tops), which gives no shared baseline for the two differently-sized
    texts. The pills strip wraps to its own line (flex-basis:100%), unaffected. */
@@ -2101,11 +2098,11 @@ input:focus, textarea:focus, select:focus {
 .ws-item:hover .account-badge.inline,
 .ws-item.active .account-badge.inline { opacity: 1; }
 
-/* ── Separation between orchestrator trees ──────────────────────────────────
+/* ── Separation between coordinator trees ──────────────────────────────────
    Each tree is wrapped in `.ws-tree` (see renderSpawnTreeRows) purely so
    consecutive trees have an element boundary to hang this gap on. Without it
-   one orchestrator's last child butts straight against the next
-   orchestrator's root and the two subtrees read as one list. */
+   one coordinator's last child butts straight against the next
+   coordinator's root and the two subtrees read as one list. */
 .ws-tree + .ws-tree { margin-top: 8px; }
 
 /* Per-row delete spinner (same look as the setup-banner spinner) and the
@@ -2580,11 +2577,11 @@ input:focus, textarea:focus, select:focus {
   background: rgba(227, 179, 65, 0.1);
   border-color: rgba(227, 179, 65, 0.35);
 }
-/* Orchestrator marker in the toolbar — green, matching the sidebar's
-   Orchestrators section, to read as "coordinator" rather than a throwaway
+/* Coordinator marker in the toolbar — green, matching the sidebar's
+   Scratch section, to read as "coordinator" rather than a throwaway
    scratch session. */
-.branch-chip.orchestrator {
-  color: var(--orchestrator);
+.branch-chip.delegates {
+  color: var(--delegates);
   background: rgba(126, 231, 135, 0.1);
   border-color: rgba(126, 231, 135, 0.35);
 }
@@ -4075,7 +4072,7 @@ button.danger-primary:active {
   gap: 8px;
   align-items: stretch;
 }
-/* The account new scratch/orchestrator sessions pin (at most one row checked). */
+/* The account new scratch sessions pin (at most one row checked). */
 .account-scratch-default {
   margin-top: 2px;
 }

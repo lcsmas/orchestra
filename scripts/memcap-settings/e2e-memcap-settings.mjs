@@ -75,7 +75,7 @@ const typeInto = async (cdp, sel, text, how) => {
 };
 const dom = (cdp) => cdp.eval(`(() => {
   const q = (s) => document.querySelector(s);
-  return { open: !!q('[aria-label="Memory guard"]'), soft: q('[data-mg-cap-soft]')?.value ?? null, hard: q('[data-mg-cap-hard]')?.value ?? null, wait: q('[data-mg-reliquat-wait]')?.value ?? null, admission: q('[data-mg-admission]')?.value ?? null, critical: q('[data-mg-critical]')?.value ?? null,
+  return { open: !!q('[aria-label="Memory guard"]'), soft: q('[data-mg-cap-soft]')?.value ?? null, hard: q('[data-mg-cap-hard]')?.value ?? null, wait: q('[data-mg-leftover-wait]')?.value ?? null, admission: q('[data-mg-admission]')?.value ?? null, critical: q('[data-mg-critical]')?.value ?? null,
     error: q('[data-mg-error]')?.textContent.trim() ?? null, sw: q('[data-mg-cap-switch]')?.textContent.trim() ?? null, swAttr: q('[data-mg-cap-switch]')?.getAttribute('data-mg-cap-switch') ?? null, section: !!q('[data-mg-cap-section]'),
     toggles: document.querySelectorAll('[aria-label="Memory guard"] input[type=checkbox]').length, applies: q('[data-mg-cap-applies]')?.textContent.trim() ?? null,
     fit: (() => { const R = (el) => el ? (({ x, y, width, height }) => ({ x, y, width, height }))(el.getBoundingClientRect()) : null; const dlg = q('[aria-label="Memory guard"]'), body = q('[data-mg-body]'), done = [...(dlg?.querySelectorAll('button') ?? [])].find((b) => /Done/.test(b.textContent)), err = q('[data-mg-error]');
@@ -148,22 +148,22 @@ async function armCap() {
     const shotOk = await cdp.shot(winClipBad); saveShot(`${LABEL}-3-window-levels-set.png`, shotOk);
 
     // the Reliquat wait (#326): committed alone; an out-of-range value is refused inline and nothing is written
-    await typeInto(cdp, '[data-mg-reliquat-wait]', '45', 'enter');
+    await typeInto(cdp, '[data-mg-leftover-wait]', '45', 'enter');
     await waitFor(async () => readStore(world)?.reliquatWaitMin === 45, 10000, 'the Reliquat wait 45 committed');
     clause(arm, 'G2/reliquat-wait-commits-through-the-ui-and-is-persisted', readStore(world)?.reliquatWaitMin === 45 && readStore(world)?.capSoftGb === 0.1 && readStore(world)?.capHardGb === 0.25, J(readStore(world)));
     const storeW = J(readStore(world));
-    await typeInto(cdp, '[data-mg-reliquat-wait]', '0', 'blur');
+    await typeInto(cdp, '[data-mg-leftover-wait]', '0', 'blur');
     await sleep(800);
     const dW = await dom(cdp);
     clause(arm, 'G3/reliquat-wait-out-of-range-refused-inline-and-nothing-written', /Reliquat wait must be between 1 and 1440 minutes/.test(dW.error ?? '') && J(readStore(world)) === storeW, `error "${dW.error}"; store before ${storeW} after ${J(readStore(world))}`);
-    await typeInto(cdp, '[data-mg-reliquat-wait]', '45', 'enter');
+    await typeInto(cdp, '[data-mg-leftover-wait]', '45', 'enter');
     await waitFor(async () => (await dom(cdp)).error === null, 8000, 'the refusal to clear');
 
     // the draft is RELEASED after a commit and after an unchanged blur: the field follows the store again (review: the window's draft logic was proven by no gate)
     await cdp.eval(`window.orchestra.setMemoryGuard({ reliquatWaitMin: 50 }).then(() => true)`);
     const dFollow = await waitFor(async () => { const d = await dom(cdp); return d.wait === '50' ? d : null; }, 10000, 'the committed field to follow an external change');
     clause(arm, 'G2/a-committed-field-follows-the-store-again', dFollow.wait === '50' && readStore(world)?.reliquatWaitMin === 50, `window ${dFollow.wait}; store ${J(readStore(world))}`);
-    await typeInto(cdp, '[data-mg-reliquat-wait]', '50', 'blur'); // the same value: « unchanged » — nothing sent, and the draft is released
+    await typeInto(cdp, '[data-mg-leftover-wait]', '50', 'blur'); // the same value: « unchanged » — nothing sent, and the draft is released
     await cdp.eval(`window.orchestra.setMemoryGuard({ reliquatWaitMin: 45 }).then(() => true)`);
     const dFollow2 = await waitFor(async () => { const d = await dom(cdp); return d.wait === '45' ? d : null; }, 10000, 'an unchanged field to follow an external change');
     clause(arm, 'G2/an-unchanged-blur-releases-the-draft-too', dFollow2.wait === '45' && dFollow2.error === null, `window ${dFollow2.wait}; error ${dFollow2.error}`);

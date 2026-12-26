@@ -17,13 +17,13 @@ import {
 } from './bus-liveness.ts';
 import { buildLivenessRoster, type LivenessRosterStore } from './bus-liveness-roster.ts';
 import { noteAppStart } from './hibernation-activity.ts';
-import { nearestOrchestratorId } from './wave-run-id.ts';
+import { nearestCoordinatorId } from './wave-run-id.ts';
 import { DEFAULT_BUS_SWITCHES } from '../shared/bus-switches.ts';
 import type { Workspace } from '../shared/types.ts';
 
 // #252 row 15 — liveness SILENCE through the SHIPPED roster builder (`buildLivenessRoster`, the code index.ts wires) and the REAL sweep over a
 // REAL bus (btrfs home, never the live bus). The roster asks the SAME live-tree decision the gates use (review D1a F2): the fleet includes an
-// orchestrator attached under the paused OPS AFTER creation (its run row's parent_run_id stays NULL). Expectations are literals.
+// coordinator attached under the paused OPS AFTER creation (its run row's parent_run_id stays NULL). Expectations are literals.
 
 const T0 = 1_700_000_000_000;
 const UP_2H = T0 + 2 * 3_600_000;
@@ -37,12 +37,12 @@ const w = (id: string, over: Partial<Workspace> = {}): Workspace =>
 
 /** L ⊃ O ⊃ {m1, S ⊃ m3} ; X ⊃ xm. S was created top-level and attached under O later. Members carry a task (silent 2 h = stale). */
 const FLEET: Workspace[] = [
-  w('L', { kind: 'orchestrator' }),
-  w('O', { kind: 'orchestrator', parentId: 'L' }),
+  w('L', { kind: 'scratch', delegates: true }),
+  w('O', { kind: 'scratch', delegates: true, parentId: 'L' }),
   w('m1', { parentId: 'O', lastTask: 'do' }),
-  w('S', { kind: 'orchestrator', parentId: 'O' }),
+  w('S', { kind: 'scratch', delegates: true, parentId: 'O' }),
   w('m3', { parentId: 'S', lastTask: 'do' }),
-  w('X', { kind: 'orchestrator' }),
+  w('X', { kind: 'scratch', delegates: true }),
   w('xm', { parentId: 'X', lastTask: 'do' }),
 ];
 const store: LivenessRosterStore = { workspaces: FLEET, getWorkspace: (id) => FLEET.find((x) => x.id === id) };
@@ -61,7 +61,7 @@ function setup(t: TestContext, sw = ON): bus.BusDb {
 function sweep(db: bus.BusDb): Record<string, number> {
   clock = T0; noteAppStart(); clock = UP_2H;
   const deps = { getWorkspace: (id: string) => store.getWorkspace(id), getBus: () => db };
-  const runOf = (ws: Workspace) => nearestOrchestratorId(ws, (id) => store.getWorkspace(id));
+  const runOf = (ws: Workspace) => nearestCoordinatorId(ws, (id) => store.getWorkspace(id));
   __resetBusLivenessForTests();
   __setBusReaderForTests(() => db);
   __setNowForTests(() => clock);
@@ -76,7 +76,7 @@ function sweep(db: bus.BusDb): Record<string, number> {
   return out;
 }
 
-test('SILENCE: members of a paused run — incl. an orchestrator attached under it AFTER creation — are silenced; an unrelated run escalates; the lift re-enables', (t) => {
+test('SILENCE: members of a paused run — incl. a coordinator attached under it AFTER creation — are silenced; an unrelated run escalates; the lift re-enables', (t) => {
   const db = setup(t);
   assert.deepEqual(sweep(db), { m1: 1, m3: 1, xm: 1 }, 'control (no pause): every silent member escalates — the instrument can see an escalation');
   db.exec('DELETE FROM messages');
@@ -106,7 +106,7 @@ test('a roster built WITHOUT the pause seam never silences by pause (the pre-#25
   setRunPause(db, 'O', true, 'O');
   clock = T0; noteAppStart(); clock = UP_2H;
   __resetBusLivenessForTests(); __setBusReaderForTests(() => db); __setNowForTests(() => clock); setLivenessSwitchReader(() => true);
-  setLivenessRoster(buildLivenessRoster(store, (ws) => nearestOrchestratorId(ws, (id) => store.getWorkspace(id))));
+  setLivenessRoster(buildLivenessRoster(store, (ws) => nearestCoordinatorId(ws, (id) => store.getWorkspace(id))));
   __armForTests();
   sweepBusLiveness();
   assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM messages WHERE kind='escalation' AND sender='m1'`).get() as { n: number }).n, 1);

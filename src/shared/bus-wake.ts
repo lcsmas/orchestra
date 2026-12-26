@@ -139,7 +139,7 @@ export interface ReaderPendingState {
    * current pending seq at once (not the stale one, not after the bound).
    *
    * Read for the reader's WAVE-ANCHOR run (the roster's `runId` =
-   * `resolveWaveRunId(ws)` = the reader's nearest orchestrator), NOT the mail run:
+   * `resolveWaveRunId(ws)` = the reader's nearest coordinator), NOT the mail run:
    * #166 bumps the run whose anchor IS the restarting workspace (an OPS is its own
    * anchor), and a downward LEAD->OPS ruling sits in the LEAD's (ancestor) run whose
    * generation the OPS restart never touches.
@@ -253,7 +253,7 @@ export interface WakeLedgerEntry {
  * wakeable. The class-wide backstop for the fleet-stopping latch (#183 §State,
  * THREE 4h/6h/14h latches against healthy active sessions): the gate axis
  * ({@link gateAxisReArmed}) re-fires ONLY when a genuinely new gate opens, and the
- * lot axis ({@link lotAxisReArmed}) re-fires ONLY when the reader ACKS — so an
+ * lot axis ({@link batchAxisReArmed}) re-fires ONLY when the reader ACKS — so an
  * operator-driven session whose turns are not wake-driven (it never runs
  * `check`/`ack` for that run) is unreachable by both, and its one consumed wake
  * latches `already-woken` until an unrelated topology/emergency event. This bound
@@ -368,7 +368,7 @@ export type SkipReason = 'no-pending' | 'already-woken' | 'not-wakeable' | 'held
  * this tick after a wake for run A reads A's cursor (still < A's seq until A is
  * acked) → no false suppression.
  */
-function lotAxisReArmed(pending: ReaderPendingState, previous: WakeLedgerEntry): boolean {
+function batchAxisReArmed(pending: ReaderPendingState, previous: WakeLedgerEntry): boolean {
   if (pending.reWakeUntilAnswered === true) return false;
   const wokeRun = previous.wokeRunId;
   // #159: the woken run is ORPHANED — it fell out of the reader's related-run set,
@@ -421,7 +421,7 @@ function gateAxisReArmed(pending: ReaderPendingState, previous: WakeLedgerEntry)
  *
  * Why it is safe against the fast path (#153 / T117.2): this is consulted ONLY when
  * both per-signal re-arms are dead this sweep. A HEALTHY reader re-arms via its
- * CURSOR ({@link lotAxisReArmed}) the moment it acks — long before the bound
+ * CURSOR ({@link batchAxisReArmed}) the moment it acks — long before the bound
  * elapses — so the bound never fires on a check+ack cycle and there is no
  * double-fire within the interval (arm: healthy-cycle). N rising inserts before any
  * ack still coalesce to one wake until the bound, then ONE re-fire, then the clock
@@ -439,7 +439,7 @@ function boundedReArmed(previous: WakeLedgerEntry, now: number): boolean {
 
 /**
  * The #200 COORDINATOR-RESTART re-arm test. True when the reader's ANCHOR-run
- * coordinator generation (its `runId` = nearest orchestrator) has strictly
+ * coordinator generation (its `runId` = nearest coordinator) has strictly
  * ADVANCED past the generation this ledger entry was recorded under — i.e. the
  * coordinator of that run (an OPS/LEAD) `orchestra restart`ed since the last wake
  * (#128/#166 bump the anchor run's generation on a coordinator-replacement
@@ -505,9 +505,9 @@ export function decideWake(
   previousCount: WakeLedgerEntry | undefined = undefined,
   now: number = Date.now(),
 ): WakeAction {
-  const lotPending = pending.pending;
+  const batchPending = pending.pending;
   const gatePending = pending.gatePending === true;
-  if (!lotPending && !gatePending) {
+  if (!batchPending && !gatePending) {
     return { kind: 'skip', reader: pending.reader, why: 'no-pending' };
   }
   if (!session.wakeable) return { kind: 'skip', reader: pending.reader, why: 'not-wakeable' };
@@ -518,7 +518,7 @@ export function decideWake(
   // reads an absent FIRE entry and re-fires; and a count under OFF still dedups
   // against the previous count. Selected per axis because the two switches flip
   // independently (a lot can fire while a gate counts, or vice versa).
-  const lotPrev = switchOn ? previousFire : previousCount;
+  const batchPrev = switchOn ? previousFire : previousCount;
   const gatePrev = askGateOn ? previousFire : previousCount;
 
   // ── TWO AXES, EACH WITH ITS OWN RE-ARM (D-H1) ───────────────────────────────
@@ -536,15 +536,15 @@ export function decideWake(
   // that axis dedups against) so the fresh coordinator fires on the CURRENT pending
   // at once — not the stale seq, not after the #183 bound. Fires exactly once: the
   // recorded `wokeGeneration` below is reset to the current generation.
-  const lotActive =
-    lotPending &&
-    (lotPrev === undefined || lotAxisReArmed(pending, lotPrev) || coordinatorRestarted(pending, lotPrev));
+  const batchActive =
+    batchPending &&
+    (batchPrev === undefined || batchAxisReArmed(pending, batchPrev) || coordinatorRestarted(pending, batchPrev));
   const gateActive =
     gatePending &&
     (gatePrev === undefined || gateAxisReArmed(pending, gatePrev) || coordinatorRestarted(pending, gatePrev));
   // Recorded on every action so the re-arm fires ONCE per restart, then dedups.
   const wokeGeneration = pending.readerRunGeneration;
-  if (!lotActive && !gateActive) {
+  if (!batchActive && !gateActive) {
     // ── #183 D1: the BOUNDED level-triggered backstop ──────────────────────────
     // Both per-signal re-arms are dead this sweep — the reader is latched
     // `already-woken`. That is CORRECT for a reader mid-turn on its outstanding
@@ -556,7 +556,7 @@ export function decideWake(
     // re-fire the STILL-PENDING axes. This ships regardless of which specific
     // re-arm failed (D2); the clock resets on the re-fire (`lastWakeAt` below), so
     // it is bounded by the interval, never per-sweep.
-    const boundPrev = lotPrev ?? gatePrev; // whichever ledger carries the latch clock
+    const boundPrev = batchPrev ?? gatePrev; // whichever ledger carries the latch clock
     if (boundPrev !== undefined && boundedReArmed(boundPrev, now)) {
       // #185: REVALIDATE before a bounded re-fire — a re-`check` order can only
       // accomplish something while a message is still UN-ACKED. Key the lot axis on
@@ -577,59 +577,59 @@ export function decideWake(
       const hasUnacked = (pending.unackedThroughSeq ?? 0) > 0;
       // #788 rule 2b: « 0 new » ⇒ no wake — a lot every message of which a `check` already SHOWED the reader is not re-ordered (v413 OFF-2: 338 wakes of one member, all « through seq 287 », after its run ended). A caller that does not count (no `wakeSummary`) keeps the #183 backstop.
       const shownNotAcked = pending.wakeSummary !== undefined && pending.wakeSummary.newCount === 0;
-      const lotBoundEligible = lotPending && hasUnacked && !shownNotAcked;
-      const lotSeqNow = pending.pendingThroughSeq;
+      const batchBoundEligible = batchPending && hasUnacked && !shownNotAcked;
+      const batchSeqNow = pending.pendingThroughSeq;
       const gateSeqNow = pending.gateThroughSeq ?? 0;
-      const lotFires = lotBoundEligible && switchOn;
+      const batchFires = batchBoundEligible && switchOn;
       const gateFires = gatePending && askGateOn;
       // Carry each axis's mark forward from the ledger it dedups against, exactly as
       // the normal path does, so a bounded re-fire never resets the OTHER axis's
       // high-water (which would spuriously re-fire it next sweep).
-      const lotSeq = lotBoundEligible ? lotSeqNow : (lotPrev?.wokeLotSeq ?? 0);
+      const lotSeq = batchBoundEligible ? batchSeqNow : (batchPrev?.wokeLotSeq ?? 0);
       const gateSeq = gatePending ? gateSeqNow : (gatePrev?.wokeGateSeq ?? 0);
-      const wokeRunId = lotBoundEligible ? pending.pendingRunId : lotPrev?.wokeRunId;
-      if (lotFires || gateFires) {
-        const throughSeq = Math.max(lotFires ? lotSeqNow : 0, gateFires ? gateSeqNow : 0);
+      const wokeRunId = batchBoundEligible ? pending.pendingRunId : batchPrev?.wokeRunId;
+      if (batchFires || gateFires) {
+        const throughSeq = Math.max(batchFires ? batchSeqNow : 0, gateFires ? gateSeqNow : 0);
         return { kind: 'fire', reader: pending.reader, throughSeq, lotSeq, gateSeq, wokeRunId, lastWakeAt: now, wokeGeneration };
       }
       // A bounded re-fire is owed only when a cursor-clearable lot or a gate is
       // eligible. An ask-only latch (lot pending but reWakeUntilAnswered) falls
       // through to the ordinary skip — its re-arm is the `cursorAtWake` path.
-      if (lotBoundEligible || gatePending) {
-        const throughSeq = Math.max(lotBoundEligible ? lotSeqNow : 0, gatePending ? gateSeqNow : 0);
+      if (batchBoundEligible || gatePending) {
+        const throughSeq = Math.max(batchBoundEligible ? batchSeqNow : 0, gatePending ? gateSeqNow : 0);
         return { kind: 'count', reader: pending.reader, throughSeq, lotSeq, gateSeq, wokeRunId, lastWakeAt: now, wokeGeneration };
       }
     }
     // #788: the latch is held only by a lot the reader already saw (0 new) — said apart from the plain latch, once per transition in the host log
-    return { kind: 'skip', reader: pending.reader, why: pending.wakeSummary !== undefined && pending.wakeSummary.newCount === 0 && lotPending && (pending.unackedThroughSeq ?? 0) > 0 ? 'lot-shown' : 'already-woken' };
+    return { kind: 'skip', reader: pending.reader, why: pending.wakeSummary !== undefined && pending.wakeSummary.newCount === 0 && batchPending && (pending.unackedThroughSeq ?? 0) > 0 ? 'lot-shown' : 'already-woken' };
   }
 
-  const lotSeqNow = pending.pendingThroughSeq;
+  const batchSeqNow = pending.pendingThroughSeq;
   const gateSeqNow = pending.gateThroughSeq ?? 0;
-  const lotFires = lotActive && switchOn;
+  const batchFires = batchActive && switchOn;
   const gateFires = gateActive && askGateOn;
   // The marks to RECORD per axis: the current high-water for an axis that acted this
   // sweep, else carry the prior mark forward so the other axis's re-arm is not lost
   // when only one axis acts (a lot re-arm must not reset wokeGateSeq to 0, or the
   // gate would spuriously re-fire next sweep). Carry EACH axis from the prior entry
-  // it dedups against (`lotPrev`/`gatePrev`) — never crossing the fire/count ledgers
+  // it dedups against (`batchPrev`/`gatePrev`) — never crossing the fire/count ledgers
   // (#153), so a counted gate's mark is not resurrected from a stale fire entry.
-  const lotSeq = lotActive ? lotSeqNow : (lotPrev?.wokeLotSeq ?? 0);
+  const lotSeq = batchActive ? batchSeqNow : (batchPrev?.wokeLotSeq ?? 0);
   const gateSeq = gateActive ? gateSeqNow : (gatePrev?.wokeGateSeq ?? 0);
   // The run the recorded LOT mark belongs to — the current mail run when the lot
   // axis acted, else carried forward with its mark (so a gate-only re-arm does not
   // orphan the lot high-water from its run).
-  const wokeRunId = lotActive ? pending.pendingRunId : lotPrev?.wokeRunId;
+  const wokeRunId = batchActive ? pending.pendingRunId : batchPrev?.wokeRunId;
 
   // fire vs count is per the SWITCH of each ACTIVE axis; the two coalesce into ONE
   // action (at most one order per reader). A source whose switch is OFF is counted,
   // never fired, and must not raise the FIRED mark — its counted-not-fired state
   // stays observable next sweep.
-  if (lotFires || gateFires) {
-    const throughSeq = Math.max(lotFires ? lotSeqNow : 0, gateFires ? gateSeqNow : 0);
+  if (batchFires || gateFires) {
+    const throughSeq = Math.max(batchFires ? batchSeqNow : 0, gateFires ? gateSeqNow : 0);
     return { kind: 'fire', reader: pending.reader, throughSeq, lotSeq, gateSeq, wokeRunId, lastWakeAt: now, wokeGeneration };
   }
-  const throughSeq = Math.max(lotActive ? lotSeqNow : 0, gateActive ? gateSeqNow : 0);
+  const throughSeq = Math.max(batchActive ? batchSeqNow : 0, gateActive ? gateSeqNow : 0);
   return { kind: 'count', reader: pending.reader, throughSeq, lotSeq, gateSeq, wokeRunId, lastWakeAt: now, wokeGeneration };
 }
 

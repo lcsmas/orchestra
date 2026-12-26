@@ -195,7 +195,7 @@ check(
 check('control: has no collapse affordance', !htmlHuman.includes('aria-expanded'));
 
 // And a peer-origin turn must NOT be mistaken for a plain bubble: the bubble
-// component still renders one if asked, which is exactly why StructuredView's
+// component still renders one if asked, which is exactly why AgentView's
 // routing (isPeerMessage) is the thing that keeps them apart — asserted in the
 // unit suite (src/shared/peer-messages.test.ts).
 

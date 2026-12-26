@@ -242,7 +242,7 @@ test('follow-up (verifier MINOR 1): `resume` of a run re-parented AFTER creation
   assert.equal(cli(h, ['run', 'pause', '--hard', '--run', 'O'], 'ops-ws').code, 0);
   assert.equal(cli(h, ['run', 'pause', '--hard', '--run', 'O2'], 'O2').code, 0);
   // the store says O2 is now attached under the paused OPS (the store re-parents; the bus row does not)
-  writeStore(h, [{ id: 'L', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'O2', kind: 'orchestrator', parentId: 'O' }]);
+  writeStore(h, [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'O2', kind: 'scratch', delegates: true, parentId: 'O' }]);
   const r = cli(h, ['run', 'resume', '--run', 'O2'], 'O2');
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /Run O2 is still PAUSED by run O — its members stay blocked until that one resumes too: orchestra run resume --run O\n$/);
@@ -252,7 +252,7 @@ test('follow-up (verifier MINOR 1): `resume` of a run re-parented AFTER creation
   const db2 = bus.openBus(path.join(h2, 'bus.sqlite'));
   try { busRuns.startRun(db2, { id: 'O2', kind: 'vague', coordinator: 'O2' }, ON); } finally { db2.close(); }
   cli(h2, ['run', 'pause', '--hard', '--run', 'O'], 'ops-ws'); cli(h2, ['run', 'pause', '--hard', '--run', 'O2'], 'O2');
-  writeStore(h2, [{ id: 'O', kind: 'orchestrator' }, { id: 'O2', kind: 'orchestrator' }]);
+  writeStore(h2, [{ id: 'O', kind: 'scratch', delegates: true }, { id: 'O2', kind: 'scratch', delegates: true }]);
   const plain = cli(h2, ['run', 'resume', '--run', 'O2'], 'O2').stdout;
   assert.match(plain, /^Run O2: REPRISE STARTED/, 'detached: its own Reprise');
   assert.doesNotMatch(plain, /still PAUSED by/, 'and no ancestor covers it');
@@ -277,9 +277,9 @@ test('pre-review MAJOR: the store is read where the RUNNING APP writes it — th
   assert.equal(cli(h, ['run', 'pause', '--hard', '--run', 'O2'], 'O2', null, true).code, 0);
   // a STALE store at the abandoned path says O2 is detached; the LIVE store says it is attached under O
   const stale = path.join(h, '.orchestra', 'userData', 'orchestra'); mkdirSync(stale, { recursive: true });
-  writeFileSync(path.join(stale, 'store.json'), JSON.stringify({ workspaces: [{ id: 'O', kind: 'orchestrator' }, { id: 'O2', kind: 'orchestrator' }] }));
+  writeFileSync(path.join(stale, 'store.json'), JSON.stringify({ workspaces: [{ id: 'O', kind: 'scratch', delegates: true }, { id: 'O2', kind: 'scratch', delegates: true }] }));
   const live = path.join(h, '.config', 'orchestra', 'orchestra'); mkdirSync(live, { recursive: true });
-  writeFileSync(path.join(live, 'store.json'), JSON.stringify({ workspaces: [{ id: 'O', kind: 'orchestrator' }, { id: 'O2', kind: 'orchestrator', parentId: 'O' }] }));
+  writeFileSync(path.join(live, 'store.json'), JSON.stringify({ workspaces: [{ id: 'O', kind: 'scratch', delegates: true }, { id: 'O2', kind: 'scratch', delegates: true, parentId: 'O' }] }));
   const r = cli(h, ['run', 'resume', '--run', 'O2'], 'O2', null, true);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /still PAUSED by run O — its members stay blocked/, 'the LIVE (config-dir) tree decided, not the stale ~/.orchestra/userData copy');
@@ -290,7 +290,7 @@ test('follow-up review F1: `run status` and `run resume` read the SAME live cove
   const db = bus.openBus(path.join(h, 'bus.sqlite'));
   try { busRuns.startRun(db, { id: 'O2', kind: 'vague', coordinator: 'O2' }, ON); } finally { db.close(); } // created top-level: parent_run_id NULL forever
   assert.equal(cli(h, ['run', 'pause', '--hard', '--run', 'O'], 'ops-ws').code, 0); // only O is paused; O2 has no pause of its own
-  writeStore(h, [{ id: 'L', kind: 'orchestrator' }, { id: 'O', kind: 'orchestrator', parentId: 'L' }, { id: 'O2', kind: 'orchestrator', parentId: 'O' }]);
+  writeStore(h, [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'O', kind: 'scratch', delegates: true, parentId: 'L' }, { id: 'O2', kind: 'scratch', delegates: true, parentId: 'O' }]);
   const st = JSON.parse(cli(h, ['run', 'status', '--run', 'O2', '--json'], 'O2').stdout) as { pause: { runId: string } | null; inherited: boolean };
   assert.equal(st.pause?.runId, 'O', 'status names the ancestor that pauses O2 via the live tree');
   assert.equal(st.inherited, true);
@@ -301,6 +301,6 @@ test('follow-up review F1: `run status` and `run resume` read the SAME live cove
   const db2 = bus.openBus(path.join(h2, 'bus.sqlite'));
   try { busRuns.startRun(db2, { id: 'O2', kind: 'vague', coordinator: 'O2' }, ON); } finally { db2.close(); }
   cli(h2, ['run', 'pause', '--hard', '--run', 'O'], 'ops-ws');
-  writeStore(h2, [{ id: 'O', kind: 'orchestrator' }, { id: 'O2', kind: 'orchestrator' }]);
+  writeStore(h2, [{ id: 'O', kind: 'scratch', delegates: true }, { id: 'O2', kind: 'scratch', delegates: true }]);
   assert.equal((JSON.parse(cli(h2, ['run', 'status', '--run', 'O2', '--json'], 'O2').stdout) as { pause: unknown }).pause, null, 'detached: not paused');
 });

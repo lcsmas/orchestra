@@ -7,7 +7,7 @@ import { store } from './store';
 import { runIdOf } from '../shared/run-position';
 import { getBus } from './bus';
 import { pausedCarrierForWorkspace } from './bus-pause';
-import { setLiveTreeSource, setRepriseEndedSink } from './pause-reprise';
+import { setLiveTreeSource, setResumeEndedSink } from './pause-resume';
 import { journalPauseEnded, journalResumeTurn } from './pause-journal.ts';
 import { orchestraHome } from './platform/index.ts';
 import { wakeHeldForMemory } from './admission-wake';
@@ -16,13 +16,13 @@ import { sdkAttachIfDetached, sdkHumanTurnInFlight, sdkInterruptForPause, sdkPau
 import { keeperPidState, keeperSocketPath, probeKeeper, readTrackedKeeperPid } from './keeper-client';
 import { getInFlightTools } from './hibernation-activity';
 import { snapshotWorktree } from './pause-snapshot';
-import { pauseOrderFiles } from './pause-douce';
-import { keeperActivityUnknown } from '../shared/pause-douce';
+import { pauseOrderFiles } from './soft-pause';
+import { keeperActivityUnknown } from '../shared/soft-pause';
 import { getEventsDir } from './events-spool';
 import { killToolTrees, realKillDeps, stopWithin } from './pause-kill';
-import { killReliquats } from './pause-reliquats';
-import { stopBrowserReliquatsOf } from './resource-monitor';
-import { memberScopeDeps } from './pause-reliquats-scope';
+import { killLeftovers } from './pause-leftovers';
+import { stopBrowserLeftoversOf } from './resource-monitor';
+import { memberScopeDeps } from './pause-leftovers-scope';
 import { liveChainIncludes, onTurnStart, type InterruptOutcome, type MemberActivity, type TrapDeps, type TrapMember } from './pause-trap';
 import { log } from './logger';
 import { mergeInFlight } from '../shared/open-tools';
@@ -103,7 +103,7 @@ export function buildPauseTrapDeps(): TrapDeps {
   const kill = realKillDeps();
   const appDocker = createDockerApi();
   // #255 (review M3): the Reprise's coordinators / member runs / release authority come from the SAME live workspace tree the gate and the trap walk — not the write-once `runs.parent_run_id`.
-  setRepriseEndedSink((p) => journalPauseEnded(orchestraHome(), p)); // #756 rule 4: every Pause the host lifts is recorded in its loop's journal, however short
+  setResumeEndedSink((p) => journalPauseEnded(orchestraHome(), p)); // #756 rule 4: every Pause the host lifts is recorded in its loop's journal, however short
   setLiveTreeSource(() => ({ get: (id) => store.getWorkspace(id), ids: () => store.workspaces.filter((w) => !w.archived).map((w) => w.id) }));
   return {
     getBus,
@@ -173,9 +173,9 @@ export function buildPauseTrapDeps(): TrapDeps {
     snapshot: snapshotWorktree,
     killTrees: (cli, keeperPid, opts) => killToolTrees(cli, keeperPid, kill, opts),
     // #325 (ledger #329 FI-1 v1): the member's Reliquats — processes of its kernel scope outside its session's tree — after the tool trees. null = no tracked scope (switch OFF, human, unsupported host): today's behaviour.
-    killReliquats: (m, opts) => killReliquats(m.wsId, memberScopeDeps(m.wsId), kill, opts),
+    killLeftovers: (m, opts) => killLeftovers(m.wsId, memberScopeDeps(m.wsId), kill, opts),
     // #331: the bridge — the member's orphaned headless browsers (scope or not), through the resource monitor's own bridge (one tracker: the Resources counter counts the Pause too)
-    killBrowserReliquats: (m, opts) => stopBrowserReliquatsOf(m.wsId, { ...(opts.stillPaused ? { stillWanted: opts.stillPaused } : {}), ...(opts.onProgress ? { onProgress: opts.onProgress } : {}), ...(opts.humanWindows ? { humanWindows: opts.humanWindows } : {}), ...(opts.ignoreWindow === false ? { ignoreWindow: false } : {}) }),
+    killBrowserLeftovers: (m, opts) => stopBrowserLeftoversOf(m.wsId, { ...(opts.stillPaused ? { stillWanted: opts.stillPaused } : {}), ...(opts.onProgress ? { onProgress: opts.onProgress } : {}), ...(opts.humanWindows ? { humanWindows: opts.humanWindows } : {}), ...(opts.ignoreWindow === false ? { ignoreWindow: false } : {}) }),
     stopTask: (m, taskId) => stopWithin(STOP_TASK_TIMEOUT_MS, sdkStopTaskForPause(m.wsId, taskId)),
     storeReady: () => store.loadedFromDisk,
     isNoAgent: (id) => store.getWorkspace(id)?.noAgent === true, // #710

@@ -9,16 +9,16 @@ const code = (rel: string): string => read(rel).replace(/\/\*[\s\S]*?\*\//g, '')
 
 test('the host records every owner demande by default and serves it in the Settings view', () => {
   const host = code('src/main/slack-host.ts');
-  assert.match(host, /let demandeListener: \(\(at: number\) => void\) \| null = \(at\) => recordLastDemandeIn\(slackDir\(\), at\);/);
-  assert.match(host, /onDemande: \(at\) => demandeListener\?\.\(at\)/);
-  assert.match(host, /lastDemandeAt: readLastDemandeIn\(slackDir\(\)\)/);
+  assert.match(host, /let slackRequestListener: \(\(at: number\) => void\) \| null = \(at\) => recordLastSlackRequestIn\(slackDir\(\), at\);/);
+  assert.match(host, /onSlackRequest: \(at\) => slackRequestListener\?\.\(at\)/);
+  assert.match(host, /lastDemandeAt: readLastSlackRequestIn\(slackDir\(\)\)/);
   assert.match(code('src/shared/slack-bot.ts'), /lastDemandeAt: number \| null;/);
 });
 
 test('the Settings dialog shows state + reason (slackStatusCopy) and the last demande, from the polled view; no token ever read back', () => {
   const tsx = code('src/renderer/components/SlackBotSettings.tsx');
   assert.match(tsx, /slackStatusCopy\(view, now\)/);
-  for (const marker of ['data-sb-health', 'data-sb-last-demande']) assert.ok(tsx.includes(marker), marker);
+  for (const marker of ['data-sb-health', 'data-sb-last-request']) assert.ok(tsx.includes(marker), marker);
   assert.match(tsx, /stale = failures >= 3;/); // a dead IPC must not leave a frozen « Connected »
   assert.doesNotMatch(code('src/shared/slack-state.ts'), /token/i);
 });

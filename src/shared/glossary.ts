@@ -72,7 +72,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Lot',
     definition: 'The set of unread messages handed to one reader in one check; at most one batch per reader awaits its ack.',
     avoid: 'delivery, page, chunk',
-    code: 'src/main/bus.ts#BusLot',
+    code: 'src/main/bus.ts#BusBatch',
     banned: ['lot', 'lots'],
   },
   {
@@ -108,7 +108,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Relance',
     definition: 'The host-triggered session turn that tells a member why it must resume: its leftovers have ended, or its wave is asleep. Unlike a wake it carries its reason; unlike a task notice it comes from the host, not the CLI. Settled with the user 2026-11-11.',
     avoid: 'wake-up, reminder, ping, escalation (that goes to a coordinator about someone else)',
-    code: 'src/shared/relance.ts#buildRelance',
+    code: 'src/shared/nudge.ts#buildNudge',
     banned: ['relance', 'relances', 'relancer'],
   },
   {
@@ -117,7 +117,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Vague endormie',
     definition: 'A wave that still has unfinished tasks while nothing can wake anyone in it: no member is active, none waits for an answer, and no process of theirs is alive. Never a legitimate wait. Settled with the user 2026-11-11.',
     avoid: 'stalled, stuck, idle (a member waiting on another is idle and fine)',
-    code: 'src/main/vague-endormie.ts#asleepVagues',
+    code: 'src/main/asleep-wave.ts#asleepWaves',
     banned: ['endormie'],
   },
   {
@@ -197,7 +197,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Bilan de pause',
     definition: 'What the host recorded for each member when the Pause took effect: what it was doing, its snapshot ref, whether its tree was dirty, which commands it killed, which containers it stopped.',
     avoid: 'pause report, state dump',
-    code: 'src/main/bus-pause-records.ts#BilanRow',
+    code: 'src/main/bus-pause-records.ts#PauseRecordRow',
     banned: ['bilan', 'bilans'],
   },
   {
@@ -213,7 +213,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Reprise',
     definition: 'Lifting a Pause top-down: the host releases coordinators first, each OPS re-dispatches its members with a resume brief; nobody restarts on their own.',
     avoid: 'unpause, restart, relaunch',
-    code: 'src/main/bus-pause.ts#beginReprise',
+    code: 'src/main/bus-pause.ts#beginResume',
     banned: ['reprise', 'reprises'],
   },
   {
@@ -222,7 +222,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Consigne de reprise',
     definition: "The message an OPS sends one member at a resume, built from the member's pause record. Killed commands are listed, never re-run automatically.",
     avoid: 'resume message (that is the generic usage-limit auto-resume text)',
-    code: 'src/shared/pause-lifecycle.ts#ConsigneDeReprise',
+    code: 'src/shared/pause-lifecycle.ts#ResumeBrief',
     banned: ['consigne', 'consignes'],
   },
   {
@@ -231,7 +231,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Libération',
     definition: 'During a resume, the act that lets one member start again: the host releases the coordinators; a coordinator releases its workers with `orchestra run release`, which also sends each its resume brief. A member not yet released stays blocked.',
     avoid: 'unblock, wake (a release opens the gate; it does not start anything)',
-    code: 'src/main/pause-reprise.ts#releaseMembers',
+    code: 'src/main/pause-resume.ts#releaseMembers',
     banned: ['liberation'],
   },
   {
@@ -239,7 +239,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     name: 'Resume ack',
     french: 'Reprise accusé',
     definition: "A member's confirmation (`orchestra run confirm reprise`) that it read its resume brief and is back on its feet. Tracking only — it gates nothing; `orchestra bus status` shows \"N/M repris\".",
-    code: 'src/main/pause-reprise.ts#confirmReprise',
+    code: 'src/main/pause-resume.ts#confirmResume',
   },
 
   // Memory
@@ -257,7 +257,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Congé',
     definition: "The launcher's statement that its spawned worker is done: the host archives the worker once it is between turns. A later `dispatch` cancels it, or brings the archived worker back. Unlike a hibernation, the member does not come back by itself on a wake; unlike an archive, it never interrupts a turn.",
     avoid: 'release alone (see **Pause release**), kill, delete',
-    code: 'src/main/conge.ts#giveConge',
+    code: 'src/main/worker-release.ts#giveWorkerRelease',
     banned: ['conge', 'conges'],
   },
   {
@@ -289,7 +289,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Reliquat',
     definition: 'A process a member launched that outlived its session or left its process tree (a detached rig browser, a background server, a double-forked daemon). It still belongs to that member: counted in its memory, stopped by a hard pause (listed in the pause record), stopped when the member is stopped or deleted. A container is not a leftover.',
     avoid: "orphan (the reaper's term), zombie, leak",
-    code: 'src/shared/pause-reliquats.ts#judgeReliquat',
+    code: 'src/shared/pause-leftovers.ts#judgeLeftover',
     banned: ['reliquat', 'reliquats'],
   },
 
@@ -397,7 +397,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     name: 'Agent view',
     definition: "The pane that shows a workspace's agent session (messages, tool cards, diffs, permission prompts) rendered from the Claude Agent SDK. The only way to see or drive an agent, and the only view of a workspace.",
     avoid: 'structured view, Raw, Terminal (classic), TUI, PTY agent',
-    code: 'src/renderer/components/StructuredView.tsx#StructuredView',
+    code: 'src/renderer/components/AgentView.tsx#AgentView',
     banned: ['structured view'],
   },
   {
@@ -457,6 +457,13 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
   },
 
   // Agent view
+  {
+    section: 'Agent view',
+    name: 'In-flight message',
+    french: 'Message en vol',
+    definition: 'A message sent to an agent during its turn that the agent reads in that same turn, once its running tools have finished; nothing is interrupted.',
+    avoid: 'interruption, steering, urgent message',
+  },
   {
     section: 'Agent view',
     name: 'Background task',
@@ -606,7 +613,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Demande Slack',
     definition: 'A mention of the Slack bot in a channel or thread, or a direct message to it, written by its owner. It starts or continues the work of one linked thread. A message by anyone else in that thread is context, never a request.',
     avoid: 'task, command, prompt (the prompt is what the agent receives from it)',
-    code: 'src/main/slack-fil-lie.ts#PendingDemande',
+    code: 'src/main/slack-linked-thread.ts#PendingSlackRequest',
     banned: ['demande', 'demandes'],
   },
   {
@@ -615,7 +622,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Fil lié',
     definition: 'A Slack thread, in a channel or in the direct messages with the bot, linked to exactly one workspace: the first Slack request creates the workspace, every later one in the same thread continues it. A direct message written outside a thread opens a new one (settled with the user 2026-12-23). The workspace is an ordinary top-level one with its mission.',
     avoid: "session (a workspace outlives its sessions), Slack workspace (that is Slack's own word for a team)",
-    code: 'src/main/slack-fil-lie.ts#FilLie',
+    code: 'src/main/slack-linked-thread.ts#LinkedThread',
     banned: ['fil lie'],
   },
   {
@@ -624,7 +631,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Écoute Slack',
     definition: "An existing workspace waiting for named people (or bots) to write in one Slack thread or channel, or in the owner's direct messages with them; each message wakes it. What a colleague writes is information for the mission the owner gave, never an order. It outlives the first answer. Settled with the user 2026-12-23.",
     avoid: 'linked thread (that one is born from a Slack request and is driven by the owner), monitor, watcher',
-    code: 'src/shared/slack-ecoute.ts#SlackEcoute',
+    code: 'src/shared/slack-listening.ts#SlackListening',
     banned: ['ecoute', 'ecoutes'],
   },
 
@@ -641,7 +648,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     french: 'Emploi',
     definition: 'One deliberate act that calls on a feature: a gesture by the human or a command by an agent. Reading counts when asked for; a refresh the app does alone never does.',
     avoid: 'usage (that word is the Claude quota: `orchestra app usage`, `orchestra account usage`)',
-    code: 'src/main/feature-store.ts#recordEmploi',
+    code: 'src/main/feature-store.ts#recordUse',
     banned: ['emploi', 'emplois'],
   },
   {

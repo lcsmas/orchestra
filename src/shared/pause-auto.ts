@@ -2,7 +2,7 @@
 // quota is back. Impure half = src/main/pause-auto.ts (bus) + pause-auto-host.ts (store / usage pollers / activity observer).
 //
 // Auto = a structured member's usage-limit stop ⇒ Pause DURE of its run, `runs.pause_auto` = PauseAutoReason; auto-Reprise
-// (`beginReprise` host:true) once the PINNED account of EVERY triggering member has quota again. A MANUAL pause (pause_auto NULL) is never
+// (`beginResume` host:true) once the PINNED account of EVERY triggering member has quota again. A MANUAL pause (pause_auto NULL) is never
 // auto-resumed. Plugs into #74's tick (prompt-queue.ts) — no 2nd poller/timer.
 
 import { usageLimitedUntil, type UsageWindows } from './accounts.ts';
@@ -34,14 +34,14 @@ export interface AutoHeld {
 
 /** No fresh reading can be had (endpoint down, 429…): the stored reset time is then the only evidence — act this long after it. */
 export const RESET_GRACE_MS = 5 * 60_000;
-/** Flap guard: auto-Reprises of one run inside this window count as a streak; the next one waits {@link repriseBackoffMs}(streak) after the LATEST limit stop. */
-export const REPRISE_STREAK_WINDOW_MS = 2 * 3_600_000;
-const REPRISE_BACKOFF_BASE_MS = 5 * 60_000;
-const REPRISE_BACKOFF_CAP_MS = 60 * 60_000;
+/** Flap guard: auto-Reprises of one run inside this window count as a streak; the next one waits {@link resumeBackoffMs}(streak) after the LATEST limit stop. */
+export const RESUME_STREAK_WINDOW_MS = 2 * 3_600_000;
+const RESUME_BACKOFF_BASE_MS = 5 * 60_000;
+const RESUME_BACKOFF_CAP_MS = 60 * 60_000;
 /** A limit the 5h/7d windows cannot show (a Fable-only cap, a non-plan 429) reads as "quota" at once: without this the fleet would loop
  *  pause → trap (snapshot + kill tool trees) → Reprise → limit. 5, 10, 20, 40 min, then 60 min per streak step; streak 0 = no wait. */
-export function repriseBackoffMs(streak: number): number {
-  return streak <= 0 ? 0 : Math.min(REPRISE_BACKOFF_BASE_MS * 2 ** (streak - 1), REPRISE_BACKOFF_CAP_MS);
+export function resumeBackoffMs(streak: number): number {
+  return streak <= 0 ? 0 : Math.min(RESUME_BACKOFF_BASE_MS * 2 ** (streak - 1), RESUME_BACKOFF_CAP_MS);
 }
 
 /** A pause whose host trap never stamps (no members found, store not ready…) must not freeze the fleet forever: Reprise anyway after this. */
@@ -161,23 +161,23 @@ export function memberVerdict(e: MemberEvidence): MemberVerdict {
   return { ok: false, why: 'no-fresh-reading', refresh: resetsAtMs === null || e.now >= resetsAtMs };
 }
 
-export interface RunRepriseInput {
+export interface RunResumeInput {
   /** one verdict per triggering member that still exists (a deleted/archived member cannot be waited for) */
   verdicts: MemberVerdict[];
   pausedAt: number;
   /** `runs.pause_trap_at` — the Bilans (the Consigne de reprise's only source) exist once the trap finished. */
   trapAt: number | null;
-  /** Flap guard: no Reprise before this instant (latest limit stop + {@link repriseBackoffMs}), null = none. */
+  /** Flap guard: no Reprise before this instant (latest limit stop + {@link resumeBackoffMs}), null = none. */
   holdoffUntil?: number | null;
   now: number;
 }
 
-export type RunRepriseDecision =
+export type RunResumeDecision =
   | { action: 'reprise' }
   | { action: 'wait'; why: 'no-trigger-member' | 'quota-not-back' | 'backoff' | 'trap-pending' };
 
 /** Reprise the run iff EVERY triggering member's account has quota, the flap guard has elapsed and the trap's Bilans exist (or the trap is overdue). */
-export function decideRunReprise(i: RunRepriseInput): RunRepriseDecision {
+export function decideRunResume(i: RunResumeInput): RunResumeDecision {
   if (i.verdicts.length === 0) return { action: 'wait', why: 'no-trigger-member' };
   if (!i.verdicts.every((v) => v.ok)) return { action: 'wait', why: 'quota-not-back' };
   if (i.holdoffUntil != null && i.now < i.holdoffUntil) return { action: 'wait', why: 'backoff' };

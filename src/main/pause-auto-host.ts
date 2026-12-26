@@ -3,18 +3,18 @@
 
 import { store } from './store.ts';
 import { getBus } from './bus.ts';
-import { beginReprise } from './bus-pause.ts';
+import { beginResume } from './bus-pause.ts';
 import { log } from './logger.ts';
 import { getMemoryGuardSnapshot } from './memory-guard.ts';
 import { clearStopReason, setUsageLimitStopObserver } from './activity.ts';
 import { refreshAccountsNow } from './account-usage.ts';
 import { refreshUsageNow } from './usage.ts';
 import { usageForAccount } from './usage-reading.ts';
-import { REPRISE_STREAK_WINDOW_MS } from '../shared/pause-auto.ts';
+import { RESUME_STREAK_WINDOW_MS } from '../shared/pause-auto.ts';
 import {
   afterAccountChange,
   autoPauseOnLimit,
-  clearRepriseDeliveredMarkers,
+  clearResumeDeliveredMarkers,
   evaluateAutoPaused,
   type AccountChangeResult,
   type AutoEvalEntry,
@@ -27,9 +27,9 @@ const lastNudge = new Map<string, number>();
 /** wsId → when its pinned account last changed (migration / re-login) this app run — readings older than it were taken for the OLD account. */
 const accountChanged = new Map<string, number>();
 /** runId → when the host auto-Reprised it (the flap guard's streak; forgotten by a restart). */
-const reprises = new Map<string, number[]>();
-/** Highest `messages.sequence` already scanned for `reprise` rows (see `clearRepriseDeliveredMarkers`). */
-let repriseSeq = 0;
+const resumes = new Map<string, number[]>();
+/** Highest `messages.sequence` already scanned for `reprise` rows (see `clearResumeDeliveredMarkers`). */
+let resumeSeq = 0;
 /** First-time latches of the `no-wake` warn / escalation (see `PauseAutoDeps.once`). */
 const onceKeys = new Set<string>();
 
@@ -54,19 +54,19 @@ const realDeps: PauseAutoDeps = {
     for (const id of due) lastNudge.set(id ?? '', now);
     void refreshAccountsNow().catch(() => undefined); // the default login's own poller refreshes every 60 s — no extra poll
   },
-  beginReprise,
-  repriseStreak: (runId, now) => {
-    const kept = (reprises.get(runId) ?? []).filter((t) => now - t < REPRISE_STREAK_WINDOW_MS);
-    reprises.set(runId, kept);
+  beginResume,
+  resumeStreak: (runId, now) => {
+    const kept = (resumes.get(runId) ?? []).filter((t) => now - t < RESUME_STREAK_WINDOW_MS);
+    resumes.set(runId, kept);
     return kept.length;
   },
-  noteReprise: (runId, now) => void reprises.set(runId, [...(reprises.get(runId) ?? []), now]),
-  resetStreak: (runId) => void reprises.delete(runId),
+  noteResume: (runId, now) => void resumes.set(runId, [...(resumes.get(runId) ?? []), now]),
+  resetStreak: (runId) => void resumes.delete(runId),
   once: (key) => (onceKeys.has(key) ? false : (onceKeys.add(key), true)),
   limitMarkedWorkspaces: () =>
     store.workspaces.filter((w) => !w.archived && w.lastStopReason === 'usage_limit').map((w) => ({ id: w.id, markedAt: w.lastStopReasonAt ?? 0 })),
   clearLimitMarker: (wsId) => clearStopReason(wsId),
-  repriseCursor: { get: () => repriseSeq, set: (seq) => void (repriseSeq = seq) },
+  resumeCursor: { get: () => resumeSeq, set: (seq) => void (resumeSeq = seq) },
   storeReady: () => store.loadedFromDisk,
   memoryPauseHeld: () => getMemoryGuardSnapshot().pause === 'held', // #290: no usage-limit Reprise while the memory Pause is in effect
   now: () => Date.now(),
@@ -93,8 +93,8 @@ export function stopPauseAuto(): void {
   setUsageLimitStopObserver(null);
   lastNudge.clear();
   accountChanged.clear();
-  reprises.clear();
-  repriseSeq = 0;
+  resumes.clear();
+  resumeSeq = 0;
   onceKeys.clear();
 }
 
@@ -106,7 +106,7 @@ export function evaluatePausedRuns(): Promise<AutoEvalEntry[]> {
   inflight ??= evaluateAutoPaused(realDeps)
     .then(async (entries) => {
       // after the Reprises of this tick: a member just sent its Reprise row loses its #74 marker BEFORE #74's candidates are read (same tick, after this returns)
-      await clearRepriseDeliveredMarkers(realDeps).catch((e) => log.warn('pause-auto: marker clearing failed', e));
+      await clearResumeDeliveredMarkers(realDeps).catch((e) => log.warn('pause-auto: marker clearing failed', e));
       return entries;
     })
     .catch((e) => {

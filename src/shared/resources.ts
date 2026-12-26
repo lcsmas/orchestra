@@ -1,7 +1,7 @@
 import { viewBytesFor, type ContainerAccountingView } from './container-accounting.ts';
 import { rowProcessBytes, viewFor, type MemberCapView, type MemberMemoryReport } from './member-memory.ts';
 import type { VolumeStat } from './disk-space.ts';
-import type { BrowserReliquatView } from './browser-chip.ts';
+import type { BrowserLeftoverView } from './browser-chip.ts';
 import type { KeeperRoom } from './keeper-room.ts';
 import { browserBytesFor, browserOf, type BrowserTabMemoryView, type BrowserWorkspaceMemory } from './browser-tab-memory.ts';
 
@@ -111,7 +111,7 @@ export interface ResourceSnapshot {
   /** #323: the Plafond mémoire levels in the Garde mémoire settings NOW (GB) — the Resources bar marks the soft level and says when a member started under others. Absent from an older main. */
   capLevels?: { softGb: number; hardGb: number };
   /** #331: browser Reliquats (orphaned headless browsers) the resource monitor / a Pause dure stopped, per workspace, since the app started. Absent from an older main. */
-  browserReliquats?: BrowserReliquatView;
+  browserReliquats?: BrowserLeftoverView;
   /** #394: each workspace's browser-tab renderer memory (the owning workspace's row adds it) + the renderer pids already billed (the App tile leaves them out). undefined = not measurable (older main, no panel module). */
   browserTabs?: BrowserTabMemoryView;
 }

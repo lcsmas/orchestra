@@ -2,7 +2,7 @@
 //
 // A falling FAKE MemAvailable source is the only fake memory; everything the host DOES to the fleet is the shipped code: the real guard (hand-fired sampler), Admission (start chokepoint:
 // workspaces.ts spawn + restart-workspace.ts), the bus-wake sweep (réveil), the fast-Veille sweep (hibernation.ts), the memory Pause host + the Pause trap + the Reprise (pause-memory-host.ts,
-// pause-trap.ts, pause-reprise.ts, pause-containers.ts) on a REAL bus.sqlite + the REAL store, the alert host (ONE escalation row per episode), the OPS' view (peers / bus-status through the
+// pause-trap.ts, pause-resume.ts, pause-containers.ts) on a REAL bus.sqlite + the REAL store, the alert host (ONE escalation row per episode), the OPS' view (peers / bus-status through the
 // real hooks-server + the BUILT CLI). Agents are stubbed at the SDK delivery seam (it RECORDS starts / stops / turns); Docker is the daemon-faithful in-memory fake (src/main/fake-docker.ts:
 // label + status filtering, AutoRemove). No Electron, no real run, no live bus (scratch ORCHESTRA_HOME / HOME / CLAUDE_CONFIG_DIR under ~/.cache).
 //
@@ -166,7 +166,7 @@ const tray = await import(`${REPO}/src/main/inbox-tray.ts`);
 const hib = await import(`${REPO}/src/main/hibernation.ts`);
 const trapMod = await import(`${REPO}/src/main/pause-trap.ts`);
 const trapHost = await import(`${REPO}/src/main/pause-trap-host.ts`);
-const reprise = await import(`${REPO}/src/main/pause-reprise.ts`);
+const reprise = await import(`${REPO}/src/main/pause-resume.ts`);
 const { DEFAULT_BUS_SWITCHES } = await import(`${REPO}/src/shared/bus-switches.ts`);
 const { isWakeOrder } = await import(`${REPO}/src/shared/bus-wake.ts`);
 const guardMod = await tryImport('src/main/memory-guard.ts');
@@ -246,8 +246,8 @@ busRuns.startRun(db, { id: 'ws-sub2', kind: 'vague', coordinator: 'ws-sub2', par
 busRuns.startRun(db, { id: 'ws-xm2', kind: 'mission', coordinator: 'ws-xm2' }, OFF_SW);
 busRuns.startRun(db, { id: 'ws-off', kind: 'mission', coordinator: 'ws-off' }, OFF_SW);
 busRuns.startRun(db, { id: 'ws-man', kind: 'mission', coordinator: 'ws-man' }, { ...DEFAULT_BUS_SWITCHES, wake: true, pause: true, liveness: true });   // a run a HUMAN pauses by hand (pause switch ON, delivery OFF: no alert row)
-await store.upsertWorkspace(mk('ws-ops', { kind: 'orchestrator' }));
-await store.upsertWorkspace(mk('ws-sub', { kind: 'orchestrator', parentId: 'ws-ops', hibernatedAt: now0 - 120_000, hasInput: false, sdkSessionId: undefined, lastTask: 'SUB-BRIEF' }));   // a coordinator that still OWES its brief: its (re)start goes through the delivery seam
+await store.upsertWorkspace(mk('ws-ops', { kind: 'scratch', delegates: true }));
+await store.upsertWorkspace(mk('ws-sub', { kind: 'scratch', delegates: true, parentId: 'ws-ops', hibernatedAt: now0 - 120_000, hasInput: false, sdkSessionId: undefined, lastTask: 'SUB-BRIEF' }));   // a coordinator that still OWES its brief: its (re)start goes through the delivery seam
 await store.upsertWorkspace(mk('ws-m1', { parentId: 'ws-ops' }));
 await store.upsertWorkspace(mk('ws-m2', { parentId: 'ws-ops' }));
 await store.upsertWorkspace(mk('ws-m3', { parentId: 'ws-ops', hibernatedAt: now0 - 60_000 }));
@@ -257,16 +257,16 @@ await store.upsertWorkspace(mk('ws-m7', { parentId: 'ws-ops' }));
 await store.upsertWorkspace(mk('ws-m8', { parentId: 'ws-ops' }));   // the workspace the human has OPEN (the active pane): a Veille guard
 await store.upsertWorkspace(mk('ws-m5', { parentId: 'ws-ops', sdkPendingPrompts: [{ id: 'p1', text: 'PENDING-PROMPT', origin: 'human' }] }));
 await store.upsertWorkspace(mk('ws-s1', { parentId: 'ws-sub', hibernatedAt: now0 - 90_000 }));   // a worker of the SUB-OPS (asleep): makes the sub-OPS run a live fleet run of its own
-await store.upsertWorkspace(mk('ws-off', { kind: 'orchestrator' }));
+await store.upsertWorkspace(mk('ws-off', { kind: 'scratch', delegates: true }));
 await store.upsertWorkspace(mk('ws-off1', { parentId: 'ws-off' }));
 await store.upsertWorkspace(mk('ws-xm'));
 // #288 AC2, one member per remaining Veille guard (idle fleet members of the pause-OFF run with a live session: ONE guard each is all that spares them)
 await store.upsertWorkspace(mk('ws-g-host', { parentId: 'ws-off', host: { kind: 'sandbox', endpoint: 'sandbox.invalid:1' } }));   // sandbox-hosted: its process lives elsewhere
 await store.upsertWorkspace(mk('ws-g-arch', { parentId: 'ws-off', archived: true }));
-await store.upsertWorkspace(mk('ws-man', { kind: 'orchestrator' }));
+await store.upsertWorkspace(mk('ws-man', { kind: 'scratch', delegates: true }));
 await store.upsertWorkspace(mk('ws-man1', { parentId: 'ws-man' }));
 await store.upsertWorkspace(mk('ws-xm2', { hibernatedAt: now0 - 50_000 }));                                  // a top-level session (NO coordinator), asleep
-await store.upsertWorkspace(mk('ws-sub2', { kind: 'orchestrator', parentId: 'ws-ops', hibernatedAt: now0 - 100_000 }));   // a SECOND sub-OPS, asleep, last in the roster: its Consigne wake must still go out before the earlier arrivals
+await store.upsertWorkspace(mk('ws-sub2', { kind: 'scratch', delegates: true, parentId: 'ws-ops', hibernatedAt: now0 - 100_000 }));   // a SECOND sub-OPS, asleep, last in the roster: its Consigne wake must still go out before the earlier arrivals
 for (const id of ['ws-g-host', 'ws-g-arch']) liveSet.add(id);
 for (const id of ['ws-ops', 'ws-m1', 'ws-m2', 'ws-m4', 'ws-m5', 'ws-m6', 'ws-m7', 'ws-off', 'ws-off1', 'ws-xm', 'ws-man', 'ws-man1', 'ws-m8']) liveSet.add(id);
 hibAct?.noteActiveWorkspace('ws-m8');
@@ -553,7 +553,7 @@ await arm('n6_pause_containers', async () => {
   check('only_attributed_running_containers_got_a_stop_call', stopEvents.sort(), [...stoppedIds, 'c-m2-race'].sort());
   check('every_stop_asked_the_daemon_to_wait_10_seconds_before_the_kill', [...new Set(stopTimeouts)], [10]);
   check('a_container_someone_else_stopped_first_stays_stopped_and_is_not_ours', [st['c-m2-race']], ['stopped']);
-  const bil = (ws) => records?.bilanForMember(db, 'ws-ops', ws, c.paused_at)?.activity?.containers?.stopped?.map((x) => [x.name, x.outcome]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))) ?? null;
+  const bil = (ws) => records?.pauseRecordForMember(db, 'ws-ops', ws, c.paused_at)?.activity?.containers?.stopped?.map((x) => [x.name, x.outcome]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))) ?? null;
   check('the_bilan_lists_each_members_stopped_containers', [bil('ws-m1'), bil('ws-m2'), bil('ws-sub')], [[['rig-m1-cache', 'stopped'], ['rig-m1-db', 'stopped'], ['rig-m1-loop', 'stopped'], ['rig-m1-rm', 'skipped-autoremove']], [['rig-m2-app', 'stopped'], ['rig-m2-gone', 'stopped']], [['rig-sub-q', 'stopped']]]);
   const allBilan = JSON.stringify(['ws-m1', 'ws-m2', 'ws-sub', 'ws-m3', 'ws-m4', 'ws-m5', 'ws-s1', 'ws-sub2'].map(bil));
   check('the_bilan_never_names_the_bystander_the_other_member_or_another_run', [bil('ws-m1') !== null, /rig-human|rig-other|rig-off/.test(allBilan)], [true, false]);
@@ -586,7 +586,7 @@ await arm('n7_reprise', async () => {
   check('bystander_other_run_autoremove_never_restarted_or_stopped_again', ['c-human', 'c-other', 'c-off-db', 'c-m1-rm'].map((id) => dockerEvents.some((e) => e.endsWith(` ${id}`))), [false, false, false, false]);
   check('the_removed_container_did_not_break_the_reprise_the_others_came_back', [ok, docker.containers.some((c) => c.id === 'c-m2-gone')], [true, false]);
   const c = world.carrier;
-  const rst = (ws) => records?.bilanForMember(db, 'ws-ops', ws, c.paused_at)?.activity?.containers?.restarted?.map((x) => [x.id, x.outcome]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))) ?? null;
+  const rst = (ws) => records?.pauseRecordForMember(db, 'ws-ops', ws, c.paused_at)?.activity?.containers?.restarted?.map((x) => [x.id, x.outcome]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))) ?? null;
   check('the_bilan_records_each_restart_and_the_gone_one', [rst('ws-m1'), rst('ws-m2'), rst('ws-sub')], [[['c-m1-cache', 'started'], ['c-m1-db', 'started'], ['c-m1-loop', 'started']], [['c-m2-app', 'started'], ['c-m2-gone', 'gone']], [['c-sub-q', 'started']]]);
   const man7 = runRow('ws-man');
   check('a_manual_pause_is_not_lifted_by_the_recovery', [man7?.paused_at === world.manualPausedAt, man7?.resume_started_at ?? null, man7?.paused_by], [true, null, 'ws-man']);
@@ -694,7 +694,7 @@ await arm('n10_third_episode', async () => {
   check('the_third_episodes_memory_pause_is_imposed_at_the_edge', await until(() => runRow('ws-ops')?.paused_at != null, 4000), true);
   check('docker_unavailable_does_not_block_the_trap', await until(() => runRow('ws-ops')?.pause_trap_at != null, 20_000), true);
   const c10 = runRow('ws-ops');
-  check('docker_unavailable_is_recorded_in_the_bilan', /list:/.test(String(records?.bilanForMember(db, 'ws-ops', 'ws-m1', c10?.paused_at)?.activity?.containers?.error ?? '')), true);
+  check('docker_unavailable_is_recorded_in_the_bilan', /list:/.test(String(records?.pauseRecordForMember(db, 'ws-ops', 'ws-m1', c10?.paused_at)?.activity?.containers?.error ?? '')), true);
   check('the_third_row_arrives_after_the_settle_window_while_the_pause_stands', await until(() => escalationRows().length >= 3, 40_000, 100), true);
   const rows = escalationRows();
   const b2 = String(rows[2]?.body ?? '');

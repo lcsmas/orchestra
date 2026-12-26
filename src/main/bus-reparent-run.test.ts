@@ -104,7 +104,7 @@ function move(w: World, id: string, parentId: string | null, subtree: string[] =
     const childless = !recs.some((r) => r.parentId === id);
     if (parentId) {
       // the link-only ownership clear of dispatchAttachRequest (#434)
-      if (rec.ownsRun === true && rec.kind !== 'orchestrator' && childless) delete rec.ownsRun;
+      if (rec.ownsRun === true && rec.delegates !== true && childless) delete rec.ownsRun;
       rec.parentId = parentId;
     } else delete rec.parentId;
   });
@@ -139,7 +139,7 @@ test('#439 attach under a never-promoted, never-spawned agent is accepted; the m
   // failing control: P's own run is P's; a send into Q's run as P is not P's address yet
   assert.equal(runOf(w, P), P);
   const m = move(w, P, Q);
-  assert.equal(m.verdict.ok, true, 'no "must be an orchestrator" refusal');
+  assert.equal(m.verdict.ok, true, 'no "must be a coordinator" refusal');
   assert.equal(runOf(w, P), Q, 'P is a member of Q\'s run');
   assert.equal(cli(w, P, ['bus', 'send', '--type', 'status', '--to', Q, 'attached and talking']).code, 0, 'the moved agent can send in its new run');
   assert.equal(bodies(check(w, Q)), 'attached and talking', 'and Q receives it');
@@ -593,10 +593,10 @@ test('#439 wiring: the reconcile re-derives EVERY moved agent BEFORE the noop de
   const rec = ws.slice(ws.indexOf('async function reconcileRunAfterReparent('), ws.indexOf('export function listStaleRunWorkspaces'));
   assert.ok(rec.indexOf('await rederiveBusRunAfterReparent(ws, relatedRunSnapshots.get(oldAnchors)?.get(wsId), oldAnchorId)') > 0, 'the reconcile calls the bus re-derivation');
   assert.ok(rec.indexOf('rederiveBusRunAfterReparent(') < rec.indexOf('decideReparentAction(candidate, opts.noRestart)'), 'BEFORE the noop decision (#433 M1)');
-  const attach = ws.slice(ws.indexOf('export async function dispatchAttachRequest('), ws.indexOf('// ---------- Associate an orchestrator'));
+  const attach = ws.slice(ws.indexOf('export async function dispatchAttachRequest('), ws.indexOf('// ---------- Associate a coordinator'));
   assert.match(attach, /decideAttachTarget\(\{/, 'attach asks the pure verdict');
   assert.doesNotMatch(attach, /coordinates\(parent\)/, 'no coordinator-only target');
-  assert.doesNotMatch(attach, /must be an orchestrator/, 'the old refusal text is gone');
+  assert.doesNotMatch(attach, /must be a coordinator/, 'the old refusal text is gone');
   assert.match(attach, /runClosedAt\(db, rawParent\)/, 'a closed run is read off the bus');
   assert.match(attach, /snapshotRunAnchors\(id, rawParent\)/, 'the attach TARGET is snapshotted and re-derived with the moved subtree (becoming an owner flips its own run)');
   assert.match(ws, /if \(db\) related\.set\(ws\.id, relatedRunsOf\(db, anchor\)\)/, 'the snapshot records the related runs before the move');

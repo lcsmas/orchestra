@@ -46,7 +46,7 @@ export const MUTANTS = [
   ['M27-hidden-edits-are-clean', LO, [['dirty.push(...(await hiddenEdits(dir))', 'void (await hiddenEdits(dir))']]],
   ['M28-bare-repository-deleted', LO, [["&& has('refs', true)) bare.push(rel);", "&& has('refs', true)) void rel;"]]],
   ['M29-a-parent-rename-reads-as-a-spawn', 'src/shared/naming-policy.ts', [['return !!ws.namedByParent && !ws.namedByRename;', 'return !!ws.namedByParent;']]],
-  ['M30-a-frozen-role-is-enough', 'src/shared/conge.ts', [['if (!namedAtSpawn(ws)) return false;', 'if (!namedAtSpawn(ws)) return !!ws.spawnRole;']]],
+  ['M30-a-frozen-role-is-enough', 'src/shared/worker-release.ts', [['if (!namedAtSpawn(ws)) return false;', 'if (!namedAtSpawn(ws)) return !!ws.spawnRole;']]],
   ['M31-a-pending-dispatch-is-deleted', SW, [["return 'a dispatch is bringing it back';", 'return null;']]],
   ['M32-report-never-lists-a-delete', SW, [["verdict: reasons.length ? 'keep' : 'delete', reasons });", "verdict: 'keep', reasons });"]]],
   ['M33-report-drops-the-reasons', SW, [['const reasons = early !== null ? [early] : (await check(ws)).lost;', "const reasons = early !== null ? [early] : (await check(ws)).lost.map(() => 'kept');"]]],
@@ -58,7 +58,7 @@ export const MUTANTS = [
   ['M39-a-missing-directory-is-clean', LO, [['return { lost: [`the workspace directory cannot be read: ${errorLine(e)}`], repos };', 'void e; return { lost: [], repos };']]],
   ['M40-unarchive-accepted-during-the-removal', WS, [['if (tree.some((w) => removingWorktrees.has(w.id))) throw', 'if (false as boolean) throw']]],
   ['M41-no-timer', SW, [['timers = [setTimeout(tick, FIRST_SWEEP_MS), setInterval(tick, SWEEP_EVERY_MS)];', 'void tick;']]],
-  ['M42-a-no-agent-row-is-not-agent-spawned', 'src/shared/conge.ts', [['return !!ws.spawnRole || !ws.formerBranch;', 'return !!ws.spawnRole;']]],
+  ['M42-a-no-agent-row-is-not-agent-spawned', 'src/shared/worker-release.ts', [['return !!ws.spawnRole || !ws.formerBranch;', 'return !!ws.spawnRole;']]],
   ['M25-two-sweeps-overlap', SW, [['if (sweeping || delayDays === 0', 'if (delayDays === 0']]],
 ];
 

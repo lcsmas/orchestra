@@ -17,26 +17,26 @@ import path from 'node:path';
 import type { BusDb } from './bus.ts';
 import { busPath } from './bus.ts';
 import { activePauseFor, getRunPause, runSubtreeIds, runsOwingPauseTrap, type RunPauseInfo } from './bus-pause.ts';
-import { sweepReprise } from './pause-reprise.ts';
+import { sweepResume } from './pause-resume.ts';
 import {
   activePauseCarriers,
-  appendBilanNote,
+  appendPauseRecordNote,
   appendObserverKills,
-  bilanForMember,
-  insertBilan,
+  pauseRecordForMember,
+  insertPauseRecord,
   markTrapDone,
   readPauseOrigin,
-  updateBilan,
-  updateBilanContainers,
-  updateBilanReliquats,
-  type BilanActivity,
+  updatePauseRecord,
+  updatePauseRecordContainers,
+  updatePauseRecordLeftovers,
+  type PauseRecordActivity,
 } from './bus-pause-records.ts';
 import { restartContainers, restartOwedContainers, stopAttributedContainers, type PauseDockerApi } from './pause-containers.ts';
 import { hasContainerFacts, mergeContainers, mergeRestarted } from '../shared/pause-containers.ts';
-import { carrierPhase, confirmByTrap, enrollRoster, sweepSoftPauses, __resetPauseDouceForTests, type PauseOrderDeps } from './pause-douce.ts';
+import { carrierPhase, confirmByTrap, enrollRoster, sweepSoftPauses, __resetSoftPauseForTests, type PauseOrderDeps } from './soft-pause.ts';
 import type { KillReport, StopTaskResult } from './pause-kill.ts';
-import type { ReliquatKillOptions } from './pause-reliquats.ts';
-import { combineReliquats, mergeReliquats, type ReliquatReport } from '../shared/pause-reliquats.ts';
+import type { LeftoverKillOptions } from './pause-leftovers.ts';
+import { combineLeftovers, mergeLeftovers, type LeftoverReport } from '../shared/pause-leftovers.ts';
 import type { SnapshotInput, SnapshotResult } from './pause-snapshot.ts';
 import type { RootRef } from '../shared/pause-procs.ts';
 import { log } from './logger.ts';
@@ -45,7 +45,7 @@ import type { ResilientWatcher } from '../shared/resilient-watch.ts';
 
 export interface TrapMember {
   wsId: string;
-  /** The member's OWN run (its nearest orchestrator). */
+  /** The member's OWN run (its nearest coordinator). */
   runId: string;
   worktreePath: string | null;
   /** Sandbox/remote member: its worktree and processes live in a container — the host trap does not apply. */
@@ -62,11 +62,11 @@ export interface MemberActivity {
   turnRunning: boolean;
   /** #254: the read could not tell (a tracked keeper is alive but did not answer the probe): `turnRunning` is then a guess. A Pause douce reads it as RUNNING (UNKNOWN is not NONE). */
   unknown?: boolean;
-  inFlightTools: NonNullable<BilanActivity['inFlightTools']>;
-  bgTasks: NonNullable<BilanActivity['bgTasks']>;
+  inFlightTools: NonNullable<PauseRecordActivity['inFlightTools']>;
+  bgTasks: NonNullable<PauseRecordActivity['bgTasks']>;
 }
 
-export type InterruptOutcome = NonNullable<BilanActivity['interrupt']>;
+export type InterruptOutcome = NonNullable<PauseRecordActivity['interrupt']>;
 
 export interface TrapDeps {
   getBus(): BusDb | null;
@@ -107,7 +107,7 @@ export interface TrapDeps {
   storeReady?(): boolean;
   /** #710: a no-agent workspace (a fanout coordinator) — the Reprise sweep releases the members of its run itself, nobody there can run `orchestra run release`. Omitted ⇒ never. */
   isNoAgent?(wsId: string): boolean;
-  /** #756 rule 1: start ONE turn of a member the Reprise released whose turn the Pause interrupted (see `RepriseSweepDeps.resumeTurn`). Omitted ⇒ none. */
+  /** #756 rule 1: start ONE turn of a member the Reprise released whose turn the Pause interrupted (see `ResumeSweepDeps.resumeTurn`). Omitted ⇒ none. */
   resumeTurn?(i: { run: string; wsId: string; text: string }): Promise<'sent' | 'held' | 'failed'>;
   /** How long a recent pause waits for the CLI to record the pausing call's process chain (ms, default 3000). */
   originWaitMs?: number;
@@ -115,15 +115,15 @@ export interface TrapDeps {
   armTimeoutMs?: number;
   /** #254 Pause douce: where a member's pause order is dropped for its tool-result hook (omitted ⇒ the bus row alone). */
   pauseOrders?: PauseOrderDeps;
-  /** #254: how often a Pause douce still waiting re-checks its members' turns (ms, default {@link DOUCE_POLL_MS}); a turn ending is not a bus write. */
-  douceCheckMs?: number;
+  /** #254: how often a Pause douce still waiting re-checks its members' turns (ms, default {@link SOFT_PAUSE_POLL_MS}); a turn ending is not a bus write. */
+  softPauseCheckMs?: number;
   /** #325 (wave H ledger #329, FI-1 v1 of the member scope #320): kill the member's RELIQUATS — processes of its kernel scope whose ppid chain reaches no live keeper (a detached rig browser, a double-forked `env -i` daemon),
-   *  which the tool-tree kill above cannot reach — AFTER the tool trees. Production: `killReliquats` of pause-reliquats.ts over `memberScopes` / `listScopeProcsOrThrow`. Resolves null when the member has NO tracked scope (nothing was looked
+   *  which the tool-tree kill above cannot reach — AFTER the tool trees. Production: `killLeftovers` of pause-leftovers.ts over `memberScopes` / `listScopeProcsOrThrow`. Resolves null when the member has NO tracked scope (nothing was looked
    *  at: the Bilan stays byte-identical to before). Omitted ⇒ no step. */
-  killReliquats?(m: TrapMember, opts: ReliquatKillOptions): Promise<ReliquatReport | null>;
+  killLeftovers?(m: TrapMember, opts: LeftoverKillOptions): Promise<LeftoverReport | null>;
   /** #331 (ledger #329 track H10): the BRIDGE until the member scope is ON — stop the member's orphaned headless browsers (launcher dead, profile under `agent-tmp/<its id>/`; pipe mode and port mode with no client) and report them in the Bilan's
    *  Reliquats. Runs for every non-remote member, scope or not, after the scope step. Resolves null when the member has none worth recording (the Bilan row stays byte-identical). Omitted ⇒ no step. */
-  killBrowserReliquats?(m: TrapMember, opts: { stillPaused?: () => boolean; onProgress?: (r: ReliquatReport) => void; humanWindows?: () => Array<{ from: number; to?: number }>; ignoreWindow?: boolean }): Promise<ReliquatReport | null>;
+  killBrowserLeftovers?(m: TrapMember, opts: { stillPaused?: () => boolean; onProgress?: (r: LeftoverReport) => void; humanWindows?: () => Array<{ from: number; to?: number }>; ignoreWindow?: boolean }): Promise<LeftoverReport | null>;
   /** #292: the app's own Docker client (REAL socket, never a relay — `docker-api.ts`). A Pause dure stops each member's attributed containers through it, the Reprise restarts them.
    *  Omitted/null ⇒ Docker is not touched at all (and a Reprise records its owed restarts as `failed: Docker is not available to the host`). */
   containers?: PauseDockerApi | null;
@@ -182,13 +182,13 @@ export type MemberTrapOutcome = 'complete' | 'incomplete' | 'lifted';
 /** Trap ONE member. Every step records its own failure in the Bilan and the trap moves on. */
 export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInfo, m: TrapMember): Promise<MemberTrapOutcome> {
   const errors: string[] = [];
-  const existing = bilanForMember(db, carrier.runId, m.wsId, carrier.pausedAt);
+  const existing = pauseRecordForMember(db, carrier.runId, m.wsId, carrier.pausedAt);
   if (existing && existing.killed !== null) return 'complete'; // already fully trapped (boot completion after a mid-trap quit)
 
   if (m.remote) {
-    const activity: BilanActivity = { surface: 'none', memberRun: m.runId, notes: ['sandbox/remote member — host snapshot and kill do not apply (its worktree and processes live in the container)'] };
-    if (existing) updateBilan(db, existing.id, { activity, killed: { skipped: 'remote' }, error: null });
-    else insertBilan(db, { runId: carrier.runId, wsId: m.wsId, pausedAt: carrier.pausedAt, activity, snapshotRef: null, dirty: null, killed: { skipped: 'remote' }, error: null }, deps.now());
+    const activity: PauseRecordActivity = { surface: 'none', memberRun: m.runId, notes: ['sandbox/remote member — host snapshot and kill do not apply (its worktree and processes live in the container)'] };
+    if (existing) updatePauseRecord(db, existing.id, { activity, killed: { skipped: 'remote' }, error: null });
+    else insertPauseRecord(db, { runId: carrier.runId, wsId: m.wsId, pausedAt: carrier.pausedAt, activity, snapshotRef: null, dirty: null, killed: { skipped: 'remote' }, error: null }, deps.now());
     return 'complete';
   }
 
@@ -199,7 +199,7 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
   } catch (e) {
     errors.push(`activity: ${errMsg(e)}`);
   }
-  const activity: BilanActivity = {
+  const activity: PauseRecordActivity = {
     surface: act.surface,
     memberRun: m.runId,
     ...(m.status ? { status: m.status } : {}),
@@ -269,12 +269,12 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
   // 2. The provisional Bilan row: the snapshot ref is durable before anything is killed.
   // Re-read NOW: the snapshot can take seconds, and the turn observer may have appended notes/kills (or inserted the member's row) meanwhile —
   // merge them instead of overwriting, and never insert a second row for the same member.
-  const cur = bilanForMember(db, carrier.runId, m.wsId, carrier.pausedAt);
+  const cur = pauseRecordForMember(db, carrier.runId, m.wsId, carrier.pausedAt);
   if (cur?.activity?.notes) activity.notes = cur.activity.notes;
   if (cur?.activity?.observerKilled) activity.observerKilled = cur.activity.observerKilled;
   const rowId = cur
-    ? (updateBilan(db, cur.id, { activity, snapshotRef, dirty, error: errors.length ? errors.join('; ') : (cur.error ?? null) }), cur.id) // a retry keeps the last attempt's error until its own final write
-    : insertBilan(db, { runId: carrier.runId, wsId: m.wsId, pausedAt: carrier.pausedAt, activity, snapshotRef, dirty, killed: null, error: errors.length ? errors.join('; ') : null }, deps.now());
+    ? (updatePauseRecord(db, cur.id, { activity, snapshotRef, dirty, error: errors.length ? errors.join('; ') : (cur.error ?? null) }), cur.id) // a retry keeps the last attempt's error until its own final write
+    : insertPauseRecord(db, { runId: carrier.runId, wsId: m.wsId, pausedAt: carrier.pausedAt, activity, snapshotRef, dirty, killed: null, error: errors.length ? errors.join('; ') : null }, deps.now());
 
   // A lift during the snapshot: stop before touching any process.
   if (!stillPaused(db, carrier)) return 'lifted';
@@ -386,7 +386,7 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
   if ((prior?.interrupt === 'interrupted' || prior?.interrupt === 'attached-then-interrupted') && (activity.interrupt === 'idle' || activity.interrupt === 'no-session')) activity.interrupt = prior.interrupt;
   if (!pauser && deps.settleMs > 0) await deps.sleep(deps.settleMs);
   if (!stillPaused(db, carrier)) {
-    updateBilan(db, rowId, { activity, error: errors.length ? errors.join('; ') : null }); // keep what the interrupt did
+    updatePauseRecord(db, rowId, { activity, error: errors.length ? errors.join('; ') : null }); // keep what the interrupt did
     return 'lifted';
   }
 
@@ -410,7 +410,7 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
       attemptKills = rep.killed;
       if (rep.aborted === 'lifted') {
         // the pause was lifted mid-kill: what WAS killed is still recorded (D11: every killed process is listed), never dropped
-        updateBilan(db, rowId, { activity, killed: rep, error: errors.length ? errors.join('; ') : null });
+        updatePauseRecord(db, rowId, { activity, killed: rep, error: errors.length ? errors.join('; ') : null });
         return 'lifted';
       }
       if (rep.killed.some((k) => k.signal !== 'stop_task' && k.via === 'root-under-cli')) trapKilledAt.set(m.wsId, deps.now()); // only a tool ROOT ended by SIGNAL can be followed by a task-notification turn (a CLI stop_task suppresses it; an orphan is no task)
@@ -434,18 +434,18 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
   }
   // a lift mid-step: what WAS killed is still recorded, never dropped — and what a concurrent writer recorded meanwhile (the observer's notes/kills, the Reprise's container results) survives this write
   const persistLifted = (): void => {
-    const rowNow = bilanForMember(db, carrier.runId, m.wsId, carrier.pausedAt)?.activity;
+    const rowNow = pauseRecordForMember(db, carrier.runId, m.wsId, carrier.pausedAt)?.activity;
     const mergedC = mergeContainers(rowNow?.containers, activity.containers);
     const notesC = [...new Set([...(rowNow?.notes ?? []), ...(activity.notes ?? [])])].slice(-50);
-    updateBilan(db, rowId, { activity: { ...activity, ...(notesC.length ? { notes: notesC } : {}), ...(rowNow?.observerKilled ? { observerKilled: rowNow.observerKilled } : {}), ...(mergedC ? { containers: mergedC } : {}) }, killed: killed ?? null, error: errors.length ? errors.join('; ') : null });
+    updatePauseRecord(db, rowId, { activity: { ...activity, ...(notesC.length ? { notes: notesC } : {}), ...(rowNow?.observerKilled ? { observerKilled: rowNow.observerKilled } : {}), ...(mergedC ? { containers: mergedC } : {}) }, killed: killed ?? null, error: errors.length ? errors.join('; ') : null });
   };
   // 5a. #325 — kill the member's RELIQUATS (ledger #329 FI-1 v1): the processes of its kernel scope whose ppid chain reaches no live keeper — a detached rig browser, a double-forked `env -i` daemon — that the tree walk above
   // (ppid / session / CLAUDE_PID) cannot reach. Under a PROVEN session only (a member with no live CLI has no keeper either: every process of its scope is a Reliquat); an unproven CLI/keeper waits for the retry. The keeper, the CLI,
-  // the MCP servers and anything outside the member's scope are never signalled (`judgeReliquat`, re-read at signal time). An unreadable scope is UNKNOWN: the trap stays open and is retried. No tracked scope ⇒ null ⇒ nothing recorded.
-  if (deps.killReliquats && (target === null || !('error' in target))) {
+  // the MCP servers and anything outside the member's scope are never signalled (`judgeLeftover`, re-read at signal time). An unreadable scope is UNKNOWN: the trap stays open and is retried. No tracked scope ⇒ null ⇒ nothing recorded.
+  if (deps.killLeftovers && (target === null || !('error' in target))) {
     const proven = target;
     try {
-      const rep = await deps.killReliquats(m, {
+      const rep = await deps.killLeftovers(m, {
         keeperPid: proven ? proven.keeperPid : null,
         cliPid: proven ? proven.cli.pid : null,
         ...(pauseCallPids.length ? { protectPids: pauseCallPids } : {}),
@@ -453,12 +453,12 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
         humanWindows: humanWindowsNow,
         // write-ahead: a Reliquat that was just signalled is in the Bilan even if the app dies next (D11: every killed process is listed)
         onProgress: (r) => {
-          activity.reliquats = mergeReliquats(prior?.reliquats, r);
-          updateBilanReliquats(db, carrier.runId, m.wsId, carrier.pausedAt, () => activity.reliquats as ReliquatReport);
+          activity.reliquats = mergeLeftovers(prior?.reliquats, r);
+          updatePauseRecordLeftovers(db, carrier.runId, m.wsId, carrier.pausedAt, () => activity.reliquats as LeftoverReport);
         },
       });
       if (rep) {
-        activity.reliquats = mergeReliquats(prior?.reliquats, rep);
+        activity.reliquats = mergeLeftovers(prior?.reliquats, rep);
         if (rep.aborted === 'lifted') {
           persistLifted();
           return 'lifted';
@@ -476,20 +476,20 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
     }
   }
   // 5a'. #331 — the member's orphaned HEADLESS BROWSERS (the bridge until #320 + #325 are ON; defence in depth after). Not tied to the session proof: a browser is attributed by its profile directory under agent-tmp/<ws-id>/ and a dead
-  // launcher, and every signal re-reads its identity (src/main/browser-reliquats.ts). A failure here is recorded and retried like the scope step; it never touches a process the decision did not name.
-  if (deps.killBrowserReliquats) {
+  // launcher, and every signal re-reads its identity (src/main/browser-leftovers.ts). A failure here is recorded and retried like the scope step; it never touches a process the decision did not name.
+  if (deps.killBrowserLeftovers) {
     try {
-      const b = await deps.killBrowserReliquats(m, {
+      const b = await deps.killBrowserLeftovers(m, {
         stillPaused: () => stillPaused(db, carrier),
         humanWindows: humanWindowsNow, // D9: a browser a HUMAN turn started during the trap is that turn's
         ignoreWindow: !(pauser || carriedPauser), // a frozen member drives nothing — the exempt pauser's turn is still running: it keeps the idle window
         onProgress: (r) => {
-          activity.reliquats = combineReliquats(activity.reliquats, r, { replaceSource: 'browser' });
-          updateBilanReliquats(db, carrier.runId, m.wsId, carrier.pausedAt, () => activity.reliquats as ReliquatReport);
+          activity.reliquats = combineLeftovers(activity.reliquats, r, { replaceSource: 'browser' });
+          updatePauseRecordLeftovers(db, carrier.runId, m.wsId, carrier.pausedAt, () => activity.reliquats as LeftoverReport);
         },
       });
       if (b) {
-        activity.reliquats = combineReliquats(activity.reliquats, b, { replaceSource: 'browser' });
+        activity.reliquats = combineLeftovers(activity.reliquats, b, { replaceSource: 'browser' });
         if (b.aborted === 'lifted') {
           persistLifted();
           return 'lifted';
@@ -515,7 +515,7 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
         ...(activity.containers ? { prior: activity.containers } : {}),
         onProgress: (c) => {
           activity.containers = c;
-          updateBilanContainers(db, carrier.runId, m.wsId, carrier.pausedAt, (cur) => mergeContainers(cur, c) ?? c); // overlay = this call's view
+          updatePauseRecordContainers(db, carrier.runId, m.wsId, carrier.pausedAt, (cur) => mergeContainers(cur, c) ?? c); // overlay = this call's view
         },
       });
       dockerStepRan = true;
@@ -534,18 +534,18 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
     }
     if (liftedDuringStop) {
       // merge what a concurrent writer (the Reprise's container step) recorded meanwhile — never overwrite its `restarted` results
-      const rowNow = bilanForMember(db, carrier.runId, m.wsId, carrier.pausedAt);
+      const rowNow = pauseRecordForMember(db, carrier.runId, m.wsId, carrier.pausedAt);
       const merged = mergeContainers(rowNow?.activity?.containers, activity.containers);
-      updateBilan(db, rowId, { activity: { ...activity, ...(merged ? { containers: merged } : {}) }, killed: incomplete ? null : killed, error: errors.length ? errors.join('; ') : null });
+      updatePauseRecord(db, rowId, { activity: { ...activity, ...(merged ? { containers: merged } : {}) }, killed: incomplete ? null : killed, error: errors.length ? errors.join('; ') : null });
       return 'lifted';
     }
   }
-  const fresh = bilanForMember(db, carrier.runId, m.wsId, carrier.pausedAt);
+  const fresh = pauseRecordForMember(db, carrier.runId, m.wsId, carrier.pausedAt);
   // notes appended by onTurnStart while we were busy must survive this final write
-  const merged: BilanActivity = {
+  const merged: PauseRecordActivity = {
     ...activity,
     // union, order kept: notes the turn observer appended meanwhile (fresh) AND the ones this attempt added (activity) — preferring `fresh` alone dropped the trap's own (round-3 F2 arm)
-    notes: [...new Set([...(fresh?.activity?.notes ?? []), ...(activity.notes ?? [])])].slice(-50), // bounded like appendBilanNote
+    notes: [...new Set([...(fresh?.activity?.notes ?? []), ...(activity.notes ?? [])])].slice(-50), // bounded like appendPauseRecordNote
     ...(fresh?.activity?.observerKilled ? { observerKilled: fresh.activity.observerKilled } : {}),
     // the container progress writes (`onProgress`) and anything a concurrent Reprise recorded survive this whole-activity write
     // overlay = THIS attempt's view; a step that ran clean supersedes an earlier attempt's error even when this attempt found nothing to stop
@@ -558,7 +558,7 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
   if (incomplete && attemptKills.length > 0) merged.earlierKilled = [...(activity.earlierKilled ?? []), ...attemptKills.map((k) => ({ pid: k.pid, cmd: k.cmd, signal: k.signal, outcome: k.outcome, via: k.via, cwd: k.cwd, evidence: k.evidence }))].slice(-100); // bounded like observerKilled
   if (!merged.notes?.length) delete merged.notes;
   // `killed` stays NULL while incomplete: NULL means "this member's trap is still owed" (the next sweep redoes interrupt + kill, not the snapshot).
-  updateBilan(db, rowId, { activity: merged, killed: incomplete ? null : killed, error: errors.length ? errors.join('; ') : null });
+  updatePauseRecord(db, rowId, { activity: merged, killed: incomplete ? null : killed, error: errors.length ? errors.join('; ') : null });
   return incomplete ? 'incomplete' : 'complete';
 }
 
@@ -642,7 +642,7 @@ export async function runPauseTrap(deps: TrapDeps, carrier: RunPauseInfo): Promi
         failed = true;
         warnOnce(`${carrier.runId}@${carrier.pausedAt}:member:${m.wsId}:${errMsg(e)}`, `pause-trap: member ${m.wsId} failed`, e);
         try {
-          appendBilanNote(db, carrier.runId, m.wsId, carrier.pausedAt, `trap failed: ${errMsg(e)}`);
+          appendPauseRecordNote(db, carrier.runId, m.wsId, carrier.pausedAt, `trap failed: ${errMsg(e)}`);
         } catch {
           /* the bus itself is unwritable: the next sweep retries */
         }
@@ -737,10 +737,10 @@ export function __resetPauseTrapForTests(): void {
   turnTrap.clear();
   trapArming.clear();
   arming = false;
-  if (douceTimer) clearTimeout(douceTimer);
-  douceTimer = null;
-  douceStopped = false;
-  __resetPauseDouceForTests();
+  if (softPauseTimer) clearTimeout(softPauseTimer);
+  softPauseTimer = null;
+  softPauseStopped = false;
+  __resetSoftPauseForTests();
 }
 
 /** Members whose `arm` is running inside a member trap (their attach-fired turn start is the trap's own business). */
@@ -821,7 +821,7 @@ export async function onTurnStart(deps: TrapDeps, m: TrapMember): Promise<'allow
         }
         if (now - st.lastNoteAt >= 1000) {
           st.lastNoteAt = now;
-          appendBilanNote(
+          appendPauseRecordNote(
             db,
             carrier.runId,
             m.wsId,
@@ -915,11 +915,11 @@ export async function sweepPauseTrap(deps: TrapDeps): Promise<TrapSummary[]> {
   // #254: a Pause douce first — notify/confirm/escalate (escalation makes the trap owed, read just below). The deadline timer lands the escalation AT 3 min.
   try {
     const { dueAt } = await sweepSoftPauses(deps);
-    armDouceTimer(deps, dueAt);
+    armSoftPauseTimer(deps, dueAt);
   } catch (e) {
     log.warn('pause-trap: pause-douce sweep failed', e);
   }
-  // #292: a Reprise's FIRST act — restart exactly the containers the Pause stopped, BEFORE the sweep below releases the coordinators (beginRepriseCore / sweepReprise hold them while any are owed).
+  // #292: a Reprise's FIRST act — restart exactly the containers the Pause stopped, BEFORE the sweep below releases the coordinators (beginResumeCore / sweepResume hold them while any are owed).
   try {
     await restartOwedContainers({ getBus: deps.getBus, api: deps.containers ?? null, ...(deps.containersFor ? { apiFor: deps.containersFor } : {}), now: deps.now, warn: (m, e) => log.warn(m, e) });
   } catch (e) {
@@ -927,7 +927,7 @@ export async function sweepPauseTrap(deps: TrapDeps): Promise<TrapSummary[]> {
   }
   // #255: complete the roster of every RESUMING carrier from the live tree and close a finished Reprise. Idempotent; a switch-OFF run is never resuming.
   try {
-    sweepReprise({ getBus: deps.getBus, members: (ids, carrier) => deps.members(ids, carrier), subtree: runSubtreeIds, storeReady: deps.storeReady, ...(deps.isNoAgent ? { isNoAgent: (id: string) => deps.isNoAgent!(id) } : {}), ...(deps.resumeTurn ? { resumeTurn: (i) => deps.resumeTurn!(i) } : {}), info: (m) => log.info(m), warn: (m, e) => log.warn(m, e) });
+    sweepResume({ getBus: deps.getBus, members: (ids, carrier) => deps.members(ids, carrier), subtree: runSubtreeIds, storeReady: deps.storeReady, ...(deps.isNoAgent ? { isNoAgent: (id: string) => deps.isNoAgent!(id) } : {}), ...(deps.resumeTurn ? { resumeTurn: (i) => deps.resumeTurn!(i) } : {}), info: (m) => log.info(m), warn: (m, e) => log.warn(m, e) });
   } catch (e) {
     log.warn('pause-trap: reprise sweep failed', e);
   }
@@ -967,28 +967,28 @@ export async function sweepPauseTrap(deps: TrapDeps): Promise<TrapSummary[]> {
   return Promise.all(out);
 }
 
-let douceTimer: ReturnType<typeof setTimeout> | null = null;
+let softPauseTimer: ReturnType<typeof setTimeout> | null = null;
 /** Set by `stopPauseTrap`, cleared by `startPauseTrap`: a sweep still in flight must not re-arm the poll after the stop. */
-let douceStopped = false;
+let softPauseStopped = false;
 /** A Pause douce still waiting re-checks its members every this long: a member's turn ENDING (quota, crash, done without confirming) is not a bus write, so no watcher would tell the host. */
-export const DOUCE_POLL_MS = 3_000;
+export const SOFT_PAUSE_POLL_MS = 3_000;
 /** One-shot sweep at min(the earliest pending Pause-douce deadline, now + poll) (+ 50 ms): the escalation lands AT the deadline, a finished turn is seen within seconds. Re-armed by every sweep; null = nothing pending. */
-function armDouceTimer(deps: TrapDeps, dueAt: number | null): void {
-  if (douceTimer) clearTimeout(douceTimer);
-  douceTimer = null;
-  if (dueAt === null || douceStopped) return;
-  const at = Math.min(dueAt, deps.now() + (deps.douceCheckMs ?? DOUCE_POLL_MS));
-  douceTimer = setTimeout(() => {
-    douceTimer = null;
+function armSoftPauseTimer(deps: TrapDeps, dueAt: number | null): void {
+  if (softPauseTimer) clearTimeout(softPauseTimer);
+  softPauseTimer = null;
+  if (dueAt === null || softPauseStopped) return;
+  const at = Math.min(dueAt, deps.now() + (deps.softPauseCheckMs ?? SOFT_PAUSE_POLL_MS));
+  softPauseTimer = setTimeout(() => {
+    softPauseTimer = null;
     void sweepPauseTrap(deps);
   }, Math.max(0, at - deps.now()) + 50);
-  douceTimer.unref?.();
+  softPauseTimer.unref?.();
 }
 
 /** Start detection (idempotent): boot drain now, a slow safety sweep, and a bus-directory watch. */
 export function startPauseTrap(deps: TrapDeps): void {
   if (timer) return;
-  douceStopped = false;
+  softPauseStopped = false;
   activeDeps = deps;
   void sweepPauseTrap(deps);
   timer = setInterval(() => void sweepPauseTrap(deps), PAUSE_SWEEP_MS);
@@ -1023,9 +1023,9 @@ export function startPauseTrap(deps: TrapDeps): void {
 export function stopPauseTrap(): void {
   if (timer) clearInterval(timer);
   timer = null;
-  if (douceTimer) clearTimeout(douceTimer);
-  douceTimer = null;
-  douceStopped = true;
+  if (softPauseTimer) clearTimeout(softPauseTimer);
+  softPauseTimer = null;
+  softPauseStopped = true;
   if (debounce) clearTimeout(debounce);
   debounce = null;
   watcher?.stop();

@@ -255,7 +255,8 @@ try {
     const bareAfter = JSON.stringify(await wsRec('ws-bare'));
     clause('a4/the-humans-ephemeral-choice-is-untouched', bareAfter === bareBefore && onDisk.find((w) => w.id === 'ws-bare').browserProfileId === EPH, `ws-bare before ${bareBefore} / after ${bareAfter}`);
     const verbs = ['attach-profile', 'profile', 'browser-profile'].map((v) => orch([v, 'ws-bare', P.id], 'ws-ops', KEY_OPS));
-    clause('a4/guessed-cli-verbs-do-not-exist', verbs.every((v) => v.code !== 0 && /unknown command/.test(v.stderr)), verbs.map((v) => `rc ${v.code} «${v.stderr.trim().split('\n')[0].slice(0, 70)}»`).join(' | '));
+    // `profile` is a noun since #1187 (`profile attach`): a guessed spelling is refused as an unknown command OR verb, never run
+    clause('a4/guessed-cli-verbs-do-not-exist', verbs.every((v) => v.code !== 0 && /unknown (command|verb)/.test(v.stderr)), verbs.map((v) => `rc ${v.code} «${v.stderr.trim().split('\n')[0].slice(0, 70)}»`).join(' | '));
   }
   // ── a5: the skill the app installed ──
   if (ARMS.has('a5')) {

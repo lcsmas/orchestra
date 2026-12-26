@@ -1,5 +1,5 @@
 // One Relance rig run (#427), INSIDE the session-budget containment (harness.mjs `runRelanceArm`): Orchestra's REAL path — agent-sdk.ts `sdkSend` → the real keeper + real `claude` CLI against the
-// local fake API (zero tokens) — with the PRODUCTION Relance (relance-host.ts: store roster, kernel-scope census, `sdkStartAndDeliver` behind Admission). A member's model calls the real Bash tool to
+// local fake API (zero tokens) — with the PRODUCTION Relance (nudge-host.ts: store roster, kernel-scope census, `sdkStartAndDeliver` behind Admission). A member's model calls the real Bash tool to
 // launch DETACHED scripts (`setsid … &`, exactly the incident's shape) and ends its turn; the rig then lets a script end and observes what the fleet observes: did the member get a turn, which, how many.
 // The kernel scope is the one thing not real: no systemd user manager exists in the pid namespace, so a FAKE cgroup tree (ORCHESTRA_CGROUP_ROOT) is fed every 100 ms from a REAL /proc scan (the
 // processes of the script's session) — the census, the roles, the identity re-reads and the sweep over it are the shipped code. `cfg.relance=false` is the control arm: the mechanism is never started.
@@ -108,8 +108,8 @@ const { store } = await import(`${REPO}/src/main/store.ts`);
 const sdk = await import(`${REPO}/src/main/agent-sdk.ts`);
 const keeper = await import(`${REPO}/src/main/keeper-client.ts`);
 const sdkDelivery = await import(`${REPO}/src/main/sdk-delivery.ts`);
-const host = await import(`${REPO}/src/main/relance-host.ts`);
-const { RELANCE_MIN_AGE_MS } = await import(`${REPO}/src/shared/relance.ts`);
+const host = await import(`${REPO}/src/main/nudge-host.ts`);
+const { NUDGE_MIN_AGE_MS } = await import(`${REPO}/src/shared/nudge.ts`);
 // #847: HOST_ROLE=hostd — this process IS the daemon of the scratch home (the daemon's own entry runs the start list, relance sweep included);
 // the control arm (`relance=false`) is the daemon with ORCHESTRA_RELANCE=0, the production off switch
 const hostRole = process.env.HOST_ROLE === 'hostd' ? 'hostd' : 'app';
@@ -227,8 +227,8 @@ try {
   out.scenarios.veille.sessionLiveBefore = sdkDelivery.sdkSessionLive('ws-veille');
   // let the kernel feed list every script, THEN start the mechanism: what lives now is the baseline, not an end
   await waitFor(() => ['ws-basic', 'ws-survivor', 'ws-group', 'ws-veille', 'ws-solo'].every((id) => (listedEver.get(id) ?? 0) >= 1), 5_000);
-  if (relance && hostRole === 'app') host.startRelanceHost(); // hostd: the daemon's start list started it (above)
-  await sleep(RELANCE_MIN_AGE_MS + 6_000); // the baseline: the scripts must be KNOWN for the minimum age before their end can count
+  if (relance && hostRole === 'app') host.startNudgeHost(); // hostd: the daemon's start list started it (above)
+  await sleep(NUDGE_MIN_AGE_MS + 6_000); // the baseline: the scripts must be KNOWN for the minimum age before their end can count
   out.baselineTurns = Object.fromEntries(['basic', 'survivor', 'group', 'veille', 'solo'].map((m) => [m, relanceTurns(`ws-${m}`).length]));
   out.listedEver = Object.fromEntries([...listedEver]);
   out.aliveBefore = { basic: alive(pidOf('ws-basic', 1)), group: [1, 2, 3].every((k) => alive(pidOf('ws-group', k))), survivor: alive(pidOf('ws-survivor', 'server')) };
@@ -265,7 +265,7 @@ try {
 clearInterval(kernel);
 // the daemon is still the host at the end of the run (identity + socket): a daemon stopped mid-rig reads RED here
 if (daemon) out.daemon = await hostLib.witness(daemon);
-host.stopRelance?.();
+host.stopNudge?.();
 // release everything still holding, then tear the sessions down
 for (const id of wsIds) {
   try { for (const n of fs.readdirSync(path.join(sigDir, markOf(id)))) if (n.startsWith('pid-')) fs.writeFileSync(path.join(sigDir, markOf(id), `rel-${n.slice(4)}`), ''); } catch { /* none */ }

@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stopMemberScope, type ScopeStopDeps } from './scope-stop.ts';
-import { emptyReliquatReport, type ReliquatKilled, type ReliquatReport, type ScopeListing, type ScopeMember, type ScopeRef } from '../shared/pause-reliquats.ts';
+import { emptyLeftoverReport, type LeftoverKilled, type LeftoverReport, type ScopeListing, type ScopeMember, type ScopeRef } from '../shared/pause-leftovers.ts';
 
 const mem = (pid: number, role: ScopeMember['role']): ScopeMember => ({ pid, startTicks: pid * 10, ppid: 1, comm: 'x', role });
 const scope = (unit: string): ScopeRef => ({ unit, cgroupDir: `/sys/fs/cgroup/x/${unit}` });
-const killed = (pid: number, outcome: ReliquatKilled['outcome']): ReliquatKilled => ({ pid, startTicks: pid * 10, comm: 'x', cmd: 'x', cwd: null, startedAt: 0, scope: 'u', outcome });
+const killed = (pid: number, outcome: LeftoverKilled['outcome']): LeftoverKilled => ({ pid, startTicks: pid * 10, comm: 'x', cmd: 'x', cwd: null, startedAt: 0, scope: 'u', outcome });
 const G1 = 'orchestra-ws-aaa-g1.scope';
 const G2 = 'orchestra-ws-aaa-g2.scope';
 
@@ -14,7 +14,7 @@ interface WorldOpts {
   /** successive `scopes()` answers (the last one repeats) */
   scopesSeq?: Array<ScopeRef[] | Error>;
   lists?: Record<string, ScopeListing[]>;
-  rel?: Partial<ReliquatReport> | null | Error;
+  rel?: Partial<LeftoverReport> | null | Error;
   own?: (u: string) => boolean;
   stopFails?: string[];
   /** `systemctl stop` errors («not loaded») because systemd already removed the emptied unit */
@@ -43,10 +43,10 @@ function world(over: WorldOpts = {}) {
       if (!q) return [];
       return q.length > 1 ? q.shift()! : q[0];
     },
-    killReliquats: async (only) => {
+    killLeftovers: async (only) => {
       calls.push(`kill ${only.map((s) => s.unit).join(',')}`);
       if (over.rel instanceof Error) throw over.rel;
-      return over.rel === null ? null : { ...emptyReliquatReport(only.map((s) => s.unit)), ...(over.rel ?? {}) };
+      return over.rel === null ? null : { ...emptyLeftoverReport(only.map((s) => s.unit)), ...(over.rel ?? {}) };
     },
     stopUnit: async (u) => {
       calls.push(`stop ${u}`);

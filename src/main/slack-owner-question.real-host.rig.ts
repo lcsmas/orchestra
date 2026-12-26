@@ -39,7 +39,7 @@ const host = await import('./slack-host.ts');
 const hooks = await import('./hooks-server.ts');
 const { setSlackToken } = await import('./secrets.ts');
 const { registerSessionKey } = await import('./session-identity-host.ts');
-const { recordFilLie, filLieKey } = await import('./slack-fil-lie.ts');
+const { recordLinkedThread, linkedThreadKey } = await import('./slack-linked-thread.ts');
 
 const OWNER = 'U0OWNER01';
 const ALICE = 'U0ALICE01';
@@ -281,7 +281,7 @@ test('5. a workspace with a fil lié asks there only; with the messages off, a w
   const bound = await workspace('Born from a mention');
   await listen(bound);
   const root = thread();
-  recordFilLie(filLieKey({ team: TEAM, channel: CHAN, threadTs: root.ts }), bound.id);
+  recordLinkedThread(linkedThreadKey({ team: TEAM, channel: CHAN, threadTs: root.ts }), bound.id);
   const posted = fake.posts().length;
   const q = ask(bound);
   await until(() => fake.posts().length > posted, 'the question in the fil lié');

@@ -567,7 +567,7 @@ test('#185 co-pending — an un-acked LOT keeps the bound even when a NEWER ask 
   // in the ask's run >= Y = pendingThroughSeq). A cursor-vs-max discriminator alone
   // (`askObeyed = cursor >= pendingThroughSeq`) would read the whole reader as
   // "obeyed" and drop the bound — but the run-B lot is genuinely un-acked (cursors
-  // are per-run) and `lotAxisReArmed` short-circuits to false under
+  // are per-run) and `batchAxisReArmed` short-circuits to false under
   // reWakeUntilAnswered, so the lot has NO other bounded backstop → it starves.
   // The fix keys eligibility on `unackedThroughSeq > 0` (something un-acked exists),
   // independent of the ask, so the lot STILL re-fires.

@@ -452,7 +452,7 @@ export function cancelLoginWatch(accountId: string): void {
 /** Compute which account each non-archived workspace logs in as, from its
  *  repo's `accountId`. Identity only (id + label) — never a path or token. A
  *  workspace whose repo has no (live) account — including every scratch/
- *  orchestrator session — falls back to a 'default login' label. */
+ *  coordinator session — falls back to a 'default login' label. */
 export function computeWorkspaceAccounts(): Record<string, WorkspaceAccount> {
   const labelById = new Map(store.accounts.map((a) => [a.id, a.label] as const));
   const knownIds = new Set(labelById.keys());
@@ -461,7 +461,7 @@ export function computeWorkspaceAccounts(): Record<string, WorkspaceAccount> {
     if (ws.archived) continue;
     // Driven solely by the workspace's PINNED account — the one its agent
     // actually logs in as (see workspaceAccountConfigDir). A workspace with no
-    // pin (scratch/orchestrator, or created before pinning) shows default login.
+    // pin (scratch, or created before pinning) shows default login.
     const accountId = resolveWorkspaceAccountId(ws.accountId, knownIds);
     out[ws.id] = {
       workspaceId: ws.id,

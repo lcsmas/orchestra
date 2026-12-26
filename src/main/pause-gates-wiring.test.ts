@@ -99,13 +99,13 @@ test('ENUMERATION (extends the guard above to the human ACTOR, D-pick Q1): no `h
     if (s.reads) reads[rel] = s.reads;
     if (s.declares) declares[rel] = s.declares;
   }
-  assert.deepEqual(passes, { 'src/main/pause-ui.ts': 4 }, 'setRunPause, beginReprise, setRunHold, releaseMembers — all in uiPause / uiResume / uiRelease');
-  assert.deepEqual(reads, { 'src/main/bus-pause.ts': 1, 'src/main/bus-runs.ts': 1, 'src/main/pause-reprise.ts': 3 }, 'setRunPause, setRunHold, beginRepriseCore (+ who releases the coordinators), releaseMembers');
-  assert.deepEqual(declares, { 'src/main/bus-pause.ts': 1, 'src/main/bus-runs.ts': 1, 'src/main/pause-reprise.ts': 2, 'src/shared/pause-lifecycle.ts': 1 }, 'where the option is DECLARED (the writers\' opts types + RepriseEntry)');
+  assert.deepEqual(passes, { 'src/main/pause-ui.ts': 4 }, 'setRunPause, beginResume, setRunHold, releaseMembers — all in uiPause / uiResume / uiRelease');
+  assert.deepEqual(reads, { 'src/main/bus-pause.ts': 1, 'src/main/bus-runs.ts': 1, 'src/main/pause-resume.ts': 3 }, 'setRunPause, setRunHold, beginResumeCore (+ who releases the coordinators), releaseMembers');
+  assert.deepEqual(declares, { 'src/main/bus-pause.ts': 1, 'src/main/bus-runs.ts': 1, 'src/main/pause-resume.ts': 2, 'src/shared/pause-lifecycle.ts': 1 }, 'where the option is DECLARED (the writers\' opts types + ResumeEntry)');
   // the CLI verbs take the Reprise seam WITHOUT `human`: a verb that tried to pass it would not typecheck
   const cli = fs.readFileSync(path.join(process.cwd(), 'src', 'cli', 'bus-verbs.ts'), 'utf8');
-  assert.ok(/export type CliRepriseEntry = [^;]*Omit<NonNullable<Parameters<RepriseEntry>\[3\]>, 'human'>/.test(cli) && /beginReprise\?: CliRepriseEntry;/.test(cli), 'RunPauseDeps.beginReprise is CliRepriseEntry (RepriseEntry minus `human`)');
-  assert.ok(!/beginReprise\?: RepriseEntry/.test(cli));
+  assert.ok(/export type CliResumeEntry = [^;]*Omit<NonNullable<Parameters<ResumeEntry>\[3\]>, 'human'>/.test(cli) && /beginResume\?: CliResumeEntry;/.test(cli), 'RunPauseDeps.beginResume is CliResumeEntry (ResumeEntry minus `human`)');
+  assert.ok(!/beginResume\?: ResumeEntry/.test(cli));
   // …and the other three `bus-verbs.ts` writer deps take NO options parameter at all: a relayed `{ ...opts }` is a type error THERE (only there — the pins below cover every other file)
   assert.ok(cli.includes('setRunPause: (db: BusDb, runId: string, pause: boolean, actor: string | null, mode?: PauseMode) => RunPauseOutcome;'), 'RunPauseDeps.setRunPause has no options parameter');
   assert.ok(cli.includes('setRunHold: (db: BusDb, runId: string, hold: boolean, actor: string | null) => RunHoldOutcome;'), 'RunHoldDeps.setRunHold has no options parameter');
@@ -152,9 +152,9 @@ function importersOf(target: string, files = sourceFiles()): string[] {
   return hits.sort();
 }
 
-const WRITERS = new Set(['setRunPause', 'setRunHold', 'beginReprise', 'beginRepriseCore', 'releaseMembers']);
+const WRITERS = new Set(['setRunPause', 'setRunHold', 'beginResume', 'beginResumeCore', 'releaseMembers']);
 /** Object-literal arguments of a writer call may carry ONLY these properties (a spread / computed key / another name could relay an authority bypass): the CLI verbs pass `reason`; the host auto-Reprises (usage-limit #256, memory #290) `host` + `reason`; the Reprise sweep (#710, no-agent coordinator's members, explicit targets) `host`; the UI layer its own. */
-const ALLOWED_PROPS: Record<string, string[]> = { 'src/main/pause-ui.ts': ['human', 'ownRuns', 'reason'], 'src/main/pause-auto.ts': ['host', 'reason'], 'src/main/pause-memory.ts': ['host', 'reason'], 'src/main/pause-reprise.ts': ['host'] };
+const ALLOWED_PROPS: Record<string, string[]> = { 'src/main/pause-ui.ts': ['human', 'ownRuns', 'reason'], 'src/main/pause-auto.ts': ['host', 'reason'], 'src/main/pause-memory.ts': ['host', 'reason'], 'src/main/pause-resume.ts': ['host'] };
 
 const unwrapCallee = (e: ts.Expression): ts.Expression => {
   while (ts.isNonNullExpression(e) || ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertionExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
@@ -208,12 +208,12 @@ test('ENUMERATION (importers + call sites): the UI entry points uiPause / uiResu
   const { sites, badObjects } = writerCalls();
   assert.deepEqual(badObjects, [], 'a writer call whose object argument is not plain (allowed keys only, no spread / computed key)');
   assert.deepEqual(sites, {
-    'src/cli/bus-verbs.ts': ['beginReprise/4:PropertyAccessExpression,Identifier,Identifier,ObjectLiteralExpression', 'releaseMembers/4:PropertyAccessExpression,Identifier,Identifier,Identifier', 'setRunHold/4:PropertyAccessExpression,Identifier,Identifier,Identifier', 'setRunPause/4:PropertyAccessExpression,Identifier,FalseKeyword,Identifier', 'setRunPause/5:PropertyAccessExpression,Identifier,TrueKeyword,Identifier,Identifier'],
-    'src/main/bus-pause.ts': ['beginRepriseCore/5:Identifier,Identifier,Identifier,Identifier,CallExpression'], // the RepriseEntry wrapper `beginReprise` relays its (typed) opts to the core — the ONE place a relayed opts object legitimately flows
-    'src/main/pause-auto.ts': ['beginReprise/4:Identifier,PropertyAccessExpression,StringLiteral,ObjectLiteralExpression'],
-    'src/main/pause-reprise.ts': ['releaseMembers/6:Identifier,PropertyAccessExpression,Identifier,Identifier,CallExpression,ObjectLiteralExpression'], // #710: the host sweep releases the members of a NO-AGENT coordinator's run (explicit targets; nobody there can run `release`)
-    'src/main/pause-memory.ts': ['beginReprise/4:Identifier,PropertyAccessExpression,StringLiteral,ObjectLiteralExpression'], // #290: the memory guard's automatic Reprise — the second (and last) host caller
-    'src/main/pause-ui.ts': ['beginReprise/4:Identifier,PropertyAccessExpression,Identifier,ObjectLiteralExpression', 'releaseMembers/6:Identifier,BinaryExpression,Identifier,PropertyAccessExpression,CallExpression,ObjectLiteralExpression', 'setRunHold/5:Identifier,PropertyAccessExpression,FalseKeyword,Identifier,ObjectLiteralExpression', 'setRunPause/6:Identifier,PropertyAccessExpression,TrueKeyword,Identifier,PropertyAccessExpression,ObjectLiteralExpression'],
+    'src/cli/bus-verbs.ts': ['beginResume/4:PropertyAccessExpression,Identifier,Identifier,ObjectLiteralExpression', 'releaseMembers/4:PropertyAccessExpression,Identifier,Identifier,Identifier', 'setRunHold/4:PropertyAccessExpression,Identifier,Identifier,Identifier', 'setRunPause/4:PropertyAccessExpression,Identifier,FalseKeyword,Identifier', 'setRunPause/5:PropertyAccessExpression,Identifier,TrueKeyword,Identifier,Identifier'],
+    'src/main/bus-pause.ts': ['beginResumeCore/5:Identifier,Identifier,Identifier,Identifier,CallExpression'], // the ResumeEntry wrapper `beginResume` relays its (typed) opts to the core — the ONE place a relayed opts object legitimately flows
+    'src/main/pause-auto.ts': ['beginResume/4:Identifier,PropertyAccessExpression,StringLiteral,ObjectLiteralExpression'],
+    'src/main/pause-resume.ts': ['releaseMembers/6:Identifier,PropertyAccessExpression,Identifier,Identifier,CallExpression,ObjectLiteralExpression'], // #710: the host sweep releases the members of a NO-AGENT coordinator's run (explicit targets; nobody there can run `release`)
+    'src/main/pause-memory.ts': ['beginResume/4:Identifier,PropertyAccessExpression,StringLiteral,ObjectLiteralExpression'], // #290: the memory guard's automatic Reprise — the second (and last) host caller
+    'src/main/pause-ui.ts': ['beginResume/4:Identifier,PropertyAccessExpression,Identifier,ObjectLiteralExpression', 'releaseMembers/6:Identifier,BinaryExpression,Identifier,PropertyAccessExpression,CallExpression,ObjectLiteralExpression', 'setRunHold/5:Identifier,PropertyAccessExpression,FalseKeyword,Identifier,ObjectLiteralExpression', 'setRunPause/6:Identifier,PropertyAccessExpression,TrueKeyword,Identifier,PropertyAccessExpression,ObjectLiteralExpression'],
   }, 'the CLI verbs (typed deps), the host auto-Reprise and the human\'s UI layer — no other file calls a writer');
   // the pin sees what it claims to see: planted evasions, each in a fresh file set
   const plant = (rel: string, code: string, kind = ts.ScriptKind.TS) => ({ rel, sf: ts.createSourceFile(rel, code, ts.ScriptTarget.ES2022, true, kind) });
@@ -239,16 +239,16 @@ test('ENUMERATION (importers + call sites): the UI entry points uiPause / uiResu
   assert.deepEqual(callsIn('deps.setRunPause.call(deps, db, id, true, a, m, opts);').sites['src/x.ts'], ['setRunPause.call/7:Identifier,Identifier,Identifier,TrueKeyword,Identifier,Identifier,Identifier'], '.call is seen through');
   assert.equal(callsIn('deps.setRunHold.apply(deps, [db, r, false, a, o]);').sites['src/x.ts'].length, 1, '.apply is seen through');
   assert.equal(callsIn('const f = deps.releaseMembers.bind(deps);').sites['src/x.ts'].length, 1, '.bind is seen through');
-  assert.equal(callsIn('beginRepriseCore(db, c, a, relayed, ids);').sites['src/x.ts'].length, 1, 'beginRepriseCore is a writer too (it reads host AND human)');
-  assert.equal(callsIn('beginReprise(db, c, a, { ...opts });').badObjects.length, 1, 'a relayed spread');
-  assert.equal(callsIn("beginReprise(db, c, a, { reason: 'manual' });").badObjects.length, 0, 'plain reason is fine');
-  assert.equal(callsIn('beginReprise(db, c, a, { reason });').badObjects.length, 0, 'shorthand reason is fine');
-  assert.equal(callsIn("beginReprise(db, c, a, { 'reason': x });").badObjects.length, 0, 'a string-literal key is fine');
-  assert.equal(callsIn('beginReprise(db, c, a, { host: true, reason: x });').badObjects.length, 1, '`host` skips the coordinator rule too: only the host auto-Reprise may pass it');
-  assert.equal(callsIn('beginReprise(db, c, a, { host: true, reason: x });', 'src/main/pause-auto.ts').badObjects.length, 0, '…and that file may');
-  assert.equal(callsIn('beginReprise(db, c, a, { host: true, reason: x });', 'src/main/pause-memory.ts').badObjects.length, 0, '…and the memory Pause\'s (#290)');
-  assert.equal(callsIn('beginReprise(db, c, a, { human: true });', 'src/main/pause-memory.ts').badObjects.length, 1, 'but the memory Pause never passes `human`');
-  assert.equal(callsIn('beginReprise(db, c, a, { ["hu" + "man"]: true });').badObjects.length, 1, 'a computed key');
+  assert.equal(callsIn('beginResumeCore(db, c, a, relayed, ids);').sites['src/x.ts'].length, 1, 'beginResumeCore is a writer too (it reads host AND human)');
+  assert.equal(callsIn('beginResume(db, c, a, { ...opts });').badObjects.length, 1, 'a relayed spread');
+  assert.equal(callsIn("beginResume(db, c, a, { reason: 'manual' });").badObjects.length, 0, 'plain reason is fine');
+  assert.equal(callsIn('beginResume(db, c, a, { reason });').badObjects.length, 0, 'shorthand reason is fine');
+  assert.equal(callsIn("beginResume(db, c, a, { 'reason': x });").badObjects.length, 0, 'a string-literal key is fine');
+  assert.equal(callsIn('beginResume(db, c, a, { host: true, reason: x });').badObjects.length, 1, '`host` skips the coordinator rule too: only the host auto-Reprise may pass it');
+  assert.equal(callsIn('beginResume(db, c, a, { host: true, reason: x });', 'src/main/pause-auto.ts').badObjects.length, 0, '…and that file may');
+  assert.equal(callsIn('beginResume(db, c, a, { host: true, reason: x });', 'src/main/pause-memory.ts').badObjects.length, 0, '…and the memory Pause\'s (#290)');
+  assert.equal(callsIn('beginResume(db, c, a, { human: true });', 'src/main/pause-memory.ts').badObjects.length, 1, 'but the memory Pause never passes `human`');
+  assert.equal(callsIn('beginResume(db, c, a, { ["hu" + "man"]: true });').badObjects.length, 1, 'a computed key');
   assert.equal(callsIn('setRunHold(db, r, false, a, { human: true });').badObjects.length, 1, 'the human key outside pause-ui.ts');
   assert.equal(callsIn('setRunHold(db, r, false, a, { human: true });', 'src/main/pause-ui.ts').badObjects.length, 0, '…and inside it');
   assert.equal(callsIn('setRunHold(db, r, false, a, { ...x, human: true });', 'src/main/pause-ui.ts').badObjects.length, 1, 'a spread even in the UI layer');
@@ -278,7 +278,7 @@ test('F5 → #255 (wave E): the texts describe the SHIPPED behaviour — `resume
   const help = fs.readFileSync(path.join(process.cwd(), 'src', 'cli', 'help.ts'), 'utf8');
   const runHelp = body(help, "name: 'run',", "name: 'message'");
   const verbs = fs.readFileSync(path.join(process.cwd(), 'src', 'cli', 'bus-verbs.ts'), 'utf8');
-  // The PLAIN lift (the legacy path: a stale pause column on a switch-OFF run, or deps without beginReprise) promises none of the host-trap behaviour.
+  // The PLAIN lift (the legacy path: a stale pause column on a switch-OFF run, or deps without beginResume) promises none of the host-trap behaviour.
   const plain = [...verbs.matchAll(/pause LIFTED — réveils, turns and spawns are allowed again\./g)].map((m) => verbs.slice(m.index, m.index! + 220));
   assert.ok(plain.length >= 2, 'both plain-lift texts exist');
   for (const t of plain) {

@@ -295,7 +295,7 @@ async function main() {
     clause('ctl', 'app-identity-path', target.url.includes(APP_DIR) && !target.url.includes('app.asar'), `target url ${target.url} ⊇ ${APP_DIR}`);
     ui = await Cdp.connect(target.webSocketDebuggerUrl);
     await ui.send('Page.enable');
-    // What the DRIVER handed the app (its /proc/<pid>/environ goes blind once DBUS_SESSION_BUS_ADDRESS is set: Chromium rewrites it, see src/shared/browser-reliquats.ts)
+    // What the DRIVER handed the app (its /proc/<pid>/environ goes blind once DBUS_SESSION_BUS_ADDRESS is set: Chromium rewrites it, see src/shared/browser-leftovers.ts)
     const handed = env;
     clause('ctl', 'scratch-env', handed.ORCHESTRA_HOME === world.ohome && handed.CLAUDE_CONFIG_DIR === world.cfg && handed.HOME === world.fakeHome && !('DISPLAY' in handed) && handed.WAYLAND_DISPLAY === RIG_WAYLAND && handed.XDG_RUNTIME_DIR === privateRuntimeDir() && handed.DBUS_SESSION_BUS_ADDRESS.includes(RIG_DIR),
       `env handed to the app: ORCHESTRA_HOME=${handed.ORCHESTRA_HOME} CLAUDE_CONFIG_DIR=${handed.CLAUDE_CONFIG_DIR} WAYLAND_DISPLAY=${handed.WAYLAND_DISPLAY} DISPLAY=${'DISPLAY' in handed ? handed.DISPLAY : '<unset>'} XDG_RUNTIME_DIR=${handed.XDG_RUNTIME_DIR} DBUS_SESSION_BUS_ADDRESS=${handed.DBUS_SESSION_BUS_ADDRESS}`);

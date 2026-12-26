@@ -5,8 +5,8 @@
 
 import { DockerApiError, type DockerApi } from './docker-api.ts';
 import type { BusDb } from './bus.ts';
-import { updateBilanContainers } from './bus-pause-records.ts';
-import { ancestorPauseStands, owedRowsUnder, readCarrierColumns } from './pause-reprise.ts';
+import { updatePauseRecordContainers } from './bus-pause-records.ts';
+import { ancestorPauseStands, owedRowsUnder, readCarrierColumns } from './pause-resume.ts';
 import { DOCKER_LABEL_RUN, DOCKER_LABEL_WS } from '../shared/docker-labels.ts';
 import {
   attributedLabelFilter,
@@ -15,7 +15,7 @@ import {
   mergeRestarted,
   mergeStopped,
   owedRestarts,
-  type BilanContainers,
+  type PauseRecordContainers,
   type ContainerRestartEntry,
   type ContainerStopEntry,
 } from '../shared/pause-containers.ts';
@@ -37,7 +37,7 @@ function dockerAbsent(e: unknown): boolean {
 /** States in which a container still holds memory and must be stopped: `running`, and `restarting` (a crash-looping one keeps running under a Pause otherwise). */
 export const STOPPABLE_STATES = ['running', 'restarting'];
 export interface StopResult {
-  containers: BilanContainers;
+  containers: PauseRecordContainers;
   /** The pause was lifted (the Reprise began) while stopping: no further container was touched. */
   lifted: boolean;
   /** The ids THIS call stopped (a lifted trap restarts them itself — the Reprise's own read may have missed them). */
@@ -52,9 +52,9 @@ export interface StopResult {
 export async function stopAttributedContainers(
   api: PauseDockerApi,
   wsId: string,
-  o: { stillPaused: () => boolean; now: () => number; prior?: BilanContainers; onProgress?: (c: BilanContainers) => void },
+  o: { stillPaused: () => boolean; now: () => number; prior?: PauseRecordContainers; onProgress?: (c: PauseRecordContainers) => void },
 ): Promise<StopResult> {
-  let acc: BilanContainers = { stopped: mergeStopped(o.prior?.stopped, []), ...(o.prior?.restarted?.length ? { restarted: o.prior.restarted } : {}) };
+  let acc: PauseRecordContainers = { stopped: mergeStopped(o.prior?.stopped, []), ...(o.prior?.restarted?.length ? { restarted: o.prior.restarted } : {}) };
   const stoppedNow: string[] = [];
   let rows;
   try {
@@ -168,7 +168,7 @@ const restarting = new Set<string>();
 
 /**
  * THE Reprise's container step (FI-1.7): for every RESUMING carrier, start EXACTLY the `outcome:'stopped'` entries (of every epoch of the carrier) that have no restart result yet,
- * and record the result on each row that owed it (`activity.containers.restarted`). The coordinators are released only after this (`beginRepriseCore` / `sweepReprise` hold them while
+ * and record the result on each row that owed it (`activity.containers.restarted`). The coordinators are released only after this (`beginResumeCore` / `sweepResume` hold them while
  * `containersOwed`), so a member's Consigne — and its first command — find its containers up. Same path for a manual, a human (UI) and an automatic Reprise. A failure is a recorded
  * `failed`, never a stuck Reprise; the step is time-bounded ({@link RESTART_STEP_MS}). One container id is started once even when two epochs owe it.
  */
@@ -214,7 +214,7 @@ export async function restartOwedContainers(deps: RestartOwedDeps): Promise<numb
       for (const row of owing) {
         const mine = row.owed.map((e) => results.get(e.id)).filter((x): x is ContainerRestartEntry => !!x);
         if (mine.length === 0) continue;
-        updateBilanContainers(db, row.carrier, row.wsId, row.pausedAt, (cur) => ({ stopped: cur?.stopped ?? [], restarted: mergeRestarted(cur?.restarted, mine), ...(cur?.error ? { error: cur.error } : {}) }));
+        updatePauseRecordContainers(db, row.carrier, row.wsId, row.pausedAt, (cur) => ({ stopped: cur?.stopped ?? [], restarted: mergeRestarted(cur?.restarted, mine), ...(cur?.error ? { error: cur.error } : {}) }));
       }
       n += results.size;
     } catch (e) {

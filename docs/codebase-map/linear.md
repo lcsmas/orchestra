@@ -41,7 +41,7 @@ delete/archive/rename paths, none of which mean anything for a ticket.
 - **IPC**: `tickets:list`/`refresh`/`remove`/`spawn`, push channel
   `tickets:update` (wholesale replacement, like `repos:update`). Renderer polls
   `refreshTickets` every **120 s**, visibility-gated (`App.tsx`).
-- **UI**: `TicketRow` + the Tickets section between Orchestrators and Scratch in
+- **UI**: `TicketRow` + the Tickets section between Coordinators and Scratch in
   `Sidebar.tsx`, hidden when empty. Two invariants: the leading glyph is a
   hollow **diamond**, never the round `.ws-dot` (a ticket must not read as an
   agent with a status), and clicking opens Linear and **never calls
@@ -65,7 +65,7 @@ takes an optional `from` (the calling workspace id) and passes
 nests under it (matching `orchestra workspace spawn`; but it passes no `--name`/`namedBy` and keeps its key-first branch and nudge — the required spawn name is keyed on the `/spawn` route, #382 / #380 D4), while the renderer's
 `spawnFromTicket` button (`main/api-handlers.ts:928`) passes no `from` and the
 workspace stays top-level — there is no calling agent to nest under. Before
-v0.5.184 the CLI path hardcoded `detached: true`, so an orchestrator's
+v0.5.184 the CLI path hardcoded `detached: true`, so a coordinator's
 ticket-spawns always landed top-level with no way to override.
 
 ## Tests

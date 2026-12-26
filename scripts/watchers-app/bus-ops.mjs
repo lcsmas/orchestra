@@ -1,5 +1,5 @@
 // bus-ops.mjs <H> <cmd> … — bus writes AS ANOTHER PROCESS (the CLI's shape) with the SHIPPED writers of THIS tree, on the rig's ISOLATED bus (<H>/bus.sqlite). Plain node.
-//   reprise <leadName>                    : beginReprise (the structured Reprise) as the human — what `orchestra run resume` does, bypassing the app's IPC (so the app is NOT told)
+//   reprise <leadName>                    : beginResume (the structured Reprise) as the human — what `orchestra run resume` does, bypassing the app's IPC (so the app is NOT told)
 //   release <carrierName> <name>…         : releaseMembers (the carrier's own run) as the human
 //   gate <askerName> <question…>          : open a human decision gate
 import path from 'node:path';
@@ -16,7 +16,7 @@ if (!H || underLive || !/(^|\/)arm-[^/]+\/oh$/.test(resolved) || /bus\.sqlite$/.
 if (!fs.existsSync(path.join(H, 'userData/orchestra/store.json'))) { console.error('bus-ops: not a rig home (no store.json)', H); process.exit(97); }
 const bus = await import(`${TREE}/src/main/bus.ts`);
 const pause = await import(`${TREE}/src/main/bus-pause.ts`);
-const reprise = await import(`${TREE}/src/main/pause-reprise.ts`);
+const reprise = await import(`${TREE}/src/main/pause-resume.ts`);
 const { PAUSE_HUMAN_BY } = await import(`${TREE}/src/shared/pause-lifecycle.ts`);
 const { HUMAN_GATE_RECIPIENT } = await import(`${TREE}/src/shared/human-gates.ts`);
 const store = JSON.parse(fs.readFileSync(path.join(H, 'userData/orchestra/store.json'), 'utf8'));
@@ -24,7 +24,7 @@ const idOf = (name) => store.workspaces.find((w) => w.name === name)?.id;
 const db = bus.open(path.join(H, 'bus.sqlite'));
 try {
   if (cmd === 'reprise') {
-    console.log(JSON.stringify({ outcome: pause.beginReprise(db, idOf(rest[0]), PAUSE_HUMAN_BY, { reason: 'manual', human: true }) }));
+    console.log(JSON.stringify({ outcome: pause.beginResume(db, idOf(rest[0]), PAUSE_HUMAN_BY, { reason: 'manual', human: true }) }));
   } else if (cmd === 'release') {
     const carrier = idOf(rest[0]);
     console.log(JSON.stringify(reprise.releaseMembers(db, carrier, PAUSE_HUMAN_BY, rest.slice(1).map(idOf), Date.now(), { human: true, ownRuns: [carrier] })));

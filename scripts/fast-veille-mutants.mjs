@@ -53,13 +53,13 @@ const MUTANTS = [
   { id: 'L06_mem_not_named', file: SH, find: '` — Admission HELD, ${mem}${early', to: '` — Admission HELD${early', expect: ['names MemAvailable (2 decimals)', 'rig:held_veille'], arms: ['held_veille'] },
   // ── sweeper (main/hibernation.ts) ──
   { id: 'S01_never_held', file: HB, find: 'const admissionHeld = isAdmissionHolding(guardSnap);', to: 'const admissionHeld = false;', expect: ['PER MEMBER', 'rig:held_veille', 'rig:edge_sweep', 'rig:boot_held'], arms: ['held_veille', 'edge_sweep', 'boot_held'] },
-  // #326 (Veille and Reliquats): the sweep now re-judges every member on FRESH state after its verdict awaited (`again`, a real read of the guard snapshot) and serialises same-member passes (`veilleBusy`). That DEFENCE IN DEPTH hides the
+  // #326 (Veille and Reliquats): the sweep now re-judges every member on FRESH state after its verdict awaited (`again`, a real read of the guard snapshot) and serialises same-member passes (`hibernationBusy`). That DEFENCE IN DEPTH hides the
   // OUTCOME of S02 / S13 / O04-O06 from the original arms (measured: S02 turns `toggle_off` red only when the re-check is disabled too) — #326-fu m5 pins them again at the rig level through what they still change: WHO IS ASKED
   // (a Reliquat census for a member that is not eligible: `toggle_off_census`, `reopen_census`) and WHEN a second pass can slip in (`overlap_post_verdict`, with a REAL yield — see the O04-O06 note).
   { id: 'S02_ignores_the_toggle', file: HB, find: 'const admissionHeld = isAdmissionHolding(guardSnap);', to: "const admissionHeld = guardSnap.admission === 'held';", expect: ['PER MEMBER', 'rig:toggle_off_census'], arms: ['toggle_off_census'] },
   { id: 'S03_early_never', file: HB, find: 'const early = admissionHeld && !shouldHibernate(ws, { ...signals, admissionHeld: false, liveReliquats: verdict.liveReliquats });', to: 'const early = false;', expect: ['log tail', 'rig:held_veille', 'rig:held_mixed'], arms: ['held_veille', 'held_mixed'] },
   { id: 'S04_early_always', file: HB, find: 'const early = admissionHeld && !shouldHibernate(ws, { ...signals, admissionHeld: false, liveReliquats: verdict.liveReliquats });', to: 'const early = admissionHeld;', expect: ['log tail', 'rig:held_mixed'], arms: ['held_mixed'] },
-  { id: 'S05_signal_not_passed', file: HB, find: '      admissionHeld,\n      reliquatDelayMs,\n    };', to: '      admissionHeld: false,\n      reliquatDelayMs,\n    };', expect: ['PER MEMBER', 'rig:held_veille'], arms: ['held_veille'] },
+  { id: 'S05_signal_not_passed', file: HB, find: '      admissionHeld,\n      leftoverDelayMs,\n    };', to: '      admissionHeld: false,\n      leftoverDelayMs,\n    };', expect: ['PER MEMBER', 'rig:held_veille'], arms: ['held_veille'] },
   { id: 'F01_sample_listener_dead', file: HB, find: 'if (isAdmissionHolding(snap)) sweepNow();', to: 'void snap;', expect: ['every guard SAMPLE', 'rig:late_idler', 'rig:edge_sweep'], arms: ['late_idler', 'edge_sweep'] },
   { id: 'F02_sample_sweeps_when_open', file: HB, find: 'if (isAdmissionHolding(snap)) sweepNow();', to: 'sweepNow();', expect: ['every guard SAMPLE', 'rig:samples_quiet'], arms: ['samples_quiet'] },
   { id: 'F03_edge_trigger_only', file: HB, edits: [{ find: "import { getMemoryGuardSnapshot, subscribeMemoryGuardSamples } from './memory-guard.ts';", to: "import { getMemoryGuardSnapshot, subscribeMemoryGuard } from './memory-guard.ts';" }, { find: '  unsubscribeGuard = subscribeMemoryGuardSamples((snap) => {\n    if (isAdmissionHolding(snap)) sweepNow();\n  });', to: "  unsubscribeGuard = subscribeMemoryGuard((e) => {\n    if (e.transition.kind === 'admission_held' && isAdmissionHolding(e.snapshot)) sweepNow();\n  });" }], expect: ['every guard SAMPLE', 'rig:late_idler'], arms: ['late_idler'] },
@@ -93,7 +93,7 @@ const MUTANTS = [
   { id: 'O06_await_before_impl_stop', file: 'src/main/sdk-delivery.ts', find: '  const had = impl.hasSession(wsId);\n  await impl.stop(wsId, opts);', to: '  const had = impl.hasSession(wsId);\n  await new Promise((r) => setTimeout(r, 40));\n  await impl.stop(wsId, opts);', expect: ['nothing yields between the sweep', 'rig:overlap_post_verdict'], arms: ['overlap_post_verdict'] },
 ];
 
-const TESTS = ['src/shared/hibernation.test.ts', 'src/main/memory-guard.test.ts', 'src/main/hibernation-fast-veille-wiring.test.ts', 'src/main/memory-guard-wiring.test.ts', 'src/main/hibernation-no-disk.test.ts'];
+const TESTS = ['src/shared/hibernation.test.ts', 'src/main/memory-guard.test.ts', 'src/main/hibernation-fast-wiring.test.ts', 'src/main/memory-guard-wiring.test.ts', 'src/main/hibernation-no-disk.test.ts'];
 const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(REPO, f))).digest('hex');
 const sh = (cmd, a, opts = {}) => spawnSync(cmd, a, { cwd: REPO, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 300_000, ...opts });
 const editsOf = (m) => m.edits ?? [{ find: m.find, to: m.to }, ...(m.extra ?? [])];

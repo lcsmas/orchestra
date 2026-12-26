@@ -239,7 +239,7 @@ const wsNow = () => store.getWorkspace(WS);
 // (or the guard under test) stands between it and hibernation — else a 'not hibernated' is vacuous.
 const eligibleIfOld = (over = {}) => shouldHibernate(wsNow(), {
   now: Date.now(), lastActivityAt: 0, isActive: false, hasLiveSdk: true,
-  hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, reliquatDelayMs: 30 * MIN, ...over,
+  hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, leftoverDelayMs: 30 * MIN, ...over,
 });
 const live = () => delivery.sdkSessionLive(WS);
 const turnEnds = () => events.filter((e) => e.ev.type === 'turn-end').length;
@@ -328,7 +328,7 @@ if (ARM === 'window_4min' || ARM === 'window_6min') {
   // positive control: only the missing coordinator stands between it and hibernation
   const controlEligible = shouldHibernate({ ...wsNow(), parentId: 'coord-1' }, {
     now: Date.now(), lastActivityAt: 0, isActive: false, hasLiveSdk: true,
-    hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, reliquatDelayMs: 30 * MIN });
+    hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, leftoverDelayMs: 30 * MIN });
   const hibernated = await hib.sweepHibernation();
   Object.assign(out, { controlEligible, hibernated, live: live(), autoUnread: !!wsNow().autoUnread });
   ok = controlEligible && hibernated.length === 0 && live() && wsNow().autoUnread === true;
@@ -529,7 +529,7 @@ if (ARM === 'hibernate_exit1') {
 
 // ── #326 Veille and Reliquats ───────────────────────────────────────────────────────────────────────────────────────
 // A REAL orphan (`setsid sleep` started by a shell that exits at once) listed in a FAKE scope's cgroup.procs (a scratch cgroup tree: no systemd scope is created, so this rig is not heavy); the port is
-// the production one (productionVeilleReliquatPort: memberScopeDeps / judgeReliquat / killReliquats, identity re-read at signal time, the notice queued in the member's inbox under the scratch HOME).
+// the production one (productionHibernationLeftoverPort: memberScopeDeps / judgeLeftover / killLeftovers, identity re-read at signal time, the notice queued in the member's inbox under the scratch HOME).
 // The clock is skewed like every arm here. NOT VERIFIED here: the CLI firing its SessionStart hook on the wake — the hook script itself is run (extracted from the shipped source) over the real inbox file.
 if (ARM.startsWith('reliquat_')) {
   const vm = await import('node:vm');
@@ -558,9 +558,9 @@ if (ARM.startsWith('reliquat_')) {
   // On a tree WITHOUT #326 (the must-FAIL run against origin/master) there is no port to register: the arms then observe master's own Veille — the instrument is the same, the subject is not.
   let port = null;
   try {
-    const { productionVeilleReliquatPort } = await import(`${REPO}/src/main/veille-reliquats-host.ts`);
-    port = productionVeilleReliquatPort({ scopeEnv, cliOf: async () => null, countBrowsers: async () => 0, stopBrowsers: async () => null });
-    hib.setVeilleReliquatPort(port);
+    const { productionHibernationLeftoverPort } = await import(`${REPO}/src/main/hibernation-leftovers-host.ts`);
+    port = productionHibernationLeftoverPort({ scopeEnv, cliOf: async () => null, countBrowsers: async () => 0, stopBrowsers: async () => null });
+    hib.setHibernationLeftoverPort(port);
   } catch (e) {
     out.noPort = String(e?.message ?? e).slice(0, 120);
   }
@@ -568,7 +568,7 @@ if (ARM.startsWith('reliquat_')) {
   const wrapPort = (over) => {
     if (!port) return null;
     const p2 = { census: (w) => port.census(w), stop: (w, c) => port.stop(w, c), tell: (w, t) => port.tell(w, t), ...over };
-    hib.setVeilleReliquatPort(p2);
+    hib.setHibernationLeftoverPort(p2);
     return p2;
   };
   const inboxFile = path.join(tmpHome, '.orchestra', 'inbox', `${WS}.txt`);
@@ -753,9 +753,9 @@ if (ARM.startsWith('reliquat_')) {
     const killedBrowser = { scopes: ['browser:port'], killed: [{ pid: 4242, startTicks: 1, comm: 'chrome', cmd: 'chrome --headless --remote-debugging-port=9222', cwd: '/x/agent-tmp/ws/p', startedAt: Date.now(), scope: 'browser:port', evidence: 'e', signal: 'SIGTERM', outcome: 'exited' }], refused: [], spared: [], survivors: [], rounds: 1 };
     let sp = null;
     try {
-      const { productionVeilleReliquatPort } = await import(`${REPO}/src/main/veille-reliquats-host.ts`);
-      sp = productionVeilleReliquatPort({ scopeEnv, cliOf: async () => { seenCalls.push('cliOf'); return { error: 'keeper 1 is alive but did not answer the probe' }; }, countBrowsers: async () => { seenCalls.push('count'); return 1; }, stopBrowsers: async () => { seenCalls.push('stop'); return killedBrowser; } });
-      hib.setVeilleReliquatPort(sp);
+      const { productionHibernationLeftoverPort } = await import(`${REPO}/src/main/hibernation-leftovers-host.ts`);
+      sp = productionHibernationLeftoverPort({ scopeEnv, cliOf: async () => { seenCalls.push('cliOf'); return { error: 'keeper 1 is alive but did not answer the probe' }; }, countBrowsers: async () => { seenCalls.push('count'); return 1; }, stopBrowsers: async () => { seenCalls.push('stop'); return killedBrowser; } });
+      hib.setHibernationLeftoverPort(sp);
     } catch { /* a tree without #326 */ }
     skewMs = 10 * MIN;
     const early = await hib.sweepHibernation();

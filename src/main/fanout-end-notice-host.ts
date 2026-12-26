@@ -29,6 +29,6 @@ export function postEndNotice({ to, sender, body }: { to: string; sender: string
 export const endNoticeDeps = (): EndNoticeDeps => ({ home: orchestraHome(), now: () => new Date().toISOString(), parentOf: launcherOf, post: postEndNotice, log: (l) => log.info(l) });
 
 /** The human archived / deleted the no-agent workspace `id` whose command was `wasRunning`: its launcher is told the Boucle was stopped (never throws). */
-export function noticeBoucleStopped(id: string, by: 'archived' | 'deleted', wasRunning: boolean): void {
+export function noticeFanoutLoopStopped(id: string, by: 'archived' | 'deleted', wasRunning: boolean): void {
   try { noticeStopped(endNoticeDeps(), id, { by, wasRunning }); } catch (e) { log.warn(`end notice of ${id} failed`, e); }
 }

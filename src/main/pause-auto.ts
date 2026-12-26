@@ -5,7 +5,7 @@
 //    FROZEN `pause` switch is ON, `runs.pause_auto` = PauseAutoReason (+epoch). Already governed by a pause: an AUTO one absorbs the member,
 //    a MANUAL one (pause_auto NULL) is left exactly as it is. Switch OFF everywhere above the member ⇒ nothing is written.
 //  • `evaluateAutoPaused` — per auto-paused run: every triggering member's CURRENT pinned account has quota (a fresh reading beats the stored
-//    reset time) and the trap's Bilans exist ⇒ `beginReprise(db, run, 'host', {host:true, reason:'usage_limit'})` (#255's entry point —
+//    reset time) and the trap's Bilans exist ⇒ `beginResume(db, run, 'host', {host:true, reason:'usage_limit'})` (#255's entry point —
 //    coordinators first, workers only via their OPS). Manual pauses are never selected.
 //  • `afterAccountChange` — migration / re-login: force a fresh reading of the account(s) the paused runs wait on and re-evaluate AT ONCE.
 
@@ -14,14 +14,14 @@ import { openGate, send, type BusDb } from './bus.ts';
 import { getRun } from './bus-runs.ts';
 import { pausedCarrierForWorkspace, runSubtreeIds } from './bus-pause.ts';
 import { recordPauseOrigin } from './bus-pause-records.ts';
-import { repriseAddressees, revertResumeToPaused } from './pause-reprise.ts';
+import { resumeAddressees, revertResumeToPaused } from './pause-resume.ts';
 import { parseSwitches } from '../shared/bus-switches.ts';
 import { HUMAN_GATE_RECIPIENT } from '../shared/human-gates.ts';
 import { resolveWorkspaceAccountId } from '../shared/accounts.ts';
-import type { PauseAutoReason, RepriseEntry } from '../shared/pause-lifecycle.ts';
+import type { PauseAutoReason, ResumeEntry } from '../shared/pause-lifecycle.ts';
 import {
   PAUSE_AUTO_BY,
-  decideRunReprise,
+  decideRunResume,
   liftResetMs,
   encodePauseAuto,
   heldAddresseesKey,
@@ -29,7 +29,7 @@ import {
   mergePauseAuto,
   parseAutoHeld,
   parsePauseAuto,
-  repriseBackoffMs,
+  resumeBackoffMs,
   type AutoHeld,
   type MemberVerdict,
   type UsageReading,
@@ -59,11 +59,11 @@ export interface PauseAutoDeps {
   forceRefresh: (accountIds: Array<string | null>) => Promise<void>;
   /** NON-forcing nudge of the poller (a reading is wanted: the reset time passed / is unknown). */
   requestRefresh: (accountIds: Array<string | null>) => void;
-  /** #255's `beginReprise` (src/main/bus-pause.ts). */
-  beginReprise: RepriseEntry;
-  /** auto-Reprises of this run in the last REPRISE_STREAK_WINDOW_MS (the flap guard's streak) and the recorder. In-memory is enough: a restart forgets a streak. */
-  repriseStreak: (runId: string, now: number) => number;
-  noteReprise: (runId: string, now: number) => void;
+  /** #255's `beginResume` (src/main/bus-pause.ts). */
+  beginResume: ResumeEntry;
+  /** auto-Reprises of this run in the last RESUME_STREAK_WINDOW_MS (the flap guard's streak) and the recorder. In-memory is enough: a restart forgets a streak. */
+  resumeStreak: (runId: string, now: number) => number;
+  noteResume: (runId: string, now: number) => void;
   /** An explicit account change / re-login is NEW evidence: it ends the flap guard's streak (the guard exists for an UNEXPLAINED loop). */
   resetStreak: (runId: string) => void;
   /** Workspaces whose #74 marker (`lastStopReason === 'usage_limit'`) is set, with the time it was recorded. */
@@ -71,7 +71,7 @@ export interface PauseAutoDeps {
   /** Drop a member's marker (activity `clearStopReason`) — its Reprise row / Consigne was sent, so #74's generic nudge must not ALSO wake it. */
   clearLimitMarker: (wsId: string) => Promise<void>;
   /** Cursor over `messages.sequence` for the `reprise` rows already seen (in-memory: a restart re-reads them, harmless). */
-  repriseCursor: { get: () => number; set: (seq: number) => void };
+  resumeCursor: { get: () => number; set: (seq: number) => void };
   /** First-time-only latch (true = first call for this key): the `no-wake` warn / escalation fire ONCE per carrier (+epoch). In-memory is enough: a restart repeats one line. */
   once: (key: string) => boolean;
   /** The memory guard says the memory Pause is in effect (critical memory): an auto Reprise of a usage-limit pause WAITS — it would wake the coordinators into a host that is about to be (or is) re-paused (#290). Absent = never. */
@@ -149,10 +149,10 @@ export function recordHostOrigin(db: BusDb, deps: Pick<PauseAutoDeps, 'log'>, ca
 
 // ─── can the Reprise wake everyone it addresses? ─────────────────────────────────────────────────────────────────────────────────────────
 /** The coordinators the Reprise would address for `carrier` whose run has its frozen `wake` switch OFF — i.e. that the bus-wake sweep would never wake. The addressee set is
- *  #255's OWN plan (`repriseAddressees` ⇐ `planRoster`: the live workspace tree first, the bus run tree only for ids the live tree does not know) — never a second enumeration —
+ *  #255's OWN plan (`resumeAddressees` ⇐ `planRoster`: the live workspace tree first, the bus run tree only for ids the live tree does not know) — never a second enumeration —
  *  minus workspaces that no longer exist / are archived (a deleted OPS's historical run row is nobody to wake). A run with no row reads all-OFF (unknown ⇒ not woken). */
 export function wakeOffAddressees(db: BusDb, deps: Pick<PauseAutoDeps, 'getWorkspace'>, carrier: string, pausedAt?: number): Array<{ wsId: string; runId: string }> {
-  return repriseAddressees(db, carrier, runSubtreeIds(db, carrier), pausedAt)
+  return resumeAddressees(db, carrier, runSubtreeIds(db, carrier), pausedAt)
     .filter((a) => {
       const w = deps.getWorkspace(a.wsId);
       return !!w && !w.archived;
@@ -442,8 +442,8 @@ function evaluateOne(deps: PauseAutoDeps, db: BusDb, run: AutoPausedRun): AutoEv
   if (deps.memoryPauseHeld?.()) return { runId: run.runId, action: 'wait', why: 'memory-pause-held' };
   if (ancestorStillPaused(db, deps, run.runId)) return { runId: run.runId, action: 'wait', why: 'ancestor-paused' };
   const { verdicts, refresh, latestBlock } = verdictsFor(deps, run, now);
-  const streak = deps.repriseStreak(run.runId, now);
-  const decision = decideRunReprise({ verdicts, pausedAt: run.pausedAt, trapAt: run.trapAt, holdoffUntil: streak > 0 ? latestBlock + repriseBackoffMs(streak) : null, now });
+  const streak = deps.resumeStreak(run.runId, now);
+  const decision = decideRunResume({ verdicts, pausedAt: run.pausedAt, trapAt: run.trapAt, holdoffUntil: streak > 0 ? latestBlock + resumeBackoffMs(streak) : null, now });
   if (decision.action === 'wait') {
     if (refresh.length > 0) deps.requestRefresh(refresh);
     return { runId: run.runId, action: 'wait', why: decision.why };
@@ -469,15 +469,15 @@ function evaluateOne(deps: PauseAutoDeps, db: BusDb, run: AutoPausedRun): AutoEv
   if (parseAutoHeld(cur.pauseAuto, cur.pausedAt)) clearHeld(db, run, cur.pauseAuto); // the offending run is gone: the hold ends with it
   let outcome: string;
   try {
-    outcome = deps.beginReprise(db, run.runId, 'host', { host: true, reason: 'usage_limit' });
+    outcome = deps.beginResume(db, run.runId, 'host', { host: true, reason: 'usage_limit' });
   } catch (e) {
     deps.log.warn(`pause-auto: Reprise of run ${run.runId} threw — retried next tick`, e);
     return { runId: run.runId, action: 'wait', why: 'reprise-threw' };
   }
   if (outcome === 'resuming' || outcome === 'already-resuming') {
-    deps.noteReprise(run.runId, now);
+    deps.noteResume(run.runId, now);
     if (outcome === 'resuming') mechanismFired('reprise', { subjects: run.reason.wsIds, accounts: run.reason.accountIds }); // #1048
-    // #74's marker of a trigger is dropped once ITS `reprise` row is sent (`clearRepriseDeliveredMarkers`, next tick head) — until then #74 stays the safety net.
+    // #74's marker of a trigger is dropped once ITS `reprise` row is sent (`clearResumeDeliveredMarkers`, next tick head) — until then #74 stays the safety net.
     const via = [...new Set(verdicts.map((v) => (v.ok ? v.via : '?')))].join('+');
     deps.log.info(`pause-auto: LIFT run ${run.runId} — quota is back via ${via} (${via.includes('reset-grace') ? 'the reset time + grace passed' : 'a fresh usage reading'}); Reprise started (${outcome}; triggers ${run.reason.wsIds.join(',')}; streak ${streak + 1})`);
   } else if (outcome === 'refused') {
@@ -492,16 +492,16 @@ export interface MarkerClearEntry {
   sequence: number;
 }
 
-/** A `reprise` row (the coordinator's Bilan at `beginReprise`, a worker's Consigne at `run release`) addressed to a member whose #74 marker is older than the row:
+/** A `reprise` row (the coordinator's Bilan at `beginResume`, a worker's Consigne at `run release`) addressed to a member whose #74 marker is older than the row:
  *  its restart is the Reprise's job — drop the marker, or #74's generic nudge would wake it a SECOND time (no second mechanism, D5/D6). Runs at the head of every tick,
  *  before #74's candidates, so the marker is gone before the nudge could read it. Incremental over `messages.sequence` (rowid range); only runs with the `pause` switch ON
  *  ever have `reprise` rows ⇒ nothing happens when the switch is OFF; and only when the row's run has `wake` ON (else nothing would deliver it). */
-export async function clearRepriseDeliveredMarkers(deps: PauseAutoDeps): Promise<MarkerClearEntry[]> {
+export async function clearResumeDeliveredMarkers(deps: PauseAutoDeps): Promise<MarkerClearEntry[]> {
   const db = deps.getBus();
   if (!db) return [];
   const marked = deps.limitMarkedWorkspaces();
   const hi = (db.prepare('SELECT MAX(sequence) AS m FROM messages').get() as { m: number | null }).m ?? 0;
-  const from = deps.repriseCursor.get();
+  const from = deps.resumeCursor.get();
   if (hi <= from) return [];
   const out: MarkerClearEntry[] = [];
   const byId = new Map(marked.map((m) => [m.id.toLowerCase(), m]));
@@ -524,7 +524,7 @@ export async function clearRepriseDeliveredMarkers(deps: PauseAutoDeps): Promise
       }
     }
   }
-  deps.repriseCursor.set(hi);
+  deps.resumeCursor.set(hi);
   return out;
 }
 

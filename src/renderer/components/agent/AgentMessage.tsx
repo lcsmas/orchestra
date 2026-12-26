@@ -9,13 +9,13 @@ interface Props {
 }
 
 /**
- * The single entry point A2's `StructuredView` renders per {@link RenderMessage}:
+ * The single entry point A2's `AgentView` renders per {@link RenderMessage}:
  * routes a message to the right presentational component by role. `tool` messages
  * become a {@link ToolCard}; every other role (`assistant`/`user`/`system`/
  * `error`) becomes a {@link MessageBubble}. Both leaves are individually
  * memoized, so this router adds no re-render cost of its own.
  *
- * Usage in StructuredView:
+ * Usage in AgentView:
  *   {session.messages.map((m) => <AgentMessage key={m.id} message={m} />)}
  */
 function AgentMessageImpl({ message }: Props) {

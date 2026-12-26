@@ -10,7 +10,7 @@
 // against a REAL SQLite bus (workspaces.ts cannot load under node --test). The mail/wake
 // arms then drive the BUILT `dist-electron/cli.js send|check` and the REAL `sweepBusWake`
 // in an isolated ORCHESTRA_HOME (never the live bus). `topology:'old'` builds the anchor
-// from the untouched master primitives (2-arg `parentOrchestratorId`) — the failing control
+// from the untouched master primitives (2-arg `parentCoordinatorId`) — the failing control
 // through the SAME measurement, so a rig that cannot fail is caught.
 
 import test from 'node:test';
@@ -31,9 +31,9 @@ import {
   type BusRunAnchorDeps,
 } from './bus-run-anchor.ts';
 import {
-  nearestOrchestratorId,
+  nearestCoordinatorId,
   nodeOrchestrates,
-  parentOrchestratorId,
+  parentCoordinatorId,
   type WaveNode,
 } from './wave-run-id.ts';
 import {
@@ -58,7 +58,7 @@ const CLI = path.resolve(here, '..', '..', 'dist-electron', 'cli.js');
 const LEAD = '11111111-2221-4000-8000-00000000a501'; // hand-made LEAD, never promoted
 const OPS = '22222222-2221-4000-8000-00000000a502'; // its child, promoted
 const OPS2 = '33333333-2221-4000-8000-00000000a503'; // a second child promoted later
-const GRAND = '44444444-2221-4000-8000-00000000a504'; // an orchestrator ABOVE the parent
+const GRAND = '44444444-2221-4000-8000-00000000a504'; // a coordinator ABOVE the parent
 const MEMBER = '55555555-2221-4000-8000-00000000a505'; // a plain member under OPS
 const WORKER = '66666666-2221-4000-8000-00000000a506'; // a plain direct child of the LEAD, NOT promoted
 
@@ -90,20 +90,20 @@ class Tree {
   readonly lookup = (id: string): WaveNode | undefined => this.nodes.get(id);
   /** What the app puts in `$ORCHESTRA_RUN_ID` (resolveWaveRunId). */
   runOf(id: string): string {
-    return nearestOrchestratorId(this.nodes.get(id)!, this.lookup);
+    return nearestCoordinatorId(this.nodes.get(id)!, this.lookup);
   }
 }
 
-/** The anchor as MASTER built it: 2-arg `parentOrchestratorId`, no implicit parent. */
+/** The anchor as MASTER built it: 2-arg `parentCoordinatorId`, no implicit parent. */
 function masterAnchor(ws: WaveNode, lookup: (id: string) => WaveNode | undefined): AnchorInfo {
-  const anchorId = nearestOrchestratorId(ws, lookup);
+  const anchorId = nearestCoordinatorId(ws, lookup);
   const a = anchorId === ws.id ? ws : lookup(anchorId);
   return {
     wsId: ws.id,
     anchorId,
-    anchorIsOrchestrator: !!a && nodeOrchestrates(a),
-    anchorOwnsRun: !!a && nodeOrchestrates(a), // master: only an orchestrator anchor owns a run
-    parentRunId: a ? parentOrchestratorId(a, lookup) : null,
+    anchorCoordinates: !!a && nodeOrchestrates(a),
+    anchorOwnsRun: !!a && nodeOrchestrates(a), // master: only a coordinator anchor owns a run
+    parentRunId: a ? parentCoordinatorId(a, lookup) : null,
   };
 }
 
@@ -208,7 +208,7 @@ test('#221 promote under a run-less parent → parent MISSION run + child VAGUE 
   ]);
 });
 
-// ── 2. The parent does NOT become an orchestrator ───────────────────────────────
+// ── 2. The parent does NOT become a coordinator ───────────────────────────────
 test('#434 the parent is not rewritten by its child\'s promote: a top-level parent owns its mission, its own anchor, no second row of its own', (t) => {
   const w = world(t, 'new');
   fieldTree(w);
@@ -224,7 +224,7 @@ test('#434 the parent is not rewritten by its child\'s promote: a top-level pare
 });
 
 // ── 3. Parent-run resolution accepts "an ancestor that anchors a run" ───────────
-test('#221 an ancestor that already ANCHORS a run (not an orchestrator) is accepted as the parent run', (t) => {
+test('#221 an ancestor that already ANCHORS a run (not a coordinator) is accepted as the parent run', (t) => {
   const w = world(t, 'new');
   fieldTree(w);
   const seededAt = 1_700_000_000_000;
@@ -270,9 +270,9 @@ test('#221 a LAZY child row (member launch under an OPS with no row yet) also ge
 });
 
 // ── 4. Unchanged arms ───────────────────────────────────────────────────────────
-test('#221 UNCHANGED — a parent that is an orchestrator (row present) keeps exactly its two-row nesting', (t) => {
+test('#221 UNCHANGED — a parent that is a coordinator (row present) keeps exactly its two-row nesting', (t) => {
   const w = world(t, 'new');
-  w.tree.add({ id: LEAD, kind: 'orchestrator' });
+  w.tree.add({ id: LEAD, kind: 'scratch', delegates: true });
   w.tree.add({ id: OPS, kind: 'worktree', parentId: LEAD });
   w.launch(LEAD);
   w.promote(OPS);
@@ -284,7 +284,7 @@ test('#221 UNCHANGED — a parent that is an orchestrator (row present) keeps ex
 
 test('#434 an owner parent whose row is MISSING gets it from the child (the pointer never dangles; before: only the child row landed)', (t) => {
   const w = world(t, 'new');
-  w.tree.add({ id: LEAD, kind: 'orchestrator' });
+  w.tree.add({ id: LEAD, kind: 'scratch', delegates: true });
   w.tree.add({ id: OPS, kind: 'worktree', parentId: LEAD });
   w.promote(OPS);
   assert.deepEqual(w.runs(), [
@@ -295,7 +295,7 @@ test('#434 an owner parent whose row is MISSING gets it from the child (the poin
 
 test('#434 a plain member promoting a child: the child nests under the MEMBER (its direct parent), the member under the run above it', (t) => {
   const w = world(t, 'new');
-  w.tree.add({ id: GRAND, kind: 'orchestrator' });
+  w.tree.add({ id: GRAND, kind: 'scratch', delegates: true });
   w.tree.add({ id: MEMBER, kind: 'worktree', parentId: GRAND });
   w.tree.add({ id: OPS, kind: 'worktree', parentId: MEMBER });
   w.launch(GRAND);
@@ -391,7 +391,7 @@ test('#434 a member of a plain top-level parent is anchored on the PARENT: its m
   w.tree.add({ id: MEMBER, kind: 'worktree', parentId: LEAD });
   const a = w.launch(MEMBER);
   assert.equal(a.anchorId, LEAD);
-  assert.equal(a.anchorIsOrchestrator, true);
+  assert.equal(a.anchorCoordinates, true);
   assert.equal(a.parentRunId, null);
   assert.deepEqual(w.runs(), [{ id: LEAD, kind: 'mission', coordinator: LEAD, parent: null }]);
 });

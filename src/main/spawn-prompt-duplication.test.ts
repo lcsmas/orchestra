@@ -13,7 +13,7 @@
 //
 // Nothing had quit. `startWorkspaceAgentHeadless` sends the task through
 // `sdkSend`, which parks it on `ws.sdkPendingPrompts` as quit insurance; the
-// renderer then mounts the new workspace's `StructuredView` (panes mount for
+// renderer then mounts the new workspace's `AgentView` (panes mount for
 // the whole LRU set, not just the active one) which calls `agentSdkHistory` →
 // `recoverPendingPrompts`. The CLI writes a user line to the transcript only
 // once it STARTS the turn, so during init the freshly-sent task is absent from

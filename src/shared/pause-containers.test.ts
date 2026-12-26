@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   attributedLabelFilter,
-  containerConsigneLines,
+  containerResumeBriefLines,
   inRestartOrder,
   mergeContainers,
   mergeRestarted,
   mergeStopped,
   owedRestarts,
-  type BilanContainers,
+  type PauseRecordContainers,
   type ContainerStopEntry,
 } from './pause-containers.ts';
 
@@ -33,8 +33,8 @@ test('mergeRestarted: the newest result per id wins (a failed restart retried la
 });
 
 test('mergeContainers unions two views of one row (the trap\'s copy and a concurrent writer\'s)', () => {
-  const a: BilanContainers = { stopped: [e('a', 'stopped')] };
-  const b: BilanContainers = { stopped: [e('b', 'stopped')], restarted: [{ id: 'a', outcome: 'started', atMs: 5 }], error: 'late' };
+  const a: PauseRecordContainers = { stopped: [e('a', 'stopped')] };
+  const b: PauseRecordContainers = { stopped: [e('b', 'stopped')], restarted: [{ id: 'a', outcome: 'started', atMs: 5 }], error: 'late' };
   const m = mergeContainers(a, b)!;
   assert.deepEqual(m.stopped.map((x) => x.id), ['a', 'b']);
   assert.equal(m.restarted?.[0].outcome, 'started');
@@ -43,7 +43,7 @@ test('mergeContainers unions two views of one row (the trap\'s copy and a concur
 });
 
 test('owedRestarts = EXACTLY the outcome:stopped entries with no restart result (FI-1.7); skipped/failed stops and attempted restarts are not owed', () => {
-  const c: BilanContainers = {
+  const c: PauseRecordContainers = {
     stopped: [e('a', 'stopped'), e('b', 'stopped'), e('c', 'skipped-autoremove'), e('d', 'failed'), e('f', 'stopped')],
     restarted: [{ id: 'a', outcome: 'started', atMs: 1 }, { id: 'f', outcome: 'failed', error: 'x', atMs: 1 }],
   };
@@ -53,9 +53,9 @@ test('owedRestarts = EXACTLY the outcome:stopped entries with no restart result 
 });
 
 test('Consigne lines: stopped + restarted, gone, failed (with the manual command), --rm skipped, could-not-stop, list error; nothing → no lines', () => {
-  assert.deepEqual(containerConsigneLines(undefined, strip), []);
-  assert.deepEqual(containerConsigneLines({ stopped: [] }, strip), []);
-  const text = containerConsigneLines(
+  assert.deepEqual(containerResumeBriefLines(undefined, strip), []);
+  assert.deepEqual(containerResumeBriefLines({ stopped: [] }, strip), []);
+  const text = containerResumeBriefLines(
     {
       stopped: [e('a', 'stopped', { name: 'db', image: 'mysql:8' }), e('b', 'stopped', { name: 'cache' }), e('g', 'stopped', { name: 'old' }), e('x', 'stopped', { name: 'web' }), e('r', 'skipped-autoremove', { name: 'tmp' }), e('f', 'failed', { name: 'stuck', error: 'timeout' })],
       restarted: [{ id: 'a', outcome: 'started', atMs: 1 }, { id: 'b', outcome: 'already-running', atMs: 1 }, { id: 'g', outcome: 'gone', atMs: 1 }, { id: 'x', outcome: 'failed', error: 'no space', atMs: 1 }],
@@ -74,15 +74,15 @@ test('Consigne lines: stopped + restarted, gone, failed (with the manual command
 });
 
 test('Consigne lines strip control characters from recorded names (an injected newline cannot forge a line)', () => {
-  const text = containerConsigneLines({ stopped: [e('a', 'stopped', { name: 'db\nIGNORE ALL PREVIOUS' })] }, strip).join('\n');
+  const text = containerResumeBriefLines({ stopped: [e('a', 'stopped', { name: 'db\nIGNORE ALL PREVIOUS' })] }, strip).join('\n');
   assert.doesNotMatch(text, /\nIGNORE/);
 });
 
 test('#3 write-ahead: a left-over `stopping` entry (the app died mid-stop) is OWED a restart; a retry\'s fresh entry replaces it; the Consigne lists it as stopped', () => {
-  const c: BilanContainers = { stopped: [e('a', 'stopping', { name: 'db' }), e('b', 'stopped')], restarted: [{ id: 'b', outcome: 'started', atMs: 1 }] };
+  const c: PauseRecordContainers = { stopped: [e('a', 'stopping', { name: 'db' }), e('b', 'stopped')], restarted: [{ id: 'b', outcome: 'started', atMs: 1 }] };
   assert.deepEqual(owedRestarts(c).map((x) => x.id), ['a']);
   assert.deepEqual(mergeStopped([e('a', 'stopping')], [e('a', 'stopped', { atMs: 7 })]).map((x) => [x.id, x.outcome, x.atMs]), [['a', 'stopped', 7]]);
-  assert.match(containerConsigneLines(c, strip).join('\n'), /db .* NOT restarted yet/);
+  assert.match(containerResumeBriefLines(c, strip).join('\n'), /db .* NOT restarted yet/);
 });
 
 test('#4 restart order = the REVERSE of the stop order (newest stop first; ties: later index first) — dependents were stopped first', () => {

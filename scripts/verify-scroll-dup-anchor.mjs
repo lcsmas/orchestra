@@ -6,7 +6,7 @@
  * seq counter used to restart at 0 whenever a Session object was re-created —
  * which is exactly what waking a hibernated workspace does, while the RENDERER's
  * folded transcript survives. The transcript then held `user:0` at the very top
- * AND at the very bottom. StructuredView's scroll-anchoring effect resolved the
+ * AND at the very bottom. AgentView's scroll-anchoring effect resolved the
  * anchor with `ids.indexOf(id)`, so the moment the viewport top passed over the
  * BOTTOM `user:0` it scrolled to the TOP one — and re-anchored there, stranding
  * the user at the start of the transcript.
@@ -82,7 +82,7 @@ const check = (name, cond, detail) => {
 };
 
 // Reload first so every run starts from a COLD renderer. The store is in-memory
-// and StructuredView's scroll refs (`initialPin`, `stickBottom`, the height
+// and AgentView's scroll refs (`initialPin`, `stickBottom`, the height
 // cache) are component-local, so a second drive against a warm page inherits the
 // previous one's released follow-mode and its already-folded messages — the
 // bottom pin never happens and the drive measures nothing.

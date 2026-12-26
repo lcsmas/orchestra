@@ -1,7 +1,7 @@
 // G8 (#292, epic #284, ADR 0004) — a Pause dure stops the member's ATTRIBUTED containers; the Reprise restarts exactly those — on the host's REAL dockerd.
 //
 // A REAL keeper + relay (#291) hosts a fake member CLI that creates a labelled DB container (with a named volume holding data) through the relay; the REAL trap
-// (`runPauseTrap`, over a scratch REAL bus) pauses the run and the REAL Reprise (`beginReprise` → `restartOwedContainers` → `sweepReprise`) lifts it, both with the
+// (`runPauseTrap`, over a scratch REAL bus) pauses the run and the REAL Reprise (`beginResume` → `restartOwedContainers` → `sweepResume`) lifts it, both with the
 // app's REAL Docker client (`docker-api.ts`, real socket). Only the process/session layer of the trap is stubbed (no `claude`). HEAVY rig: needs the OPS's
 // heavy-rig token and MemAvailable > 6 GB (the .sh wrapper checks it).
 //
@@ -57,7 +57,7 @@ const busRuns = await import(`${REPO}/src/main/bus-runs.ts`);
 const busPause = await import(`${REPO}/src/main/bus-pause.ts`);
 const records = await import(`${REPO}/src/main/bus-pause-records.ts`);
 const trap = await import(`${REPO}/src/main/pause-trap.ts`);
-const reprise = await import(`${REPO}/src/main/pause-reprise.ts`);
+const reprise = await import(`${REPO}/src/main/pause-resume.ts`);
 const { createDockerApi, dockerApiForMember } = await import(`${REPO}/src/main/docker-api.ts`);
 const { realUpstreamDeps } = await import(`${REPO}/src/shared/docker-endpoint.ts`);
 const { DEFAULT_BUS_SWITCHES } = await import(`${REPO}/src/shared/bus-switches.ts`);
@@ -68,7 +68,7 @@ const db = bus.openBus(path.join(HOME, 'bus.sqlite'));
 const sw = { ...DEFAULT_BUS_SWITCHES, pause: true };
 busRuns.startRun(db, { id: 'M', kind: 'mission', coordinator: 'M' }, sw);
 busRuns.startRun(db, { id: 'W', kind: 'vague', coordinator: 'W', parentRunId: 'M' }, sw);
-const NODES = [{ id: 'M', kind: 'orchestrator' }, { id: 'W', kind: 'orchestrator', parentId: 'M' }, { id: WS, parentId: 'W' }];
+const NODES = [{ id: 'M', kind: 'scratch', delegates: true }, { id: 'W', kind: 'scratch', delegates: true, parentId: 'M' }, { id: WS, parentId: 'W' }];
 reprise.setLiveTreeSource(() => ({ get: (id) => NODES.find((n) => n.id === id), ids: () => NODES.map((n) => n.id) }));
 const MEMBER = { wsId: WS, runId: 'W', worktreePath: path.join(BASE, 'wt'), remote: false, status: null, lastTask: null };
 fs.mkdirSync(MEMBER.worktreePath, { recursive: true });
@@ -137,7 +137,7 @@ async function pauseDure(api) {
   const sum = await trap.runPauseTrap(mkTrapDeps(api), carrier);
   return { carrier, sum };
 }
-const bilanContainers = (carrier) => records.bilanForMember(db, 'W', WS, carrier.pausedAt)?.activity?.containers;
+const bilanContainers = (carrier) => records.pauseRecordForMember(db, 'W', WS, carrier.pausedAt)?.activity?.containers;
 
 const runArm = {
   async pause_and_reprise() {
@@ -156,7 +156,7 @@ const runArm = {
     check('the Bilan names ONLY this member\'s container', bc?.stopped?.length === 1, JSON.stringify(bc?.stopped?.map((x) => x.name)));
 
     // ── Reprise ──
-    check('the Reprise begins', busPause.beginReprise(db, 'W', 'W') === 'resuming');
+    check('the Reprise begins', busPause.beginResume(db, 'W', 'W') === 'resuming');
     check('FI-1.7: containers FIRST — the coordinators are parked, no Consigne yet', repriseRows().length === 0, JSON.stringify(repriseRows()));
     check('the DB is still stopped until the host\'s container step runs', stateOf(`${PFX}-db`) === 'false');
     if (!restartOwed) check('the container step exists in this tree', false, 'no pause-containers.ts');
@@ -168,7 +168,7 @@ const runArm = {
     check('its data is READABLE', dk(['exec', `${PFX}-db`, 'cat', '/data/state']).out === `secret-${PFX}`);
     check('the Bilan records restarted:started', bilanContainers(carrier)?.restarted?.[0]?.outcome === 'started', JSON.stringify(bilanContainers(carrier)));
     check('the unattributed container was never touched by the Reprise either', stateOf(`${PFX}-human`) === 'true' && stateOf(`${PFX}-other`) === 'true');
-    reprise.sweepReprise(sweepDeps);
+    reprise.sweepResume(sweepDeps);
     check('only now are the coordinators released (their reprise rows exist)', repriseRows().length >= 1, JSON.stringify(repriseRows()));
   },
 
@@ -182,7 +182,7 @@ const runArm = {
     check('control: the daemon stopped the newer container (app) BEFORE the older one (db)', fin.app < fin.db, JSON.stringify(fin));
     const stopped = bilanContainers(carrier)?.stopped ?? [];
     check('the Bilan stop times follow that order (app first)', stopped.find((x) => x.name === `${PFX}-app`)?.atMs <= stopped.find((x) => x.name === `${PFX}-db`)?.atMs, JSON.stringify(stopped.map((x) => [x.name, x.atMs])));
-    busPause.beginReprise(db, 'W', 'W');
+    busPause.beginResume(db, 'W', 'W');
     if (!restartOwed) check('the container step exists in this tree', false, 'no pause-containers.ts');
     else check('the host restarted both', (await restartOwed(restartDeps(api))) === 2);
     check('both are running again', stateOf(`${PFX}-db`) === 'true' && stateOf(`${PFX}-app`) === 'true', `${stateOf(`${PFX}-db`)}/${stateOf(`${PFX}-app`)}`);
@@ -198,14 +198,14 @@ const runArm = {
     check('both attributed containers were stopped', stateOf(`${PFX}-db`) === 'false' && stateOf(`${PFX}-cache`) === 'false', `${stateOf(`${PFX}-db`)}/${stateOf(`${PFX}-cache`)}`);
     const rm = dk(['rm', '-f', `${PFX}-cache`]);
     check('the human removes the cache container BY HAND during the Pause', rm.code === 0 && !existing(`${PFX}-cache`), rm.err);
-    busPause.beginReprise(db, 'W', 'W');
+    busPause.beginResume(db, 'W', 'W');
     if (!restartOwed) check('the container step exists in this tree', false, 'no pause-containers.ts');
     else await restartOwed(restartDeps(api));
     const out = new Map((bilanContainers(carrier)?.restarted ?? []).map((x) => [x.id, x.outcome]));
     const ids = new Map((bilanContainers(carrier)?.stopped ?? []).map((x) => [x.name, x.id]));
     check('the removed container is reported GONE (404), skipped', out.get(ids.get(`${PFX}-cache`)) === 'gone', JSON.stringify([...out]));
     check('the DB container is started', out.get(ids.get(`${PFX}-db`)) === 'started' && stateOf(`${PFX}-db`) === 'true', JSON.stringify([...out]));
-    reprise.sweepReprise(sweepDeps);
+    reprise.sweepResume(sweepDeps);
     check('the Reprise CONTINUES: the coordinators are released', repriseRows().length >= 1, JSON.stringify(repriseRows()));
     check('the human\'s container is untouched', stateOf(`${PFX}-human`) === 'true');
   },
@@ -245,7 +245,7 @@ const runArm = {
     check('Pause asked the daemon the containers were STAMPED on: the DB container is stopped', stateOf(`${PFX}-db`) === 'false', stateOf(`${PFX}-db`));
     check('the Bilan lists it with no error', bilanContainers(carrier)?.stopped?.length === 1 && bilanContainers(carrier)?.error === undefined, JSON.stringify(bilanContainers(carrier)));
     check('the unattributed container is untouched', stateOf(`${PFX}-human`) === 'true');
-    busPause.beginReprise(db, 'W', 'W');
+    busPause.beginResume(db, 'W', 'W');
     if (!restartOwed) check('the container step exists in this tree', false, 'no pause-containers.ts');
     else await restartOwed(restartDeps(moved));
     check('the Reprise restarted it on the same daemon (not a 404 gone on the app\'s)', stateOf(`${PFX}-db`) === 'true' && bilanContainers(carrier)?.restarted?.[0]?.outcome === 'started', JSON.stringify(bilanContainers(carrier)?.restarted));
@@ -261,7 +261,7 @@ const runArm = {
     const e = bilanContainers(carrier)?.stopped?.find((x) => x.name === `${PFX}-tmp`);
     check('the Bilan says skipped-autoremove', e?.outcome === 'skipped-autoremove', JSON.stringify(bilanContainers(carrier)));
     check('the DB container beside it was stopped normally', stateOf(`${PFX}-db`) === 'false');
-    busPause.beginReprise(db, 'W', 'W');
+    busPause.beginResume(db, 'W', 'W');
     if (restartOwed) await restartOwed(restartDeps(api));
     check('the Reprise never starts/stops the --rm container (it is not in the owed list)', stateOf(`${PFX}-tmp`) === 'true' && (bilanContainers(carrier)?.restarted ?? []).every((x) => x.id !== e?.id), JSON.stringify(bilanContainers(carrier)?.restarted));
   },

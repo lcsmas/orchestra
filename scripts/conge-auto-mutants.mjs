@@ -11,17 +11,17 @@ import { failureReport, linkRuntime } from './mutant-rig-copy.mjs';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
-const TESTS = ['src/shared/conge-auto.test.ts', 'src/main/conge-auto.test.ts', 'src/main/conge-auto-wiring.test.ts'];
+const TESTS = ['src/shared/worker-release-auto.test.ts', 'src/main/worker-release-auto.test.ts', 'src/main/worker-release-auto-wiring.test.ts'];
 // The host-process tests live with #350's: only its `#351` ones run here.
-const HOST_TESTS = 'src/main/conge.test.ts';
-const SH = 'src/shared/conge-auto.ts', SW = 'src/main/conge-auto.ts', LV = 'src/main/bus-liveness.ts', BV = 'src/cli/bus-verbs.ts', HO = 'src/main/conge-auto-host.ts', CO = 'src/main/conge.ts';
+const HOST_TESTS = 'src/main/worker-release.test.ts';
+const SH = 'src/shared/worker-release-auto.ts', SW = 'src/main/worker-release-auto.ts', LV = 'src/main/bus-liveness.ts', BV = 'src/cli/bus-verbs.ts', HO = 'src/main/worker-release-auto-host.ts', CO = 'src/main/worker-release.ts';
 
 /** [id, [[file, from, to], …]] — `from` must occur exactly once in `file`. */
 export const MUTANTS = [
   // the reminder
   ['M01-reminder-any-kind', [[SH, "if (i.kind !== 'worker_done') return null;", '']]],
   ['M02-reminder-any-reader', [[SH, 'ws.parentId !== i.reader || ', '']]],
-  ['M03-reminder-uncovered', [[SH, 'if (congeRefusal(ws, i.lookup) !== null) return null;', '']]],
+  ['M03-reminder-uncovered', [[SH, 'if (workerReleaseRefusal(ws, i.lookup) !== null) return null;', '']]],
   ['M04-reminder-after-release', [[SH, " || ws.conge?.outcome === 'pending') return null;", ') return null;']]],
   ['M05-reminder-on-replay', [[BV, 'm.sequence > lot.freshAbove ? reminderOf(m) : null', 'reminderOf(m)']]],
   // 24 h
@@ -61,10 +61,10 @@ export const MUTANTS = [
   ['M18-zero-normalized-to-default', [[SH, 'v >= 0 &&', 'v > 0 &&']]],
   ['M25-other-run-dispatch-ignored', [[SW, "AND recipient = ? AND sequence > ? LIMIT 1", "AND recipient = ? AND sequence > ? AND 0 LIMIT 1"]]],
   ['M27-sub-coordinator-not-in-run', [[SW, 'if (ws.parentId === runId) inRun++;', 'if (d.runIdOf(ws) === runId) inRun++;']]],
-  ['M19-uncovered-archived', [[SH, "if (f.refusal !== null) return 'not-covered';", ''], [SW, 'if (!ws || ws.archived || congeRefusal(ws, d.getWorkspace) !== null) continue;', 'if (!ws || ws.archived) continue;']]],
+  ['M19-uncovered-archived', [[SH, "if (f.refusal !== null) return 'not-covered';", ''], [SW, 'if (!ws || ws.archived || workerReleaseRefusal(ws, d.getWorkspace) !== null) continue;', 'if (!ws || ws.archived) continue;']]],
   ['M20-re-given-after-unarchive', [[SH, ' || conge.at >= doneAt', '']]],
-  ['M21-giver-not-host', [[SW, "d.giveConge(id, 'host')", "d.giveConge(id, id as 'host')"]]],
-  ['M22-status-counts-released', [[SW, 'if (doneAt === null || congeAnswers(ws.conge, doneAt, ws.congeWithdrawnAt)) continue;', 'if (doneAt === null) continue;']]],
+  ['M21-giver-not-host', [[SW, "d.giveWorkerRelease(id, 'host')", "d.giveWorkerRelease(id, id as 'host')"]]],
+  ['M22-status-counts-released', [[SW, 'if (doneAt === null || workerReleaseAnswers(ws.conge, doneAt, ws.congeWithdrawnAt)) continue;', 'if (doneAt === null) continue;']]],
   // wiring
   ['M23-host-not-pause-gated', [[HO, "paused: (ws) => pauseRefusal(ws, 'auto') !== null,", 'paused: () => false,']]],
   ['M24-negative-delay-accepted', [[SH, ' && v >= 0', '']]],

@@ -1,7 +1,7 @@
 // #383 G6 — rename authority (human > parent > child) driven on a BUILT Orchestra, inside the contained rig's own headless sway.
 //
 // Boots the built app (argv[2] = app dir) with a SCRATCH ORCHESTRA_HOME / HOME / CLAUDE_CONFIG_DIR and a seeded store of REAL git worktrees:
-//   ws-rd-par    the parent (orchestrator-capable)
+//   ws-rd-par    the parent (coordinating)
 //   ws-rd-kid    a spawned child NAMED BY ITS PARENT      (parentId + namedByParent = ws-rd-par)        -> state P
 //   ws-rd-legacy a legacy spawned child, nobody named it  (parentId only, autoRenameCount 2)            -> state U
 //   ws-rd-legacy2 same, but the HUMAN renames it from the sidebar (D6: its parent is then refused too)

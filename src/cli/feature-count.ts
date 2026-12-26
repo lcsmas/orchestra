@@ -7,25 +7,25 @@ import { registryEntryForMethod } from '../shared/cli-registry.ts';
 import { findSettingsKey } from '../shared/cli-settings-keys.ts';
 import { partOf, type PartRef } from '../shared/feature-catalogue.ts';
 import { WATCH_SUBSCRIPTIONS } from '../shared/watch-subscriptions.ts';
-import type { EmploiOutcome, EmploiSource } from '../shared/feature-report.ts';
-import { recordEmploi } from '../main/feature-store.ts';
+import type { UseOutcome, UseSource } from '../shared/feature-report.ts';
+import { recordUse } from '../main/feature-store.ts';
 import { wantsCommandHelp } from './help.ts';
 
 /** Set by the generated hook scripts that run `orchestra` (their commands are not an emploi). */
 export const HOOK_ENV = 'ORCHESTRA_FROM_HOOK';
 /** Set by the host on a no-agent command: the workspace whose own commands (and the verbs they run) are the host's. */
-export const BOUCLE_ENV = 'ORCHESTRA_BOUCLE_WS';
+export const FANOUT_LOOP_ENV = 'ORCHESTRA_BOUCLE_WS';
 
 const WAITS_BY_DESIGN: ReadonlySet<string> = new Set(['agent wait', 'fanout run', 'fanout run-deferred', 'fanout plan', 'fanout contract-plan', 'fanout deliver', 'account login']);
 const waits = (name: string): boolean => name.startsWith('watch ') || WAITS_BY_DESIGN.has(name);
 /** Every browser command is the one part `browser *`: only its command word (after `--json`) tells that it waits. */
 const browserWaits = (argv: readonly string[]): boolean => argv[0] === 'browser' && argv.slice(1).find((a) => a !== '--json') === 'wait';
 
-export function emploiSource(env: NodeJS.ProcessEnv): EmploiSource | null {
+export function useSource(env: NodeJS.ProcessEnv): UseSource | null {
   if (env[HOOK_ENV]) return null;
   const ws = (env.ORCHESTRA_WS_ID || env.ORCHESTRA_WS_ID_IDENTITY || '').trim();
   if (!ws) return 'human';
-  return env[BOUCLE_ENV] === ws ? 'host' : 'agent';
+  return env[FANOUT_LOOP_ENV] === ws ? 'host' : 'agent';
 }
 
 /** The registry verb of the host method a settings key reads / writes; only catalogue words come back, never the typed key. */
@@ -67,7 +67,7 @@ export function noteCliOutcome(outcome: 'refused' | 'failed'): void {
 }
 
 /** `thrown` = how the command ended: it returned, `fail()` refused it, it exited with a status, or an unexpected error. */
-export function outcomeOf(name: string, code: number, thrown: 'none' | 'fail' | 'exit' | 'crash'): EmploiOutcome {
+export function outcomeOf(name: string, code: number, thrown: 'none' | 'fail' | 'exit' | 'crash'): UseOutcome {
   if (code === 0) return 'ok';
   if (thrown === 'crash') return 'failed';
   if (code === WAIT_TIMEOUT_EXIT_CODE && name === 'agent wait') return 'ok'; // `--timeout` expired is the wait's answer
@@ -77,25 +77,25 @@ export function outcomeOf(name: string, code: number, thrown: 'none' | 'fail' | 
   return heard ?? (thrown === 'fail' ? 'refused' : 'failed');
 }
 
-export interface EmploiCounter {
+export interface UseCounter {
   finish(code: number, thrown: 'none' | 'fail' | 'exit' | 'crash'): void;
 }
 
-const NOT_COUNTED: EmploiCounter = { finish: () => {} };
+const NOT_COUNTED: UseCounter = { finish: () => {} };
 
-export function startEmploi(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): EmploiCounter {
+export function startUse(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): UseCounter {
   heard = undefined;
   const name = commandName(argv);
-  const source = emploiSource(env);
+  const source = useSource(env);
   const ref: PartRef | undefined = name === null ? undefined : partOf('cli', name);
   if (name === null || source === null || ref?.kind !== 'act') return NOT_COUNTED;
   const startedAt = performance.now();
   const timed = !waits(name) && !browserWaits(argv);
   let done = false;
-  const record = (outcome: EmploiOutcome): void => {
+  const record = (outcome: UseOutcome): void => {
     if (done) return;
     done = true;
-    recordEmploi(journalHome(env), { feature: ref.feature, part: ref.part, source, outcome, ...(timed ? { durationMs: performance.now() - startedAt } : {}) });
+    recordUse(journalHome(env), { feature: ref.feature, part: ref.part, source, outcome, ...(timed ? { durationMs: performance.now() - startedAt } : {}) });
   };
   if (!timed) {
     // A wait ended by the caller is still one emploi. `watch` handles Ctrl-C itself and returns.

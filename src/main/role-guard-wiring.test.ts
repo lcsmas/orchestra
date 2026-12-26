@@ -23,7 +23,7 @@ test('the guard is written, wired on PreToolUse, and part of the hook-bundle has
 
 test('#446: no deny-guard command swallows exit 2 with `|| true`', () => {
   const w = codeOf('src/main/workspaces.ts');
-  for (const name of ['HOOK_ORCHESTRATOR_GUARD_CMD', 'HOOK_HOME_ROOT_GUARD_CMD', 'HOOK_TMP_GUARD_CMD']) {
+  for (const name of ['HOOK_COORDINATOR_GUARD_CMD', 'HOOK_HOME_ROOT_GUARD_CMD', 'HOOK_TMP_GUARD_CMD']) {
     const at = w.indexOf(`const ${name} =`);
     assert.ok(at > 0, name);
     const decl = w.slice(at, w.indexOf("';\n", at));
@@ -36,7 +36,7 @@ test('#446: an install evicts a legacy `|| true` orchestrator-guard entry from a
   const w = codeOf('src/main/workspaces.ts');
   const at = w.indexOf('let preToolList');
   assert.ok(at > 0 && w.indexOf("cmd.includes('.orchestra/orchestrator-guard.sh')", at) > at, 'evicts by script + `|| true`');
-  assert.ok(w.indexOf('removeHookCommand(preToolList', at) < w.indexOf('upsertMatcherHookCommand(preToolList, ORCHESTRATOR_GUARD_MATCHER', at), 'before the upsert');
+  assert.ok(w.indexOf('removeHookCommand(preToolList', at) < w.indexOf('upsertMatcherHookCommand(preToolList, COORDINATOR_GUARD_MATCHER', at), 'before the upsert');
 });
 
 test('the sentinel is refreshed on a rename (3 sites) and on every real install (outside the hash gate) and at creation', () => {
@@ -72,15 +72,15 @@ test('writeRoleSentinel: role word from the --name prefix, removed when the name
   assert.equal(await writeRoleSentinel(wt, 'implementer-lookalike', undefined, false), null, 'prefix is `impl-`, not a substring');
 });
 
-// #446 BEHAVIOUR: the orchestrator guard's INSTALLED command (read from workspaces.ts, not copied) now lets its exit 2 through.
+// #446 BEHAVIOUR: the coordinator guard's INSTALLED command (read from workspaces.ts, not copied) now lets its exit 2 through.
 test('#446: the installed orchestrator-guard command denies with exit 2; the old `|| true` form swallowed it', async () => {
   const { spawnSync } = await import('node:child_process');
   const { COORDINATOR_HOOK_GATE } = await import('../shared/run-position.ts');
   const src = fs.readFileSync(path.join(process.cwd(), 'src/main/workspaces.ts'), 'utf8');
-  const lit = src.slice(src.indexOf('const ORCHESTRATOR_GUARD_SCRIPT = `') + 'const ORCHESTRATOR_GUARD_SCRIPT = '.length);
+  const lit = src.slice(src.indexOf('const COORDINATOR_GUARD_SCRIPT = `') + 'const COORDINATOR_GUARD_SCRIPT = '.length);
   const tpl = lit.slice(0, lit.indexOf('`;\n') + 1);
   const script = new Function('COORDINATOR_HOOK_GATE', `return ${tpl};`)(COORDINATOR_HOOK_GATE) as string;
-  const cmdDecl = src.slice(src.indexOf('const HOOK_ORCHESTRATOR_GUARD_CMD =') + 'const HOOK_ORCHESTRATOR_GUARD_CMD ='.length);
+  const cmdDecl = src.slice(src.indexOf('const HOOK_COORDINATOR_GUARD_CMD =') + 'const HOOK_COORDINATOR_GUARD_CMD ='.length);
   const cmd = new Function(`return ${cmdDecl.slice(0, cmdDecl.indexOf("';\n") + 1).trim()};`)() as string;
   const wt = path.join(root, 'home', '.orchestra', 'worktrees', 'ops-own');
   fs.mkdirSync(path.join(wt, '.orchestra'), { recursive: true });
@@ -90,7 +90,7 @@ test('#446: the installed orchestrator-guard command denies with exit 2; the old
   const go = (c: string) => spawnSync('bash', ['-c', c], { input: payload, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: path.join(root, 'home'), ORCHESTRA_WORKTREE: wt } });
   const real = go(cmd);
   assert.equal(real.status, 2, `${real.stderr}\n--script--\n${script.slice(0, 400)}`);
-  assert.match(real.stderr, /BLOCKED: you are an ORCHESTRATOR/);
+  assert.match(real.stderr, /BLOCKED: you coordinate agents/);
   assert.equal(go(`${cmd} || true`).status, 0, 'the broken form swallows the deny — the must-FAIL arm');
 });
 

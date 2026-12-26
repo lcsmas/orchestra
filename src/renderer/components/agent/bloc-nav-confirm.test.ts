@@ -30,8 +30,8 @@ test('the safe button takes the focus and Escape (capture + stop) dismisses — 
   assert.ok(/pushed\.current/.test(C), 'a late pull cannot resurrect a retracted request');
 });
 
-test('StructuredView mounts it once, per conversation, active-gated; the backdrop is a modal alertdialog', () => {
-  const v = src('src/renderer/components/StructuredView.tsx');
+test('AgentView mounts it once, per conversation, active-gated; the backdrop is a modal alertdialog', () => {
+  const v = src('src/renderer/components/AgentView.tsx');
   assert.equal((v.match(/<BlocNavigationConfirm active=\{isActive\} \/>/g) ?? []).length, 1);
   assert.ok(/role="alertdialog" aria-modal="true"/.test(C));
 });

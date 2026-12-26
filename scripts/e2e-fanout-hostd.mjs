@@ -103,7 +103,7 @@ const NA_OUT = path.join(tmpHome, 'na-loop');
 const LOOP = path.join(HERE, 'fanout-hostd-loop.mjs');
 const runCommand = `NA_OUT=${NA_OUT} NA_CLI=${CLI} NA_POLL_MS=200 exec ${process.execPath} ${LOOP}`;
 const wsRow = (id, extra = {}) => { const wt = path.join(tmpHome, 'wt', id); fs.mkdirSync(path.dirname(wt), { recursive: true }); git(repo, ['worktree', 'add', '-q', '-b', id, wt]); return { id, name: id, branch: id, baseBranch: 'main', repoPath: repo, worktreePath: wt, createdAt: Date.now() - 3_600_000, agent: 'claude', status: 'idle', kind: 'scratch', hasInput: true, branchManuallySet: true, sdkSessionId: `sess-${id}`, ...extra }; };
-const workspaces = [wsRow(RUN, { noAgent: true, runCommand, ownsRun: true, kind: 'orchestrator' }), wsRow(M1, { parentId: RUN }), wsRow(R1, { parentId: RUN })];
+const workspaces = [wsRow(RUN, { noAgent: true, runCommand, ownsRun: true, kind: 'scratch', delegates: true }), wsRow(M1, { parentId: RUN }), wsRow(R1, { parentId: RUN })];
 const storeDir = path.join(tmpHome, 'orchestra');
 fs.mkdirSync(storeDir, { recursive: true });
 fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({ repos: [{ path: repo, name: 'rig-repo', defaultBranch: 'main' }], workspaces, accounts: [], busSwitches: { wake: true, askGate: true, liveness: true, fencing: true, capability: true, receipts: true, pause: true, dockerRelay: false, memoryCap: false } }, null, 2));

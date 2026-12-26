@@ -574,8 +574,8 @@ const lastMergeProbe = new Map<
 
 export async function detectAndUpdateMergeState(id: string): Promise<void> {
   const ws = store.getWorkspace(id);
-  // `isScratchLike` covers the orchestrator kind too — it is just as repo-less
-  // as a scratch session. The old `kind === 'scratch'` test let orchestrators
+  // `isScratchLike` covers the coordinator kind too — it is just as repo-less
+  // as a scratch session. The old `kind === 'scratch'` test let coordinators
   // through and was saved only by their empty `repoPath` making the git call
   // fail; that is an accident, not a guard. (Pre-existing; see the matching
   // fix in detectAndUpdateBranchName.)
@@ -659,7 +659,7 @@ export function forgetWorkspaceProbes(id: string): void {
 
 export async function detectAndUpdateBranchName(id: string): Promise<void> {
   const ws = store.getWorkspace(id);
-  // See detectAndUpdateMergeState: orchestrators are repo-less too. This one is
+  // See detectAndUpdateMergeState: coordinators are repo-less too. This one is
   // the sharpest of the three — it would reconcile the row's label against a
   // `git rev-parse` in a directory that is not a checkout, and on a hit would
   // relabel the row and pin `branchManuallySet`, permanently retiring the

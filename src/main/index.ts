@@ -193,7 +193,7 @@ import { registerBusPaneIpc, registerStaleRunSource } from './bus-pane';
 import { registerWatchersIpc } from './watchers-host';
 import { registerPauseUiIpc } from './pause-ui-host';
 import { setLiveSwitches, getLiveSwitches } from './bus-settings';
-import { registerVagueMarksIpc } from './vague-endormie-host';
+import { registerWaveMarksIpc } from './asleep-wave-host';
 import { listStaleRunWorkspaces } from './workspaces';
 import { stopAll, startPty, isRunning as ptyIsRunning, stopPty, repaintPty } from './pty';
 import { createClientTerminals } from './hostd-terminals';
@@ -554,7 +554,7 @@ function registerHostChannelsInner(): void {
   // #257 — the fleet Pause UI channels (`pause:*`): ONE read + the three shipped writers, each marked in PAUSE_UI_IPC_CHANNELS. NOT through registerBusPaneIpc() (read-only).
   registerPauseUiIpc();
   registerMemoryBannerIpc(); // #289 — the memory banner's pull channel (ONCE, module scope)
-  registerVagueMarksIpc(); // #429 — the Vague endormie marks' pull + Relancer (ONCE, module scope)
+  registerWaveMarksIpc(); // #429 — the Vague endormie marks' pull + Relancer (ONCE, module scope)
   registerAppUpdateIpc(); // « Nouvelle version installée »: pull + relaunch (ONCE, module scope)
   registerClaudeCodeUpdateIpc(); // « Mise à jour disponible » (Claude Code): pull + run + acknowledge (ONCE, module scope)
   registerWatchersIpc(); // #330 — the directory-watcher health pull channel (ONCE, module scope)

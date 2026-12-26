@@ -5,8 +5,8 @@ import './styles.css';
 // Fleet Pause UI (#257) — its own sheet (styles.css is appended to by every wave).
 import './pause-ui.css';
 // Vague endormie (#429) — the mark on the coordinator's row, the dimmed members.
-import './vague-endormie.css';
-import './boucle-phase.css';
+import './asleep-wave.css';
+import './fanout-loop-phase.css';
 // Orca-style sidebar (layout C, 2026-10-31) — overrides styles.css's older sidebar rules.
 import './sidebar-orca.css';
 import './space-name.css';
@@ -23,7 +23,7 @@ import './agent-view-theme.css';
 // theme's --av-glow/--av-highlight tokens. Imported last so it wins the cascade.
 import './agent-view-flat.css';
 import './background-scripts.css';
-import './slack-ecoute.css';
+import './slack-listening.css';
 import '../shared/ipc';
 import { installRendererCrashHandlers, initRendererLog, log } from './log';
 import { ErrorBoundary } from './components/ErrorBoundary';

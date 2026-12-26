@@ -22,7 +22,7 @@ function world(t: { after: (fn: () => void) => void }): { home: string; hook: (w
   mkdirSync(path.join(home, 'userData', 'orchestra'), { recursive: true });
   const ws = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ id, name, ...extra });
   writeFileSync(path.join(home, 'userData', 'orchestra', 'store.json'), JSON.stringify({ workspaces: [
-    ws(LEAD, 'lead', { kind: 'orchestrator' }), ws(LOOP, 'loop', { parentId: LEAD, ownsRun: true, noAgent: true }), ws(A, 'impl-a', { parentId: LOOP }),
+    ws(LEAD, 'lead', { kind: 'scratch', delegates: true }), ws(LOOP, 'loop', { parentId: LEAD, ownsRun: true, noAgent: true }), ws(A, 'impl-a', { parentId: LOOP }),
     ws(OPS, 'ops', { parentId: LEAD, ownsRun: true }), ws(W1, 'w1', { parentId: OPS }),
   ] }));
   for (const run of [LOOP, OPS]) updateState(stateFile(home, run), () => newState(run, { target: 'main', repo: null, now: '2026-01-01T00:00:00Z' }));

@@ -18,7 +18,7 @@ import { clearBusRunStale, reportAdmissionFailure, resolveWaveRunId } from './wo
 import { pauseRefusal } from './pause-gate';
 import { sdkPauseActivity, sdkRestart } from './agent-sdk';
 import { sdkDeliver } from './sdk-delivery';
-import { deliverRelance } from './relance-host.ts';
+import { deliverNudge } from './nudge-host.ts';
 import { clearOwed, listOwed, readOwed, writeOwed } from './handoff-owed.ts';
 import { setTurnEndListener } from './handoff-seam.ts';
 import { createHandoffController, type HandoffReply } from './handoff-controller.ts';
@@ -62,7 +62,7 @@ function withBusFrame(id: string, opening: string): string {
 async function deliverOpening(id: string, text: string, fromRetry = false): Promise<'sent' | 'held' | 'failed'> {
   if (!fromRetry && active.has(id)) return 'held';
   active.add(id);
-  const r = await deliverRelance(
+  const r = await deliverNudge(
     id, withBusFrame(id, text), 'handoff',
     async () => {
       const again = await deliverOpening(id, text, true);

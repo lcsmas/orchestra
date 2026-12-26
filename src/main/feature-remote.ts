@@ -2,8 +2,8 @@
 // Each counts for the feature it uses AND for Accès mobile / Bot Slack, source human. `home` absent = nothing is counted.
 
 import { partOf } from '../shared/feature-catalogue.ts';
-import { thrownIsRefusal, type EmploiOutcome } from '../shared/feature-report.ts';
-import { recordAbandon, recordEmploi } from './feature-store.ts';
+import { thrownIsRefusal, type UseOutcome } from '../shared/feature-report.ts';
+import { recordAbandon, recordUse } from './feature-store.ts';
 
 export type RemoteSurface = 'phone' | 'slack';
 export type FeatureHome = (() => string) | undefined;
@@ -13,19 +13,19 @@ const UMBRELLA: Record<RemoteSurface, string> = { phone: 'mobile-access', slack:
 export const PREVIEW_ABANDON_MS = 30 * 60_000;
 
 /** A reply that says no: refused, unless it carries `failed` (`brokeFlag`: something broke). */
-function replyOutcome(result: unknown): EmploiOutcome {
+function replyOutcome(result: unknown): UseOutcome {
   const r = result as { ok?: unknown; failed?: unknown } | null | undefined;
   return r?.ok !== false ? 'ok' : r.failed === true ? 'failed' : 'refused';
 }
-const thrownOutcome = (e: unknown): EmploiOutcome => (thrownIsRefusal(e) ? 'refused' : 'failed');
+const thrownOutcome = (e: unknown): UseOutcome => (thrownIsRefusal(e) ? 'refused' : 'failed');
 
-export function recordRemoteEmploi(home: FeatureHome, surface: RemoteSurface, op: string, outcome: EmploiOutcome, durationMs?: number): void {
+export function recordRemoteUse(home: FeatureHome, surface: RemoteSurface, op: string, outcome: UseOutcome, durationMs?: number): void {
   if (!home) return;
   try {
     const part = partOf(surface, op);
     if (!part || part.kind !== 'act') return;
     for (const feature of new Set([part.feature, UMBRELLA[surface]])) {
-      recordEmploi(home(), { feature, part: part.part, source: 'human', outcome, ...(durationMs === undefined ? {} : { durationMs }) });
+      recordUse(home(), { feature, part: part.part, source: 'human', outcome, ...(durationMs === undefined ? {} : { durationMs }) });
     }
   } catch {
     /* counting never changes the act */
@@ -41,14 +41,14 @@ export async function countRemote<T>(home: FeatureHome, surface: RemoteSurface, 
   try {
     result = await run();
   } catch (e) {
-    recordRemoteEmploi(home, surface, op, thrownOutcome(e), Date.now() - started);
+    recordRemoteUse(home, surface, op, thrownOutcome(e), Date.now() - started);
     throw e;
   }
   if (result && typeof result === 'object') {
     if (counted.has(result)) return result;
     counted.add(result);
   }
-  recordRemoteEmploi(home, surface, op, replyOutcome(result), Date.now() - started);
+  recordRemoteUse(home, surface, op, replyOutcome(result), Date.now() - started);
   return result;
 }
 
@@ -107,18 +107,18 @@ export function createPhoneCounter(home: FeatureHome, abandonAfterMs?: number) {
         const outcome = replyOutcome(result);
         if (outcome !== 'ok') {
           rewinds.unpreviewed(id, rewindId);
-          recordRemoteEmploi(home, 'phone', '/mobile/rewind', outcome);
+          recordRemoteUse(home, 'phone', '/mobile/rewind', outcome);
         }
         return result;
       } catch (e) {
         rewinds.unpreviewed(id, rewindId);
-        recordRemoteEmploi(home, 'phone', '/mobile/rewind', thrownOutcome(e));
+        recordRemoteUse(home, 'phone', '/mobile/rewind', thrownOutcome(e));
         throw e;
       }
     }
     if (route === '/mobile/refused') {
       // The phone server refused an act itself: it names the operation, nothing else.
-      if (typeof msg.route === 'string') recordRemoteEmploi(home, 'phone', msg.route, 'refused');
+      if (typeof msg.route === 'string') recordRemoteUse(home, 'phone', msg.route, 'refused');
       return run();
     }
     if (route === '/mobile/rewind-cancel') {

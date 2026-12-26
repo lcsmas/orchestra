@@ -190,7 +190,7 @@ const veilleLines = (id) => logText().split('\n').filter((l) => l.includes(`hibe
 // Would the member be eligible if it had been idle forever, with Admission OPEN? True ⇒ only recency (or the guard under test) stands between it and Veille.
 const eligibleIfOld = (id, over = {}) => shouldHibernate(wsOf(id), {
   now: Date.now(), lastActivityAt: 0, isActive: false, hasLiveSdk: true,
-  hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, reliquatDelayMs: 30 * MIN, ...over,
+  hasLiveBackgroundTask: false, thresholdMs: resolveHibernateAfterMs(undefined), monotonicIdleMs: Number.MAX_SAFE_INTEGER, admissionHeld: false, liveReliquats: 0, leftoverDelayMs: 30 * MIN, ...over,
 });
 
 // ── fleet: a member = a workspace with a coordinator (`parentId`), started through the real path and answered once ──
@@ -455,9 +455,9 @@ if (ARM === 'reopen_mid_pass') {
 }
 
 
-// ── #326-fu m5: the three arms that keep the #288 mutants S02 / S13 / O04-O06 killable at the RIG level. #326's defence in depth (the fresh re-check after the verdict, `veilleBusy`, the second pass re-reading liveness after ITS own
+// ── #326-fu m5: the three arms that keep the #288 mutants S02 / S13 / O04-O06 killable at the RIG level. #326's defence in depth (the fresh re-check after the verdict, `hibernationBusy`, the second pass re-reading liveness after ITS own
 // awaits) hides their OUTCOME; what they still change is WHO IS ASKED (a Reliquat census for a member that is not eligible) and WHEN a second pass can slip in (a real yield between the live check and the stop). ──
-const censusSpy = () => { const asked = []; hib.setVeilleReliquatPort({ census: async (w) => { asked.push(w); return 0; }, stop: async () => null, tell: async () => true }); return asked; };
+const censusSpy = () => { const asked = []; hib.setHibernationLeftoverPort({ census: async (w) => { asked.push(w); return 0; }, stop: async () => null, tell: async () => true }); return asked; };
 
 if (ARM === 'toggle_off_census') {
   await store.setMemoryGuardSettings({ ...store.getMemoryGuardSettings(), admissionEnabled: false });

@@ -1,5 +1,5 @@
 // #385 — scripts/migrate-parent-names.mjs against a BUILT Orchestra (argv[2] = app dir), inside the contained rig's own headless sway, scratch ORCHESTRA_HOME / HOME / CLAUDE_CONFIG_DIR.
-// World: a repo-less orchestrator PARENT; under it C1 (legacy spawned child, not pushed), C2 (branch on a local `origin`), C3 (ALREADY parent-named: `namedByParent`), C4 (human-pinned), an OPS (a promoted
+// World: a repo-less coordinator PARENT; under it C1 (legacy spawned child, not pushed), C2 (branch on a local `origin`), C3 (ALREADY parent-named: `namedByParent`), C4 (human-pinned), an OPS (a promoted
 // worktree, a running vague) with one member W; and one human-created workspace H.
 // Flow: dry-run (writes nothing) → `--apply` through the REAL built CLI (dist-electron/cli.js, ORCHESTRA_WS_ID=<parent>) → the store, git, the sidebar and `orchestra workspace peers` are read back → a plain-shell rename of the
 // parent-named child is REFUSED (why the script impersonates the parent) → a second `--apply` plans nothing → `--closed <ops>` releases the vague and its member is renamed AS the OPS → a human-pinned row refuses the run.
@@ -91,7 +91,7 @@ function seedWorld(armDir) {
   const wsRec = (id, branch, extra = {}) => ({ id, name: `repo · ${branch}`, repoPath: repoDir, worktreePath: path.join(wtDir, branch), branch, baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id, setupStatus: 'ok', hasInput: false, ...extra });
   for (const b of ['old-child-one', 'old-child-two', 'old-human', 'impl-deja-nomme-1', 'old-pinned', 'old-ops-vague', 'old-vague-member']) git(repoDir, ['worktree', 'add', '-q', '-b', b, path.join(wtDir, b), 'main'], fakeHome);
   git(repoDir, ['push', '-q', 'origin', 'old-child-two'], fakeHome); // C2's branch is ON origin → the script must skip it
-  const parent = { id: ids.parent, name: 'orchestrator · ops-parent', kind: 'orchestrator', ownsRun: true, repoPath: '', worktreePath: scratchDir, branch: 'ops-parent', baseBranch: '', createdAt: Date.now() - 1000, status: 'idle', agent: 'claude', accountId: account.id, hasInput: false };
+  const parent = { id: ids.parent, name: 'scratch · ops-parent', kind: 'scratch', delegates: true, ownsRun: true, repoPath: '', worktreePath: scratchDir, branch: 'ops-parent', baseBranch: '', createdAt: Date.now() - 1000, status: 'idle', agent: 'claude', accountId: account.id, hasInput: false };
   const workspaces = [parent,
     wsRec(ids.c1, 'old-child-one', { parentId: ids.parent }),
     wsRec(ids.c2, 'old-child-two', { parentId: ids.parent }),

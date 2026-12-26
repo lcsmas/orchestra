@@ -7,9 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TESTS = ['src/shared/slack-thread-prompt.test.ts', 'src/main/slack-demande.test.ts', 'src/main/slack-read-host.test.ts', 'src/slack-bot/slack-thread-context.test.ts'];
+const TESTS = ['src/shared/slack-thread-prompt.test.ts', 'src/main/slack-request.test.ts', 'src/main/slack-read-host.test.ts', 'src/slack-bot/slack-thread-context.test.ts'];
 const P = 'src/shared/slack-thread-prompt.ts';
-const D = 'src/main/slack-demande.ts';
+const D = 'src/main/slack-request.ts';
 const H = 'src/main/slack-read-host.ts';
 const R = 'src/main/slack-routes.ts';
 const B = 'src/slack-bot/bot.ts';
@@ -36,9 +36,9 @@ const MUTANTS = [
   // --- orchestra slack read
   ['the read limit is not capped', P, 'return Math.min(READ_MAX_LIMIT, Math.max(1, Math.floor(n)));', 'return Math.max(1, Math.floor(n));'],
   ['the CLI accepts a channel argument', P, '    } else {\n      return { ok: false, error: `unknown argument', '    } else if (flag === \'--channel\') {\n      i++;\n    } else {\n      return { ok: false, error: `unknown argument'],
-  ['the read goes to the thread the CALLER names', H, 'const filLie = deps.filLieKeyOf(id);', "const filLie = (typeof msg.filLieKey === 'string' ? msg.filLieKey : undefined) ?? deps.filLieKeyOf(id);"],
+  ['the read goes to the thread the CALLER names', H, 'const linkedThread = deps.linkedThreadKeyOf(id);', "const linkedThread = (typeof msg.linkedThreadKey === 'string' ? msg.linkedThreadKey : undefined) ?? deps.linkedThreadKeyOf(id);"],
   ['the read does not check the session key', H, "if (verdict !== 'ok') return", 'if (false) return'],
-  ['the read serves a workspace with no fil lié', H, "if (!filLie) return", 'if (false) return'],
+  ['the read serves a workspace with no fil lié', H, "if (!linkedThread) return", 'if (false) return'],
 ];
 
 if (process.argv.includes('--list')) { for (const [n, f] of MUTANTS) console.log(`${f}\t${n}`); process.exit(0); }

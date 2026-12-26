@@ -1,5 +1,5 @@
 // A Pause dure stops the member's ATTRIBUTED containers; the Reprise restarts exactly those (#292, epic #284, ADR 0004, ledger #295 FI-1.3–1.8).
-// Pure: the shapes the Bilan de pause records (`BilanActivity.containers`, JSON — no migration), the merge rules a trap RETRY needs, and the one
+// Pure: the shapes the Bilan de pause records (`PauseRecordActivity.containers`, JSON — no migration), the merge rules a trap RETRY needs, and the one
 // question the Reprise asks ("which stops are still owed a restart?"). The effectful half is `src/main/pause-containers.ts`.
 
 import { DOCKER_LABEL_WS } from './docker-labels.ts';
@@ -27,7 +27,7 @@ export interface ContainerRestartEntry {
   atMs: number;
 }
 
-export interface BilanContainers {
+export interface PauseRecordContainers {
   stopped: ContainerStopEntry[];
   restarted?: ContainerRestartEntry[];
   /** The listing itself failed (Docker unavailable / API error): recorded, never blocks the trap or keeps it incomplete. */
@@ -69,7 +69,7 @@ export function mergeRestarted(prior: readonly ContainerRestartEntry[] | undefin
  * Merge an OVERLAY (the result of the call that is writing now) onto the row's current value (`base`, possibly written by a concurrent writer): stops merged by
  * id, restarts by id, and the ERROR is the overlay's alone — a later attempt that succeeded must not inherit an earlier attempt's "Docker down".
  */
-export function mergeContainers(base: BilanContainers | undefined, overlay: BilanContainers | undefined): BilanContainers | undefined {
+export function mergeContainers(base: PauseRecordContainers | undefined, overlay: PauseRecordContainers | undefined): PauseRecordContainers | undefined {
   if (!base && !overlay) return undefined;
   // A write-ahead `stopping` marker the overlay no longer has was REMOVED by the call that is writing (the container turned out not to be ours: someone else stopped it first) — a merge-by-id
   // cannot delete, so without this the stale marker stays on the persisted Bilan and the Reprise starts a container the Pause never stopped.
@@ -82,12 +82,12 @@ export function mergeContainers(base: BilanContainers | undefined, overlay: Bila
 }
 
 /** Is there anything worth writing on a Bilan row? A member with no attributed container (and no error) keeps its row byte-identical to before #292. */
-export function hasContainerFacts(c: BilanContainers | undefined | null): c is BilanContainers {
+export function hasContainerFacts(c: PauseRecordContainers | undefined | null): c is PauseRecordContainers {
   return !!c && (c.stopped.length > 0 || !!c.error || (c.restarted?.length ?? 0) > 0);
 }
 
 /** The `outcome:'stopped'` entries that still have NO restart result — exactly what the Reprise owes (FI-1.7). A `failed` restart counts as attempted: reported, never retried forever. */
-export function owedRestarts(c: BilanContainers | undefined | null): ContainerStopEntry[] {
+export function owedRestarts(c: PauseRecordContainers | undefined | null): ContainerStopEntry[] {
   if (!c) return [];
   const done = new Set((c.restarted ?? []).map((r) => r.id));
   return c.stopped.filter((s) => (s.outcome === 'stopped' || s.outcome === 'stopping') && !done.has(s.id));
@@ -105,7 +105,7 @@ export function inRestartOrder<T extends { atMs: number }>(entries: readonly T[]
 }
 
 /** The Consigne lines for a member's containers; [] when the Pause touched none. Names/images are recorded text: callers strip control characters. */
-export function containerConsigneLines(c: BilanContainers | undefined | null, strip: (s: string) => string): string[] {
+export function containerResumeBriefLines(c: PauseRecordContainers | undefined | null, strip: (s: string) => string): string[] {
   if (!c) return [];
   const out: string[] = [];
   const restarted = new Map((c.restarted ?? []).map((r) => [r.id, r]));

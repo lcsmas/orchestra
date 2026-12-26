@@ -1,8 +1,8 @@
 // #818 — the agent's questions (AskUserQuestion) of a fil lié, answerable from its Slack thread. A parked question of a
 // fil lié workspace is posted ONCE in the thread; the owner's reply resolves it through `sdkAnswerAskUserQuestion` (the
 // Accès mobile path: the first answer wins, a second is refused). WHO may answer is the owner check of `decideSlackEvent`
-// (c1) reached through the `ownerAllows` port; which workspace a thread is bound to is `resolveFilLie` (c2) through
-// `filLieKeyOf`. Electron-free: every effect is a port, so the fake-Slack tests drive the real bridge.
+// (c1) reached through the `ownerAllows` port; which workspace a thread is bound to is `resolveLinkedThread` (c2) through
+// `linkedThreadKeyOf`. Electron-free: every effect is a port, so the fake-Slack tests drive the real bridge.
 import { askWaitId, questionLine } from '../shared/human-waits-projection.ts';
 import { ASK_USER_QUESTION } from '../shared/ask-user-question.ts';
 import { parseAskUserQuestion, type AskQuestion } from '../shared/ask-user-question.ts';
@@ -40,8 +40,8 @@ export interface SlackAnswerResult {
 }
 
 export interface SlackQuestionPorts {
-  /** `filLieKey` of the fil lié whose workspace is `wsId` — undefined for any other workspace (an agent it spawned never posts, c3). */
-  filLieKeyOf(wsId: string): string | undefined;
+  /** `linkedThreadKey` of the fil lié whose workspace is `wsId` — undefined for any other workspace (an agent it spawned never posts, c3). */
+  linkedThreadKeyOf(wsId: string): string | undefined;
   /** #1081: a LISTENING workspace with no fil lié asks in a new thread of the owner's direct messages; undefined = it does not (Orchestra only). */
   openOwnerThread?(wsId: string, requestId: string, body: string): Promise<OwnerThread> | undefined;
   /** #1139: the send rule (not seen, delay, quiet hours) over the owner threads — `changed` after one is held. Absent ⇒ post at once. */
@@ -112,7 +112,7 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
   const pending = new Map<string, PendingQuestion[]>();
   const settled = new Map<string, SettledQuestion>();
   const seen = new Set<string>();
-  /** requestId → the key it was posted under: a settle is forgotten by what was stored, not by a fresh `filLieKeyOf` lookup. */
+  /** requestId → the key it was posted under: a settle is forgotten by what was stored, not by a fresh `linkedThreadKeyOf` lookup. */
   const keyOfRequest = new Map<string, string>();
   /** #1140: the « T'attend » rows of the questions answered here — their end was not made in Orchestra. */
   const answeredIds = new Set<string>();
@@ -147,7 +147,7 @@ export function createSlackQuestionBridge(ports: SlackQuestionPorts) {
       keyOfRequest.set(requestId, key);
       pending.set(key, [...(pending.get(key) ?? []), entry]);
     };
-    const key = ports.filLieKeyOf(wsId);
+    const key = ports.linkedThreadKeyOf(wsId);
     if (key) {
       remember(requestId);
       add(key);

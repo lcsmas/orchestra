@@ -32,7 +32,7 @@ interface Props {
  * bodies. Nothing here is persisted — expansion is per-mount view state, exactly
  * like a tool run's.
  *
- * The human's own turns never reach this component: StructuredView routes only
+ * The human's own turns never reach this component: AgentView routes only
  * messages `isPeerMessage()` accepts, which keys on the STRUCTURAL origin tag.
  */
 function PeerMessageGroupImpl({ messages, defaultOpen = false }: Props) {

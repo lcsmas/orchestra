@@ -384,7 +384,7 @@ if (ARM === 'escalation_counts_it') {
   if (!db || !String(busMod.busPath()).startsWith(tmpHome)) { console.error(`SAFETY: bus resolved outside scratch: ${busMod.busPath()}`); process.exit(2); }
   const { DEFAULT_BUS_SWITCHES } = await import(`${REPO}/src/shared/bus-switches.ts`);
   const mkWs = (id, extra = {}) => store.upsertWorkspace({ id, name: id, kind: 'scratch', repoPath: '', baseBranch: '', branch: id, worktreePath: path.join(tmpHome, `wt-${id}`), status: 'idle', createdAt: Date.now(), hasInput: true, ...extra });
-  await mkWs('lead', { kind: 'orchestrator' });
+  await mkWs('lead', { kind: 'scratch', delegates: true });
   await mkWs('w1', { parentId: 'lead' });
   runsMod.startRun(db, { id: 'lead', kind: 'mission', coordinator: 'lead' }, { ...DEFAULT_BUS_SWITCHES, wake: true });
   // the guard: the REAL sampler on a fake MemAvailable source + a hand-fired timer; the alert host: REAL (real store, real bus, real setTimeout settle)

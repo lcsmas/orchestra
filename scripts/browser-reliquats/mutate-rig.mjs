@@ -13,11 +13,11 @@ import { spawnSync } from 'node:child_process';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RIG = path.join(REPO, 'scripts', 'browser-reliquats', 'rig.mjs');
 const ONLY = process.argv.includes('--only') ? new Set(process.argv[process.argv.indexOf('--only') + 1].split(',')) : null;
-const PURE = 'src/shared/browser-reliquats.ts', IO = 'src/main/browser-reliquats.ts', MON = 'src/main/resource-monitor.ts', TRAP = 'src/main/pause-trap.ts', VIEW = 'src/renderer/components/ResourcesView.tsx', CSS = 'src/renderer/styles.css', CHIP = 'src/shared/browser-chip.ts';
+const PURE = 'src/shared/browser-leftovers.ts', IO = 'src/main/browser-leftovers.ts', MON = 'src/main/resource-monitor.ts', TRAP = 'src/main/pause-trap.ts', VIEW = 'src/renderer/components/ResourcesView.tsx', CSS = 'src/renderer/styles.css', CHIP = 'src/shared/browser-chip.ts';
 
 const M = [
   { id: 'brig-bridge-not-installed', file: MON, find: '    browser: productionBrowserBridge(),\n  };\n}', rep: '  };\n}', arm: 'monitor', red: ['pipe_orphan_stopped_at_once', 'port_orphan_stopped_after_window'] },
-  { id: 'brig-pause-skips-browsers', file: TRAP, find: '  if (deps.killBrowserReliquats) {', rep: '  if (false && deps.killBrowserReliquats) {', arm: 'pause_dure', red: ['pause_stops_the_orphaned_browsers', 'bilan_lists_the_browsers'] },
+  { id: 'brig-pause-skips-browsers', file: TRAP, find: '  if (deps.killBrowserLeftovers) {', rep: '  if (false && deps.killBrowserLeftovers) {', arm: 'pause_dure', red: ['pause_stops_the_orphaned_browsers', 'bilan_lists_the_browsers'] },
   { id: 'brig-live-client-stopped', file: PURE, find: "  if (f.client === 'yes') return { stop: false, why: 'client-connected' };\n", rep: '', arm: 'monitor', red: ['the port-mode orphan with a LIVE CLIENT survives the window (the main process and its group — Chromium retires an idle renderer or two by itself)'],
     edits: [{ find: "  if (f.client === 'yes') return { stop: false, why: 'client-connected' };\n", rep: '' }, { find: "      if (cs === 'unknown' || cs.client !== 'no') { d.warn(`resources: browser reliquat pid ${t.main.pid} withheld — a client appeared / could not be read`); continue; }", rep: '', file: IO }, { find: "lastClientAt: client !== 'no' ? now : (prev?.lastClientAt ?? null)", rep: "lastClientAt: prev?.lastClientAt ?? null" }] },
   { id: 'brig-launcher-alive-stopped', file: PURE, find: '  if (ppid <= 1) return true;\n  return parent !== null && parent.comm === \'systemd\' && parent.ppid <= 1;', rep: '  return true;', arm: 'monitor', red: ['still protected by its client two windows later; the other four untouched'] },

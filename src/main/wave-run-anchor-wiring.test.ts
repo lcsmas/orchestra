@@ -91,7 +91,7 @@ function fnBody(src: string, decl: string): string {
 test('G9 FIX — createWorkspace (the DEFAULT spawn chokepoint) starts the run + writes the notice, LOCAL-only (R3)', () => {
   const body = fnBody(workspacesSrc, 'export async function createWorkspace(');
   // review-F2 R3 / LEAD D3: the call is guarded behind `!remote` so a SANDBOX
-  // orchestrator makes no orphan HOST run row. The
+  // coordinator makes no orphan HOST run row. The
   // regex requires the `if (!remote)` guard on the same statement — an unguarded
   // `await startBusRunAndWriteNotice(ws, remote)` (the R3 defect) reddens it.
   assert.match(
@@ -106,9 +106,9 @@ test('G9 FIX — createWorkspace (the DEFAULT spawn chokepoint) starts the run +
   );
 });
 
-test('G9 FIX — createScratchLikeWorkspace (orchestrator/scratch spawn) starts the run + writes the notice', () => {
+test('G9 FIX — createScratchLikeWorkspace (scratch spawn) starts the run + writes the notice', () => {
   const body = fnBody(workspacesSrc, 'async function createScratchLikeWorkspace(');
-  assert.match(body, /await startBusRunAndWriteNotice\(ws\)/, 'a scratch orchestrator must get its row+notice at creation');
+  assert.match(body, /await startBusRunAndWriteNotice\(ws\)/, 'a scratch coordinator must get its row+notice at creation');
 });
 
 test('G9 FIX — startBusRunAndWriteNotice does BOTH the run-start and the notice write', () => {
@@ -126,7 +126,7 @@ test('P1 D1 — resolveWaveRunId uses runIdOf (run-position), NOT walkToRootId (
   const start = workspacesSrc.indexOf('export function resolveWaveRunId(');
   assert.ok(start > 0, 'resolveWaveRunId not found');
   const body = workspacesSrc.slice(start, start + 400);
-  assert.match(body, /runIdOf\(ws,/, 'the run anchor must be the nearest orchestrator (D1)');
+  assert.match(body, /runIdOf\(ws,/, 'the run anchor must be the nearest coordinator (D1)');
   // The exact overturned model: walkToRootId as the run anchor.
   assert.doesNotMatch(body, /return walkToRootId\(ws,/, 'resolveWaveRunId must NOT use the tree root (D1 overturned it)');
 });

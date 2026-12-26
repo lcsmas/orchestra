@@ -31,9 +31,9 @@ import { dispatchFanoutAcceptanceRequest } from './fanout-acceptance-wiring.ts';
 import { busDivergenceReport } from './bus-mirror.ts';
 import { getBus, badRecipientRows as busBadRecipientRows } from './bus.ts';
 import { busStatusRunView } from './bus-runs.ts';
-import { asleepVagues } from './vague-endormie.ts';
-import { congeAwaitingView } from './conge-auto-host';
-import { busStatusPausePayload } from './pause-douce.ts';
+import { asleepWaves } from './asleep-wave.ts';
+import { workerReleaseAwaitingView } from './worker-release-auto-host';
+import { busStatusPausePayload } from './soft-pause.ts';
 import { getMemoryGuardSnapshot } from './memory-guard.ts';
 import { memoryPausedRunViews } from './pause-memory.ts';
 import { countMemberScopes, scopeSupportCached } from './memory-scope.ts';
@@ -48,7 +48,7 @@ import { watchersStatus } from './watchers.ts';
 import { hostSidecarsView } from './host-sidecars.ts';
 import { heldStartLabel } from '../shared/admission.ts';
 import { store } from './store';
-import { repriseStatusView } from './pause-reprise.ts';
+import { resumeStatusView } from './pause-resume.ts';
 import { getLiveSwitches } from './bus-settings.ts';
 import { serializeSwitches } from '../shared/bus-switches.ts';
 import {
@@ -68,8 +68,8 @@ import { dispatchIdentityRequest } from './session-identity-host.ts';
 import { dispatchSlackReadRequest } from './slack-read-host.ts';
 import { dispatchSlackReplyRequest } from './slack-reply-host.ts';
 import { dispatchSlackEditRequest } from './slack-edit-host.ts';
-import { slackEcouteRulesReply } from './slack-ecoute-rules-host.ts';
-import { dispatchSlackListenRequest } from './slack-ecoute-host.ts';
+import { slackListeningRulesReply } from './slack-listening-rules-host.ts';
+import { dispatchSlackListenRequest } from './slack-listening-host.ts';
 import { dispatchNoAgentStart } from './noagent.ts';
 import { dispatchHandoffRequest } from './handoff-host.ts';
 import { dispatchBrowserRequest, panelsAreLocal } from './browser-cdp-host.ts';
@@ -464,14 +464,14 @@ export async function startHooksServer(): Promise<void> {
               // #255: "N/M repris — manquent : …" while a Reprise is open (read-only; absent otherwise, so a never-paused run's reply is unchanged).
               try {
                 const repDb = getBus();
-                const reprise = repDb ? repriseStatusView(repDb, cliRunId) : null;
+                const reprise = repDb ? resumeStatusView(repDb, cliRunId) : null;
                 if (reprise) runFlagsExtra = { ...runFlagsExtra, reprise };
               } catch {
                 /* an unreadable roster never breaks bus-status */
               }
               // #351: finished workers still waiting for a Congé.
               try {
-                const conge = congeAwaitingView(cliRunId);
+                const conge = workerReleaseAwaitingView(cliRunId);
                 if (conge) runFlagsExtra = { ...runFlagsExtra, conge };
               } catch {
                 /* an unreadable roster never breaks bus-status */
@@ -533,7 +533,7 @@ export async function startHooksServer(): Promise<void> {
               sidecars: hostSidecarsView(),
               ...(down ? { down } : {}),
               // #428: the vagues asleep right now (an open episode: since when, what remains, was the coordinator told); empty = none — the CLI prints no line.
-              asleepVagues: asleepVagues(),
+              asleepWaves: asleepWaves(),
               // #321: container create/start HELD at a member's Docker relay for low memory; the CLI prints the `docker holds:` line (absent when none).
               dockerHolds: listDockerHolds().map((h) => ({ wsId: h.wsId, label: heldStartLabel(store.getWorkspace(h.wsId), h.wsId), hold: h.hold })),
               heldStarts: listHeldStarts().map((h) => {
@@ -543,7 +543,7 @@ export async function startHooksServer(): Promise<void> {
             });
           } else if (route === '/runRefreeze') {
             // #156 — ADMIN re-freeze of a FLAT mission's frozen switch flags. A
-            // flat orchestrator (plain children only, never a promoted sub-OPS)
+            // flat coordinator (plain children only, never a promoted sub-OPS)
             // never hits D1b's wave-boundary re-freeze, so its mission's flags are
             // stuck at its first anchor forever; this is the explicit operator path
             // to pick up a later flip. The gate (mission-only, refuse while a child
@@ -666,13 +666,13 @@ export async function startHooksServer(): Promise<void> {
           } else if (route === '/slackReply') {
             // #850: `orchestra slack reply` — the fil lié agent posts ONE message in ITS thread; `{id, key}` verified, only the fil lié workspace allowed (slack-reply-host.ts).
             send(200, await dispatchSlackReplyRequest(msg));
-          } else if (route === '/slackEcouteRules') {
-            send(200, slackEcouteRulesReply(msg)); // #1078: the SessionStart hook's « does this workspace listen? »
+          } else if (route === '/slackListeningRules') {
+            send(200, slackListeningRulesReply(msg)); // #1078: the SessionStart hook's « does this workspace listen? »
           } else if (route === '/slackEdit') {
             // #873: `orchestra slack edit` — the fil lié agent corrects ONE message it posted with `reply` in ITS thread; `{id, key}` verified, the ts must be its own post (slack-edit-host.ts).
             send(200, await dispatchSlackEditRequest(msg));
           } else if (route === '/slackListen') {
-            // #1075: `orchestra slack open | list | close` — this workspace's écoutes; `{id, key}` verified, the caller never an argument (slack-ecoute-host.ts).
+            // #1075: `orchestra slack open | list | close` — this workspace's écoutes; `{id, key}` verified, the caller never an argument (slack-listening-host.ts).
             send(200, await dispatchSlackListenRequest(msg));
           } else {
             // Unknown route (incl. the retired `/event` activity POST — activity rides the spool, #378): answered empty, as ever.

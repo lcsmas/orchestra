@@ -20,11 +20,9 @@ New branches get an auto-generated placeholder name (e.g. `crimson-meadow`). The
 
 ## Scratch sessions
 
-**⚡ Scratch** starts an agent in a throwaway directory — no repo, no git, no setup. Use it for quick questions, one-off scripts, or anything that doesn't belong in a project. An agent that spawns agents of its own becomes an [orchestrator](multi-agent.md#orchestrators) by position — there is no promote.
+**⚡ Scratch** starts an agent in a throwaway directory — no repo, no git, no setup. Use it for quick questions, one-off scripts, or anything that doesn't belong in a project. An agent that spawns agents of its own coordinates them, by position.
 
-## Orchestrators
-
-**🌿 Orchestrator** sessions coordinate instead of code: they spawn child agents for the actual work, and every workspace they spawn nests beneath them in the sidebar. See [Multi-agent orchestration](multi-agent.md#orchestrators) for the full story.
+Pick **Scratch session that delegates** to start one that coordinates instead of coding: it hands the work to agents it spawns, and they nest beneath it in the sidebar. See [Multi-agent orchestration](multi-agent.md#sessions-that-delegate).
 
 ## Agent view
 

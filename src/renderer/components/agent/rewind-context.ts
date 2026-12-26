@@ -1,7 +1,7 @@
 import React from 'react';
 import type { AgentRewindPreview } from '../../../shared/types';
 
-/** The rewind wiring a user bubble needs. Provided once by StructuredView. */
+/** The rewind wiring a user bubble needs. Provided once by AgentView. */
 export interface RewindApi {
   /** SDK dry run — what would be restored on disk. */
   onPreview: (rewindId: string) => Promise<AgentRewindPreview>;
@@ -24,7 +24,7 @@ export interface RewindApi {
 /**
  * Rewind wiring, passed by CONTEXT rather than threaded as a prop.
  *
- * The bubble is 4 memo boundaries below StructuredView (ItemSlot → AgentMessage
+ * The bubble is 4 memo boundaries below AgentView (ItemSlot → AgentMessage
  * → MessageBubble), and every one of them is deliberately memoized to keep the
  * streaming hot path render-free. Passing this as a prop would mean widening
  * three comparators and re-rendering every row whenever `busy` flips; context

@@ -10,7 +10,7 @@ import { agentCliBinDir } from './cli-shim.ts';
 import path from 'node:path';
 import { runIdOf } from '../shared/run-position.ts';
 import { scoped } from './logger.ts';
-import { noticeBoucleStopped } from './fanout-end-notice-host.ts';
+import { noticeFanoutLoopStopped } from './fanout-end-notice-host.ts';
 
 const nlog = scoped('noagent');
 
@@ -56,7 +56,7 @@ export async function stopNoAgentCommand(id: string, by: 'archived' | 'deleted' 
     if (store.getWorkspace(id)?.noAgent === true) {
       const wasRunning = noAgentRunner().running(id);
       await noAgentRunner().stop(id);
-      noticeBoucleStopped(id, by, wasRunning);
+      noticeFanoutLoopStopped(id, by, wasRunning);
     }
   } catch (e) {
     nlog.warn(`could not stop the no-agent command of ${id}`, e);

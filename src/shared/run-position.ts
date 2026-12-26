@@ -1,6 +1,6 @@
 // #432 — the ONE module that decides which run an agent is in and who coordinates it (ADR 0012).
 // Platform-free (no Electron, no store): main, the CLI and the renderer import it. Only this file may
-// read `ownsRun` / `kind === 'orchestrator'` to decide run membership or coordination — the
+// read `ownsRun` / `delegates` to decide run membership or coordination — the
 // grep gate `scripts/check-run-position-single-reader.mjs` enforces it. #434 changed the BODIES (a plain parent owns a
 // run; membership = the DIRECT parent), never the four frozen signatures (ledger #443 §Frozen interface).
 // "Who coordinates ws" is `coordinatorOf` — the five parentId-only picks (liveness roster, watchdog, vague roster,
@@ -10,23 +10,24 @@
 export interface RunNode {
   id: string;
   parentId?: string;
-  kind?: string;
+  /** A session told to delegate its work to agents it spawns (`Workspace.delegates`). */
+  delegates?: boolean;
   /** #434 — this workspace OWNS a run (persisted: set at its first spawn and by the app-start migration of an older store). */
   ownsRun?: boolean;
 }
 export type RunLookup = (id: string) => RunNode | undefined;
 
-/** The KIND route to coordination only (the repo-less orchestrator session kind) — it stays a kind (ADR 0012): a LEAD like
- *  any other. Used where today's behaviour is kind-specific (the opening brief of a fresh coordinator session, the hook gate). */
-export function isCoordinatorKind(ws: Pick<RunNode, 'kind'>): boolean {
-  return ws.kind === 'orchestrator';
+/** Started with the brief to delegate (ADR 0020: an option of a scratch session, not a kind). Read where the behaviour follows
+ *  that brief: the opening brief itself, the standing-role sentinel, owning a run before the first spawn. */
+export function isDelegating(ws: Pick<RunNode, 'delegates'>): boolean {
+  return ws.delegates === true;
 }
 
 /** #434 — does `ws` OWN a run, i.e. coordinate it? A top-level workspace owns its mission from birth (#433); a workspace
- *  with a parent owns a vague from its first spawn (`ownsRun`, persisted); the orchestrator KIND always. The old capability flag
+ *  with a parent owns a vague from its first spawn (`ownsRun`, persisted); a delegating session always. The old capability flag
  *  and its promote/demote verbs are gone (#440): roles follow position, and an older store is migrated into `ownsRun` at app start. */
-export function coordinates(ws: Pick<RunNode, 'kind' | 'parentId' | 'ownsRun'>): boolean {
-  return isCoordinatorKind(ws) || ws.ownsRun === true || !ws.parentId;
+export function coordinates(ws: Pick<RunNode, 'delegates' | 'parentId' | 'ownsRun'>): boolean {
+  return isDelegating(ws) || ws.ownsRun === true || !ws.parentId;
 }
 
 /** The run id `ws`'s bus address belongs to: the run it OWNS (its own id), else its DIRECT parent's run (= the parent's id —
@@ -88,15 +89,25 @@ export function coordinatorRoleOf(ws: { repoPath?: string }): 'pure' | 'dual' {
 }
 
 /** #440-fu — does the standing-role sentinel (`.orchestra/.orchestrator`, the shell hook gate's cache of "owns a run") belong in `ws`'s worktree?
- *  The orchestrator kind always; otherwise an owner that has children. An owner whose ownership was just dropped (attach of a childless link-only
+ *  A delegating session always; otherwise an owner that has children. An owner whose ownership was just dropped (attach of a childless link-only
  *  owner) answers false → the file is CLEARED; an older store's plain parent (children, no file) answers true → the app start WRITES it. */
-export function coordinatorSentinelWanted(ws: Pick<RunNode, 'kind' | 'ownsRun'>, hasChildren: boolean): boolean {
-  return isCoordinatorKind(ws) || (ws.ownsRun === true && hasChildren);
+export function coordinatorSentinelWanted(ws: Pick<RunNode, 'delegates' | 'ownsRun'>, hasChildren: boolean): boolean {
+  return isDelegating(ws) || (ws.ownsRun === true && hasChildren);
 }
 
 /** The standing-role hook gate (shell): SessionStart reminder + PreToolUse edit guard run only for a
- *  coordinator — the kind (env, set per session) or the sentinel file (written at an agent's first spawn, before any restart). */
+ *  coordinator = the sentinel file exists (written at a delegating session's creation, at an agent's first spawn, and re-checked at app start). */
 export const COORDINATOR_SENTINEL_FILE = '.orchestrator';
 export const COORDINATOR_HOOK_GATE =
   `sentinel="\${ORCHESTRA_WORKTREE:-.}/.orchestra/${COORDINATOR_SENTINEL_FILE}"\n` +
-  `[ "\${ORCHESTRA_KIND:-}" = "orchestrator" ] || [ -f "\$sentinel" ] || exit 0`;
+  `[ -f "\$sentinel" ] || exit 0`;
+
+/** ADR 0020 — a record of the retired `kind: 'orchestrator'` becomes a scratch session that delegates (its adopted repo, if any, is kept).
+ *  Called at store load; true = the record changed. */
+export function migrateDelegatingKind(ws: { kind?: string; delegates?: boolean; name?: string }): boolean {
+  if (ws.kind !== 'orchestrator') return false;
+  ws.kind = 'scratch';
+  ws.delegates = true;
+  if (ws.name) ws.name = ws.name.replace(/^orchestrator · /, 'scratch · ');
+  return true;
+}

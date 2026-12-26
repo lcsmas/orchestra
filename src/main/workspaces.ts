@@ -70,9 +70,9 @@ import { FANOUT_REVIEWER_SKILL_TEMPLATE } from '../shared/fanout-reviewer-skill.
 import { FANOUT_IMPLEMENTER_SKILL_TEMPLATE } from '../shared/fanout-implementer-skill.ts';
 import { FANOUT_LOOP_IMPLEMENTER_TEMPLATE, FANOUT_LOOP_REVIEWER_TEMPLATE } from '../shared/fanout-loop-roles.ts';
 import { blocHtmlInstructionScript } from '../shared/bloc-html-instruction.ts';
-import { slackFilLieInstructionScript } from '../shared/slack-fil-lie-instruction.ts';
-import { slackEcouteRulesScript } from '../shared/slack-ecoute-rules.ts';
-import { closeSlackEcoutesOf } from './slack-ecoute.ts';
+import { slackLinkedThreadInstructionScript } from '../shared/slack-linked-thread-instruction.ts';
+import { slackListeningRulesScript } from '../shared/slack-listening-rules.ts';
+import { closeSlackListeningsOf } from './slack-listening.ts';
 import { settleWorkspaceWaits } from './human-waits.ts';
 import { DEFAULT_BUS_SWITCHES, busSwitchNotice, busSwitchNoticeDecision, mechanismFromWire, serializeSwitches } from '../shared/bus-switches.ts';
 import { anyChildLive } from '../shared/refreeze-liveness.ts';
@@ -173,8 +173,8 @@ import { forgetHibernationActivity } from './hibernation-activity.ts';
 import { destroyPanel as destroyBrowserPanel } from './browser-panel';
 import type { Account, AgentImage, CreateWorkspaceInput, RepoEntry, Workspace, WorkspaceStatus } from '../shared/types';
 import { isScratchLike } from '../shared/types';
-import { coordinates, coordinatorOf, coordinatorRoleOf, coordinatorSentinelWanted, isCoordinatorKind, isTopLevel, memberRunOf, roleOf, runIdOf, type RolePosition, COORDINATOR_HOOK_GATE, COORDINATOR_SENTINEL_FILE } from '../shared/run-position';
-import { isAgentSpawned } from '../shared/conge.ts';
+import { coordinates, coordinatorOf, coordinatorRoleOf, coordinatorSentinelWanted, isDelegating, isTopLevel, memberRunOf, roleOf, runIdOf, type RolePosition, COORDINATOR_HOOK_GATE, COORDINATOR_SENTINEL_FILE } from '../shared/run-position';
+import { isAgentSpawned } from '../shared/worker-release.ts';
 import { parseBtrfsDuSizes, parseDuSizes, type WorktreeSizes } from '../shared/worktree-sizes';
 
 const ORCHESTRA_ROOT = path.join(os.homedir(), '.orchestra', 'worktrees');
@@ -462,7 +462,7 @@ export async function createWorkspace(
     // conversation will live in that account's CLAUDE_CONFIG_DIR, so the
     // workspace must keep using it even if the repo's account changes later.
     ...(childAccount.accountId ? { accountId: childAccount.accountId } : {}),
-    // Record the spawning orchestrator only when it still exists — a stale id
+    // Record the spawning coordinator only when it still exists — a stale id
     // would render a child orphaned under a phantom parent in the sidebar.
     ...(input.parentId && store.getWorkspace(input.parentId)
       ? { parentId: input.parentId }
@@ -500,7 +500,7 @@ export async function createWorkspace(
   // #134 — start the bus run at this workspace's anchor + write the frozen switch
   // notice, at CREATION (the common chokepoint for EVERY spawn path, incl. the
   // default structured `sdkStartAndDeliver`). A
-  // plain member under an orchestrator lazily creates the OPS run row here; a
+  // plain member under a coordinator lazily creates the OPS run row here; a
   // plain standalone workspace no-ops. Best-effort, never blocks creation (D1).
   //
   // SKIPPED WHOLESALE for a sandbox workspace (review-F2 R3, LEAD D3): the bus is
@@ -533,22 +533,22 @@ export async function createWorkspace(
  * display relabel (see `renameWorkspaceBranch`'s scratch branch) since there's
  * no git branch behind it.
  */
-/** Standing brief for an orchestrator session, injected on first launch as a
+/** Standing brief for a coordinator session, injected on first launch as a
  * `--append-system-prompt` (silently — never a typed user turn, so the prompt
  * box stays clean). It frames the agent's job as delegation — every workspace
  * it spawns over the `/spawn` socket records this session as its `parentId`, so
  * the children nest under it in the sidebar. Kept short on purpose: the
  * spawn/peers/message command reference is already injected by the
  * session-start hooks. */
-const ORCHESTRATOR_BRIEF_HEAD =
-  "You are an orchestrator. Your job is to coordinate work across other agents rather than edit code yourself. " +
+const DELEGATION_BRIEF_HEAD =
+  "This session delegates its work. Your job is to coordinate work across other agents rather than edit code yourself. " +
   "Break the user's goal into independent pieces and delegate each to a fresh worktree+agent with `orchestra workspace spawn` (see the orchestra-spawn skill). " +
   `Every spawn MUST carry \`--name\`: the child is named \`${NAME_CONVENTION}\` — you name it (the child is not asked to rename itself), no wave codes in the name. `;
 
 /** The repo paragraph, which differs by sub-state: a repo-less coordinator must
  * name a repo on every spawn, while one that has adopted a repo inherits it and
  * can read its own checkout (docs, scripts, project skills). */
-function orchestratorRepoParagraph(
+function delegationRepoParagraph(
   ws: Pick<Workspace, 'repoPath' | 'branch' | 'baseBranch'>,
 ): string {
   if (!ws.repoPath) {
@@ -563,19 +563,19 @@ function orchestratorRepoParagraph(
   );
 }
 
-export function orchestratorBrief(
+export function delegationBrief(
   ws: Pick<Workspace, 'repoPath' | 'branch' | 'baseBranch'>,
 ): string {
   return (
-  ORCHESTRATOR_BRIEF_HEAD +
-  orchestratorRepoParagraph(ws) +
-  'Because THIS session is an orchestrator, spawn children WITHOUT `--detached` so they nest under you in the sidebar — `--detached` is only for spawning from a plain (non-orchestrator) scratch session and would pop the child out top-level. If a child was spawned detached by mistake, repair it with `orchestra workspace attach <child-id> ' +
+  DELEGATION_BRIEF_HEAD +
+  delegationRepoParagraph(ws) +
+  'Because THIS session delegates, spawn children WITHOUT `--detached` so they nest under you in the sidebar — `--detached` is only for spawning from a plain scratch session and would pop the child out top-level. If a child was spawned detached by mistake, repair it with `orchestra workspace attach <child-id> ' +
   "<this-session's-id>`. " +
   'Track the agents you spawn with `orchestra workspace peers` (status + the one-line status note each child sets), and follow up with `orchestra bus send --type status --to <id> <text>` (the bus is the only channel between agents: `orchestra bus message` is refused and points at `orchestra bus send`; only `orchestra bus message --emergency <id> <text>` survives, to push text into a reader that no longer reads its mail). ' +
   'Child reporting is PULL-BASED: nothing auto-notifies you when a child makes progress or finishes — the harness Task/Agent auto-re-invoke applies only to harness subagents, never to `orchestra workspace spawn` peers, and the idle/waiting status in `orchestra workspace peers` is a between-tool-calls snapshot rather than a progress signal. So in EACH spawn prompt, instruct the child to report to you (`orchestra bus send --type status --to <your-id>`) on completion AND when it hits a blocking question; between those, poll it yourself with `orchestra workspace peers`. ' +
   'To stop or pause a wave or a fleet: `orchestra run pause` (soft) or `orchestra run pause --hard` — never a message asking it to stop. ' +
   "Follow-up work in an area a child agent already owns goes back to THAT child (`orchestra bus send`) — route it to the owner however small it looks. " +
-  'For a milestone-sized piece that itself needs several agents, you may create a SUB-orchestrator: spawn it with a brief that tells it to delegate — the first agent it spawns makes it one (a role follows position in the tree, nothing to switch on), its branch becomes that milestone\'s integration branch and the agents IT spawns nest beneath it. Keep the tree shallow: at most one sub-orchestrator level. ' +
+  'For a milestone-sized piece that itself needs several agents, you may create an OPS: spawn it with a brief that tells it to delegate — the first agent it spawns makes it one (a role follows position in the tree, nothing to switch on), its branch becomes that milestone\'s integration branch and the agents IT spawns nest beneath it. Keep the tree shallow: at most one OPS level. ' +
   spawnedModelBriefLine(store.getModelDefaults().spawned) +
   ' Do NOT downgrade implementation workers to save tokens — that trade is the user\'s call to make, not yours. Maintain a swarm FIELD GUIDE (see the orchestra-spawn skill) — a line-budgeted notes file injected into every child at session start — so conventions and pitfalls reach all siblings without per-child messages. ' +
   'Close the loop before reporting anything as done: a child\'s "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child must end in one of two EXPLICIT states: LANDED — run `orchestra workspace verify-landed <child-id> --into <branch-it-merged-into>` and require 0 unmerged commits — or INTENTIONALLY UNMERGED, for work whose brief said not to merge (a spike, an experiment, evidence-gathering); state that disposition when you close it. The only forbidden outcome is the silent third state: a child believed merged that isn\'t. ' +
@@ -585,29 +585,30 @@ export function orchestratorBrief(
 }
 
 /** Create a non-git session under `~/.orchestra/scratch`. `kind` selects the
- * flavour: `'scratch'` is a blank throwaway; `'orchestrator'` is the same shell
- * but its agent is seeded with {@link ORCHESTRATOR_BRIEF} so it delegates. */
+ * flavour: a plain one is a blank throwaway; with `delegates` it is the same shell
+ * but its agent is seeded with {@link DELEGATION_BRIEF_HEAD} so it delegates. */
 async function createScratchLikeWorkspace(
-  kind: 'scratch' | 'orchestrator', // run-position: non-run — creation flavour type
+  delegates: boolean,
 ): Promise<Workspace> {
   if (!existsSync(SCRATCH_ROOT)) await mkdir(SCRATCH_ROOT, { recursive: true });
   const id = randomUUID();
   const label = randomBranchName();
-  const prefix = kind === 'orchestrator' ? 'orchestrator' : 'scratch'; // run-position: non-run — creation flavour of the repo-less session
+  const prefix = 'scratch';
   const worktreePath = path.join(SCRATCH_ROOT, `${prefix}-${label}-${id.slice(0, 8)}`);
 
-  log.info(`creating ${kind} session ${label} (${id})`);
+  log.info(`creating scratch session ${label} (${id})${delegates ? ', delegates its work' : ''}`);
   await mkdir(worktreePath, { recursive: true });
   await installOrchestraHooks(worktreePath);
   // Sentinel for the orchestrator-instruction hook, so the standing delegation
   // reminder fires from the very first prompt (the env var lands at pty start).
-  if (kind === 'orchestrator') await markOrchestratorWorktree(worktreePath); // run-position: non-run — creation flavour (sentinel write)
+  if (delegates) await markCoordinatorWorktree(worktreePath);
 
   const port = store.allocatePort();
   const ws: Workspace = {
     id,
     name: `${prefix} · ${label}`,
-    kind,
+    kind: 'scratch',
+    ...(delegates ? { delegates: true } : {}),
     repoPath: '',
     worktreePath,
     branch: label,
@@ -615,7 +616,7 @@ async function createScratchLikeWorkspace(
     createdAt: Date.now(),
     status: 'idle',
     agent: 'claude',
-    // An orchestrator's brief is injected silently as an appended system prompt
+    // A coordinator's brief is injected silently as an appended system prompt
     // by the SDK session start (agent-sdk.ts) — NOT as a typed `lastTask` turn — so the session opens
     // with a clean prompt instead of a wall of pasted instructions.
     // Leave unlocked so ORCHESTRA_BRANCH_AUTO=1 and the rename nudge fires: the
@@ -639,20 +640,16 @@ async function createScratchLikeWorkspace(
   // Same prompt map push as createWorkspace: without it the session's account
   // badge sits on stale data until the next poll tick.
   void refreshAccountsNow().catch(() => {});
-  // #134 — a scratch ORCHESTRATOR is its own wave anchor, so start its run + write
+  // #134 — a scratch COORDINATOR is its own wave anchor, so start its run + write
   // the notice at creation.
   // A plain scratch (kind 'scratch') no-ops in maybeStartRunAtAnchor (not an
-  // orchestrator). Best-effort (D1).
+  // coordinator). Best-effort (D1).
   await startBusRunAndWriteNotice(ws);
   return ws;
 }
 
-export function createScratchWorkspace(): Promise<Workspace> {
-  return createScratchLikeWorkspace('scratch');
-}
-
-export function createOrchestratorWorkspace(): Promise<Workspace> {
-  return createScratchLikeWorkspace('orchestrator'); // run-position: non-run — creation flavour
+export function createScratchWorkspace(delegates = false): Promise<Workspace> {
+  return createScratchLikeWorkspace(delegates === true);
 }
 
 /** #437 — a run closes with its coordinator: archive / delete / orphan-prune close the runs `ids` coordinate; unarchive (and a
@@ -711,7 +708,7 @@ export function ensureRunOpen(ws: Workspace): void {
 }
 
 /** Collect `id` plus every workspace transitively parented under it (children,
- *  grandchildren, …) so an orchestrator archives/unarchives as a whole tree. The
+ *  grandchildren, …) so a coordinator archives/unarchives as a whole tree. The
  *  root is always first; descendants follow in breadth-first order. Guards
  *  against a `parentId` cycle so a corrupt store can't spin here. */
 function collectWorkspaceTree(id: string): Workspace[] {
@@ -733,7 +730,7 @@ function collectWorkspaceTree(id: string): Workspace[] {
 
 /** #350 — the Congé fields an archive writes. A pending Congé is carried out by a Congé's archive (`given` = the worker it names), cancelled
  *  by any other; a spawned descendant archived along with `given` is released by the same Congé, so a `dispatch` still reaches it. */
-function congeAtArchive(ws: Workspace, given: Workspace | undefined, busSeq: () => number): Partial<Pick<Workspace, 'conge' | 'congeBusSeq'>> {
+function workerReleaseAtArchive(ws: Workspace, given: Workspace | undefined, busSeq: () => number): Partial<Pick<Workspace, 'conge' | 'congeBusSeq'>> {
   const own = ws.conge;
   if (given?.conge && ws.id !== given.id && isAgentSpawned(ws)) {
     // released along: marked at the bus sequence of THIS archive — a dispatch sent before it brings nothing back
@@ -743,15 +740,15 @@ function congeAtArchive(ws: Workspace, given: Workspace | undefined, busSeq: () 
   return { conge: own.outcome === 'pending' ? { ...own, outcome: given ? 'archived' : 'cancelled' } : own, congeBusSeq: ws.congeBusSeq };
 }
 
-/** Archive a workspace — and, when it is an orchestrator, its whole subtree.
+/** Archive a workspace — and, when it is a coordinator, its whole subtree.
  *  A child archived on its own stays archived independently; unarchiving the
  *  parent later brings back every descendant that was live at archive time
  *  along with any that were archived while nested (see {@link unarchiveWorkspace}). */
-export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: () => number } } = {}): Promise<void> {
+export async function archiveWorkspace(id: string, opts: { byWorkerRelease?: { busSeq: () => number } } = {}): Promise<void> {
   const tree = collectWorkspaceTree(id);
   if (tree.length === 0) return;
   // #350: the Congé being carried out — every spawned worker archived along with it is released by it too.
-  const given = opts.byConge ? store.getWorkspace(id) : undefined;
+  const given = opts.byWorkerRelease ? store.getWorkspace(id) : undefined;
   for (const ws of tree) {
     if (ws.archived) continue;
     forgetWorkspaceProbes(ws.id);
@@ -760,7 +757,7 @@ export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: (
     // workspace record (flagged archived) and the worktree. The sidebar hides
     // archived workspaces from the main list and surfaces them under a
     // dedicated Archived section where they can be restored or hard-deleted.
-    closeSlackEcoutesOf(ws.id); // #1075: an archived workspace listens to nothing — BEFORE the stop, so no message wakes a session being torn down
+    closeSlackListeningsOf(ws.id); // #1075: an archived workspace listens to nothing — BEFORE the stop, so no message wakes a session being torn down
     await stopNoAgentCommand(ws.id); // #612: its detached command is its only process — an archive stops it
     // Tear down the embedded browser panel as well. Its content is a native
     // WebContentsView composited ABOVE the renderer, so it is invisible to both
@@ -784,7 +781,7 @@ export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: (
       archived: true,
       archivedAt: Date.now(),
       status: 'stopped',
-      ...congeAtArchive(fresh ?? ws, given, opts.byConge?.busSeq ?? (() => 0)),
+      ...workerReleaseAtArchive(fresh ?? ws, given, opts.byWorkerRelease?.busSeq ?? (() => 0)),
     };
     await store.upsertWorkspace(updated);
     closeRunsOf([ws.id]); // #437: the run this agent coordinates closes with it (every archived descendant's too — the loop covers the subtree)
@@ -793,7 +790,7 @@ export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: (
   }
 }
 
-/** Unarchive a workspace — and, when it is an orchestrator, its whole subtree,
+/** Unarchive a workspace — and, when it is a coordinator, its whole subtree,
  *  so restoring a coordinator brings its children back with it. */
 export async function unarchiveWorkspace(id: string, opts: { alone?: boolean } = {}): Promise<void> {
   // #350 `alone`: a `dispatch` to a released worker brings back that worker, never its subtree.
@@ -901,7 +898,7 @@ async function teardownWorkspace(ws: Workspace, opts: DeleteOptions = {}): Promi
   // SCRATCH_ROOT so a corrupt path can't `rm` outside our own dir. The
   // git-worktree path below would no-op anyway (removeWorktree on a
   // non-worktree throws and is swallowed), but this also skips the dead archive-
-  // script lookup and makes the intent explicit. Orchestrators are scratch
+  // script lookup and makes the intent explicit. Coordinators are scratch
   // sessions under the hood, so they tear down the same way.
   if (isScratchLike(ws)) {
     await passDeleteGuard(id, opts, 'removing');
@@ -1005,7 +1002,7 @@ export async function deleteWorkspace(id: string, opts: DeleteOptions = {}): Pro
   await store.removeWorkspace(id);
   removingWorktrees.delete(id);
   await settleWorkspaceWaits(id, 'deleted'); // #1135
-  closeSlackEcoutesOf(id); // #1075
+  closeSlackListeningsOf(id); // #1075
   expireBusAsksForDeleted(id);
   forgetSessionKey(id); // #379: a deleted workspace has no session to vouch for
   platform.broadcast('workspace:removed', id);
@@ -1043,7 +1040,7 @@ export async function deleteWorkspaces(
   await store.removeWorkspaces(removed);
   for (const id of removed) {
     await settleWorkspaceWaits(id, 'deleted'); // #1135
-    closeSlackEcoutesOf(id); // #1075
+    closeSlackListeningsOf(id); // #1075
     expireBusAsksForDeleted(id);
     forgetSessionKey(id); // #379
   }
@@ -1068,7 +1065,7 @@ export async function pruneOrphanedWorkspaces(): Promise<void> {
   // Read each repo's worktree list once, not per workspace.
   const byRepo = new Map<string, Workspace[]>();
   for (const ws of store.workspaces) {
-    // Scratch sessions and orchestrators own no git worktree — their directory
+    // Scratch sessions and coordinators own no git worktree — their directory
     // lives under SCRATCH_ROOT and `git worktree list` will never mention it,
     // so pruning by worktree-tracking would delete every one of them. They were
     // previously excluded only ACCIDENTALLY, by bucketing under the `''` key
@@ -1133,7 +1130,7 @@ export async function pruneOrphanedWorkspaces(): Promise<void> {
       closeRunsOf([ws.id]); // #437: an out-of-band removal (worktree gone) is a delete too
       await store.removeWorkspace(ws.id);
       await settleWorkspaceWaits(ws.id, 'deleted'); // #1135
-      closeSlackEcoutesOf(ws.id); // #1075
+      closeSlackListeningsOf(ws.id); // #1075
       expireBusAsksForDeleted(ws.id);
       forgetSessionKey(ws.id); // #379
       platform.broadcast('workspace:removed', ws.id);
@@ -1215,7 +1212,7 @@ export async function renameWorkspaceBranch(
   const gateFields = pinFields(ws, opts);
   // A scratch session has no git branch — its "branch" is just a display label.
   // Relabel it in place (no `git branch -m`, no name collisions to dodge).
-  // Orchestrators relabel the same way.
+  // Coordinators relabel the same way.
   if (isScratchLike(ws)) {
     if (newBranch === ws.branch) {
       // No name change, but a manual/auto action may still need to advance the
@@ -1407,14 +1404,14 @@ async function writeRenameProgress(worktreePath: string, count: number): Promise
   }
 }
 
-/** Mark a worktree as belonging to an orchestrator, in a sentinel the
+/** Mark a worktree as belonging to a coordinator, in a sentinel the
  * orchestrator-instruction hook reads. Same fresher-than-env pattern as
  * `.branch-renamed`: written at creation AND at an agent's first spawn (it becomes
  * an owner mid-session), so the standing delegation reminder starts firing on
  * the very next prompt — before any pty restart refreshes ORCHESTRA_KIND in
  * the env. Best-effort: on write failure the hook falls back to the env var,
  * which catches up on the next pty start. */
-async function markOrchestratorWorktree(worktreePath: string, dualRole = false): Promise<void> {
+async function markCoordinatorWorktree(worktreePath: string, dualRole = false): Promise<void> {
   try {
     await mkdir(path.join(worktreePath, '.orchestra'), { recursive: true });
     // Content distinguishes the two coordinator shapes for the reminder hook:
@@ -1432,8 +1429,8 @@ async function markOrchestratorWorktree(worktreePath: string, dualRole = false):
 }
 
 /** #440-fu — remove the standing-role sentinel where an agent LOST its ownership (attach of a childless link-only owner), so the SessionStart
- *  reminder stops calling it an orchestrator. Best-effort, like {@link markOrchestratorWorktree}. */
-async function unmarkOrchestratorWorktree(worktreePath: string): Promise<void> {
+ *  reminder stops calling it a coordinator. Best-effort, like {@link markCoordinatorWorktree}. */
+async function unmarkCoordinatorWorktree(worktreePath: string): Promise<void> {
   try {
     await rm(path.join(worktreePath, '.orchestra', COORDINATOR_SENTINEL_FILE), { force: true });
   } catch {
@@ -1632,9 +1629,9 @@ export async function dispatchSpawnRequest(
     // worktree at an arbitrary filesystem path.
     if (!store.repos.some((r) => r.path === repoPath)) return { ok: false, error: 'unknown repoPath' };
   } else if (input.from) {
-    // Inherit the caller's repo. A scratch session and a repo-LESS orchestrator
+    // Inherit the caller's repo. A scratch session and a repo-LESS coordinator
     // own none (repoPath is ''), so they must name the target repo explicitly;
-    // an orchestrator that has ADOPTED one inherits it exactly like a plain
+    // a coordinator that has ADOPTED one inherits it exactly like a plain
     // worktree does, which is correct — it genuinely owns that checkout.
     //
     // DELIBERATELY reads `repoPath` and NOT `repoAssociation`: an association is
@@ -1857,8 +1854,8 @@ export async function dispatchDeleteWorkspaceRequest(input: {
  * re-derives each anchor against the NEW store and acts only where it changed.
  *
  * Scope is the subtree rooted at `rootId` (a re-parented workspace and its
- * nested members): a member's run is its nearest orchestrator, so moving `root`
- * moves every member below it that has no closer orchestrator — exactly the set
+ * nested members): a member's run is its nearest coordinator, so moving `root`
+ * moves every member below it that has no closer coordinator — exactly the set
  * `collectWorkspaceTree` walks by `parentId`. Coordinators inside the subtree are
  * their OWN anchor and unaffected, but they are cheap to include: their old and
  * new anchors are equal, so the decision is a no-op for them.
@@ -2111,7 +2108,7 @@ export interface AttachResult {
 }
 
 /** Socket entry point for `/attach`. Re-parents an EXISTING workspace so it nests
- * under an orchestrator in the sidebar, or detaches it back to its own repo
+ * under a coordinator in the sidebar, or detaches it back to its own repo
  * section. This is the after-the-fact counterpart to `/spawn`, which sets
  * `parentId` only at creation: an `id` WITH a `parentId` attaches; an `id` with
  * no/empty `parentId` detaches.
@@ -2120,8 +2117,8 @@ export interface AttachResult {
  * a valid parent — `decideAttachTarget`); and the edge must not create a cycle.
  *
  * The cycle check walks the full parent chain. It used to be a bare
- * `parent === id` self-check, justified by "orchestrators are always tree
- * roots" — true when the only orchestrators were repo-less scratch sessions,
+ * `parent === id` self-check, justified by "coordinators are always tree
+ * roots" — true when the only coordinators were repo-less scratch sessions,
  * which nothing ever attaches under. An OPS worktree breaks that premise: one
  * CAN have a `parentId` (an integration branch nested under a higher
  * coordinator), so A→B→A is now reachable and a self-check alone would let it
@@ -2143,7 +2140,7 @@ export async function dispatchAttachRequest(input: {
   const rawParent = typeof input.parentId === 'string' ? input.parentId.trim() : '';
 
   // Detach: no parent given → clear `parentId`. A dangling parent (deleted
-  // orchestrator) still clears here; only an already-rootless workspace is a
+  // coordinator) still clears here; only an already-rootless workspace is a
   // pure no-op success.
   if (!rawParent) {
     if (ws.parentId === undefined) return { ok: true, id, parentId: null, branch: ws.branch };
@@ -2185,11 +2182,11 @@ export async function dispatchAttachRequest(input: {
   const oldAnchors = snapshotRunAnchors(id, rawParent); // the TARGET too: becoming an owner flips ITS own run (#439)
   // #434: an ownership that rested on having NO parent (a top-level / dangling-link mission) ends when the workspace is attached under one — it is a MEMBER of the new parent's run
   // again. An owner by kind or by having children keeps it.
-  const ownedByLinkOnly = ws.ownsRun === true && !isCoordinatorKind(ws) && !store.workspaces.some((w) => w.parentId === id); // run-position: non-run — the ownership WRITE on attach
+  const ownedByLinkOnly = ws.ownsRun === true && !isDelegating(ws) && !store.workspaces.some((w) => w.parentId === id); // run-position: non-run — the ownership WRITE on attach
   const updated: Workspace = { ...ws, parentId: rawParent, ...(ownedByLinkOnly ? { ownsRun: undefined } : {}) };
   await store.upsertWorkspace(updated);
   platform.broadcast('workspace:update', updated);
-  if (ownedByLinkOnly && !coordinatorSentinelWanted(updated, false) && ws.host?.kind !== 'sandbox') await unmarkOrchestratorWorktree(ws.worktreePath); // #440-fu: ownership lost → the hook gate's cache goes with it
+  if (ownedByLinkOnly && !coordinatorSentinelWanted(updated, false) && ws.host?.kind !== 'sandbox') await unmarkCoordinatorWorktree(ws.worktreePath); // #440-fu: ownership lost → the hook gate's cache goes with it
   if (ws.host?.kind !== 'sandbox') await refreshRoleSentinel(updated); // before the restart: a member is guarded again
   log.info(`attached ${ws.branch} (${id}) under ${parent.branch} (${rawParent})`);
   await ensureWorkspaceGitIdentity(updated); // #513: idempotent — a member attached after the fact carries the owner's identity too; never throws
@@ -2198,7 +2195,7 @@ export async function dispatchAttachRequest(input: {
   return { ok: true, id, parentId: rawParent, branch: ws.branch, restarted, markedStale, hostResolved };
 }
 
-// ---------- Associate an orchestrator with a repo (sidebar grouping only) ----------
+// ---------- Associate a coordinator with a repo (sidebar grouping only) ----------
 
 export interface SetRepoAssociationResult {
   ok: boolean;
@@ -2226,11 +2223,11 @@ export interface AdoptRepoResult {
   error?: string;
 }
 
-/** Socket entry point for `/adoptRepo`. Gives a REPO-LESS orchestrator a real
+/** Socket entry point for `/adoptRepo`. Gives a REPO-LESS coordinator a real
  * git checkout, so its agent can read the repo's files — docs, notes, scripts,
  * and its git-tracked `.claude/skills` project skills (which are discovered from
  * the agent's cwd and nowhere else, so nothing short of a checkout reaches
- * them). The workspace keeps `kind: 'orchestrator'` and its whole coordinator
+ * them). The workspace keeps `delegates` option and its whole coordinator
  * identity; what changes is that it stops being scratch-like, so every
  * git/diff/merge/rename/delete path now treats it as the worktree it owns.
  *
@@ -2258,7 +2255,7 @@ export async function dispatchAdoptRepoRequest(input: {
   repoPath?: string;
   baseBranch?: string;
   /** #142 — suppress the conversation-preserving restart; mark 'stale run'
-   *  instead. (Adopt keeps the orchestrator's OWN run id, so this only matters
+   *  instead. (Adopt keeps the coordinator's OWN run id, so this only matters
    *  if the moved worktree's notice must be re-derived — see the reconcile.) */
   noRestart?: boolean;
 }): Promise<AdoptRepoResult> {
@@ -2267,11 +2264,11 @@ export async function dispatchAdoptRepoRequest(input: {
   const ws = store.getWorkspace(id);
   if (!ws) return { ok: false, error: `unknown workspace: ${id}` };
   const noRestart = input.noRestart === true;
-  if (ws.kind !== 'orchestrator') { // run-position: non-run — repo adoption is a property of the repo-less kind
+  if (!ws.delegates) { // run-position: non-run — only a session told to delegate can adopt a repo
     return {
       ok: false,
       error:
-        'only an orchestrator session can adopt a repo (a git worktree already owns one; a scratch session has no coordinator role to keep)',
+        'only a scratch session that delegates can adopt a repo (a git worktree already owns one)',
     };
   }
   const repoPath = input.repoPath?.trim();
@@ -2308,7 +2305,7 @@ export async function dispatchAdoptRepoRequest(input: {
     const repoName = path.basename(repoPath);
     const newWorktreePath = path.join(
       ORCHESTRA_ROOT,
-      `orchestrator-${repoName}-${sanitizeBranchName(branch)}-${id.slice(0, 8)}`,
+      `scratch-${repoName}-${sanitizeBranchName(branch)}-${id.slice(0, 8)}`,
     );
 
     // The agent's cwd is about to change — stop its SDK session (awaited, fail closed: nothing moves under a live
@@ -2332,7 +2329,7 @@ export async function dispatchAdoptRepoRequest(input: {
     await installOrchestraHooks(newWorktreePath);
     // `dual` sentinel: it coordinates AND owns a branch, which is exactly what
     // the dual-role SessionStart reminder already describes.
-    await markOrchestratorWorktree(newWorktreePath, coordinatorRoleOf({ repoPath }) === 'dual');
+    await markCoordinatorWorktree(newWorktreePath, coordinatorRoleOf({ repoPath }) === 'dual');
 
     // Single store write, worktree already on disk (see the ordering note).
     const updated: Workspace = {
@@ -2346,7 +2343,7 @@ export async function dispatchAdoptRepoRequest(input: {
       repoAssociation: undefined,
     };
     // #142 — snapshot BEFORE the store write so the anchor is resolved against
-    // the pre-adopt record. Adopt keeps the orchestrator's OWN run id (it stays
+    // the pre-adopt record. Adopt keeps the coordinator's OWN run id (it stays
     // its own anchor), so this is normally a no-op for the run — but the worktree
     // PATH moved, so the notice must exist FRESH at the new path (the copied
     // `.orchestra` carries the old one, which names the same run; we rewrite it
@@ -2355,7 +2352,7 @@ export async function dispatchAdoptRepoRequest(input: {
     await store.upsertWorkspace(updated);
     platform.broadcast('workspace:update', updated);
     log.info(
-      `orchestrator ${id} adopted ${repoPath} on branch ${branch} at ${newWorktreePath} (was ${oldDir})`,
+      `coordinator ${id} adopted ${repoPath} on branch ${branch} at ${newWorktreePath} (was ${oldDir})`,
     );
     // The worktree moved: write the frozen notice at the NEW path regardless of
     // whether the anchor changed, and start the anchor's run row if missing.
@@ -2401,22 +2398,22 @@ async function carryTranscriptDir(
   }
 }
 
-/** Socket entry point for `/setRepoAssociation`. Files a repo-less orchestrator
+/** Socket entry point for `/setRepoAssociation`. Files a repo-less coordinator
  * under a repo's sidebar section (carrying the subtree it parents with it)
- * instead of the pinned "Orchestrators" section. Passing no path clears it.
+ * instead of the "Scratch" section. Passing no path clears it.
  * Idempotent. Never throws; answers `{ ok }`.
  *
  * DISPLAY ONLY — this is the whole contract. It writes `repoAssociation`, never
- * `repoPath`, so the orchestrator gains no checkout, branch, diff, merge or PR,
+ * `repoPath`, so the coordinator gains no checkout, branch, diff, merge or PR,
  * and `/spawn` still refuses to inherit a repo from it. Filling in `repoPath`
  * instead would look equivalent and is not: several git paths treat a non-empty
  * `repoPath` as "this owns a worktree" while guarding only on
- * `kind === 'scratch'` (which does not exclude `'orchestrator'`), and
+ * `kind === 'scratch'`, and
  * `pruneOrphanedWorkspaces` would then bucket the coordinator under a real repo,
  * fail to find its scratch dir in `git worktree list`, and DELETE the record on
  * the next launch. See `Workspace.repoAssociation` in shared/types.ts.
  *
- * Restricted to the `'orchestrator'` KIND on purpose. A git worktree
+ * Restricted to a delegating session on purpose. A git worktree
  * already groups by its own `repoPath`, so an association there would be
  * a second, competing grouping key; a plain scratch session parents no subtree,
  * so filing it under a repo would drop a lone non-git row into a section of git
@@ -2433,8 +2430,8 @@ export async function dispatchSetRepoAssociationRequest(input: {
 
   const raw = typeof input.repoPath === 'string' ? input.repoPath.trim() : '';
 
-  // Clear: no path given → drop the association, so the orchestrator floats
-  // back to the pinned Orchestrators section.
+  // Clear: no path given → drop the association, so the coordinator floats
+  // back to the pinned Scratch section.
   if (!raw) {
     if (ws.repoAssociation === undefined) {
       return { ok: true, id, branch: ws.branch, repoAssociation: null };
@@ -2450,19 +2447,19 @@ export async function dispatchSetRepoAssociationRequest(input: {
     return { ok: true, id, branch: ws.branch, repoAssociation: null };
   }
 
-  if (ws.kind !== 'orchestrator') { // run-position: non-run — repo association (display) is a property of the repo-less kind
+  if (!ws.delegates) { // run-position: non-run — repo association is display only
     return {
       ok: false,
       error:
-        'only an orchestrator session can be associated with a repo (a git worktree already groups under its own repo)',
+        'only a scratch session that delegates can be associated with a repo (a git worktree already groups under its own repo)',
     };
   }
-  // Same reason, now reachable within the kind: an orchestrator that has ADOPTED
+  // Same reason, now reachable within the kind: a coordinator that has ADOPTED
   // a repo already groups under it, and a second key could only disagree.
   if (ws.repoPath) {
     return {
       ok: false,
-      error: `this orchestrator already owns a checkout of ${ws.repoPath} and groups under it`,
+      error: `this coordinator already owns a checkout of ${ws.repoPath} and groups under it`,
     };
   }
   // Must name a repo Orchestra actually knows, mirroring /spawn's trust check —
@@ -2480,7 +2477,7 @@ export async function dispatchSetRepoAssociationRequest(input: {
     const updated: Workspace = { ...ws, repoAssociation: raw };
     await store.upsertWorkspace(updated);
     platform.broadcast('workspace:update', updated);
-    log.info(`associated orchestrator ${ws.branch} (${id}) with repo ${raw}`);
+    log.info(`associated coordinator ${ws.branch} (${id}) with repo ${raw}`);
     return { ok: true, id, branch: ws.branch, repoAssociation: raw };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'set repo association failed', ...brokeFlag(e) };
@@ -2564,7 +2561,8 @@ export interface WhoamiResult {
   name?: string;
   branch?: string;
   /** Effective kind — records predating the field are worktrees. */
-  kind?: 'worktree' | 'scratch' | 'orchestrator'; // run-position: non-run — result type
+  kind?: 'worktree' | 'scratch';
+  delegates?: boolean;
   /** #440 — the ROLE by POSITION (`roleOf`): LEAD = no parent, OPS = a parent and owns a run, worker = a parent and owns none. */
   role?: RolePosition;
   /** #440 — the run this workspace's bus address belongs to: the run it OWNS (LEAD / OPS), else its direct parent's (worker). */
@@ -2573,7 +2571,7 @@ export interface WhoamiResult {
   memberOfRunId?: string;
   /** Parent id, or null when top-level. Agents have no other in-band way to
    * learn this: /peers excludes the caller and omits parentId — so this is what
-   * makes tree-shape rules ("if you have a parent, you are the sub-orchestrator
+   * makes tree-shape rules ("if you have a parent, you are the OPS
    * level") checkable by the agent they address. */
   parentId?: string | null;
   repoPath?: string;
@@ -2604,6 +2602,7 @@ export function dispatchWhoamiRequest(input: { id?: string; key?: string }): Who
     name: ws.name,
     branch: ws.branch,
     kind: ws.kind ?? 'worktree',
+    ...(ws.delegates ? { delegates: true } : {}), // run-position: non-run — printed as it is
     role: roleOf(ws, lookup),
     runId: runIdOf(ws, lookup),
     ...(coordinates(ws) && memberRunOf(ws, lookup) ? { memberOfRunId: memberRunOf(ws, lookup)! } : {}),
@@ -2657,7 +2656,7 @@ const migrationsInFlight = new Set<string>();
  * start of the Agent view session resumes `ws.sdkSessionId` from the relocated
  * transcript under the new account (#232: no main-side auto-resume).
  *
- * Works for git workspaces AND scratch/orchestrator sessions (their pin drives
+ * Works for git workspaces AND scratch sessions (their pin drives
  * CLAUDE_CONFIG_DIR the same way; a never-run session simply has no transcript
  * to move). Refuses only an archived workspace. A no-op success when already on
  * the target account. Never throws; answers `{ ok }`. */
@@ -2670,7 +2669,7 @@ export async function dispatchMigrateAccountRequest(input: {
   const ws = store.getWorkspace(id);
   if (!ws) return { ok: false, error: `unknown workspace: ${id}` };
   if (ws.archived) return { ok: false, error: 'cannot migrate an archived workspace' };
-  // Scratch/orchestrator sessions are migratable too: they have no repo to
+  // Scratch sessions are migratable too: they have no repo to
   // snapshot an account from at creation, but the pin (`ws.accountId`) drives
   // their CLAUDE_CONFIG_DIR just like a git workspace, and their conversation
   // lives at `<configDir>/projects/<mangled-scratch-path>/*.jsonl` — so the same
@@ -2920,7 +2919,7 @@ export interface RunRefreezeResult {
  * The store side of the verb — it lives HERE, not in the store-less CLI, because
  * the live-child gate needs ground truth the bus cannot see: whether any of the
  * mission's plain children has a live SDK session (`sdkSessionLive`). The mission run id IS its coordinator workspace id (see
- * bus-run-anchor.ts: a top-level orchestrator's run id === its own ws id), so the
+ * bus-run-anchor.ts: a top-level coordinator's run id === its own ws id), so the
  * mission's children are exactly the workspaces transitively parented under it.
  *
  * The pure `refreezeMissionRun` owns the mission/live-child/no-late-insert gate;
@@ -3504,41 +3503,41 @@ const HOOK_COMMS_RESURFACE_CMD =
 const HOOK_INBOX_DELIVER_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/inbox-instruction.sh"; [ -f "$f" ] && bash "$f" || true';
 
-// Standing delegation reminder for orchestrator sessions, fired on
-// SessionStart ONLY (the script self-silences on non-orchestrator workspaces).
+// Standing delegation reminder for coordinator sessions, fired on
+// SessionStart ONLY (the script self-silences on non-coordinating workspaces).
 // SessionStart covers startup, resume, clear AND post-compaction — exactly the
 // moments where the one-time --append-system-prompt brief (or the skill's
-// role text) gets summarized away and an orchestrator starts doing
+// role text) gets summarized away and a coordinator starts doing
 // child-sized work itself. Deliberately NOT wired to UserPromptSubmit: a
 // per-turn injection accumulates one copy per turn in the transcript and is
 // re-billed as input on every later turn — the same compounding tax that
 // pushed the capability prose into skills. Hard enforcement between
 // SessionStarts is the zero-token orchestrator-guard PreToolUse hook below.
-const HOOK_ORCHESTRATOR_INSTRUCTION_CMD =
+const HOOK_COORDINATOR_INSTRUCTION_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/orchestrator-instruction.sh"; [ -f "$f" ] && bash "$f" || true';
 
 // Field-guide injection for spawned children, SessionStart only (same cadence
-// rationale as the orchestrator reminder: per-turn injections compound in the
+// rationale as the coordinator reminder: per-turn injections compound in the
 // transcript, while SessionStart covers startup/resume/clear/post-compaction —
 // exactly when previously-injected context was lost).
 const HOOK_FIELDGUIDE_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/fieldguide-instruction.sh"; [ -f "$f" ] && bash "$f" || true';
 
-// Hard enforcement of the orchestrator contract: a PreToolUse hook on the
+// Hard enforcement of the coordinator contract: a PreToolUse hook on the
 // file-editing tools that DENIES the call (exit 2 → the agent sees the stderr
-// and must change course) when an orchestrator edits files belonging to
+// and must change course) when a coordinator edits files belonging to
 // another workspace. Unlike an injected reminder this costs zero tokens until
 // the agent actually drifts, and the deny message re-teaches delegation at
 // the exact moment of the violation — the cheapest, most effective channel.
 // No `|| true` (#446): it turned the script's exit 2 into 0, so the deny never landed.
-const HOOK_ORCHESTRATOR_GUARD_CMD =
+const HOOK_COORDINATOR_GUARD_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/orchestrator-guard.sh"; [ -f "$f" ] || exit 0; bash "$f"';
 
-// Tools the orchestrator guard intercepts: the file-mutation tools only
+// Tools the coordinator guard intercepts: the file-mutation tools only
 // (MultiEdit is retired but kept for older Claude Code versions). Everything
-// else — including Bash, which the orchestrator needs for the `orchestra`
+// else — including Bash, which the coordinator needs for the `orchestra`
 // CLI — stays unguarded.
-const ORCHESTRATOR_GUARD_MATCHER = 'Edit|MultiEdit|Write|NotebookEdit';
+const COORDINATOR_GUARD_MATCHER = 'Edit|MultiEdit|Write|NotebookEdit';
 
 // Denies a tool call naming a NEW entry at $HOME root (agents littered ~ with
 // rigs/logs); points them at ~/.orchestra/agent-tmp/<wsid>/. See home-root-guard.ts.
@@ -3553,7 +3552,7 @@ const HOOK_TMP_GUARD_CMD =
 
 // Self-modification notice for agents working on Orchestra's OWN repo, fired
 // on SessionStart only (startup / resume / clear / post-compaction — the same
-// context-reset moments as the orchestrator reminder). The script self-gates
+// context-reset moments as the coordinator reminder). The script self-gates
 // on the worktree actually being the Orchestra codebase, so it is installed
 // unconditionally like every other hook and stays silent everywhere else.
 const HOOK_SELF_MODIFY_CMD =
@@ -3574,10 +3573,10 @@ const HOOK_BLOC_HTML_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/bloc-html-instruction.sh"; [ -f "$f" ] && bash "$f" || true';
 
 // #850: the fil lié workspace's `orchestra slack reply` rule, SessionStart only (re-injected after a compaction); silent unless the CLI carries ORCHESTRA_SLACK_FIL_LIE.
-const HOOK_SLACK_FIL_LIE_CMD =
+const HOOK_SLACK_LINKED_THREAD_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/slack-fil-lie-instruction.sh"; [ -f "$f" ] && bash "$f" || true';
 // #1078: the écoute standing rules, SessionStart only (after a compaction too); the script asks the host and is silent unless this workspace listens.
-const HOOK_SLACK_ECOUTE_CMD =
+const HOOK_SLACK_LISTENING_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/slack-ecoute-rules.sh"; [ -f "$f" ] && bash "$f" || true';
 
 // #233: the SessionStart readiness-sentinel hook (touched $ORCHESTRA_READY_FILE for the PTY task injector) is retired — evicted from installed settings.
@@ -3743,7 +3742,7 @@ Optional flags:
   "independent", "standalone", or "separate top-level" workspace. If genuinely
   ambiguous, ask.
 
-## Delegating a milestone to a sub-orchestrator
+## Delegating a milestone to an OPS
 
 For a piece that is itself several agents' worth of work, spawn it and say in
 its brief that it delegates. Nothing else to run: a role follows position in the
@@ -3757,13 +3756,13 @@ orchestra workspace spawn --name "ops-<milestone-in-human-words>" --task "<miles
 Its branch becomes the milestone's integration branch, the agents IT spawns
 nest beneath it, and you hold it to the same close-out standard as any child
 (\`orchestra workspace verify-landed <workspace-id>\` — see \`orchestra-comms\`). Keep the
-tree shallow: at most one sub-orchestrator level — check with
+tree shallow: at most one OPS level — check with
 \`orchestra workspace whoami\`: if YOU already have a parent, you are that level.
 
-## Swarm field guide (orchestrators only)
+## Swarm field guide (coordinators only)
 
 Knowledge one child discovers (a convention, a pitfall, a decided interface)
-rarely reaches its siblings. As an orchestrator you own a FIELD GUIDE — a
+rarely reaches its siblings. As a coordinator you own a FIELD GUIDE — a
 notes file injected into EVERY child at its session start (and after every
 context reset), so write once, reach all:
 
@@ -3891,9 +3890,9 @@ orchestra workspace whoami
 \`\`\`
 
 Prints THIS workspace's own record: id, branch, kind, whether it can
-orchestrate, its parent orchestrator (if any), repo and base branch. Useful
-before tree decisions — e.g. if \`parent\` is set and you are an orchestrator,
-you are already a sub-orchestrator: don't create another level.
+orchestrate, its parent (if any), repo and base branch. Useful
+before tree decisions — e.g. if \`parent\` is set and you are a coordinator,
+you are already an OPS: don't create another level.
 
 ## 5. Neutral merge arbitration
 
@@ -3966,7 +3965,7 @@ which unblocks it and sends it its Consigne de reprise.
 
 const WORKSPACE_ADMIN_SKILL = `---
 name: orchestra-workspace-admin
-description: Restructure Orchestra's workspaces and repos — release a finished worker (Congé), nest or detach one workspace under another, read your role by position, file an orchestrator under a repo section, register a repo, migrate a workspace to another Claude account, or delete a workspace. Use when the user asks for any of these by name.
+description: Restructure Orchestra's workspaces and repos — release a finished worker (Congé), nest or detach one workspace under another, read your role by position, file a coordinator under a repo section, register a repo, migrate a workspace to another Claude account, or delete a workspace. Use when the user asks for any of these by name.
 ---
 
 # Workspace and repo administration
@@ -3988,7 +3987,7 @@ makes it an OPS — there is no command to run and none to undo it.
 
 A coordinator's job, wherever it sits:
 
-${orchestratorBrief({ repoPath: '', branch: '', baseBranch: '' })}
+${delegationBrief({ repoPath: '', branch: '', baseBranch: '' })}
 
 If this session owns a GIT WORKTREE, two of those rules bend: you DO have a repo
 (spawns inherit it, so \`--repo\` is only for targeting a DIFFERENT repo), and you
@@ -4022,9 +4021,9 @@ reply (\`orchestra bus send --thread <seq>\`) or the resolve verb that clears it
 A task the old coordinator dispatched cannot be completed to it after a move: the
 new coordinator dispatches again, and a status always works.
 
-## File an orchestrator under a repo section
+## File a coordinator under a repo section
 
-A repo-less orchestrator sits in the pinned **Orchestrators** section. When the
+A repo-less coordinator sits in the pinned **Coordinators** section. When the
 work it coordinates all belongs to one repo, file it under that repo instead; it
 takes its whole subtree along, so coordinator and children appear together.
 
@@ -4032,10 +4031,10 @@ takes its whole subtree along, so coordinator and children appear together.
 orchestra workspace set-repo "\$ORCHESTRA_WS_ID" /path/to/repo   # omit the path to clear
 \`\`\`
 
-Display only. The orchestrator stays repo-less — no branch, diff, merge or PR —
+Display only. The coordinator stays repo-less — no branch, diff, merge or PR —
 and \`orchestra workspace spawn\` still requires an explicit \`--repo\`: the association is
 deliberately NOT inherited, so a sidebar choice can never silently decide where a
-child's code gets written. Only an orchestrator-kind session qualifies; a git
+child's code gets written. Only a coordinator-kind session qualifies; a git
 worktree already groups under its own repo and is refused. The path must name a
 repo Orchestra knows (register it below), so a typo cannot create a phantom
 section.
@@ -4056,7 +4055,7 @@ config dir / login). Migrating stops the agent session, relocates its conversati
 into the target account's config dir and re-pins it. Nothing restarts the agent:
 its next message resumes the conversation under the new account — so migrating a
 RUNNING session interrupts its current turn.
-Works for git, scratch and orchestrator workspaces alike.
+Works for git, scratch and coordinator workspaces alike.
 
 \`\`\`bash
 orchestra account                                    # list ids + labels
@@ -4196,50 +4195,48 @@ echo "[orchestra] \$n other agent(s) are running in sibling workspaces. Use the 
 exit 0
 `;
 
-// Standing role reminder for orchestrator sessions. The orchestrator brief is
+// Standing role reminder for coordinator sessions. The coordinator brief is
 // injected once as an appended system prompt (and, for an agent that became an OPS mid-session,
 // only ever existed as skill text inside the transcript) — both get summarized
-// away by context compaction, after which the orchestrator starts editing code
+// away by context compaction, after which the coordinator starts editing code
 // and "just handling" follow-ups itself instead of driving its children. This
 // hook re-injects a compact version of the contract on every SessionStart —
 // which fires on startup, resume, clear AND post-compaction, i.e. exactly when
 // the role text was lost — so it survives indefinitely at a cost of one
 // injection per context reset rather than one per turn.
-// Gated two ways, mirroring the rename nudge's env+sentinel design: the
-// ORCHESTRA_KIND env var (set per-pty at spawn — covers every orchestrator,
-// including ones created before the sentinel existed) OR the .orchestrator
-// worktree sentinel (written at creation and at an agent's first spawn — `ensureParentOwnsRun` — so a
+// Gated on the
+// `.orchestra/.orchestrator` worktree sentinel (written at creation and at an agent's first spawn — `ensureParentOwnsRun` — so a
 // session that just became an OPS picks the reminder up mid-session, before any pty
 // restart refreshes its env).
-const ORCHESTRATOR_INSTRUCTION_SCRIPT = `#!/usr/bin/env bash
-# Auto-installed by orchestra. Re-asserts the orchestrator delegation contract
+const COORDINATOR_INSTRUCTION_SCRIPT = `#!/usr/bin/env bash
+# Auto-installed by orchestra. Re-asserts the coordinator delegation contract
 # on SessionStart (startup / resume / clear / post-compaction) so it survives
-# context compaction. Self-silences unless this workspace is an orchestrator
-# (env var from pty spawn, or the sentinel written when the session was
-# created as an orchestrator, or when it first spawned an agent).
+# context compaction. Self-silences unless this workspace is a coordinator
+# (the sentinel, written when the session was
+# created as a coordinator, or when it first spawned an agent).
 ${COORDINATOR_HOOK_GATE}
-# Two kinds of orchestrator need two different contracts. A repo-less
+# Two kinds of coordinator need two different contracts. A repo-less
 # coordinator must never implement. An OPS/LEAD that owns a git worktree (sentinel
 # content "dual", set by its repoPath) is an integration branch that coordinates children AND carries its own
 # commits — telling it "do not edit code" would be false and would suppress the
 # work it exists to do. Only the pure-coordinator text is absolute.
 if [ "\$(cat "\$sentinel" 2>/dev/null)" = "dual" ]; then
 cat <<'EOF'
-[orchestra] Standing role reminder — you are an ORCHESTRATOR *and* a working branch. Child agents nest under this workspace, and this branch also carries your own commits, so both halves of the role are real: keep doing the integration/implementation work that belongs to THIS branch, and delegate work that belongs to a child. Route changes in an area a child agent already owns back to THAT child (orchestra-comms skill: \`orchestra bus send --type status --to <id> "<task>"\` — the bus is the only channel; \`orchestra bus message\` is refused, only \`--emergency\` survives) rather than editing their worktree — you cannot edit another workspace's files anyway. Spawn a NEW agent for independent work (orchestra-spawn skill); for a milestone-sized piece that itself needs several agents, spawn it with a brief that tells it to delegate — the first agent it spawns makes it a sub-orchestrator (a role follows position in the tree, nothing to switch on; at most one such level — run \`orchestra workspace whoami\`: if YOU have a parent, you are that level; don't create another). Keep tracking children (\`orchestra workspace peers\`) alongside your own work. To stop or pause a wave or a fleet: \`orchestra run pause\` (soft) or \`orchestra run pause --hard\` — never a message asking it to stop. And close the loop before declaring anything done: a child's "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child ends in one of two EXPLICIT states: LANDED — \`orchestra workspace verify-landed <child-id>\` (checks the child's branch tip against THIS branch), 0 unmerged commits — or INTENTIONALLY UNMERGED (its brief said not to merge: a spike, an experiment; record that disposition when closing it). Never the silent third state: a child believed merged that isn't.
+[orchestra] Standing role reminder — you coordinate agents *and* work on a branch. Child agents nest under this workspace, and this branch also carries your own commits, so both halves of the role are real: keep doing the integration/implementation work that belongs to THIS branch, and delegate work that belongs to a child. Route changes in an area a child agent already owns back to THAT child (orchestra-comms skill: \`orchestra bus send --type status --to <id> "<task>"\` — the bus is the only channel; \`orchestra bus message\` is refused, only \`--emergency\` survives) rather than editing their worktree — you cannot edit another workspace's files anyway. Spawn a NEW agent for independent work (orchestra-spawn skill); for a milestone-sized piece that itself needs several agents, spawn it with a brief that tells it to delegate — the first agent it spawns makes it a sub-orchestrator (a role follows position in the tree, nothing to switch on; at most one such level — run \`orchestra workspace whoami\`: if YOU have a parent, you are that level; don't create another). Keep tracking children (\`orchestra workspace peers\`) alongside your own work. To stop or pause a wave or a fleet: \`orchestra run pause\` (soft) or \`orchestra run pause --hard\` — never a message asking it to stop. And close the loop before declaring anything done: a child's "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child ends in one of two EXPLICIT states: LANDED — \`orchestra workspace verify-landed <child-id>\` (checks the child's branch tip against THIS branch), 0 unmerged commits — or INTENTIONALLY UNMERGED (its brief said not to merge: a spike, an experiment; record that disposition when closing it). Never the silent third state: a child believed merged that isn't.
 EOF
 else
 cat <<'EOF'
-[orchestra] Standing role reminder — you are an ORCHESTRATOR. You coordinate child agents; you do not implement. Do NOT edit code, fix bugs, or take over follow-up work yourself — not even a "quick" fix, and regardless of what earlier (possibly compacted-away) context said: delegate it. Route work in an area a child agent already owns back to THAT child (orchestra-comms skill: \`orchestra bus send --type status --to <id> "<task>"\` — the bus is the only channel; \`orchestra bus message\` is refused, only \`--emergency\` survives); spawn a NEW agent for independent work (orchestra-spawn skill); for a milestone-sized piece that itself needs several agents, spawn it with a brief that tells it to delegate — the first agent it spawns makes it a sub-orchestrator (a role follows position in the tree, nothing to switch on; at most one such level — run \`orchestra workspace whoami\`: if YOU have a parent, you are that level; don't create another). Reserve your own turns for planning, delegating, tracking children (\`orchestra workspace peers\`), reviewing their results, and reporting to the user. To stop or pause a wave or a fleet: \`orchestra run pause\` (soft) or \`orchestra run pause --hard\` — never a message asking it to stop. And close the loop before relaying "done" upward: a child's "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child ends in one of two EXPLICIT states: LANDED — \`orchestra workspace verify-landed <child-id> --into <branch-it-merged-into>\`, 0 unmerged commits — or INTENTIONALLY UNMERGED (its brief said not to merge: a spike, an experiment; record that disposition when closing it). Never the silent third state: a child believed merged that isn't.
+[orchestra] Standing role reminder — you coordinate child agents; you do not implement. Do NOT edit code, fix bugs, or take over follow-up work yourself — not even a "quick" fix, and regardless of what earlier (possibly compacted-away) context said: delegate it. Route work in an area a child agent already owns back to THAT child (orchestra-comms skill: \`orchestra bus send --type status --to <id> "<task>"\` — the bus is the only channel; \`orchestra bus message\` is refused, only \`--emergency\` survives); spawn a NEW agent for independent work (orchestra-spawn skill); for a milestone-sized piece that itself needs several agents, spawn it with a brief that tells it to delegate — the first agent it spawns makes it a sub-orchestrator (a role follows position in the tree, nothing to switch on; at most one such level — run \`orchestra workspace whoami\`: if YOU have a parent, you are that level; don't create another). Reserve your own turns for planning, delegating, tracking children (\`orchestra workspace peers\`), reviewing their results, and reporting to the user. To stop or pause a wave or a fleet: \`orchestra run pause\` (soft) or \`orchestra run pause --hard\` — never a message asking it to stop. And close the loop before relaying "done" upward: a child's "done"/"merged" report is a claim, not a state — agents keep committing after they report. Every child ends in one of two EXPLICIT states: LANDED — \`orchestra workspace verify-landed <child-id> --into <branch-it-merged-into>\`, 0 unmerged commits — or INTENTIONALLY UNMERGED (its brief said not to merge: a spike, an experiment; record that disposition when closing it). Never the silent third state: a child believed merged that isn't.
 EOF
 fi
 exit 0
 `;
 
-// Swarm "field guide" — stigmergy for a swarm: an orchestrator-owned,
+// Swarm "field guide" — stigmergy for a swarm: a coordinator-owned,
 // line-budgeted notes file injected into every child at SessionStart, so
 // shared conventions, discovered pitfalls, and decided interfaces reach all
 // siblings without per-child messages. The guide lives OUTSIDE any worktree
-// (<orchestra-home>/fieldguide/<orchestrator-id>.md) so the orchestrator can
+// (<orchestra-home>/fieldguide/<orchestrator-id>.md) so the coordinator can
 // write it — the PreToolUse guard blocks only OTHER workspaces' files — and
 // every child can read it. Parent resolution is LIVE via `orchestra whoami`
 // each SessionStart: `parentId` is mutable (`/attach`), so baking it into pty
@@ -4248,7 +4245,7 @@ exit 0
 // has written no guide. Hard-capped at injection so a runaway guide cannot
 // flood every child's context: the cap is what keeps the channel trustworthy.
 const FIELDGUIDE_INSTRUCTION_SCRIPT = `#!/usr/bin/env bash
-# Auto-installed by orchestra. Injects the parent orchestrator's swarm field
+# Auto-installed by orchestra. Injects the parent's swarm field
 # guide on SessionStart. Safe no-op outside orchestra / no parent / no guide.
 [ -n "\${ORCHESTRA_WS_ID:-}" ] || exit 0
 command -v orchestra >/dev/null 2>&1 || exit 0
@@ -4256,10 +4253,10 @@ parent="\$(ORCHESTRA_FROM_HOOK=1 orchestra workspace whoami 2>/dev/null | awk '\
 case "\$parent" in ""|none) exit 0 ;; esac
 guide="\$(dirname "\${ORCHESTRA_EVENTS_DIR:-\$HOME/.orchestra/events}")/fieldguide/\$parent.md"
 [ -s "\$guide" ] || exit 0
-echo "[orchestra] Swarm field guide from your orchestrator (curated background context shared with all sibling agents):"
+echo "[orchestra] Swarm field guide from your coordinator (curated background context shared with all sibling agents):"
 head -n 60 "\$guide"
 if [ "\$(wc -l < "\$guide")" -gt 60 ]; then
-  echo "[orchestra] (guide truncated at 60 lines — over budget; tell your orchestrator to trim it)"
+  echo "[orchestra] (guide truncated at 60 lines — over budget; tell your coordinator to trim it)"
 fi
 exit 0
 `;
@@ -4326,12 +4323,12 @@ exit 0
 
 // The hook script (src/shared/bloc-html-instruction.ts): a hash-gated constant; WHETHER it prints is the env var, frozen per CLI.
 const BLOC_HTML_INSTRUCTION_SCRIPT = blocHtmlInstructionScript();
-const SLACK_FIL_LIE_INSTRUCTION_SCRIPT = slackFilLieInstructionScript();
-const SLACK_ECOUTE_RULES_SCRIPT = slackEcouteRulesScript();
+const SLACK_LINKED_THREAD_INSTRUCTION_SCRIPT = slackLinkedThreadInstructionScript();
+const SLACK_LISTENING_RULES_SCRIPT = slackListeningRulesScript();
 
 // Hard-enforcement companion to the reminder above, wired as a PreToolUse
-// hook on the file-mutation tools (ORCHESTRATOR_GUARD_MATCHER). An
-// orchestrator legitimately writes inside its own scratch worktree (plans,
+// hook on the file-mutation tools (COORDINATOR_GUARD_MATCHER). An
+// coordinator legitimately writes inside its own scratch worktree (plans,
 // notes, handoffs) — what it must never do is edit files that belong to a
 // CHILD workspace instead of delegating. So the guard denies (exit 2, stderr
 // fed back to the agent) only when the target path is another workspace's
@@ -4340,9 +4337,9 @@ const SLACK_ECOUTE_RULES_SCRIPT = slackEcouteRulesScript();
 // false-positive on memory writes, scratchpads, etc., and every false block
 // teaches the agent to distrust the guard. Fail-open on any parse miss —
 // enforcement is best-effort, never a brick.
-const ORCHESTRATOR_GUARD_SCRIPT = `#!/usr/bin/env bash
-# Auto-installed by orchestra. Blocks an orchestrator from editing another
-# workspace's files (it must delegate instead). No-op on non-orchestrator
+const COORDINATOR_GUARD_SCRIPT = `#!/usr/bin/env bash
+# Auto-installed by orchestra. Blocks a coordinator from editing another
+# workspace's files (it must delegate instead). No-op on non-coordinating
 # workspaces and outside orchestra.
 ${COORDINATOR_HOOK_GATE}
 
@@ -4359,7 +4356,7 @@ fi
 [ -n "\$fp" ] || exit 0
 # Only judge absolute paths; a relative path resolves against an unknown cwd.
 case "\$fp" in /*) : ;; *) exit 0 ;; esac
-# The orchestrator's own worktree is always fine (notes, plans, handoffs).
+# The coordinator's own worktree is always fine (notes, plans, handoffs).
 own="\${ORCHESTRA_WORKTREE:-}"
 if [ -n "\$own" ]; then
   case "\$fp" in "\$own"|"\$own"/*) exit 0 ;; esac
@@ -4367,7 +4364,7 @@ fi
 # Another workspace's files → block and point back at delegation.
 case "\$fp" in
   "\$HOME/.orchestra/worktrees/"*|"\$HOME/.orchestra/scratch/"*|"\$HOME/.orchestra-dev/worktrees/"*|"\$HOME/.orchestra-dev/scratch/"*)
-    echo "[orchestra] BLOCKED: you are an ORCHESTRATOR and '\$fp' belongs to another workspace. Never edit a child's files directly — delegate: send the change to the child agent that owns that worktree (\\\`orchestra bus send --type status --to <id> \\"<task>\\"\\\` on a bus run, see orchestra-comms skill) or spawn a new agent for it (orchestra-spawn skill)." >&2
+    echo "[orchestra] BLOCKED: you coordinate agents and '\$fp' belongs to another workspace. Never edit a child's files directly — delegate: send the change to the child agent that owns that worktree (\\\`orchestra bus send --type status --to <id> \\"<task>\\"\\\` on a bus run, see orchestra-comms skill) or spawn a new agent for it (orchestra-spawn skill)." >&2
     exit 2
     ;;
 esac
@@ -4592,16 +4589,16 @@ const HOOKS_VERSION = createHash('sha256')
       ORCHESTRA_HOOK_SCRIPT,
       COMMS_RESURFACE_SCRIPT,
       INBOX_INSTRUCTION_SCRIPT,
-      ORCHESTRATOR_INSTRUCTION_SCRIPT,
-      ORCHESTRATOR_GUARD_SCRIPT,
+      COORDINATOR_INSTRUCTION_SCRIPT,
+      COORDINATOR_GUARD_SCRIPT,
       HOME_ROOT_GUARD_SCRIPT,
       ROLE_GUARD_SCRIPT,
       TMP_GUARD_SCRIPT,
       SELF_MODIFY_INSTRUCTION_SCRIPT,
       BUS_SWITCHES_INSTRUCTION_SCRIPT,
       BLOC_HTML_INSTRUCTION_SCRIPT,
-      SLACK_FIL_LIE_INSTRUCTION_SCRIPT,
-      SLACK_ECOUTE_RULES_SCRIPT,
+      SLACK_LINKED_THREAD_INSTRUCTION_SCRIPT,
+      SLACK_LISTENING_RULES_SCRIPT,
       FIELDGUIDE_INSTRUCTION_SCRIPT,
       SPAWN_SKILL,
       COMMS_SKILL,
@@ -4631,15 +4628,15 @@ const HOOKS_VERSION = createHash('sha256')
       HOOK_SESSION_START_RENAME_CMD,
       HOOK_COMMS_RESURFACE_CMD,
       HOOK_INBOX_DELIVER_CMD,
-      HOOK_ORCHESTRATOR_INSTRUCTION_CMD,
-      HOOK_ORCHESTRATOR_GUARD_CMD,
+      HOOK_COORDINATOR_INSTRUCTION_CMD,
+      HOOK_COORDINATOR_GUARD_CMD,
       HOOK_SELF_MODIFY_CMD,
       HOOK_BUS_SWITCHES_CMD,
       HOOK_BLOC_HTML_CMD,
-      HOOK_SLACK_FIL_LIE_CMD,
-      HOOK_SLACK_ECOUTE_CMD,
+      HOOK_SLACK_LINKED_THREAD_CMD,
+      HOOK_SLACK_LISTENING_CMD,
       HOOK_FIELDGUIDE_CMD,
-      ORCHESTRATOR_GUARD_MATCHER,
+      COORDINATOR_GUARD_MATCHER,
       HOOK_HOME_ROOT_GUARD_CMD,
       HOME_ROOT_GUARD_MATCHER,
       HOOK_ROLE_GUARD_CMD,
@@ -4654,16 +4651,16 @@ const HOOKS_VERSION = createHash('sha256')
   .digest('hex');
 
 /**
- * The bus RUN id a workspace belongs to = its NEAREST ORCHESTRATOR at or above
+ * The bus RUN id a workspace belongs to = its NEAREST COORDINATOR at or above
  * it (LEAD ruling D1, ledger #135 §Decisions — this REPLACED the earlier
- * tree-root walk of #118 N2). Itself if it is an orchestrator (an OPS/LEAD is
+ * tree-root walk of #118 N2). Itself if it is a coordinator (an OPS/LEAD is
  * its own run); else the first coordinating ancestor; else itself (a plain
  * spawn with no coordinator is its own run). Using the tree root instead would
  * put every wave on the LEAD's lifetime run, freezing the switches once and
  * defeating the per-wave "flip → next wave" the canary needs.
  *
  * A broken parent link (dangling `parentId` after a delete) stops the walk and
- * returns the nearest orchestrator found so far, else `ws` itself; never throws;
+ * returns the nearest coordinator found so far, else `ws` itself; never throws;
  * a cycle is bounded by the resolver's `seen` set.
  */
 export function resolveWaveRunId(ws: Workspace): string {
@@ -4674,9 +4671,9 @@ export function resolveWaveRunId(ws: Workspace): string {
 
 /**
  * Resolve everything the anchor-start needs about a launching workspace: the
- * nearest-orchestrator run id, whether that anchor is a REAL orchestrator (a
+ * own-or-parent's run id, whether that anchor is a REAL coordinator (a
  * plain standalone spawn resolves to itself WITHOUT being one — no run row), and
- * the anchor's own parent run id (`parent_run_id`: an orchestrator OR run-anchoring
+ * the anchor's own parent run id (`parent_run_id`: a coordinator OR run-anchoring
  * ancestor, else the run-less plain parent — #221). The anchor may be a DIFFERENT
  * workspace than `ws` (when `ws` is a member), so it is computed from the ANCHOR node.
  */
@@ -4709,7 +4706,7 @@ async function refreshRoleSentinel(ws: Workspace): Promise<void> {
  * WHY AT CREATION (review-F1/VERIFY-F G9): the DEFAULT spawn is
  * `dispatchSpawnRequest → startWorkspaceAgentHeadless → sdkStartAndDeliverResult`
  * (the structured session); wiring this into a launch function only made the
- * whole feature a NO-OP on the real AppImage — a spawned orchestrator got
+ * whole feature a NO-OP on the real AppImage — a spawned coordinator got
  * RUNS=0 / no notice, the exact canary symptom the ticket exists to kill.
  * `createWorkspace`/`createScratchLikeWorkspace` are the common chokepoint for
  * EVERY spawn, so the effects live here.
@@ -4738,7 +4735,7 @@ export async function ensureParentOwnsRun(child: Pick<Workspace, 'id' | 'parentI
     const updated: Workspace = { ...store.getWorkspace(parent.id)!, ownsRun: true };
     await store.upsertWorkspace(updated);
     platform.broadcast('workspace:update', updated);
-    if (updated.host?.kind !== 'sandbox' && existsSync(updated.worktreePath)) await markOrchestratorWorktree(updated.worktreePath, coordinatorRoleOf(updated) === 'dual');
+    if (updated.host?.kind !== 'sandbox' && existsSync(updated.worktreePath)) await markCoordinatorWorktree(updated.worktreePath, coordinatorRoleOf(updated) === 'dual');
     log.info(`run-position: ${updated.branch} (${updated.id}) owns a run — its first agent was spawned`);
   } catch (e) {
     log.warn(`run-position: could not record that ${parent.id} owns a run`, e);
@@ -4794,7 +4791,7 @@ export async function startRunsForOwnerWorkspaces(): Promise<string[]> {
   // #440-fu: an older store's plain parent (children, never spawned under this build) has no standing-role file — write it (never clears: a childless owner may be legit)
   for (const w of live) {
     if (!existsSync(w.worktreePath) || existsSync(path.join(w.worktreePath, '.orchestra', COORDINATOR_SENTINEL_FILE))) continue;
-    if (coordinatorSentinelWanted(w, live.some((c) => c.parentId === w.id))) await markOrchestratorWorktree(w.worktreePath, coordinatorRoleOf(w) === 'dual');
+    if (coordinatorSentinelWanted(w, live.some((c) => c.parentId === w.id))) await markCoordinatorWorktree(w.worktreePath, coordinatorRoleOf(w) === 'dual');
   }
   if (started.length) log.info(`bus-run-anchor: started a vague run for ${started.length} owner(s) with a parent and no run`);
   return started;
@@ -4820,8 +4817,8 @@ export async function ensureTopLevelRun(ws: Workspace): Promise<void> {
  * successor presents the bumped generation (plumbed into its env below).
  *
  * Gate (must fire on EVERY replacement and NEVER over-bump — #134 core risk):
- *  - the launching ws IS its own orchestrator anchor (`wsId === anchorId` &&
- *    `anchorIsOrchestrator`): a plain MEMBER's anchor is its OPS's run, so a
+ *  - the launching ws IS its own coordinator anchor (`wsId === anchorId` &&
+ *    `anchorCoordinates`): a plain MEMBER's anchor is its OPS's run, so a
  *    member relaunch would fence the LIVE OPS's own writes — catastrophic;
  *  - a run row already EXISTS for that anchor: a bump on a run nobody started
  *    throws (bus.ts), and a first-ever start has no old coordinator to fence
@@ -4982,8 +4979,8 @@ export async function installOrchestraHooks(
       w('orchestra-hook.sh', ORCHESTRA_HOOK_SCRIPT),
       w('comms-resurface.sh', COMMS_RESURFACE_SCRIPT),
       w('inbox-instruction.sh', INBOX_INSTRUCTION_SCRIPT),
-      w('orchestrator-instruction.sh', ORCHESTRATOR_INSTRUCTION_SCRIPT),
-      w('orchestrator-guard.sh', ORCHESTRATOR_GUARD_SCRIPT),
+      w('orchestrator-instruction.sh', COORDINATOR_INSTRUCTION_SCRIPT),
+      w('orchestrator-guard.sh', COORDINATOR_GUARD_SCRIPT),
       w('home-root-guard.sh', HOME_ROOT_GUARD_SCRIPT),
       w('role-guard.sh', ROLE_GUARD_SCRIPT),
       w('tmp-guard.sh', TMP_GUARD_SCRIPT),
@@ -4991,8 +4988,8 @@ export async function installOrchestraHooks(
       w('self-modify-instruction.sh', SELF_MODIFY_INSTRUCTION_SCRIPT),
       w('bus-switches-instruction.sh', BUS_SWITCHES_INSTRUCTION_SCRIPT),
       w('bloc-html-instruction.sh', BLOC_HTML_INSTRUCTION_SCRIPT),
-      w('slack-fil-lie-instruction.sh', SLACK_FIL_LIE_INSTRUCTION_SCRIPT),
-      w('slack-ecoute-rules.sh', SLACK_ECOUTE_RULES_SCRIPT),
+      w('slack-fil-lie-instruction.sh', SLACK_LINKED_THREAD_INSTRUCTION_SCRIPT),
+      w('slack-ecoute-rules.sh', SLACK_LISTENING_RULES_SCRIPT),
       w('fieldguide-instruction.sh', FIELDGUIDE_INSTRUCTION_SCRIPT),
     ]);
 
@@ -5104,7 +5101,7 @@ export async function installOrchestraHooks(
     upsertHookCommand(submitList, HOOK_COMMS_RESURFACE_CMD);
     // Surface any queued peer messages right before the agent's next turn.
     upsertHookCommand(submitList, HOOK_INBOX_DELIVER_CMD);
-    // The orchestrator reminder is deliberately NOT on UserPromptSubmit (a
+    // The coordinator reminder is deliberately NOT on UserPromptSubmit (a
     // per-turn injection compounds in the transcript); it lives on
     // SessionStart, and the PreToolUse guard enforces between resets. Evict
     // the per-turn wiring from any workspace that got it from a dev build.
@@ -5135,10 +5132,10 @@ export async function installOrchestraHooks(
     // #446 legacy: the pre-#468 orchestrator-guard command ended `|| true` (swallowed the deny); upsert never evicts it, so drop it.
     preToolList = removeHookCommand(preToolList, (cmd) => cmd.includes('.orchestra/orchestrator-guard.sh') && /\|\|\s*true/.test(cmd));
     upsertHookCommand(preToolList, HOOK_ACTIVITY_PRETOOL_CMD);
-    // Orchestrator hard-guard: deny file edits that reach into another
-    // workspace (the script self-silences on non-orchestrator workspaces).
+    // Coordinator hard-guard: deny file edits that reach into another
+    // workspace (the script self-silences on non-coordinating workspaces).
     // Zero token cost until it fires, unlike an injected reminder.
-    upsertMatcherHookCommand(preToolList, ORCHESTRATOR_GUARD_MATCHER, HOOK_ORCHESTRATOR_GUARD_CMD);
+    upsertMatcherHookCommand(preToolList, COORDINATOR_GUARD_MATCHER, HOOK_COORDINATOR_GUARD_CMD);
     // Every workspace: deny creating new entries at $HOME root.
     upsertMatcherHookCommand(preToolList, HOME_ROOT_GUARD_MATCHER, HOOK_HOME_ROOT_GUARD_CMD);
     // Fleet roles (#468): deny what the workspace's role may not do. INERT without `.orchestra/role` (written by writeRoleSentinel).
@@ -5171,14 +5168,14 @@ export async function installOrchestraHooks(
     upsertHookCommand(sessionStartList, HOOK_ACTIVITY_SESSION_CMD);
     upsertHookCommand(sessionStartList, HOOK_SESSION_START_RENAME_CMD);
     upsertHookCommand(sessionStartList, HOOK_INBOX_DELIVER_CMD);
-    upsertHookCommand(sessionStartList, HOOK_ORCHESTRATOR_INSTRUCTION_CMD);
+    upsertHookCommand(sessionStartList, HOOK_COORDINATOR_INSTRUCTION_CMD);
     upsertHookCommand(sessionStartList, HOOK_SELF_MODIFY_CMD);
     // Fleet-bus switch states (#118) — SessionStart only; the set is frozen for
     // the run, so a per-turn injection would re-bill an unchanging block forever.
     upsertHookCommand(sessionStartList, HOOK_BUS_SWITCHES_CMD);
     upsertHookCommand(sessionStartList, HOOK_BLOC_HTML_CMD);
-    upsertHookCommand(sessionStartList, HOOK_SLACK_FIL_LIE_CMD);
-    upsertHookCommand(sessionStartList, HOOK_SLACK_ECOUTE_CMD);
+    upsertHookCommand(sessionStartList, HOOK_SLACK_LINKED_THREAD_CMD);
+    upsertHookCommand(sessionStartList, HOOK_SLACK_LISTENING_CMD);
     // Parent's swarm field guide, re-injected at every context reset (the
     // script self-silences without a parent or a guide file).
     upsertHookCommand(sessionStartList, HOOK_FIELDGUIDE_CMD);

@@ -7,7 +7,7 @@
 //
 // ── The race being reproduced ───────────────────────────────────────────────
 // `startWorkspaceAgentHeadless` sends the task; the renderer then mounts the
-// new workspace's StructuredView, which calls `agentSdkHistory` ->
+// new workspace's AgentView, which calls `agentSdkHistory` ->
 // `recoverPendingPrompts`. While the CLI is still in init the task is NOT in
 // the on-disk transcript, which the old predicate read as "lost to a quit".
 // Here the stub simply never starts a turn during the window in which the

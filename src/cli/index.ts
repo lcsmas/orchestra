@@ -33,7 +33,7 @@ import {
   verbRunPause,
   verbRunConfirmPause,
   verbRunRelease,
-  verbRunConfirmReprise,
+  verbRunConfirmResume,
   type RunPauseDeps,
   unknownRunRefusalMessage,
   unknownRunReadRefusalMessage,
@@ -46,8 +46,8 @@ import { runGate } from './fanout-gate.ts';
 import { runOpenRoute } from './fanout-open.ts';
 import { gatherRunStatus, renderRunStatus } from './run-status.ts';
 import { parseAutoHeld } from '../shared/pause-auto.ts';
-import { pauseLineCoversReprise, renderRepriseStatus, type RepriseStatusView } from '../shared/pause-reprise-view.ts';
-import { formatAsleepVaguesLines, type AsleepVagueView } from '../shared/vague-endormie.ts';
+import { pauseLineCoversResume, renderResumeStatus, type ResumeStatusView } from '../shared/pause-resume-view.ts';
+import { formatAsleepWavesLines, type AsleepWaveView } from '../shared/asleep-wave.ts';
 import { composeBusVerbSlice } from './bus-verb-slice.ts';
 import {
   BUS_MECHANISMS,
@@ -59,11 +59,11 @@ import {
 import { resolveHandle, type HandleCandidate } from './resolve-handle.ts';
 import { runAgentWait, runWatch } from './watch-cmd.ts';
 import { memberRunOf, runIdOf, type RunNode as WaveNode } from '../shared/run-position.ts';
-import { renderPauseStatusLine, type PauseStatusView } from '../shared/pause-douce.ts';
+import { renderPauseStatusLine, type PauseStatusView } from '../shared/soft-pause.ts';
 import { formatMemoryGuardLine, type MemoryGuardSnapshot, type MemoryPausedRunView } from '../shared/memory-guard.ts';
 import { formatMemoryCapLine, type MemoryCapStatusView } from '../shared/memory-scope.ts';
 import { formatContainersLine, type ContainerAccountingView } from '../shared/container-accounting.ts';
-import { formatReliquatsLine, formatRoomLine, type MemberMemoryReport } from '../shared/member-memory.ts';
+import { formatLeftoversLine, formatRoomLine, type MemberMemoryReport } from '../shared/member-memory.ts';
 import { formatBrowserTabsLine, type BrowserTabMemoryView } from '../shared/browser-tab-memory.ts';
 import { peersExColumn } from '../shared/former-branch.ts';
 import { formatWatchersLines, type WatchersStatus } from '../shared/watcher-status.ts';
@@ -107,7 +107,7 @@ import { fenceRunForHold } from '../shared/bus-fencing.ts';
 import { resolveBody, splitAtSeparator } from './body-args.ts';
 import { checkSpawnName } from '../shared/naming-policy.ts';
 import { parseSlackReadArgs } from '../shared/slack-thread-prompt.ts';
-import { parseSlackChannelLink, slackChannelLinkOf } from '../shared/slack-ecoute-channel.ts';
+import { parseSlackChannelLink, slackChannelLinkOf } from '../shared/slack-listening-channel.ts';
 import { browserChildEnv, mapBrowserFailure, prepareBrowserCommand, redactEndpoint } from '../shared/browser-cli.ts';
 import { SIGNIN_EXIT, type SignInOutcome } from '../shared/signin.ts';
 import {
@@ -139,12 +139,12 @@ import { runCheck } from './fanout-check.ts';
 import { fanoutCompletionRefusal, runRecord, stateSetNeedsHost } from './fanout-record.ts';
 import { runChoice } from './fanout-choice.ts';
 import { runMemberVerb, runSubagentModelRefusedVerb, type MemberPing } from './fanout-member.ts';
-import { congeReminder } from '../shared/conge-auto.ts';
+import { workerReleaseReminder } from '../shared/worker-release-auto.ts';
 import type { Workspace } from '../shared/types.ts';
 import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memberSendRefusal, type FanoutNode } from '../shared/fanout-member.ts';
 import { runOpenPoint } from './fanout-open-point.ts';
 import { runNounCommand } from './settings-cmd.ts';
-import { noteCliOutcome, startEmploi } from './feature-count.ts';
+import { noteCliOutcome, startUse } from './feature-count.ts';
 import { runFeatureCommand } from './feature-cmd.ts';
 
 // Standalone Node.js CLI client for the Orchestra Electron app. It speaks plain
@@ -638,7 +638,7 @@ function exitWith(code: number): never {
  *
  *     $ orchestra promote deadbeef-not-real
  *     unknown workspace: deadbeef-not-real
- *     Promoted undefined to orchestrator     <-- unreachable in intent
+ *     Promoted undefined to coordinator     <-- unreachable in intent
  *     RC=0                                   <-- a refusal reported as success
  *
  * A `fail()` reached BEFORE any socket call (usage errors, unknown command)
@@ -731,9 +731,9 @@ async function openBusForVerb(): Promise<{
     // as a bus-open refusal rather than a bare stack trace.
     const busRuns = await import('../main/bus-runs.ts');
     const busPause = await import('../main/bus-pause.ts');
-    const pauseReprise = await import('../main/pause-reprise.ts');
+    const pauseResume = await import('../main/pause-resume.ts');
     // #255 (review M3): coordinators / member runs / release authority come from the LIVE workspace tree (the app's store.json off disk), the bus run tree only as the fallback.
-    pauseReprise.setLiveTreeSource(() => {
+    pauseResume.setLiveTreeSource(() => {
       // like the host: an archived workspace stays resolvable (`get`, chains walk through it) but is never enumerated as a live member (`ids`)
       const records = readOfflineRecords(appStoreFile());
       const nodes = toWaveNodes(records);
@@ -768,12 +768,12 @@ async function openBusForVerb(): Promise<{
         getRunPause: busPause.getRunPause,
         coverFor: (d, runId) => coverFor(d, runId, busPause),
         // #255 — the structured Reprise (same dynamic import, same ABI gate).
-        beginReprise: busPause.beginReprise,
-        repriseView: pauseReprise.repriseStatusView,
-        releaseMembers: pauseReprise.releaseMembers,
-        confirmReprise: pauseReprise.confirmReprise,
-        resumingCarrier: (d, runId) => pauseReprise.resumingCarrierFor(d, runId, liveChainIds(runId)),
-        containersOwed: pauseReprise.containersOwed, // #292
+        beginResume: busPause.beginResume,
+        resumeView: pauseResume.resumeStatusView,
+        releaseMembers: pauseResume.releaseMembers,
+        confirmResume: pauseResume.confirmResume,
+        resumingCarrier: (d, runId) => pauseResume.resumingCarrierFor(d, runId, liveChainIds(runId)),
+        containersOwed: pauseResume.containersOwed, // #292
       },
       file,
     };
@@ -791,6 +791,7 @@ interface OfflineRecord {
   archived?: unknown;
   parentId?: unknown;
   kind?: unknown;
+  delegates?: unknown;
   ownsRun?: unknown;
   noAgent?: unknown;
   conge?: { outcome?: unknown };
@@ -822,14 +823,14 @@ function toWaveNodes(ws: readonly OfflineRecord[]): Map<string, WaveNode> {
     nodes.set(w.id, {
       id: w.id,
       parentId: typeof w.parentId === 'string' ? w.parentId : undefined,
-      kind: typeof w.kind === 'string' ? w.kind : undefined,
+      delegates: w.delegates === true || w.kind === 'orchestrator', // run-position: non-run — marshals the persisted field (or the kind it replaced, before the first load by a new host)
       ownsRun: w.ownsRun === true, // run-position: non-run — marshals the persisted field into the RunNode the module reads (the app's store load migrated any older flag into it, #440)
     });
   }
   return nodes;
 }
 
-/** The persisted workspace tree (`id → {parentId, kind, ownsRun}`) — empty on any read/parse failure. Used by `run resume` to ask the
+/** The persisted workspace tree (`id → {parentId, delegates, ownsRun}`) — empty on any read/parse failure. Used by `run resume` to ask the
  *  LIVE tree which ancestor still pauses a run (store-less verb: the app may be down). */
 export function offlineWaveNodes(file: string = appStoreFile()): Map<string, WaveNode> {
   try {
@@ -935,7 +936,7 @@ export function offlineHandleCandidates(file: string = appStoreFile(), opts: { r
 }
 
 function handleCandidatesOf(ws: readonly OfflineRecord[], released: boolean): HandleCandidate[] {
-  // #221 — the recipient's wave run (nearest orchestrator, else itself) from the persisted
+  // #221 — the recipient's wave run (nearest coordinator, else itself) from the persisted
   // records, so the offline path proves reachability like the socket path does.
   const nodes = toWaveNodes(ws);
   return ws
@@ -1078,7 +1079,7 @@ function busCtx(
     },
     refuse: (message: string): never => { process.stderr.write(`${message}\n`); exitWith(2); },
     inboxAdmits: (m) => inboxAdmits({ reader: id.handle, sender: m.sender, lookup: fanoutLookup() }),
-    congeReminder: (m) => congeReminder({ reader: id.handle, kind: m.kind, sender: m.sender, lookup: workspaceOf }),
+    workerReleaseReminder: (m) => workerReleaseReminder({ reader: id.handle, kind: m.kind, sender: m.sender, lookup: workspaceOf }),
     completionRefusal: (sender, runId) => fanoutCompletionRefusal(sender, runId) ?? (selfWorkspaceId() && selfWorkspaceId() !== sender ? fanoutCompletionRefusal(selfWorkspaceId()!, runId) : null), // #589: `--as <other handle>` does not shed the caller's own workspace
   };
 }
@@ -1805,7 +1806,7 @@ async function main(rawArgv: string[]): Promise<void> {
     }
 
     case 'adopt-repo': {
-      // Gives a repo-LESS orchestrator a real checkout, so its agent can read
+      // Gives a repo-LESS coordinator a real checkout, so its agent can read
       // the repo's docs/scripts and its git-tracked project skills. Unlike
       // set-repo (a display-only grouping preference) this creates a worktree.
       const { present: noRestart, rest: afterNoRestart } = takeBoolFlag(args, '--no-restart');
@@ -1921,7 +1922,7 @@ async function main(rawArgv: string[]): Promise<void> {
         // refusal above (which fires from a marker FILE before any bus is opened)
         // — both can be present, and neither clobbers the other. The `default`
         // sentinel is EXEMPTED: it never gets a `runs` row (rows are created only
-        // at orchestrator anchors, #134) and is the documented manual/standalone
+        // at coordinator anchors, #134) and is the documented manual/standalone
         // fallback, so refusing it would break every unanchored send. This is only
         // for a run id that looks anchored (a uuid) but has no row — the F-C4-2b
         // shape (a typo'd/stale $ORCHESTRA_RUN_ID). Done AFTER openBusForVerb (it
@@ -2126,7 +2127,7 @@ async function main(rawArgv: string[]): Promise<void> {
       }
       if (args[0] === 'open' || args[0] === 'add' || args[0] === 'list' || args[0] === 'close') {
         // #1075: écoute Slack — wake me when an awaited person writes in a thread. The host resolves the caller from {id, session key}: an agent
-        // opens, lists and closes its own écoutes only (main/slack-ecoute-host.ts).
+        // opens, lists and closes its own écoutes only (main/slack-listening-host.ts).
         const usage = 'usage: orchestra slack open <thread link> [--whole-channel] --await <Slack id or name> [--await …] | orchestra slack add <id> --await <who> | orchestra slack list | orchestra slack close <id>';
         const verb = args[0];
         const awaited: string[] = [];
@@ -2250,7 +2251,7 @@ async function main(rawArgv: string[]): Promise<void> {
     case 'whoami': {
       // A workspace's view of its own record. Notably `parent`: an agent has
       // no other in-band way to learn it (peers excludes the caller) — this is what
-      // makes tree-shape rules like "at most one sub-orchestrator level"
+      // makes tree-shape rules like "at most one OPS level"
       // checkable by the agent they address. #440: `role` is by POSITION.
       const id = selfWorkspaceId();
       if (!id) fail('not inside an Orchestra workspace ($ORCHESTRA_WS_ID is not set)');
@@ -2329,15 +2330,15 @@ async function main(rawArgv: string[]): Promise<void> {
           const busPause = await import('../main/bus-pause.ts');
           const records = await import('../main/bus-pause-records.ts');
           const busRuns = await import('../main/bus-runs.ts');
-          const douceMod = await import('../main/pause-douce.ts');
+          const softPauseMod = await import('../main/soft-pause.ts');
           const st = gatherRunStatus(stDb, stTarget, {
             getRunPause: busPause.getRunPause,
             activePauseFor: (d, id) => coverFor(d, id, busPause, undefined, { includeReleased: true }),
-            listBilanForRun: records.listBilanForRun,
+            listPauseRecordsForRun: records.listPauseRecordsForRun,
             runExists: (d, id) => busRuns.getRun(d, id) !== null,
-            latestPauseBilan: records.latestPauseBilanFor,
-            pauseStatus: (d, id) => douceMod.pauseStatusView(d, id),
-            repriseView: (await import('../main/pause-reprise.ts')).repriseStatusView,
+            latestPauseRecord: records.latestPauseRecordFor,
+            pauseStatus: (d, id) => softPauseMod.pauseStatusView(d, id),
+            resumeView: (await import('../main/pause-resume.ts')).resumeStatusView,
             gatePauseFor: (d, id) => coverFor(d, id, busPause),
             // #256: the HELD auto-Reprise of the carrier (store-less: one column read + the shared parser)
             autoHeld: (d, id) => {
@@ -2360,7 +2361,7 @@ async function main(rawArgv: string[]): Promise<void> {
           const cf = await openBusForVerb();
           try {
             const cfRun = resolveRunId(undefined, liveEnv()) ?? ''; // the verb keys on the CALLER's roster, never on a run id
-            verbRunConfirmReprise(busCtx(cf.db, cf.bus, { runId: cfRun, handle: cfActor }, { generation: null, fencingOn: false }), cf.runPause);
+            verbRunConfirmResume(busCtx(cf.db, cf.bus, { runId: cfRun, handle: cfActor }, { generation: null, fencingOn: false }), cf.runPause);
           } finally {
             cf.db.close();
           }
@@ -2375,7 +2376,7 @@ async function main(rawArgv: string[]): Promise<void> {
         const { db: cfDb, bus: cfBus } = await openBusForVerb();
         try {
           const busPause = await import('../main/bus-pause.ts');
-          const douce = await import('../main/pause-douce.ts');
+          const softPause = await import('../main/soft-pause.ts');
           const nodes = offlineWaveNodes();
           const cfCtx = busCtx(cfDb, cfBus, { runId: cfEnvRun, handle: cfActor }, { generation: null, fencingOn: false });
           verbRunConfirmPause(cfCtx, {
@@ -2385,14 +2386,14 @@ async function main(rawArgv: string[]): Promise<void> {
               // no readable store: the run the caller named / its env run, else the pause whose roster (written by the host before it sent the order) holds the caller
               const carrier = node
                 ? busPause.pausedCarrierForWorkspace(d, node, (id) => nodes.get(id))
-                : (cfEnvRun ? coverFor(d, cfEnvRun, busPause, nodes) : null) ?? douce.carrierFromRoster(d, who);
+                : (cfEnvRun ? coverFor(d, cfEnvRun, busPause, nodes) : null) ?? softPause.carrierFromRoster(d, who);
               const memberRun = node ? runIdOf(node, (id) => nodes.get(id)) : null; // never guess: a wrong run would overwrite what the host enrolled
-              return { ...douce.confirmPauseFor(d, carrier, { wsId: who, memberRun }, Date.now(), { proven: !!node }), carrierRunId: carrier?.runId ?? null };
+              return { ...softPause.confirmPauseFor(d, carrier, { wsId: who, memberRun }, Date.now(), { proven: !!node }), carrierRunId: carrier?.runId ?? null };
             },
             // an order the member's hook has not injected yet would now be stale (the sibling dir of $ORCHESTRA_EVENTS_DIR, as the hook derives it)
             dropOrder: (who) => {
               const ev = process.env.ORCHESTRA_EVENTS_DIR?.trim();
-              if (ev) douce.pauseOrderFiles(path.join(path.dirname(ev), 'pause-orders')).remove(who);
+              if (ev) softPause.pauseOrderFiles(path.join(path.dirname(ev), 'pause-orders')).remove(who);
             },
           });
         } finally {
@@ -2590,7 +2591,7 @@ async function main(rawArgv: string[]): Promise<void> {
       }
       // #255: an open Reprise says who is back and who is still missing / blocked. No line when there is none, so existing output is unchanged.
       if (res.reprise && typeof res.reprise === 'object') {
-        process.stdout.write(`${renderRepriseStatus(res.reprise as RepriseStatusView, { countShownAbove: pauseLineCoversReprise(res.reprise as RepriseStatusView, res.pause as PauseStatusView | undefined) }).join('\n')}\n`);
+        process.stdout.write(`${renderResumeStatus(res.reprise as ResumeStatusView, { countShownAbove: pauseLineCoversResume(res.reprise as ResumeStatusView, res.pause as PauseStatusView | undefined) }).join('\n')}\n`);
       }
       // #351: finished workers still waiting for a Congé. Absent from an older app → no line.
       if (res.conge && typeof res.conge === 'object') {
@@ -2619,7 +2620,7 @@ async function main(rawArgv: string[]): Promise<void> {
       // #328: each member's live Reliquats (leftover processes in its kernel scope); « Reliquats not tracked » when no scope exists. Absent from an older app → no line.
       if (res.members && typeof res.members === 'object') {
         const mlabels = (res.memberLabels ?? {}) as Record<string, string>;
-        process.stdout.write(`${formatReliquatsLine(res.members as MemberMemoryReport, (id) => mlabels[id] ?? id)}\n`);
+        process.stdout.write(`${formatLeftoversLine(res.members as MemberMemoryReport, (id) => mlabels[id] ?? id)}\n`);
         // #343: how close keeper + CLI are to the room under the scope's backstop (the cap's one remaining way to end a session). Same report, one more line.
         process.stdout.write(`${formatRoomLine(res.members as MemberMemoryReport, (id) => mlabels[id] ?? id)}\n`);
       }
@@ -2655,8 +2656,8 @@ async function main(rawArgv: string[]): Promise<void> {
         if (dh) process.stdout.write(`${dh}\n`);
       }
       // #428: a Vague endormie (unfinished tasks, nothing can wake anyone) says so, since when, and whether its coordinator was Relancé. No line when none — output unchanged.
-      if (Array.isArray(res.asleepVagues)) {
-        for (const l of formatAsleepVaguesLines(res.asleepVagues as AsleepVagueView[], Date.now(), shownRunId)) process.stdout.write(`${l}\n`);
+      if (Array.isArray(res.asleepWaves)) {
+        for (const l of formatAsleepWavesLines(res.asleepWaves as AsleepWaveView[], Date.now(), shownRunId)) process.stdout.write(`${l}\n`);
       }
       // #134 — frozen (run row) vs live (store) flags, one row per mechanism.
       // No run row → the frozen column prints "—" (#206), never OFF. WIRE names
@@ -3128,7 +3129,7 @@ async function main(rawArgv: string[]): Promise<void> {
  * place and the shipped AppImage and a raw `node cli.js` behave identically.
  */
 export async function runCli(argv: string[]): Promise<void> {
-  const emploi = startEmploi(argv); // #1045: a command is counted here and nowhere else
+  const emploi = startUse(argv); // #1045: a command is counted here and nowhere else
   try {
     await main(argv);
     emploi.finish(0, 'none');

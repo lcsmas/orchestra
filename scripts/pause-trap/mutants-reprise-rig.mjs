@@ -13,7 +13,7 @@ export const MUTANTS = {
   },
   // Every roster member reads as released from the instant the Reprise starts: the mass wake the structured Reprise exists to prevent.
   'reprise-gate-releases-everyone': {
-    file: '/src/main/pause-reprise.ts',
+    file: '/src/main/pause-resume.ts',
     find: /memberMayStart\('resuming', row \? \{ releasedAt: n\(row\.released_at\) \} : null\)/g,
     replace: 'true',
     mustRedden: 'c0:workers_blocked_no_mass_wake',

@@ -1,4 +1,4 @@
-// #439 — who may receive an attach (ADR 0012: ANY workspace is a valid target; the old "must be an orchestrator" refusal is gone). Pure:
+// #439 — who may receive an attach (ADR 0012: ANY workspace is a valid target; the old "must be a coordinator" refusal is gone). Pure:
 // `dispatchAttachRequest` (main) asks it, the sidebar's drop rule shares the same structural clauses. Only STRUCTURE refuses: self, an
 // unknown / archived target, a target whose run is CLOSED (#437 — mail to it is refused, a member there could never send), and a parent cycle.
 

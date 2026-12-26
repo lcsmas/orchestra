@@ -516,7 +516,7 @@ function seedWorld(home, opt = {}) {
     account2 = { id: 'rig-avr-2', label: 'rig 2 (scratch config dir)', configDir: configDir2 };
   }
   const repo = { path: repoDir, name: 'avr-repo', defaultBranch: 'main', scripts: {}, accountId: account.id };
-  // #230 seeds (opt.kinds): a SCRATCH and an ORCHESTRATOR session as `createScratchLikeWorkspace` leaves them (repo-less, a plain dir, no branch
+  // #230 seeds (opt.kinds): a SCRATCH and a COORDINATOR session as `createScratchLikeWorkspace` leaves them (repo-less, a plain dir, no branch
   // tracking) — the two repo-less kinds, so the "no agent PTY" clauses reach them too. Listed AFTER the worktree
   // workspace so it stays the store's first (active at boot). Every dir lives inside the boot home (checkScratchConfig / checkHandOff already refuse otherwise).
   const kinds = opt.kinds ? Object.fromEntries([['scratch', 'avr-scratch'], ['orch', 'avr-orch']].map(([k, name]) => {
@@ -1741,7 +1741,7 @@ const ARMS = [
   },
   {
     name: 'every_kind_no_agent_pty', boots: true, ticket: '#225', boot: { kinds: true },
-    doc: 'opening a worktree, a scratch and an orchestrator workspace creates no agent-kind PTY (gated on the login control), mounts no agent terminal and shows the Agent view (#230)',
+    doc: 'opening a worktree, a scratch and a coordinator workspace creates no agent-kind PTY (gated on the login control), mounts no agent terminal and shows the Agent view (#230)',
     async run(ctx) {
       const { app } = ctx; const w = app.world;
       await terminalControl(ctx);

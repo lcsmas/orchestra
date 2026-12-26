@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatLastDemande, slackStatusCopy, slackStripCopy, type SlackStatusInput } from './slack-state.ts';
+import { formatLastSlackRequest, slackStatusCopy, slackStripCopy, type SlackStatusInput } from './slack-state.ts';
 
 const NOW = new Date(2026, 11, 9, 14, 8).getTime();
 const view = (state: 'off' | 'connected' | 'disconnected', reason?: string, enabled = true, lastDemandeAt: number | null = null): SlackStatusInput => ({
@@ -37,12 +37,12 @@ test('enabled without tokens (what the host reports: disconnected + « jetons Sl
 });
 
 test('last demande: none yet / time + relative age', () => {
-  assert.equal(formatLastDemande(null, NOW), 'No demande received yet');
-  assert.equal(formatLastDemande(NaN, NOW), 'No demande received yet');
-  assert.equal(formatLastDemande(NOW - 5 * 60_000, NOW), 'Last demande: 2026-12-09 14:03 (5 min ago)');
-  assert.match(formatLastDemande(NOW - 10_000, NOW), /just now/);
-  assert.match(formatLastDemande(NOW - 3 * 3600_000, NOW), /3 h ago/);
-  assert.match(formatLastDemande(NOW - 5 * 86400_000, NOW), /5 days ago/);
+  assert.equal(formatLastSlackRequest(null, NOW), 'No demande received yet');
+  assert.equal(formatLastSlackRequest(NaN, NOW), 'No demande received yet');
+  assert.equal(formatLastSlackRequest(NOW - 5 * 60_000, NOW), 'Last demande: 2026-12-09 14:03 (5 min ago)');
+  assert.match(formatLastSlackRequest(NOW - 10_000, NOW), /just now/);
+  assert.match(formatLastSlackRequest(NOW - 3 * 3600_000, NOW), /3 h ago/);
+  assert.match(formatLastSlackRequest(NOW - 5 * 86400_000, NOW), /5 days ago/);
 });
 
 test('the copy never carries a token even when the host reason does not (shape of the view has no token field)', () => {

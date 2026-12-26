@@ -1,5 +1,5 @@
 // Node-only inbox WRITER. Lives in src/main/ — never src/shared/ — because the
-// renderer imports inbox-blocks.ts for value exports (StructuredView pulls in
+// renderer imports inbox-blocks.ts for value exports (AgentView pulls in
 // resolveInboxReDerive), so a `node:fs/promises` import there is bundled into
 // the renderer and throws `require is not defined` at load, blanking the window
 // (shipped in 0.5.275, caught post-release). Parsing/framing stays platform-free

@@ -7,7 +7,7 @@
 //
 //   DEFAULT_VOCAB (shared/voice.ts, hardcoded baseline)
 //     + this global list (edited in Settings, persisted here)
-//     + per-workspace terms (branch + repo folder, StructuredView.tsx)
+//     + per-workspace terms (branch + repo folder, AgentView.tsx)
 //
 // A renderer-side UI preference persisted in localStorage, exactly like the
 // chime and composer-vim prefs. Pure + dependency-free so it is

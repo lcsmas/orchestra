@@ -21,7 +21,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { openBus, type BusDb } from './bus.ts';
 import { startRun } from './bus-runs.ts';
-import { nearestOrchestratorId } from './wave-run-id.ts';
+import { nearestCoordinatorId } from './wave-run-id.ts';
 import { DEFAULT_BUS_SWITCHES } from '../shared/bus-switches.ts';
 import { deliverToTargets, normalizeExplicitTargets } from '../shared/broadcast-targets.ts';
 import {
@@ -196,18 +196,18 @@ const messageRows = (db: BusDb) =>
 
 /** Every pair a sender can be in with the target — the refusal must hold for ALL of them (a parent, a child, a sibling, an unrelated agent …). */
 const PAIRS: Record<string, { nodes: Record<string, TopoNode>; from: string | undefined }> = {
-  'to its PARENT (an orchestrator)': {
+  'to its PARENT (a coordinator)': {
     from: 'ws-sender',
-    nodes: { 'ws-target': node('ws-target', { kind: 'orchestrator', ownsRun: true }), 'ws-sender': node('ws-sender', { parentId: 'ws-target' }) },
+    nodes: { 'ws-target': node('ws-target', { kind: 'scratch', delegates: true, ownsRun: true }), 'ws-sender': node('ws-sender', { parentId: 'ws-target' }) },
   },
   'to its CHILD': {
     from: 'ws-sender',
-    nodes: { 'ws-sender': node('ws-sender', { kind: 'orchestrator', ownsRun: true }), 'ws-target': node('ws-target', { parentId: 'ws-sender' }) },
+    nodes: { 'ws-sender': node('ws-sender', { kind: 'scratch', delegates: true, ownsRun: true }), 'ws-target': node('ws-target', { parentId: 'ws-sender' }) },
   },
   'to a SIBLING': {
     from: 'ws-sender',
     nodes: {
-      'ws-parent': node('ws-parent', { kind: 'orchestrator', ownsRun: true }),
+      'ws-parent': node('ws-parent', { kind: 'scratch', delegates: true, ownsRun: true }),
       'ws-target': node('ws-target', { parentId: 'ws-parent' }),
       'ws-sender': node('ws-sender', { parentId: 'ws-parent' }),
     },
@@ -269,7 +269,7 @@ test('#441-fu the refusal echo never truncates: a 9000-char text is printed whol
   assert.ok(long.length > 8000);
 });
 
-test('#221 R4a — /resolveHandle carries each workspace wave run: member → its orchestrator, plain child → itself, archived excluded', () => {
+test('#221 R4a — /resolveHandle carries each workspace wave run: member → its coordinator, plain child → itself, archived excluded', () => {
   // The REAL handler body from workspaces.ts. MUTANT `runId: w.id` → the member reads as its own anchor.
   const body = extract('export function dispatchResolveHandleRequest')
     .replace(/^export\s+/, '')
@@ -287,14 +287,14 @@ test('#221 R4a — /resolveHandle carries each workspace wave run: member → it
     `${body}\nreturn dispatchResolveHandleRequest;`,
   )(
     { workspaces: Object.values(nodes) },
-    (ws: TopoNode) => nearestOrchestratorId(ws, (id: string) => nodes[id]),
+    (ws: TopoNode) => nearestCoordinatorId(ws, (id: string) => nodes[id]),
   );
   const res = fn() as { ok: boolean; workspaces: { id: string; name: string; runId: string }[] };
   assert.equal(res.ok, true);
   assert.deepEqual(
     res.workspaces.map((w) => [w.id, w.runId]),
     [['o', 'o'], ['m', 'o'], ['c', 'c']],
-    'orchestrator → itself, member → its orchestrator, plain child → itself; archived dropped',
+    'orchestrator → itself, member → its coordinator, plain child → itself; archived dropped',
   );
 });
 

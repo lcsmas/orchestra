@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { ProcSample } from './resources.ts';
 import {
   buildResourceLogLine,
-  decideReliquatWarnings,
+  decideLeftoverWarnings,
   classifySurvivors,
   bootFallbackKills,
   decideDuplicateReap,
@@ -529,12 +529,12 @@ test('buildResourceLogLine (#328): the scope reading rides on the line as `membe
   assert.equal('members' in buildResourceLogLine(base, () => 'running'), false);
 });
 
-test('decideReliquatWarnings (#328): a member whose live Reliquats alone exceed the session threshold warns (WARN only); below it / none / unlisted say nothing — the tree advisory cannot see a detached process', () => {
+test('decideLeftoverWarnings (#328): a member whose live Reliquats alone exceed the session threshold warns (WARN only); below it / none / unlisted say nothing — the tree advisory cannot see a detached process', () => {
   const GB = 1024 ** 3;
   const v = (wsId: string, reliquats: number | null, reliquatBytes: number | null) => ({ wsId, scopes: 1, bytes: 1, unreadable: 0, reliquats, reliquatBytes, unlisted: reliquats === null ? 1 : 0 });
   const members = { at: 1, tracked: [v('big', 56, 15 * GB), v('edge', 1, SESSION_RSS_WARN_BYTES), v('small', 2, GB), v('none', 0, 0), v('blind', null, null)], untracked: [], unsupported: null, strayScopes: 0 };
-  const w = decideReliquatWarnings(members);
+  const w = decideLeftoverWarnings(members);
   assert.deepEqual(w.map((x) => [x.kind, x.subject, x.count, x.value]), [['reliquat-rss', 'big', 56, 15 * GB]]);
   assert.equal(w[0].threshold, SESSION_RSS_WARN_BYTES);
-  assert.deepEqual(decideReliquatWarnings(undefined), []);
+  assert.deepEqual(decideLeftoverWarnings(undefined), []);
 });

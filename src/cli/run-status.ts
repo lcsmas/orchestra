@@ -5,10 +5,10 @@
 
 import type { BusDb } from '../main/bus.ts';
 import type { RunPauseInfo } from '../main/bus-pause.ts';
-import type { BilanRow } from '../main/bus-pause-records.ts';
-import { renderPauseStatusLine, type PauseStatusView } from '../shared/pause-douce.ts';
+import type { PauseRecordRow } from '../main/bus-pause-records.ts';
+import { renderPauseStatusLine, type PauseStatusView } from '../shared/soft-pause.ts';
 import { actorText } from '../shared/pause-lifecycle.ts';
-import { pauseLineCoversReprise, renderRepriseStatus, type RepriseStatusView } from '../shared/pause-reprise-view.ts';
+import { pauseLineCoversResume, renderResumeStatus, type ResumeStatusView } from '../shared/pause-resume-view.ts';
 import type { AutoHeld } from '../shared/pause-auto.ts';
 import { owedRestarts } from '../shared/pause-containers.ts';
 
@@ -16,16 +16,16 @@ import { owedRestarts } from '../shared/pause-containers.ts';
 export interface RunStatusDeps {
   getRunPause: (db: BusDb, runId: string) => RunPauseInfo | null;
   activePauseFor: (db: BusDb, runId: string) => RunPauseInfo | null;
-  listBilanForRun: (db: BusDb, carrierRunId: string, runId: string, pausedAt: number) => BilanRow[];
+  listPauseRecordsForRun: (db: BusDb, carrierRunId: string, runId: string, pausedAt: number) => PauseRecordRow[];
   runExists: (db: BusDb, runId: string) => boolean;
   /** The newest pause with Bilan rows in this run's scope — readable after the lift. Omitted ⇒ none. */
-  latestPauseBilan?: (db: BusDb, runId: string) => { carrierRunId: string; pausedAt: number; rows: BilanRow[] } | null;
+  latestPauseRecord?: (db: BusDb, runId: string) => { carrierRunId: string; pausedAt: number; rows: PauseRecordRow[] } | null;
   /** #254: the carrier's phase + roster ("N/M en pause — manquent : …"). Omitted ⇒ none. */
   pauseStatus?: (db: BusDb, carrierRunId: string) => PauseStatusView | null;
   /** #255: the pause that still GATES this run once the nearer carrier has released its coordinator (release-aware — the gate's own read). Omitted ⇒ not asked. */
   gatePauseFor?: (db: BusDb, runId: string) => RunPauseInfo | null;
   /** #255: the open Reprise (resuming, or active with accusés still missing) — "N/M repris — manquent : …". Omitted ⇒ none. */
-  repriseView?: (db: BusDb, runId: string) => RepriseStatusView | null;
+  resumeView?: (db: BusDb, runId: string) => ResumeStatusView | null;
   /** #256: the HELD auto-Reprise of the carrier (`pause_auto.held`) — "quota is back but the Reprise could not wake …". Omitted ⇒ none. */
   autoHeld?: (db: BusDb, carrierRunId: string) => AutoHeld | null;
 }
@@ -39,11 +39,11 @@ export interface RunStatus {
   roster?: PauseStatusView;
   /** True when the pause is carried by an ANCESTOR run (`orchestra run resume --run <pause.runId>` lifts it). */
   inherited: boolean;
-  bilan: BilanRow[];
+  bilan: PauseRecordRow[];
   /** Set only when NOT paused: the most recent (lifted) pause whose Bilan is still in `pause_records`. */
   lastPause: { carrierRunId: string; pausedAt: number } | null;
   /** The open Reprise of this run's carrier, or null. */
-  reprise: RepriseStatusView | null;
+  reprise: ResumeStatusView | null;
   /** An ANCESTOR run's pause that still gates this run although its nearer carrier is RESUMING (null otherwise). */
   stillPausedBy: RunPauseInfo | null;
   /** #256: present only while the carrier's auto-Reprise is HELD (older JSON shape unchanged otherwise). */
@@ -53,16 +53,16 @@ export interface RunStatus {
 export function gatherRunStatus(db: BusDb, runId: string, deps: RunStatusDeps): RunStatus {
   const runExists = deps.runExists(db, runId);
   const pause = deps.activePauseFor(db, runId);
-  const last = pause ? null : (deps.latestPauseBilan?.(db, runId) ?? null);
+  const last = pause ? null : (deps.latestPauseRecord?.(db, runId) ?? null);
   return {
     runId,
     runExists,
     pause,
     ...(pause && deps.pauseStatus ? { roster: deps.pauseStatus(db, pause.runId) ?? undefined } : {}),
     inherited: pause !== null && pause.runId !== runId,
-    bilan: pause ? deps.listBilanForRun(db, pause.runId, runId, pause.pausedAt) : (last?.rows ?? []),
+    bilan: pause ? deps.listPauseRecordsForRun(db, pause.runId, runId, pause.pausedAt) : (last?.rows ?? []),
     lastPause: last ? { carrierRunId: last.carrierRunId, pausedAt: last.pausedAt } : null,
-    reprise: deps.repriseView?.(db, runId) ?? null,
+    reprise: deps.resumeView?.(db, runId) ?? null,
     ...(() => {
       const held = pause && deps.autoHeld ? deps.autoHeld(db, pause.runId) : null;
       return held ? { autoHeld: held } : {};
@@ -112,7 +112,7 @@ export function renderRunStatus(st: RunStatus): string {
   if (!st.runExists) out.push(`Run ${st.runId}: no row in the bus 'runs' table (unknown run, or this workspace anchors none).`);
   if (!st.pause) {
     out.push(`Run ${st.runId}: not paused.`);
-    if (st.reprise) out.push(...renderRepriseStatus(st.reprise));
+    if (st.reprise) out.push(...renderResumeStatus(st.reprise));
     if (st.lastPause) {
       out.push(`Last pause (LIFTED): carried by run ${st.lastPause.carrierRunId}, since ${iso(st.lastPause.pausedAt)}. Its Bilan de pause (kept after the lift):`);
       renderRows(st.bilan, out);
@@ -164,7 +164,7 @@ export function renderRunStatus(st: RunStatus): string {
         : `Reprise: RESUMING since ${iso(p.resumeStartedAt)} — coordinators are released; every other member stays BLOCKED until its coordinator runs \`orchestra run release\`.`,
     );
   }
-  if (st.reprise) out.push(...renderRepriseStatus(st.reprise, { countShownAbove: pauseLineCoversReprise(st.reprise, st.roster) }));
+  if (st.reprise) out.push(...renderResumeStatus(st.reprise, { countShownAbove: pauseLineCoversResume(st.reprise, st.roster) }));
   out.push(`Bilan de pause (${st.bilan.length} member${st.bilan.length === 1 ? '' : 's'}):`);
   renderRows(st.bilan, out);
   out.push(
@@ -175,7 +175,7 @@ export function renderRunStatus(st: RunStatus): string {
   return `${out.join('\n')}\n`;
 }
 
-function renderRows(rows: BilanRow[], out: string[]): void {
+function renderRows(rows: PauseRecordRow[], out: string[]): void {
   for (const r of rows) {
     const a = r.activity;
     const dirtyTxt =

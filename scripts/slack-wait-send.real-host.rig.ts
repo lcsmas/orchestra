@@ -67,7 +67,7 @@ const host = await import('../src/main/slack-host.ts');
 const hooks = await import('../src/main/hooks-server.ts');
 const { setSlackToken } = await import('../src/main/secrets.ts');
 const { registerSessionKey } = await import('../src/main/session-identity-host.ts');
-const { recordFilLie, filLieKey } = await import('../src/main/slack-fil-lie.ts');
+const { recordLinkedThread, linkedThreadKey } = await import('../src/main/slack-linked-thread.ts');
 const { normalizeSlackBotSettings } = await import('../src/shared/slack-bot.ts');
 const bus = await import('../src/main/bus.ts');
 const gates = await import('../src/main/human-gates.ts');
@@ -492,7 +492,7 @@ test('6. a question of a listening agent follows the rule; an agent started from
   clockTo(23);
   const born = await workspace('Born from Slack');
   const rootTs = thread();
-  recordFilLie(filLieKey({ team: TEAM, channel: CHAN, threadTs: rootTs.ts }), born.id);
+  recordLinkedThread(linkedThreadKey({ team: TEAM, channel: CHAN, threadTs: rootTs.ts }), born.id);
   await look(born);
   const posted = fake.posts().length;
   const b = ask(born);

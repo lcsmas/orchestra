@@ -54,8 +54,8 @@ export type SessionChoice =
  *  workspace PROMOTED from a scratch dir to a git worktree keeps transcripts
  *  whose `cwd` is the old scratch path while they live in the new worktree's
  *  transcript dir. Measured on the real home: one such workspace
- *  (`orchestrator · bloc2-mc-next-migration-poc`) has `cwd`
- *  `…/scratch/orchestrator-clever-spark-36773f53` against a worktreePath of
+ *  (`coordinator · bloc2-mc-next-migration-poc`) has `cwd`
+ *  `…/scratch-clever-spark-36773f53` against a worktreePath of
  *  `…/worktrees/orchestrator-metarepo-…-36773f53`, and the filter silently
  *  discarded its ONLY session — i.e. that workspace's whole history. Parity
  *  caught it as `onlyScan=1`.

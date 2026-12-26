@@ -354,7 +354,7 @@ export function readPendingReaders(
   // RELATED to the reader, so the reader is never woken for a stranger run's
   // traffic. The cursor subquery self-scopes to `m.run_id`, so the lot clears
   // against the reader's cursor IN THE RUN THE MAIL SITS IN.
-  const lotRows = db.prepare(`
+  const batchRows = db.prepare(`
     SELECT m.run_id AS run_id, m.sequence AS seq
       FROM messages m
      WHERE m.run_id IN (SELECT value FROM json_each(?))
@@ -445,7 +445,7 @@ export function readPendingReaders(
     // (TWO params post-#168: recipient=?, sender!=?), related m.run_id!=?,
     // relatedRunRecipientSql (?), cursor c.reader=?. The reader is bound 4× — the
     // two own-run recipient/sender slots, the related-run recipient, the cursor.
-    const lot = lotRows.get(runSetJson, runId, reader, reader, runId, reader, reader, only, only) as
+    const lot = batchRows.get(runSetJson, runId, reader, reader, runId, reader, reader, only, only) as
       | { run_id: string; seq: number }
       | undefined;
     const q = questionRows.get(runSetJson, reader, only, only, runSetJson) as
@@ -541,7 +541,7 @@ export function readPendingReaders(
       pendingRunIds: pendingThroughSeq > 0 ? pendingRunIds : undefined,
       switchRunId: pendingThroughSeq > 0 ? switchRunId : undefined,
       // #200: the reader's ANCHOR-run coordinator generation this sweep. `runId` is
-      // the reader's wave anchor (resolveWaveRunId = nearest orchestrator), so for a
+      // the reader's wave anchor (resolveWaveRunId = nearest coordinator), so for a
       // member this IS its OPS run. A coordinator restart bumps that run's generation
       // (#128/#166); comparing it against the ledger entry's recorded generation lets
       // `decideWake` re-arm a stale latch inherited across a SESSION restart — for

@@ -36,7 +36,7 @@ const gitDir = path.dirname(execFileSync('which', ['git'], { encoding: 'utf8' })
 function fixtureWorkspaces(): Array<Record<string, unknown>> {
   const w = (n: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ id: id(n), branch: `old-${n}`, repoPath: repo, name: `repo · old-${n}`, ...extra });
   return [
-    w('1ead', { branch: 'lead-main', kind: 'orchestrator', repoPath: '' }),
+    w('1ead', { branch: 'lead-main', kind: 'scratch', delegates: true, repoPath: '' }),
     w('0b5a', { branch: 'wave-g-ops', parentId: LEAD, ownsRun: true }),
     w('w1', { parentId: OPS_RUN }), // running vague
     w('0b5c', { branch: 'wave-c-ops', parentId: LEAD, ownsRun: true, archived: true }),

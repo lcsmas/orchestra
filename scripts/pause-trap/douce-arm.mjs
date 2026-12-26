@@ -96,7 +96,7 @@ export async function runDouce(ctx) {
   const keeperOf = (id) => allProcs().find((p) => live(p) && p.argv.some((a) => a.endsWith('keeper.js')) && p.argv.includes(id));
   const cliOfKeeper = (k) => allProcs().find((p) => live(p) && p.ppid === k.pid && /claude/.test(p.argv[0] ?? ''));
   const busMod = await importSrc('src/main/bus.ts');
-  const douce = await importSrc('src/main/pause-douce.ts').catch(() => null); // absent on MASTER (the unfixed arm stops at the refused soft pause)
+  const douce = await importSrc('src/main/soft-pause.ts').catch(() => null); // absent on MASTER (the unfixed arm stops at the refused soft pause)
   const busFile = path.join(orchHome, 'bus.sqlite');
   const ro = () => busMod.open(busFile, { readonly: true });
   const withRo = (fn) => { const db = ro(); try { return fn(db); } finally { db.close(); } };

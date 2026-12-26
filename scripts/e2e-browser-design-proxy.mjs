@@ -36,7 +36,7 @@ const MUTANTS = {
   'design-hold-leak': { edits: [[/const ([\w$]+)=([\w$]+)==null\?void 0:\2\.designHold;!\2\|\|!\1\|\|\(\2\.designHold=null,\1\(\)\)/, 'const $1=$2==null?void 0:$2.designHold;!$2||!$1||($2.designHold=null)']], arms: ['design-pick'], why: 'a pick / cancel / disarm never gives the design-mode lease back' },
   'design-hold-removed': { edits: [[/([\w$]+)\.designHold\|\|\(\1\.designHold=await ([\w$]+)\.hold\(([\w$]+),\1\.id\)\),/, '']], arms: ['design-pick'], why: 'design mode keeps no lease while armed: every 150 ms poll attaches and detaches the debugger' },
   'pick-screenshot-dropped': { edits: [[/Promise\.race\(\[([\w$]+)\.channel\.send\(([\w$]+),([\w$]+)\),new Promise/, 'Promise.race([$2==="Page.captureScreenshot"?Promise.resolve({}):$1.channel.send($2,$3),new Promise']], arms: ['design-pick', 'design-while-agent'], why: 'the cropped element screenshot never reaches the pick' },
-  'switch-leaves-the-old-workspace-armed': { file: 'renderer', edits: [[/([\w$]+)\.useEffect\(\(\)=>\(\)=>\{window\.orchestra\.browserDesignDisarm\(([\w$]+)\)\.catch\(\(\)=>\{\}\)\},\[\2\]\),/, '']], arms: ['design-lifecycle'], why: 'switching workspace while armed leaves the picker (overlay + lease) on the workspace the user left' },
+  'switch-leaves-the-old-workspace-armed': { file: 'renderer', edits: [[/([\w$]+)\.useEffect\(\(\)=>\(\)=>\{window\.orchestra\.browserDesignDisarm\(([\w$]+)\)\.catch\(\(\)=>\{\}\),[\w$]+\.getState\(\)\.setDesignArmed\(\2,!1\)\},\[\2\]\),/, '']], arms: ['design-lifecycle'], why: 'switching workspace while armed leaves the picker (overlay + lease) on the workspace the user left' },
   'reacquire-in-grace-attaches-again': { edits: [[/(function [\w$]+\(([\w$]+)\)\{)\2\.debugger\.isAttached\(\)\|\|(\2\.debugger\.attach\("1\.3"\)\})/, '$1$3']], arms: ['design-lifecycle'], why: 'the seat attaches on every acquire: a re-arm inside the grace (debugger still held) attaches twice and throws' },
   'lease-steals-attach': { edits: [[/this\.tabs\.get\(([\w$]+)\)===([\w$]+)&&this\.releaseTab\(\1\)/, 'this.port.release($1)']], arms: ['design-while-agent', 'design-then-agent'], why: 'releasing design mode\'s lease detaches the debugger from under the agent\'s session' },
 };
@@ -246,7 +246,7 @@ async function main() {
     clause('ctl', 'app-identity-path', target.url.includes(APP_DIR) && !target.url.includes('app.asar'), `target url ${target.url} ⊇ ${APP_DIR}`);
     ui = await Cdp.connect(target.webSocketDebuggerUrl);
     await ui.send('Page.enable');
-    // What the DRIVER handed the app: its /proc/<pid>/environ goes blind once DBUS_SESSION_BUS_ADDRESS is set (Chromium rewrites it, src/shared/browser-reliquats.ts)
+    // What the DRIVER handed the app: its /proc/<pid>/environ goes blind once DBUS_SESSION_BUS_ADDRESS is set (Chromium rewrites it, src/shared/browser-leftovers.ts)
     const handed = env;
     clause('ctl', 'scratch-env', handed.ORCHESTRA_HOME === world.ohome && handed.CLAUDE_CONFIG_DIR === world.cfg && handed.HOME === world.fakeHome && !('DISPLAY' in handed) && handed.WAYLAND_DISPLAY === RIG_WAYLAND && handed.ORCHESTRA_CDP_TRACE === '1'
       && handed.XDG_RUNTIME_DIR === privateRuntimeDir() && handed.XDG_RUNTIME_DIR.startsWith(RIG_DIR + path.sep) && handed.DBUS_SESSION_BUS_ADDRESS.includes(RIG_DIR),

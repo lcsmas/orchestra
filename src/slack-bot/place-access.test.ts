@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ensurePlaceReadable } from './place-access.ts';
 import type { SlackApi, SlackApiResult } from './api.ts';
-import { parseSlackChannelLink, slackChannelLinkOf, slackMessageLink, slackPlaceRefusal } from '../shared/slack-ecoute-channel.ts';
-import { matchSlackEcoutes, resolveSlackAwaited, slackListenedMessageFrom, type SlackEcoute } from '../shared/slack-ecoute.ts';
+import { parseSlackChannelLink, slackChannelLinkOf, slackMessageLink, slackPlaceRefusal } from '../shared/slack-listening-channel.ts';
+import { matchSlackListenings, resolveSlackAwaited, slackListenedMessageFrom, type SlackListening } from '../shared/slack-listening.ts';
 
 /** `answers[method]` in call order (the last one repeats); `calls` = the methods asked. */
 function api(answers: Record<string, SlackApiResult[]>): SlackApi & { calls: string[] } {
@@ -58,8 +58,8 @@ test('a bot is heard: by its user or its bot id, its words read from blocks or a
   assert.deepEqual([app.user, app.botId], ['U0DEPLOY01', 'B0DEPLOY01']);
   const hook = slackListenedMessageFrom(payload({ subtype: 'bot_message', bot_id: 'B0HOOK001', text: '', blocks: [{ type: 'section', text: { type: 'mrkdwn', text: 'deployment finished' } }] }))!;
   assert.deepEqual([hook.user, hook.botId, hook.text], ['B0HOOK001', undefined, 'deployment finished']);
-  const ecoute: SlackEcoute = { id: 'e1', workspaceId: 'w', team: 'T0TEAM', channel: 'C0CHANNEL1', awaited: [{ id: 'B0DEPLOY01', name: 'deploy' }], link: 'l', openedAt: 1 };
-  assert.equal(matchSlackEcoutes(app, [ecoute], { ownerId: 'U0OWNER01' }).length, 1, 'awaited by bot id, the message has a user too');
+  const ecoute: SlackListening = { id: 'e1', workspaceId: 'w', team: 'T0TEAM', channel: 'C0CHANNEL1', awaited: [{ id: 'B0DEPLOY01', name: 'deploy' }], link: 'l', openedAt: 1 };
+  assert.equal(matchSlackListenings(app, [ecoute], { ownerId: 'U0OWNER01' }).length, 1, 'awaited by bot id, the message has a user too');
 });
 
 test('a bot id resolves to itself; an all-caps name is a name', () => {

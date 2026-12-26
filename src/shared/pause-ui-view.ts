@@ -1,8 +1,8 @@
 // Fleet Pause — the PURE view derivations the UI components share (#257, wave F ledger #281): words, tones, countdowns, headlines, Bilan summaries. No React, no bus.
-// The numbers are the SAME ones `orchestra bus-status` prints (`PauseUiProgress` ← `pauseRosterSummary`); the wording reuses ./pause-douce.ts (`pausePhaseWord`).
+// The numbers are the SAME ones `orchestra bus-status` prints (`PauseUiProgress` ← `pauseRosterSummary`); the wording reuses ./soft-pause.ts (`pausePhaseWord`).
 
-import { pausePhaseWord } from './pause-douce.ts';
-import type { PauseUiBilanLine, PauseUiControl, PauseUiMember, PauseUiMemberState, PauseUiOverview, PauseUiRun, PauseUiWorkspaceState } from './pause-ui.ts';
+import { pausePhaseWord } from './soft-pause.ts';
+import type { PauseUiRecordLine, PauseUiControl, PauseUiMember, PauseUiMemberState, PauseUiOverview, PauseUiRun, PauseUiWorkspaceState } from './pause-ui.ts';
 
 /** A member's badge word (the mockups' vocabulary: "en pause" / "finit…" / "bloqué" / "libéré" / "repris"). */
 export const PAUSE_STATE_WORD: Record<PauseUiMemberState, string> = {
@@ -72,7 +72,7 @@ export function runHeadline(run: PauseUiRun, now: number): PauseHeadline {
 }
 
 /** What the Bilan line says about the worktree: "propre" · "3 modifiés · 1 ajouté" · "pas encore de Bilan". */
-export function treeText(b: PauseUiBilanLine | null): string {
+export function treeText(b: PauseUiRecordLine | null): string {
   if (!b) return 'pas encore de Bilan';
   if (b.snapshotIncomplete === 'timeout') return 'snapshot incomplet (trop volumineux)';
   if (b.dirty === false) return 'arbre propre';
@@ -83,7 +83,7 @@ export function treeText(b: PauseUiBilanLine | null): string {
 }
 
 /** "2 outils tués" · "aucun outil tué" · "trap en cours" (killed_json NULL) · "non applicable" (a remote member) · "pauseur exempté" (a CLI pause only) — plus "⚠ N encore vivant" when a tool survived the last round. */
-export function killedText(b: PauseUiBilanLine | null): string {
+export function killedText(b: PauseUiRecordLine | null): string {
   if (!b) return '';
   if (b.exempt) return 'pauseur exempté';
   if (b.trap === 'pending') return 'trap en cours';
@@ -101,10 +101,10 @@ export function sizeText(bytes: number): string {
 }
 
 /** Everything in a Bilan row that needs a human's eyes, worst first — shown under the row, never dropped (an error, a survivor, an unconfirmed interrupt, an incomplete snapshot, unreadable files, a trap still owed). */
-export function bilanAttention(b: PauseUiBilanLine | null): Array<{ tone: 'error' | 'warn' | 'info'; text: string }> {
+export function pauseRecordAttention(b: PauseUiRecordLine | null): Array<{ tone: 'error' | 'warn' | 'info'; text: string }> {
   if (!b) return [];
   const out: Array<{ tone: 'error' | 'warn' | 'info'; text: string }> = [];
-  // a workspace with no git worktree (a scratch session, an ORCHESTRATOR) cannot be snapshotted — the trap records "not a git repository" for every such member on every pause: expected, not an alarm
+  // a workspace with no git worktree (a scratch session, a COORDINATOR) cannot be snapshotted — the trap records "not a git repository" for every such member on every pause: expected, not an alarm
   if (b.error && b.snapshotRef === null && /not a git repository/i.test(b.error)) out.push({ tone: 'info', text: "pas un dépôt git : rien n'a pu être snapshotté (workspace scratch / orchestrateur, sans worktree)" });
   else if (b.error) out.push({ tone: 'error', text: `erreur : ${b.error}` });
   for (const x of b.survivors) out.push({ tone: 'error', text: `encore vivant après la pause : ${x.cmd} (pid ${x.pid}) — ${x.reason}` });
@@ -131,7 +131,7 @@ export function bilanAttention(b: PauseUiBilanLine | null): Array<{ tone: 'error
 /** A roster member with NO Bilan row: 'absent' once the trap ran (every member should have one) or when a trap that was OWED never finished (`trapOwed`: a dure, or an escalated douce — a failed trap leaves members
  *  without a Bilan); 'pending' while it is still coming (a douce waiting, a dure in progress); 'none' when no trap was ever owed (a douce cancelled before it escalated — nothing interrupted, no alarm, R2-2) or the
  *  Reprise is closed (the pause columns are cleared: nothing left to tell the two apart). */
-export function noBilanState(run: Pick<PauseUiRun, 'phase' | 'trapAt' | 'mode' | 'escalatedAt'>): 'pending' | 'absent' | 'none' {
+export function noPauseRecordState(run: Pick<PauseUiRun, 'phase' | 'trapAt' | 'mode' | 'escalatedAt'>): 'pending' | 'absent' | 'none' {
   if (run.trapAt !== null) return 'absent';
   if (run.phase === 'pausing' || run.phase === 'paused') return 'pending';
   if (run.phase === 'active') return 'none';
@@ -139,9 +139,9 @@ export function noBilanState(run: Pick<PauseUiRun, 'phase' | 'trapAt' | 'mode' |
 }
 
 /** Everything a Bilan row needs a human's eyes on — a member WITHOUT a Bilan (past the trap) included: nothing was snapshotted or killed for it, its worktree is the only copy. */
-export function memberAttention(b: PauseUiBilanLine | null, run: Pick<PauseUiRun, 'phase' | 'trapAt' | 'mode' | 'escalatedAt'>): Array<{ tone: 'error' | 'warn' | 'info'; text: string }> {
-  if (b) return bilanAttention(b);
-  return noBilanState(run) === 'absent' ? [{ tone: 'warn', text: "aucun Bilan pour cet agent : rien n'a été snapshotté ni tué à la pause — son worktree est la seule copie du travail non commité" }] : [];
+export function memberAttention(b: PauseUiRecordLine | null, run: Pick<PauseUiRun, 'phase' | 'trapAt' | 'mode' | 'escalatedAt'>): Array<{ tone: 'error' | 'warn' | 'info'; text: string }> {
+  if (b) return pauseRecordAttention(b);
+  return noPauseRecordState(run) === 'absent' ? [{ tone: 'warn', text: "aucun Bilan pour cet agent : rien n'a été snapshotté ni tué à la pause — son worktree est la seule copie du travail non commité" }] : [];
 }
 
 /** The overview the renderer should hold: `next`, unless it is OLDER than `cur` (host-stamped `rev` on both) — a write reply racing a fresher push, a boot read racing the first push. */
@@ -150,7 +150,7 @@ export function newerOverview(cur: PauseUiOverview | null, next: PauseUiOverview
 }
 
 /** What the member was doing when the pause landed: the in-flight command / background task, else "au repos". */
-export function wasDoingText(b: PauseUiBilanLine | null): string {
+export function wasDoingText(b: PauseUiRecordLine | null): string {
   if (!b) return '—';
   const d = b.wasDoing;
   if (d.inFlight.length) return d.inFlight[0];
@@ -203,7 +203,7 @@ export function pauseStateOf(o: PauseUiOverview | null | undefined, wsId: string
   return o?.byWorkspace[wsId] ?? null;
 }
 
-/** The control of an ORCHESTRATOR row (null for a worker row, an unloaded overview, or a bus that is down). */
+/** The control of a COORDINATOR row (null for a worker row, an unloaded overview, or a bus that is down). */
 export function controlOf(o: PauseUiOverview | null | undefined, wsId: string): PauseUiControl | null {
   return o?.controls[wsId] ?? null;
 }
@@ -222,7 +222,7 @@ export function coveringRun(o: PauseUiOverview | null | undefined, ctl: PauseUiC
 
 // ── sidebar row parts ─────────────────────────────────────────────────────────────────────────────────
 
-/** The orchestrator row's note line while its run holds a pause / Reprise (mockup A2–A4): "Pause douce · 5/7 · dure dans 1:50" · "En pause · 7/7 · depuis 8 min" · "Reprise · 3/7 repris · 3 bloqués". */
+/** The coordinator row's note line while its run holds a pause / Reprise (mockup A2–A4): "Pause douce · 5/7 · dure dans 1:50" · "En pause · 7/7 · depuis 8 min" · "Reprise · 3/7 repris · 3 bloqués". */
 export function rowNoteText(run: PauseUiRun, now: number): { tone: PauseTone; text: string; fraction: number } {
   const { done, total } = run.progress;
   const fraction = total > 0 ? Math.min(1, done / total) : 0;

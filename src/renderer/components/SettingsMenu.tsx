@@ -19,7 +19,7 @@ import { ModelDefaultsSettings } from './ModelDefaultsSettings';
 import { SidebarAppearanceSettings } from './SidebarAppearanceSettings';
 import { SlackBotSettings } from './SlackBotSettings';
 import { SoundSettings } from './SoundSettings';
-import { VagueEndormieSettings } from './VagueEndormieSettings';
+import { AsleepWaveSettings } from './AsleepWaveSettings';
 import { VoiceDictionarySettings } from './VoiceDictionarySettings';
 import { WaitJudgeSettings } from './WaitJudgeSettings';
 
@@ -142,7 +142,7 @@ export function SettingsDialog({ id, onClose, autoLoginId, onLinearChanged }: Di
     linear: () => <LinearSettings onClose={onClose} onChanged={onLinearChanged} />,
     browser: () => <BrowserSettings onClose={onClose} />,
     memory: () => <MemoryGuardSettings onClose={onClose} />,
-    vague: () => <VagueEndormieSettings onClose={onClose} />,
+    vague: () => <AsleepWaveSettings onClose={onClose} />,
     bus: () => <BusSwitchSettings onClose={onClose} />,
   };
   return <>{dialogs[id]()}</>;

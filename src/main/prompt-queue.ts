@@ -209,13 +209,13 @@ const lastNudge = new Map<string, number>();
  *  function only gathers inputs and executes the verdict, which is what makes
  *  the behaviour testable without Electron, a network, or a real usage limit.
  *
- *  COORDINATORS FIRST: the list is sorted so orchestrators are handled before
+ *  COORDINATORS FIRST: the list is sorted so coordinators are handled before
  *  their children within a single tick. A coordinator's first act after waking
  *  is to re-read its ledger and re-dispatch, so it must be up before the fleet
  *  starts asking it for work — which is exactly what did NOT happen in the
  *  field incident this ticket comes from. */
 async function resumeUsageLimited(now: number, only?: string): Promise<void> {
-  // #256 fleet PAUSE auto: a run the host paused on a usage limit is Reprised (beginReprise) once its triggering members' pinned accounts
+  // #256 fleet PAUSE auto: a run the host paused on a usage limit is Reprised (beginResume) once its triggering members' pinned accounts
   // have quota — a fresh reading beats the stored reset time. Runs FIRST: a member sent its `reprise` row (wake ON in its run) loses its #74 marker here, before
   // the nudge below could wake it a SECOND time; a member not sent one yet keeps its marker (#74 stays its safety net). Switch OFF / no auto-paused run ⇒ one SELECT, nothing else.
   if (only === undefined) await evaluatePausedRuns(); // `only` = an Admission release re-running THIS member's nudge: not a whole tick (no 2nd per-tick budget, no re-evaluation)

@@ -43,7 +43,7 @@ test('the sandbox wire has no `read` rpc (both protocol copies, the shim route l
 });
 
 test('no instruction the app generates or ships recommends `orchestra read`', () => {
-  // the orchestrator brief, the two role reminders, the generated orchestra-comms skill, the per-turn comms resurface line
+  // the coordinator brief, the two role reminders, the generated orchestra-comms skill, the per-turn comms resurface line
   assert.doesNotMatch(ws, /orchestra read|read a peer's transcript|Read a peer's recent transcript/);
   const files = [
     ['README.md'], ['docs', 'guide', 'cli.md'], ['docs', 'guide', 'multi-agent.md'],

@@ -60,11 +60,11 @@ test('W5 the keeper\'s watch is NOT the source: the backstop report is the APP\'
 
 test('W6 bus-status prints the keeper-leaf margin right after the reliquats line, from the SAME /busStatus report (no new route), and the report carries `room` per member', () => {
   const cli = src('../cli/index.ts');
-  const at = cli.indexOf('formatReliquatsLine(res.members as MemberMemoryReport');
+  const at = cli.indexOf('formatLeftoversLine(res.members as MemberMemoryReport');
   assert.ok(at > 0);
   const next = cli.indexOf('formatRoomLine(res.members as MemberMemoryReport', at);
   assert.ok(next > at && next - at < 700, 'the margin line follows the reliquats line, inside the same `res.members` block');
-  assert.ok(live(cli, "import { formatReliquatsLine, formatRoomLine, type MemberMemoryReport } from '../shared/member-memory.ts';"));
+  assert.ok(live(cli, "import { formatLeftoversLine, formatRoomLine, type MemberMemoryReport } from '../shared/member-memory.ts';"));
   assert.ok(live(src('../shared/member-memory.ts'), 'room: roomOf(readings),'), 'every tracked member view carries its room');
   const hooks = src('hooks-server.ts');
   assert.ok(!/formatRoomLine|keeperRoomOf/.test(hooks), 'the server only relays the report; the words are the CLI\'s');

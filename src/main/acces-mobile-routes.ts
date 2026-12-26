@@ -177,7 +177,7 @@ async function dispatch(route: string, msg: Record<string, unknown>): Promise<un
         // #1047: the previewed rewind was not applied — the counter above records the abandon; nothing else happens.
         return { ok: true };
       case '/mobile/archive':
-        // The sidebar's archive — the SAME calls (acces-mobile-control.ts): an orchestrator takes its subtree, the worktree is kept.
+        // The sidebar's archive — the SAME calls (acces-mobile-control.ts): a coordinator takes its subtree, the worktree is kept.
         return controls.archive(msg);
       default:
         return { ok: false, error: 'unknown route' };

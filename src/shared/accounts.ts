@@ -21,7 +21,7 @@ export interface Account {
   /** Path to this account's Claude config dir (the `CLAUDE_CONFIG_DIR` value).
    *  May use `~` and `${VAR}`. */
   configDir: string;
-  /** When true, NEW scratch/orchestrator sessions pin this account at creation
+  /** When true, NEW scratch sessions pin this account at creation
    *  (they have no repo to take an account from, so without this they always
    *  fall back to the default `~/.claude` login). At most one account carries
    *  the flag — `setAccounts` keeps only the first. Existing sessions keep
@@ -654,7 +654,7 @@ export function resolveWorkspaceAccountId(
   return knownAccountIds.has(pinnedAccountId) ? pinnedAccountId : null;
 }
 
-/** The account id a NEW scratch/orchestrator session should pin, or null when
+/** The account id a NEW scratch session should pin, or null when
  *  none is flagged (→ default login). First flagged account wins — `setAccounts`
  *  enforces at-most-one, this just tolerates a store that predates it. */
 export function scratchDefaultAccountId(accounts: readonly Account[]): string | null {

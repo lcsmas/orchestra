@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boardView, emptyBoard, foldEvent, stateText, type Board, type JournalEvent } from './noagent-pane.ts';
-import { PHASE_OF, type Stage } from './boucle-timing.ts';
+import { PHASE_OF, type Stage } from './fanout-loop-timing.ts';
 
 const at = (min: number): string => new Date(Date.UTC(2026, 11, 23, 15, min)).toISOString();
 const H1 = 'aaaaaaaaaaaa', H2 = 'bbbbbbbbbbbb';

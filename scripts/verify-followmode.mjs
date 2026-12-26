@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Drives the REAL StructuredView in a built Orchestra instance to verify
+/* Drives the REAL AgentView in a built Orchestra instance to verify
  * follow-mode. Asserts, against the actual component (not a model of it):
  *   1. Streaming keeps the viewport pinned (gap ~0) as tall tool rows land.
  *   2. The follow pill is HIDDEN while following.

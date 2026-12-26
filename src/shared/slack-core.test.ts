@@ -1,7 +1,7 @@
 // Bot slack (#813): the pure decision core.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decideSlackEvent, eventKey, formatSlackReply, isGroupDmPayload, slackEventFrom, stripMentions, filLieKeyOf, parseFilLieKey, formatDuration, formatSlackFollowUp, mobileSlackLink, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
+import { decideSlackEvent, eventKey, formatSlackReply, isGroupDmPayload, slackEventFrom, stripMentions, linkedThreadKeyOf, parseLinkedThreadKey, formatDuration, formatSlackFollowUp, mobileSlackLink, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
 import { normalizeSlackBotSettings, patchSlackBotSettings, redactSlackTokens } from './slack-bot.ts';
 
 const S = { slackUserId: 'U0OWNER01', defaultRepo: '/repos/orchestra' };
@@ -83,10 +83,10 @@ test('stripMentions removes the bot address only', () => {
   assert.equal(stripMentions('<@U0BOT> hi <@U0ZZZ|bob> there'), 'hi there');
 });
 test('fil lié key round trip', () => {
-  assert.equal(filLieKeyOf({ team: 'T1', channel: 'D1' }), 'T1:D1');
-  assert.deepEqual(parseFilLieKey('T1:C1:1.2'), { team: 'T1', channel: 'C1', threadTs: '1.2' });
-  assert.equal(parseFilLieKey('a:b:c:d'), null);
-  assert.equal(parseFilLieKey('bad key'), null);
+  assert.equal(linkedThreadKeyOf({ team: 'T1', channel: 'D1' }), 'T1:D1');
+  assert.deepEqual(parseLinkedThreadKey('T1:C1:1.2'), { team: 'T1', channel: 'C1', threadTs: '1.2' });
+  assert.equal(parseLinkedThreadKey('a:b:c:d'), null);
+  assert.equal(parseLinkedThreadKey('bad key'), null);
 });
 test('formatSlackReply: result, duration, link ending #w=<id>, reaction', () => {
   const r = formatSlackReply({ text: 'done', outcome: 'ok', durationMs: 125_000, workspaceId: 'abc-1', mobileBase: 'https://h.ts.net:8445/' });

@@ -115,9 +115,9 @@ export function RepoAccountBadge({ repoPath }: { repoPath: string }) {
 }
 
 // The login a workspace's agent logs in as, shown discreetly next to the branch
-// name in the sidebar for orchestrators, their spawned children, and scratch
+// name in the sidebar for coordinators, their spawned children, and scratch
 // sessions — the cases where the login isn't otherwise visible. Non-git sessions
-// (orchestrators/scratch) have no pinned account, so they fall back to the
+// (scratch) have no pinned account, so they fall back to the
 // default-login badge; a git child carries its repo's pinned account. The
 // resolved accountId comes from the main-process `computeWorkspaceAccounts`
 // mapping (null = default login) via the renderer store.
@@ -144,7 +144,7 @@ export function useInheritsParentAccount(
 }
 
 /** The login label for a sidebar row, hidden when it would merely repeat the
- * parent orchestrator's. A child inherits its parent's login unless explicitly
+ * parent's. A child inherits its parent's login unless explicitly
  * migrated, so printing it on every nested row is noise that pushes the more
  * informative badges out of a 24px line — but the moment a child runs on a
  * DIFFERENT account, that is exactly what you need to see, so it reappears.
@@ -177,7 +177,7 @@ export function WorkspaceAccountBadge({
   workspaceId: string;
   /** When true, clicking the badge opens a menu to migrate this workspace to a
    *  different account (moves its conversation + re-pins). Valid for git
-   *  workspaces AND scratch/orchestrator sessions — the pin drives
+   *  workspaces AND scratch sessions — the pin drives
    *  CLAUDE_CONFIG_DIR the same way for both. */
   migratable?: boolean;
 }) {

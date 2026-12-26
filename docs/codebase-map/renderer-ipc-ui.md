@@ -66,7 +66,7 @@ Bootstrap order matters; several steps run *before* the window:
   The root stressor — one WebGL context per open workspace — is bounded on the
   renderer side by the mounted-pane LRU cap (see `computeMountedIds` /
   `MAX_MOUNTED_PANES` in App.tsx + `src/shared/mounted-panes.ts`): only the 12
-  most-recently-used workspaces keep a `StructuredView` (the Agent view) mounted;
+  most-recently-used workspaces keep a `AgentView` (the Agent view) mounted;
   older ones unmount and cold-boot on reopen. Since #230 no agent xterm is
   mounted at all and #231 deleted the component (`Terminal.tsx`, its CSS, the
   Unicode11 addon), so the cap now bounds DOM/scroll state; no
@@ -142,7 +142,7 @@ folds them via pure `foldEvents` (`src/shared/agent-events.ts`) in one commit.
 through the same fold path. `view` union includes `'structured'`; sessions are
 pruned in `onWorkspaceRemoved`/`onWorkspacesRemoved` alongside `contextTokens`.
 
-## StructuredView.tsx — structured agent view (renderer skeleton)
+## AgentView.tsx — structured agent view (renderer skeleton)
 Container for the SDK-driven agent view, kept **always-mounted per workspace**
 (hidden via `.av-view`/`.active` when inactive) so folded session + scroll
 survive tab switches. A **virtualized** (windowed, measured-height + overscan)
@@ -197,10 +197,10 @@ rightmost button — rendered ONLY when the workspace has an open PR; there is n
 Agent view is the only view of a workspace, for every kind (Run, Diff and the nvim file pane were
 removed because nobody used them). The PR link and branch chip are gated off for scratch-like sessions. The
 removed "Default agent view" setting's `localStorage` key (`orchestra:defaultAgentView`)
-is never read. Each `StructuredView` for the **12 most-recently-used** workspaces is
+is never read. Each `AgentView` for the **12 most-recently-used** workspaces is
 kept mounted (preserves the scroll offset across switches), capped by the
 LRU `computeMountedIds` / `MAX_MOUNTED_PANES`; older panes unmount and cold-boot on
-reopen. StructuredView panes mount for every mounted workspace regardless of kind.
+reopen. AgentView panes mount for every mounted workspace regardless of kind.
 
 ## SettingsMenu.tsx — the one gear of the sidebar header
 Every setting is one line of a menu opened by the ⚙ button (`[data-settings-open]`), grouped General / Agents / Connections / Fleet,
@@ -211,7 +211,7 @@ A new setting = one entry in `SETTINGS_GROUPS` + one in `SettingsDialog` (the ty
 `openSettingsMenu(cdp, id)` (`scripts/lib/settings-menu.mjs`). It replaced 14 icon buttons (prototype branch `prototype/reglages`, variant B).
 
 ## Sidebar.tsx (~2700 lines — the big one)
-Workspace list with orchestrator nesting, drag-reorder, archive, delete.
+Workspace list with coordinator nesting, drag-reorder, archive, delete.
 - **Orca look (2026-10-31, layout "C" + glyph set "G2")** — research `docs/research/orca-sidebar-ui.md`,
   `orca-agent-rows-status.md`, `orca-coordinator-worker-semantics.md`; the picked prototype (all variants, switcher,
   states gallery) is kept on branch `prototype/sidebar-orca`. Styles in `src/renderer/sidebar-orca.css` (loaded after
@@ -238,7 +238,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   the tooltip). Under one parent the rows are in `orderByTicket` order (`buildSpawnForest`), and a running ticket has no
   header: its first row carries name + ticket (`.ticket-first`), the next ones only their rôle and what that name does not say (`ticketRow`), so a new
   agent adds a row and changes no other. A ticket the Boucle merged folds to its `TicketHeader` (`✓` in the dot's column, name, « fusionné »; same box as a row; click = its agents): the merged ids
-  come from the row's own phase poll (`BouclePhaseNote onMerged` ← `BouclePhase.merged`). A merged fold opens by itself around the active row.
+  come from the row's own phase poll (`FanoutLoopPhaseNote onMerged` ← `FanoutLoopPhase.merged`). A merged fold opens by itself around the active row.
   A row nobody named says only its rôle under its ticket's name (`rowName`), and a follow-up's ticket column reads the ticket it corrects (`ticketText`: `1075-op3` → `#1075`).
 - **One selection frame** — `components/SelectionFrame.tsx`: an absolutely-positioned rounded surface inside
   `.ws-list` wrapping the selected tree (or the selected row alone); re-measured on every render, eased in JS on a
@@ -251,7 +251,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   `notify-scope.ts` in activity-pty-terminal.md), and grey when they never ran a turn (`neverRan`).
 - **Header**: title + two quiet icon buttons (help / ⚙ settings, see § SettingsMenu) and a
   single accent-tinted **“+ New” menu** (`.new-menu`) holding the three session
-  kinds (repo workspace / scratch / orchestrator) — replaces the old trio of
+  kinds (repo workspace / scratch) — replaces the old trio of
   labeled header buttons; closes on outside click or Escape. Section headers
   keep per-kind `+` shortcuts.
 - **Footer strip** (bottom of the aside, in order): env notices →
@@ -273,12 +273,12 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   `.ws-item` is `position:relative` to anchor its pill. Archived rows
   deliberately render their buttons OUTSIDE the pill (inline, always visible) —
   that list is the delete-candidates view.
-- **SpawnForest** models orchestrator→children (`childrenOf`, `roots`,
+- **SpawnForest** models coordinator→children (`childrenOf`, `roots`,
   `rootOf`); `TreeRow = {ws, depth}`.
-- Sections: orchestrator trees (top) → scratch trees → repo groups (git
+- Sections: coordinator trees (top) → scratch trees → repo groups (git
   workspaces threaded as spawn trees) → archived (collapsible, multi-select
   delete). Collapse + dismissed env-notices persist to localStorage. The
-  Orchestrators and Scratch sections are both spawn trees of their ROOTS
+  Coordinators and Scratch sections are both spawn trees of their ROOTS
   (orchestrator-kind / scratch-kind forest roots + `flattenSubtree`), rendered
   by the shared `renderSpawnTreeRows` helper — so an agent spawned FROM a plain
   scratch session nests indented under it (it has a live parent, so it's not a
@@ -288,7 +288,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   `splitEmptyRepos` in `sidebar-tree.ts`; variants kept on branch `prototype/empty-repos`): opened rows carry GitHub / gear /
   `+` (right-click = base branch) and « N nested » = agents of that repo shown under a parent in another section. Open
   state in localStorage `orchestra.emptyReposOpen`; adding a repo opens it. No row in ANY repo ⇒ every repo keeps its section.
-- **Subtree collapse** (orchestrator + scratch sections + repo sections): any row with spawned
+- **Subtree collapse** (coordinator + scratch sections + repo sections): any row with spawned
   children gets a **right-aligned** chevron (`.ws-chevron`, `ChevronIcon`); folding is driven by the selection
   (see "Selection drives folding" above — the old persisted `orchestra.collapsedOrchestrators` set is no longer
   read). A collapsed row shows a `.ws-hidden-count` pill: one state dot per hidden agent (`HiddenAgentsDots`,
@@ -406,7 +406,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   vacuous no-op): row `pointerEvents:auto`, `cursor:pointer`, click re-selects it
   and the pane opens; the row keeps its own workspace-scoped actions. What is
   removed is only what a repo-less section cannot honour —
-  `repoSectionKeyOf` (`orchestrator-repo-grouping.ts:59`) returns `?? null` and
+  `repoSectionKeyOf` (`scratch-repo-grouping.ts:59`) returns `?? null` and
   `groupRootsByRepo` (`Sidebar.tsx:768`) collapses to `?? ''`, so a malformed
   record groups under the empty key; `repoLabel` (`:1448`) names it **"No
   repo"** rather than rendering a blank header — the row must stay visible,
@@ -421,7 +421,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   `repoPath`, covering every caller including IPC, not just this UI.
 - **Status note**: the agent-authored one-liner (`orchestra workspace status` →
   `Workspace.statusText`) renders as a muted single-line `.ws-status-note`
-  under the branch name on both the scratch/orchestrator and repo row
+  under the branch name on both the scratch and repo row
   templates; the tooltip (`statusNoteTitle`) carries the full text plus
   freshness ("updated 3m ago"). Absent field → no extra line.
 - Row actions: rename branch (inline), unread bookmark toggle (`UnreadToggle`
@@ -439,7 +439,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   generic so new integration checks need no renderer change.
 
 ## Other components
-- **Vague endormie mark** (#429, spec #426, prototype variant A on branch `prototype/vague-endormie`; detection + the human step's timing are `bus.md` § « Vague endormie ») — the app, never a conversation, tells the human that a vague is asleep: on the COORDINATOR's own row (so a vague folded in the sidebar still shows it) `VagueRowBadge` draws the « ☾ endormie » pill on the name line and `VagueRowNote` the sub-line « depuis HH:MM · N tâche(s) en attente » (local time) + a **Relancer** button (`window.orchestra.relanceVague(runId)`; drawn only when `mark.canRelance` — never for a coordinator without a parent, whose conversation is the human's; its click is `stopPropagation`ed so it does not select the row; the host's answer shows inline: Relancé / Démarrage en cours… / Mémoire basse / Échec). The vague's other rows get `vague-dim` (opacity .5, `vagueDimClass` in the SAME two `.ws-item` render paths as `pauseDimClass`); the coordinator row stays full strength. State = store slice `vagueMarks` (`{rev, marks[]}`: boot pull `vague:marks`, push `vague:update`, replaced wholesale, later `rev` wins) — so the mark survives an app restart and a renderer reload; it disappears as soon as a member's turn starts (a click on the sleeping workspace does not end it). Components `VagueMark.tsx`, styles `vague-endormie.css` (own sheet, imported by `main.tsx`). **Settings:** the `☾` header button opens `VagueEndormieSettings.tsx` — « Déclarée endormie après » (default 10 min) and « Vous prévenir après » (15 min), whole minutes 1…1440, committed on blur / Enter, refused inline otherwise, applied at once (read per sweep pass, no restart); IPC `settings:vagueDelays` / `settings:setVagueDelays`. Rig: `pnpm run test:vague-human` (`scripts/e2e-vague-human.{sh,mjs}`: real Settings dialog, real sweep, restart, resume through the spool, a must-FAIL copy; DOM + yellow-pixel probe + screenshots).
+- **Vague endormie mark** (#429, spec #426, prototype variant A on branch `prototype/vague-endormie`; detection + the human step's timing are `bus.md` § « Vague endormie ») — the app, never a conversation, tells the human that a vague is asleep: on the COORDINATOR's own row (so a vague folded in the sidebar still shows it) `WaveRowBadge` draws the « ☾ endormie » pill on the name line and `WaveRowNote` the sub-line « depuis HH:MM · N tâche(s) en attente » (local time) + a **Relancer** button (`window.orchestra.relanceVague(runId)`; drawn only when `mark.canRelance` — never for a coordinator without a parent, whose conversation is the human's; its click is `stopPropagation`ed so it does not select the row; the host's answer shows inline: Relancé / Démarrage en cours… / Mémoire basse / Échec). The vague's other rows get `vague-dim` (opacity .5, `waveDimClass` in the SAME two `.ws-item` render paths as `pauseDimClass`); the coordinator row stays full strength. State = store slice `vagueMarks` (`{rev, marks[]}`: boot pull `vague:marks`, push `vague:update`, replaced wholesale, later `rev` wins) — so the mark survives an app restart and a renderer reload; it disappears as soon as a member's turn starts (a click on the sleeping workspace does not end it). Components `WaveMark.tsx`, styles `asleep-wave.css` (own sheet, imported by `main.tsx`). **Settings:** the `☾` header button opens `AsleepWaveSettings.tsx` — « Déclarée endormie après » (default 10 min) and « Vous prévenir après » (15 min), whole minutes 1…1440, committed on blur / Enter, refused inline otherwise, applied at once (read per sweep pass, no restart); IPC `settings:vagueDelays` / `settings:setVagueDelays`. Rig: `pnpm run test:vague-human` (`scripts/e2e-vague-human.{sh,mjs}`: real Settings dialog, real sweep, restart, resume through the spool, a must-FAIL copy; DOM + yellow-pixel probe + screenshots).
 - **BlocHtmlSettings.tsx** (#418) — the Bloc HTML switch (ADR 0011): one `role="switch"` row in a modal opened from ⚙ Settings, group Agents
   (`[data-setting="bloc-html"]`; the switch is `[data-bloc-html-switch]`, `data-live-state=ON|OFF`). Persisted by `setBlocHtmlEnabled` → `settings:setBlocHtmlEnabled`
   → `src/main/bloc-html-setting.ts` → `store.blocHtmlEnabled` (absent ⇒ ON, only a literal `false` is OFF: `shared/bloc-html-setting.ts`). The renderer keeps the
@@ -549,7 +549,7 @@ Workspace list with orchestrator nesting, drag-reorder, archive, delete.
   workspace as En attente in its usual row, asleep or not (`withWaitGlyph`,
   `renderer/sidebar-tree.ts`, applied once in `Sidebar.tsx`).
 
-- **Fleet Pause UI — option A (issue #257, wave F ledger #281; D-pick pending, A built as the reversible default).** The human pauses / resumes / releases a fleet from the app; data layer + wire shapes in `docs/codebase-map/pause-trap.md` §UI. Renderer: store slice `pauseOverview` (`store.ts`, filled at load and replaced wholesale on the `pause:update` push; actions `pausePause|pauseResume|pauseRelease` take the reply's overview). **The building blocks are separate from the layout** so another option swaps the composition only: `src/renderer/components/pause/PauseBlocks.tsx` (badge, glyph, bar, refusal block `PauseExplain` (a worker refusal carries ONE navigation LINK to its orchestrator — `gotoWorkspace`; the only button is the release follow-up), action button, `useNowTick` — a clock mounted ONLY while a douce waits), `pause-actions.ts` (click handlers over the store + the ONE floating-panel store; "Libérer tout" sends `'all'` — the acting row's own run; the second gesture « Libérer aussi ces N » sends explicit ids), `src/shared/pause-ui-view.ts` (pure words/tones/countdown/headline/Bilan texts/selectors) and `src/renderer/pause-ui.css` (own sheet). **Option A layout**: `PauseRow.tsx` (status-glyph swap — only while the agent is HELD, `pauseHoldsGlyph` = en pause / bloqué; finit… / libéré / repris keep the activity glyph, the badge carries the state, badge on the name line, the orchestrator's note line + thin bar, dim, the hover buttons ⏸ / ■ / ▶ — each renders nothing while the fleet is not under a pause), `PauseMenu.tsx` (`PauseMenuHost`, portalled beside the sidebar: the douce / dure choice or a refusal explained; Esc / outside click close; an explanation carrying « Libérer aussi ces N » closes when its Reprise epoch changes), `BusPauseSection.tsx` (header card + Bilan table + Libérer per member on the Bus page, injected by `App.tsx` as `BusPane`'s `pauseSlot` so `BusPane.tsx` stays store-free for the render smokes). `Sidebar.tsx`: BOTH row render paths (pinned spawn trees, repo sections) carry the same five parts (`pause-ui-wiring.test.ts` pins the pairing) + one `<PauseMenuHost />`. Every element has a `data-pause-*` hook (the G3 drive never reads text to find things). Gates: `node scripts/pause-ui-render-smoke.mjs` (SSR over a seeded store, 52 checks; in `test:render` (dropped, #265)), `node scripts/pause-ui/mutate-unit.mjs` (189 in-place clause mutants: data layer, explainers, view helpers, components, wiring, coalescer, rev stamping, unreadable strip, missing-Bilan), `scripts/pause-ui/e2e-pause-ui.sh <app-dir|--packaged bin> --arms ipc,ui` (built app, contained sway, trusted hover/click, decoded screenshots, `--expect-red` on a build without the feature; the in-flight douce is state-injected — an idle fleet is confirmed within a sweep, the F2 canary drives the waiting phase for real). Known limits: a nested OPS row covered by an outer Reprise has no release control of its own (its ▶ explains, the carrier's Bus card releases); the Bilan shows the trap's report, not a live view; the sidebar's remedy for a refused row is text (hover the named row's ⏸ yourself).
+- **Fleet Pause UI — option A (issue #257, wave F ledger #281; D-pick pending, A built as the reversible default).** The human pauses / resumes / releases a fleet from the app; data layer + wire shapes in `docs/codebase-map/pause-trap.md` §UI. Renderer: store slice `pauseOverview` (`store.ts`, filled at load and replaced wholesale on the `pause:update` push; actions `pausePause|pauseResume|pauseRelease` take the reply's overview). **The building blocks are separate from the layout** so another option swaps the composition only: `src/renderer/components/pause/PauseBlocks.tsx` (badge, glyph, bar, refusal block `PauseExplain` (a worker refusal carries ONE navigation LINK to its coordinator — `gotoWorkspace`; the only button is the release follow-up), action button, `useNowTick` — a clock mounted ONLY while a douce waits), `pause-actions.ts` (click handlers over the store + the ONE floating-panel store; "Libérer tout" sends `'all'` — the acting row's own run; the second gesture « Libérer aussi ces N » sends explicit ids), `src/shared/pause-ui-view.ts` (pure words/tones/countdown/headline/Bilan texts/selectors) and `src/renderer/pause-ui.css` (own sheet). **Option A layout**: `PauseRow.tsx` (status-glyph swap — only while the agent is HELD, `pauseHoldsGlyph` = en pause / bloqué; finit… / libéré / repris keep the activity glyph, the badge carries the state, badge on the name line, the coordinator's note line + thin bar, dim, the hover buttons ⏸ / ■ / ▶ — each renders nothing while the fleet is not under a pause), `PauseMenu.tsx` (`PauseMenuHost`, portalled beside the sidebar: the douce / dure choice or a refusal explained; Esc / outside click close; an explanation carrying « Libérer aussi ces N » closes when its Reprise epoch changes), `BusPauseSection.tsx` (header card + Bilan table + Libérer per member on the Bus page, injected by `App.tsx` as `BusPane`'s `pauseSlot` so `BusPane.tsx` stays store-free for the render smokes). `Sidebar.tsx`: BOTH row render paths (pinned spawn trees, repo sections) carry the same five parts (`pause-ui-wiring.test.ts` pins the pairing) + one `<PauseMenuHost />`. Every element has a `data-pause-*` hook (the G3 drive never reads text to find things). Gates: `node scripts/pause-ui-render-smoke.mjs` (SSR over a seeded store, 52 checks; in `test:render` (dropped, #265)), `node scripts/pause-ui/mutate-unit.mjs` (189 in-place clause mutants: data layer, explainers, view helpers, components, wiring, coalescer, rev stamping, unreadable strip, missing-Bilan), `scripts/pause-ui/e2e-pause-ui.sh <app-dir|--packaged bin> --arms ipc,ui` (built app, contained sway, trusted hover/click, decoded screenshots, `--expect-red` on a build without the feature; the in-flight douce is state-injected — an idle fleet is confirmed within a sweep, the F2 canary drives the waiting phase for real). Known limits: a nested OPS row covered by an outer Reprise has no release control of its own (its ▶ explains, the carrier's Bus card releases); the Bilan shows the trap's report, not a live view; the sidebar's remedy for a refused row is text (hover the named row's ⏸ yourself).
 
 ## chime.ts (~517 lines) & debug.ts
 **chime.ts** synthesizes ~20 notification sounds with the Web Audio API (no
@@ -562,7 +562,7 @@ runs with Chromium `mute-audio` unless `ORCHESTRA_AUDIO=1` (`shouldMuteAudio`,
 toggles renderer activity-pipeline logging (persisted, reloads).
 
 ## The Boucle's phase on a no-agent row (#977)
-A no-agent workspace's sidebar row shows its Boucle's PHASE instead of a bare `idle` glyph: `différée — 21/12 09:07 + #965 fermé` (only the conditions still unmet) / `en cours — N/M fusionnés` (M = the plan's tickets; the loop's follow-ups `<id>-op<n>` are counted apart: ` · corrections n/m`) / `terminée — <exit reason>` (`exit N: …` when non-zero) / `arrêtée` (the command process is gone and the journal never said the end); a workspace with no journal (a plain script) renders nothing, its row is today's. Pure fold `shared/noagent-pane.ts` `bouclePhase(board, running)` over the SAME `Board` the pane uses (`deferred` events → `Board.deferred`; `end` / `plan` / `merge` as before; a `deferred` start or a `pass` clears an old `end`); the text of the unmet conditions is `shared/boucle-wait.ts` `waitingText` (renderer-safe, no fs). Host: `noAgentPaneReader().read(id, rec, running, { phaseOnly })` returns `phase` next to `board`; the phase comes from the journal + the live process, never the log or the record. Row: `renderer/components/BouclePhase.tsx` `BouclePhaseNote` (both row renderers of `Sidebar.tsx`, after `VagueRowNote`; class `ws-status-note boucle-phase boucle-phase-<kind>`, `boucle-phase.css`) polls `window.orchestra.noAgentPane(id, true)` (`phaseOnly`: no log read) every 3 s for a `noAgent === true` workspace. Tests `boucle-phase.test.ts`, `main/noagent-pane.test.ts` (#977 arms), `main/boucle-phase-wiring.test.ts`; mutants `S01`–`S11` of `pnpm run test:fanout-deferred-mutants`.
+A no-agent workspace's sidebar row shows its Boucle's PHASE instead of a bare `idle` glyph: `différée — 21/12 09:07 + #965 fermé` (only the conditions still unmet) / `en cours — N/M fusionnés` (M = the plan's tickets; the loop's follow-ups `<id>-op<n>` are counted apart: ` · corrections n/m`) / `terminée — <exit reason>` (`exit N: …` when non-zero) / `arrêtée` (the command process is gone and the journal never said the end); a workspace with no journal (a plain script) renders nothing, its row is today's. Pure fold `shared/noagent-pane.ts` `fanoutLoopPhase(board, running)` over the SAME `Board` the pane uses (`deferred` events → `Board.deferred`; `end` / `plan` / `merge` as before; a `deferred` start or a `pass` clears an old `end`); the text of the unmet conditions is `shared/fanout-loop-wait.ts` `waitingText` (renderer-safe, no fs). Host: `noAgentPaneReader().read(id, rec, running, { phaseOnly })` returns `phase` next to `board`; the phase comes from the journal + the live process, never the log or the record. Row: `renderer/components/FanoutLoopPhase.tsx` `FanoutLoopPhaseNote` (both row renderers of `Sidebar.tsx`, after `WaveRowNote`; class `ws-status-note boucle-phase boucle-phase-<kind>`, `fanout-loop-phase.css`) polls `window.orchestra.noAgentPane(id, true)` (`phaseOnly`: no log read) every 3 s for a `noAgent === true` workspace. Tests `fanout-loop-phase.test.ts`, `main/noagent-pane.test.ts` (#977 arms), `main/fanout-loop-phase-wiring.test.ts`; mutants `S01`–`S11` of `pnpm run test:fanout-deferred-mutants`.
 
 ## Window usage counting (#1046, feature report #1044)
 

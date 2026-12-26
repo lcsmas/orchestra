@@ -7,7 +7,7 @@ import { all, drawList, first, openConversation, row, type Row } from './page-do
 test('list (#372): a row is titled with displayName — the desktop name never reaches the phone list', async () => {
   const page = await drawList([
     row('a', { name: 'orchestra · fix-foo', displayName: 'fix-foo' }),
-    row('b', { name: 'scratch · idea', displayName: 'idea', group: 'Orchestrators' }),
+    row('b', { name: 'scratch · idea', displayName: 'idea', group: 'Scratch' }),
   ]);
   assert.equal(page.title(page.row('a')!), 'fix-foo');
   assert.equal(page.title(page.row('b')!), 'idea');
@@ -42,7 +42,7 @@ test('conversation header (#372): the title is the row\'s displayName; the line 
 const depthOf = (li: { dataset: Record<string, string>; style?: { props: Record<string, string> } }) => [li.dataset.depth, li.style?.props['--depth']];
 /** a vague: root › sub › (w1, w2 › deep) and a top-level worker */
 const vague = (): Row[] => [
-  row('root', { group: 'Orchestrators' }),
+  row('root', { group: 'Scratch' }),
   row('sub', { parentId: 'root', status: 'running' }),
   row('w1', { parentId: 'sub' }),
   row('w2', { parentId: 'sub', unread: true }),
@@ -102,10 +102,10 @@ test('tree (#373): a cycle in the parent chain still shows every row', async () 
 });
 
 test('tree (#373): a worker whose parent is in another repo section folds under its coordinator, in the coordinator\'s section (as before)', async () => {
-  const page = await drawList([row('coord', { group: 'Orchestrators' }), row('w', { group: 'orchestra', parentId: 'coord' }), row('lone', { group: 'orchestra' })]);
-  assert.deepEqual(page.headings(), ['Orchestrators', 'orchestra']);
+  const page = await drawList([row('coord', { group: 'Scratch' }), row('w', { group: 'orchestra', parentId: 'coord' }), row('lone', { group: 'orchestra' })]);
+  assert.deepEqual(page.headings(), ['Scratch', 'orchestra']);
   const sections = all(page.list, (e) => e.tag === 'h2').map((h) => h.textContent);
-  assert.deepEqual(sections, ['Orchestrators2', 'orchestra1']);
+  assert.deepEqual(sections, ['Scratch2', 'orchestra1']);
 });
 
 test('tree (#373): a second tap closes a fold again, and only that fold', async () => {

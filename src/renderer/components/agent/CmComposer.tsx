@@ -351,7 +351,7 @@ export function CmComposer({
         // with typing (insert mode) — and claimed at highest precedence so vim
         // (Ctrl-m = carriage-return motion in NORMAL) doesn't eat them.
         //
-        // These are a FALLBACK, and normally never fire: StructuredView owns
+        // These are a FALLBACK, and normally never fire: AgentView owns
         // Ctrl-M window-wide (capture phase, so the mic works while focus is in
         // a diff or terminal) and calls stopPropagation, which means CodeMirror
         // is not reached while that listener is installed. They still matter as

@@ -7,7 +7,7 @@
  * here is overridable. Everything uses the app's existing CSS custom properties
  * (--bg, --text, --border, …) so it inherits the app theme automatically.
  *
- * A2 imports this from the renderer entry (or StructuredView) alongside A5's file.
+ * A2 imports this from the renderer entry (or AgentView) alongside A5's file.
  */
 
 /* ── Message bubbles ─────────────────────────────────────────────────────── */

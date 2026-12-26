@@ -59,7 +59,7 @@ const MUTANT_ARMS = [
   // the "0 lost work" instrument can say FAIL: no snapshot ⇒ the blocked member's work is in no ref (reviewer-e1 coverage note)
   { name: 'mutant:skip-snapshot-douce', arm: 'douce-blocked', mutant: 'skip-snapshot', redden: 'lost_work_is_zero', deadlineSec: 25 },
   { name: 'mutant:keeper-unknown-is-none', arm: 'douce-keeperstopped', mutant: 'keeper-unknown-is-none' },
-  { name: 'mutant:confirm-accepts-non-members', arm: 'douce-forged', mutant: 'confirm-accepts-non-members', built: { file: 'src/main/pause-douce.ts', find: '  if (opts.proven !== true && !listRoster(db, carrier.runId, carrier.pausedAt).some((r) => r.wsId === who.wsId)) {', replace: '  if (false) {' }, redden: 'ghost_confirm_refused' },
+  { name: 'mutant:confirm-accepts-non-members', arm: 'douce-forged', mutant: 'confirm-accepts-non-members', built: { file: 'src/main/soft-pause.ts', find: '  if (opts.proven !== true && !listRoster(db, carrier.runId, carrier.pausedAt).some((r) => r.wsId === who.wsId)) {', replace: '  if (false) {' }, redden: 'ghost_confirm_refused' },
   { name: 'mutant:mark-left-in-pausing', arm: 'douce-humanmark', mutant: 'mark-left-in-pausing', redden: 'human_mark_spent_cli_turn_trapped_after_escalation' },
   { name: 'mutant:subagent-takes-order', arm: 'douce-subagent', mutant: 'subagent-takes-order' },
   { name: 'mutant:no-trap-roster', arm: 'douce-blocked', mutant: 'no-trap-roster', deadlineSec: 25 },

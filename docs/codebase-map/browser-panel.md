@@ -214,7 +214,7 @@ renderer polls browserDesignPoll (150ms while armed)
    ▼  shapePick() — trim HTML, subset styles, build selector path, shapeComponent() (#403)
 store.addDesignPick(wsId, pick)                        src/renderer/store.ts
    ▼  queued per workspace; survives an unmounted composer
-Composer effect → takeDesignPicks() (atomic read+clear) src/renderer/components/StructuredView.tsx
+Composer effect → takeDesignPicks() (atomic read+clear) src/renderer/components/AgentView.tsx
    ▼  appendPickToDraft() into the textarea + screenshot into pendingImages
 ```
 
@@ -714,7 +714,7 @@ ipcMain. Design mode adds three on the same path: `browserDesignArm` /
 preload. Panel teardown rides the workspace-delete handlers
 (`browserPanel.destroyPanel(id)` beside `sdkStopMany`) **and the archive path** —
 `archiveWorkspace` (`workspaces.ts:579`) calls `destroyPanel` for every workspace
-in the archived subtree, so an orchestrator archives its children's panels too.
+in the archived subtree, so a coordinator archives its children's panels too.
 
 ## Tab memory (#394)
 

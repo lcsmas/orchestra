@@ -8,7 +8,7 @@ Which features are used, by whom, which fail — counted on this computer only; 
 | Store rows → report (7 / 30 / 90 days, by source, durations, gaps) | `src/shared/feature-report.ts` |
 | Verdicts (#1049): `judgeFeature` (the rules) and `buildJudgedReport` (report rows → facts) | `src/shared/feature-verdicts.ts` |
 | The verdict flow (one test per criterion, days shifted by a clock preload) | `scripts/feature-verdicts-flow.mjs`, `src/cli/feature-verdicts-rig.test.ts` |
-| The store: `recordEmploi` / `recordAbandon` / `readFeatureRows` / `openFeatureStore` | `src/main/feature-store.ts` |
+| The store: `recordUse` / `recordAbandon` / `readFeatureRows` / `openFeatureStore` | `src/main/feature-store.ts` |
 | #1137: the judge's figures under « T'attend » (`judge` per window; its own table `judge_figures`) | `src/shared/wait-figures.ts`, `docs/codebase-map/human-waits.md` |
 | The CLI counter (source, outcome, duration) | `src/cli/feature-count.ts`, started and finished by `runCli` (`src/cli/index.ts`) |
 | The window counter (app process only) | `src/shared/window-usage.ts`, `src/main/window-usage-host.ts`; details in `renderer-ipc-ui.md` § Window usage counting |
@@ -20,7 +20,7 @@ Which features are used, by whom, which fail — counted on this computer only; 
 
 - **Every member has a part.** `feature-catalogue.test.ts` reads the host / frontend method lists, the CLI registry, the verb routes, the legacy verb parsers and the phone / Slack route files; a new one is red until the catalogue names it. A method that serves both a gesture and a refresh is `background`, and the window reports the gesture itself. A mécanisme (45–55) has no `act` part.
 - **Counted once, where the act starts.** The CLI counts in `runCli`. Neither `/call` nor the handler counts; a window / phone / Slack counter therefore sits at that entry, never in a shared handler.
-- **Nothing a caller typed is stored**: day, feature id, catalogue part name, enums, a duration bucket. `recordEmploi` drops a feature or part the catalogue does not declare.
+- **Nothing a caller typed is stored**: day, feature id, catalogue part name, enums, a duration bucket. `recordUse` drops a feature or part the catalogue does not declare.
 - **Counting never breaks a feature**: `record*` never throws; a failed write adds its day to `<ORCHESTRA_HOME>/feature-gaps.log` (once a day). The store is `<ORCHESTRA_HOME>/feature-usage.sqlite` (not `bus.sqlite`), schema versioned by `user_version` (append to `MIGRATIONS`), rows older than 365 days dropped on open.
 - **A test run never counts in the real home**: `writeFeatureStore` drops a write to `~/.orchestra` when `NODE_TEST_CONTEXT` is set and `ORCHESTRA_HOME` is not (many CLI tests pass none).
 - `counted_since` is seeded the first time a store sees an `act` part (or a window gesture's part) on a `COUNTED_SURFACES` surface (or a real emploi); a feature nothing counts yet reads « not counted yet ». A ticket that starts counting a surface adds it there. Rebuilt rows (no outcome, no duration) never move it.
@@ -60,5 +60,5 @@ First match: `safety-net`, `improve`, `too-early`, `remove-candidate`, `ok`; eac
 - A run is a command word `orchestra` in the shell's sense: a quoted string (`ssh '…'`, `bash -c '…'`) or a heredoc body is never one, `$(…)` and backticks are.
 - Named like a live one: old names are rewritten (`todaysArgv`, from `VERB_ROUTES`), then `commandName` + `partOf`; only `act` parts.
 - Source `agent`, `rebuilt`, no outcome or duration (a call the human denied counts too). A day `>= countedSince(feature)` is never imported.
-- Once per tool call id (`imported_runs`, a feature-store migration): forks, migrations and later imports add nothing. Ids and rows are written in ONE transaction (`recordRebuiltEmplois`): all or nothing.
+- Once per tool call id (`imported_runs`, a feature-store migration): forks, migrations and later imports add nothing. Ids and rows are written in ONE transaction (`recordRebuiltUses`): all or nothing.
 - One line that is not JSON = a torn transcript: nothing of that file is imported, it is counted as skipped and a later import reads it again.
