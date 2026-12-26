@@ -45,7 +45,6 @@ import { AskRow } from './agent/AskRow';
 import type { HumanGateView } from '../../shared/human-gates';
 import { resolveInboxReDerive, type InboxBlock } from '../../shared/inbox-blocks';
 import { useVoiceDictation } from './agent/useVoiceDictation';
-import { followUp } from '../usage-gestures';
 import { McpPopover, McpIndicator } from './agent/McpPopover';
 import { readComposerVim, writeComposerVim, vimChipLabel, type VimMode } from '../composer-vim-pref';
 import {
@@ -1582,25 +1581,12 @@ function Composer({
         onRefuse={(text) => void window.orchestra.refuseInboxMessage(workspaceId, text)}
         onReleaseAll={() => void window.orchestra.releaseAllInboxMessages(workspaceId)}
       />
-      {/* Parked prompts sit ABOVE the input, inside the composer frame: they are
-          about to become turns, so they belong to the send surface, and docking
-          them here keeps them on-screen (the transcript scrolls away). */}
+      {/* Messages not yet read sit ABOVE the input, inside the composer frame: they belong
+          to the send surface, and docking them here keeps them on-screen (the transcript scrolls away). */}
       <QueueTray
         queued={session?.queuedPrompts ?? []}
-        onRemove={(id) => void window.orchestra.agentSdkQueueRemove(workspaceId, id)}
-        onEdit={(id, t) => void window.orchestra.agentSdkQueueEdit(workspaceId, id, t)}
-        onMove={(id, dir) => void window.orchestra.agentSdkQueueMove(workspaceId, id, dir)}
-        onCoalesce={(id, on) => void window.orchestra.agentSdkQueueCoalesce(workspaceId, id, on)}
-        onMergeAll={() => {
-          // Merge every entry but the last — the last has nothing after it.
-          const q = session?.queuedPrompts ?? [];
-          q.slice(0, -1)
-            .filter((entry) => !entry.coalesceWithNext)
-            .forEach((entry, i) => {
-              if (i) followUp('agentSdkQueueCoalesce'); // one click, one emploi
-              void window.orchestra.agentSdkQueueCoalesce(workspaceId, entry.id, true);
-            });
-        }}
+        onRemove={(id) => window.orchestra.agentSdkQueueRemove(workspaceId, id)}
+        onEdit={(id, t) => window.orchestra.agentSdkQueueEdit(workspaceId, id, t)}
       />
       <div
         className={`av-composer-field ${bashMode ? 'av-composer-field-bash' : ''}`}
@@ -1829,7 +1815,7 @@ function Composer({
               bashMode
                 ? 'Run the shell command locally (Enter)'
                 : running
-                  ? 'Agent is working — message will queue'
+                  ? 'Agent is working — it reads this as soon as its running tools finish'
                   : 'Send (Enter)'
             }
           >

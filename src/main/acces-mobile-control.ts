@@ -39,7 +39,7 @@ export function createMobileControls(deps: MobileControlDeps) {
     if (!validRewindId(msg.rewindId)) return { ok: false, error: 'bad rewind id' };
     const rewindId = msg.rewindId;
     const msgs = await deps.fold(id);
-    if (!msgs.some((m) => m.role === 'user' && m.rewindId === rewindId && !m.queued)) return { ok: false, error: REWIND_GONE };
+    if (!msgs.some((m) => m.role === 'user' && m.rewindId === rewindId)) return { ok: false, error: REWIND_GONE };
     return { id, rewindId, msgs };
   }
 

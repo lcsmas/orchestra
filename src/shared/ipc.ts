@@ -436,16 +436,11 @@ export interface OrchestraAPI {
   /** Interrupt the in-flight turn of a workspace's SDK session. Surfaces to the
    *  UI as a `turn-end`/`error` event (the SDK iterator throws, spike d). */
   agentSdkInterrupt: (wsId: string) => Promise<{ droppedPrompts: number }>;
-  /** Cancel a prompt parked behind the in-flight turn. Resolves false when the
-   *  id already drained (a benign race, not an error). */
+  /** Take back a message the agent has not read: it never receives it. Resolves false when it was already read
+   *  (or the id is unknown). */
   agentSdkQueueRemove: (wsId: string, id: string) => Promise<boolean>;
-  /** Rewrite a parked prompt's text. */
+  /** Rewrite a waiting message's text, keeping the order. False = already read: nothing is sent. */
   agentSdkQueueEdit: (wsId: string, id: string, text: string) => Promise<boolean>;
-  /** Move a parked prompt one slot earlier (-1) or later (+1). */
-  agentSdkQueueMove: (wsId: string, id: string, dir: -1 | 1) => Promise<boolean>;
-  /** Merge (or unmerge) a parked prompt with the one after it, so the pair is
-   *  delivered as a single turn. */
-  agentSdkQueueCoalesce: (wsId: string, id: string, on: boolean) => Promise<boolean>;
   /** Clear the structured conversation (composer /clear): stop the live SDK
    *  session, drop the resume id, and broadcast `session/clear` so every
    *  client resets its folded transcript. */
@@ -577,8 +572,8 @@ export interface OrchestraAPI {
    *  (0.3.241); live state comes from the organic `background_tasks_changed`
    *  level signal folded into `AgentSession.tasks`. */
   agentSdkBackgroundTasks: (wsId: string, toolUseId?: string) => Promise<boolean>;
-  /** #896 — the parked prompts of the workspace's live session, as the window's queue tray shows them (the CLI's `agent queue-list`). */
-  agentSdkQueueList: (wsId: string) => Promise<Array<{ id: string; text: string; coalesceWithNext: boolean }>>;
+  /** #896 — the messages sent and not yet read, as the window's tray shows them (the CLI's `agent queue-list`). */
+  agentSdkQueueList: (wsId: string) => Promise<Array<{ id: string; text: string }>>;
   /** #896 — the live background tasks of the workspace's session (the tasks panel's source; the CLI's `agent tasks-list`). */
   agentSdkTaskList: (wsId: string) => Promise<BackgroundTask[]>;
   /** #896 (absorbs #259) — compact the workspace's context: delivers the composer's literal `/compact [instructions]` through the same

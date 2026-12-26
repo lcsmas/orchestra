@@ -181,6 +181,11 @@ export function runTurnClockArm(o) {
   return runContained(o, 'turn-clock-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"turnClock"');
 }
 
+/** The in-flight rig (`in-flight.mjs`, #1214): messages sent during a turn, read / cancelled / edited / restarted on the real session path. */
+export function runInFlightArm(o) {
+  return runContained(o, 'in-flight-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null, only: o.only ?? null }, '{"inFlight"');
+}
+
 /** The Bloc HTML rig (`bloc-html.mjs`, #418): the instruction in the context the real CLI sends the fake API, per switch / session scenario. */
 export function runBlocHtmlArm(o) {
   return runContained(o, 'bloc-html-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"bloc"');

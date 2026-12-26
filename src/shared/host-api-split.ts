@@ -89,8 +89,6 @@ export const HOST_API_METHODS: readonly string[] = [
   'agentSdkInterrupt',
   'agentSdkQueueRemove',
   'agentSdkQueueEdit',
-  'agentSdkQueueMove',
-  'agentSdkQueueCoalesce',
   'agentSdkClear',
   'agentSdkRewind',
   'agentSdkRewindPreview',

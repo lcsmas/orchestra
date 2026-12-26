@@ -2,77 +2,101 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentQueuedPrompt } from '../../../shared/types';
 import { digestQueuedPrompt, type QueuedPromptDigest, type QueuedPromptKind } from '../../../shared/queued-prompt-digest';
 
-/** The queue tray — prompts parked behind the in-flight turn, sitting between
- *  the transcript and the composer.
+/** The waiting tray — messages sent and not yet read by the agent, between the transcript and the composer (#1214).
  *
  *  Why a dedicated strip rather than ghost bubbles in the transcript: the
- *  transcript SCROLLS, so a queued prompt can sit off-screen exactly when the
+ *  transcript SCROLLS, so a waiting message can sit off-screen exactly when the
  *  user wants to cancel it (measured on the UI prototype — the third of three
- *  queued messages was already out of view). Docked above the composer, the
- *  queue is always visible and always the same distance from the send button.
+ *  queued messages was already out of view). Docked above the composer, it is
+ *  always visible and always the same distance from the send button.
  *
- *  Delivery order is the list order, top-first. The header states the resulting
- *  turn count in words because "3 queued" alone doesn't say whether that's three
- *  turns or one — which is the whole point of merging.
+ *  A message leaves the list when the agent reads it and then appears in the conversation. Edit and cancel can lose
+ *  that race: the tray says so and never sends the text a second time.
  *
- *  One line per prompt: a Slack request or a wake order carries paragraphs written
+ *  One line per message: a Slack request or a wake order carries paragraphs written
  *  for the agent, which filled the pane. The row shows the digest; a click opens it. */
 export interface QueueTrayProps {
   queued: AgentQueuedPrompt[];
-  onRemove: (id: string) => void;
-  onEdit: (id: string, text: string) => void;
-  onMove: (id: string, dir: -1 | 1) => void;
-  onCoalesce: (id: string, on: boolean) => void;
-  onMergeAll: () => void;
+  /** False = already read: it could not be taken back. */
+  onRemove: (id: string) => Promise<boolean>;
+  /** False = already read: nothing was sent. */
+  onEdit: (id: string, text: string) => Promise<boolean>;
 }
 
-/** How many turns this queue will produce — a run of merged entries collapses
- *  into one. Mirrors `promptStream`'s coalesce loop; kept in sync by the tests
- *  in agent-components.test.ts. */
-export function turnCount(queued: AgentQueuedPrompt[]): number {
-  if (queued.length === 0) return 0;
-  // Every entry starts a turn unless the entry BEFORE it merged into it.
-  return queued.reduce((n, q, i) => (i > 0 && queued[i - 1].coalesceWithNext ? n : n + 1), 0);
+/** The row being edited. `read` = the agent got the original first: the draft stays, nothing is sent. */
+interface Editing {
+  id: string;
+  original: string;
+  draft: string;
+  read: boolean;
 }
 
-export function QueueTray({
-  queued,
-  onRemove,
-  onEdit,
-  onMove,
-  onCoalesce,
-  onMergeAll,
-}: QueueTrayProps) {
-  if (queued.length === 0) return null;
-  const turns = turnCount(queued);
-  const allMerged = turns === 1 && queued.length > 1;
+export const READ_CANCEL_NOTICE = 'The agent already read this message, so it could not be cancelled.';
+export const READ_EDIT_NOTICE = 'The agent already read this message. Your edit was not sent.';
+
+export function QueueTray({ queued, onRemove, onEdit }: QueueTrayProps) {
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const sending = useRef(false);
+  // The edited message may leave the list while the editor is open: its row stays, under the same key.
+  const gone = editing && !queued.some((q) => q.id === editing.id);
+  const rows: AgentQueuedPrompt[] = gone ? [...queued, { id: editing.id, text: editing.original, typedByUser: true }] : queued;
+  const read = gone || editing?.read === true;
+  if (rows.length === 0 && !notice) return null;
+
+  const commit = async (): Promise<void> => {
+    if (!editing || sending.current || read) return;
+    const text = editing.draft.trim();
+    // An empty edit is a cancel-by-clearing; treat it as a no-op instead of sending an empty turn.
+    if (!text || text === editing.original) return setEditing(null);
+    sending.current = true;
+    try {
+      if (await onEdit(editing.id, text)) setEditing(null);
+      else setEditing((e) => (e ? { ...e, read: true } : e));
+    } finally {
+      sending.current = false;
+    }
+  };
+
+  const remove = async (id: string): Promise<void> => {
+    setNotice(null);
+    if (!(await onRemove(id))) setNotice(READ_CANCEL_NOTICE);
+  };
+
   return (
-    <div className="av-queue" role="region" aria-label="Queued messages">
+    <div className="av-queue" role="region" aria-label="Waiting messages">
       <div className="av-queue-head">
-        <span className="av-queue-count">
-          {queued.length} queued
-        </span>
-        <span className="av-queue-sub">
-          → will run as {turns} turn{turns > 1 ? 's' : ''} after this one
-        </span>
-        <span className="av-queue-spacer" />
-        {queued.length > 1 && !allMerged && (
-          <button className="av-queue-btn" onClick={onMergeAll}>
-            Merge all into one turn
-          </button>
-        )}
+        <span className="av-queue-count">{queued.length} waiting</span>
+        {queued.length > 0 && <span className="av-queue-sub">→ the agent reads them as soon as its running tools finish</span>}
       </div>
+      {(notice || read) && (
+        <div className="av-queue-notice" role="status">
+          <span>{read ? READ_EDIT_NOTICE : notice}</span>
+          <button
+            type="button"
+            className="av-queue-btn"
+            onClick={() => {
+              setNotice(null);
+              if (read) setEditing(null);
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <div className="av-queue-list">
-        {queued.map((q, i) => (
+        {rows.map((q, i) => (
           <QueueRow
             key={q.id}
             entry={q}
             index={i}
-            total={queued.length}
-            onRemove={onRemove}
-            onEdit={onEdit}
-            onMove={onMove}
-            onCoalesce={onCoalesce}
+            draft={editing?.id === q.id ? editing.draft : null}
+            gone={!!gone && editing?.id === q.id}
+            onStartEdit={() => setEditing({ id: q.id, original: q.text, draft: q.text, read: false })}
+            onDraft={(draft) => setEditing((e) => (e && e.id === q.id ? { ...e, draft } : e))}
+            onCommit={() => void commit()}
+            onClose={() => setEditing(null)}
+            onRemove={(id) => void remove(id)}
           />
         ))}
       </div>
@@ -120,26 +144,31 @@ function QueueDetail({ digest, raw }: { digest: QueuedPromptDigest; raw: string 
 function QueueRow({
   entry,
   index,
-  total,
+  draft,
+  gone,
+  onStartEdit,
+  onDraft,
+  onCommit,
+  onClose,
   onRemove,
-  onEdit,
-  onMove,
-  onCoalesce,
 }: {
   entry: AgentQueuedPrompt;
   index: number;
-  total: number;
+  /** Non-null = this row is being edited. */
+  draft: string | null;
+  /** The message left the list (read) while the editor was open. */
+  gone: boolean;
+  onStartEdit: () => void;
+  onDraft: (text: string) => void;
+  onCommit: () => void;
+  onClose: () => void;
   onRemove: (id: string) => void;
-  onEdit: (id: string, text: string) => void;
-  onMove: (id: string, dir: -1 | 1) => void;
-  onCoalesce: (id: string, on: boolean) => void;
 }) {
   const digest = useMemo(() => digestQueuedPrompt(entry.text, entry.typedByUser), [entry.text, entry.typedByUser]);
   // Your own text opens straight in the editor; anything else opens read-only (Edit still edits the whole prompt).
   const own = digest.kind === 'you';
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(entry.text);
+  const editing = draft !== null;
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -149,60 +178,38 @@ function QueueRow({
     }
   }, [editing]);
 
-  // An edit landing from ANOTHER window (or a coalesce rewriting the text) must
-  // not be clobbered by this row's stale draft — resync whenever the
-  // authoritative text changes while we're not actively editing it.
-  useEffect(() => {
-    if (!editing) setDraft(entry.text);
-  }, [entry.text, editing]);
-
-  const commit = () => {
-    const t = draft.trim();
-    // An empty edit is a cancel-by-clearing; treat it as a no-op instead of
-    // sending an empty turn the agent can do nothing with.
-    if (t && t !== entry.text) onEdit(entry.id, t);
-    else setDraft(entry.text);
-    setEditing(false);
-  };
-
-  const isLast = index === total - 1;
-
   return (
-    <div
-      className={`av-queue-row${entry.coalesceWithNext ? ' av-queue-row-merged' : ''}`}
-      data-queue-index={index}
-    >
+    <div className="av-queue-row" data-queue-index={index} data-gone={gone ? '1' : undefined}>
       {editing ? (
         <textarea
           ref={ref}
           className="av-queue-edit"
           value={draft}
           rows={Math.min(6, Math.max(1, draft.split('\n').length))}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
+          onChange={(e) => onDraft(e.target.value)}
+          onBlur={onCommit}
           onKeyDown={(e) => {
             // Enter commits, Shift+Enter keeps a newline — same contract as the
             // composer, so the muscle memory carries over.
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              commit();
+              onCommit();
             } else if (e.key === 'Escape') {
               e.preventDefault();
-              setDraft(entry.text);
-              setEditing(false);
+              onClose();
             }
             // Don't let Escape/Enter reach the composer's global handlers (Esc
             // there INTERRUPTS the turn — a brutal outcome for cancelling an edit).
             e.stopPropagation();
           }}
-          aria-label={`Edit queued message ${index + 1}`}
+          aria-label={`Edit waiting message ${index + 1}`}
         />
       ) : (
         <button
           type="button"
           className="av-queue-main"
           aria-expanded={own ? undefined : open}
-          onClick={() => (own ? setEditing(true) : setOpen((o) => !o))}
+          onClick={() => (own ? onStartEdit() : setOpen((o) => !o))}
           title={own ? 'Click to edit' : open ? 'Close' : 'Click to read'}
         >
           <svg
@@ -224,57 +231,21 @@ function QueueRow({
           {digest.meta && <span className="av-queue-meta">{digest.meta}</span>}
         </button>
       )}
-      <div className="av-queue-actions">
-        <button
-          className="av-queue-btn av-queue-icon"
-          disabled={isLast}
-          aria-pressed={entry.coalesceWithNext}
-          onClick={() => onCoalesce(entry.id, !entry.coalesceWithNext)}
-          title={
-            isLast
-              ? 'Nothing after this to merge with'
-              : entry.coalesceWithNext
-                ? 'Merged with the next message — click to split'
-                : 'Merge with the next message into one turn'
-          }
-          aria-label={entry.coalesceWithNext ? 'Split from next message' : 'Merge with next message'}
-        >
-          ⧉
-        </button>
-        <button
-          className="av-queue-btn av-queue-icon"
-          disabled={index === 0}
-          onClick={() => onMove(entry.id, -1)}
-          title="Move earlier"
-          aria-label={`Move message ${index + 1} earlier`}
-        >
-          ↑
-        </button>
-        <button
-          className="av-queue-btn av-queue-icon"
-          disabled={isLast}
-          onClick={() => onMove(entry.id, 1)}
-          title="Move later"
-          aria-label={`Move message ${index + 1} later`}
-        >
-          ↓
-        </button>
-        <button
-          className="av-queue-btn"
-          onClick={() => setEditing(true)}
-          aria-label={`Edit message ${index + 1}`}
-        >
-          Edit
-        </button>
-        <button
-          className="av-queue-btn av-queue-icon av-queue-remove"
-          onClick={() => onRemove(entry.id)}
-          title="Cancel this message"
-          aria-label={`Cancel message ${index + 1}`}
-        >
-          ✕
-        </button>
-      </div>
+      {!gone && (
+        <div className="av-queue-actions">
+          <button className="av-queue-btn" onClick={onStartEdit} aria-label={`Edit message ${index + 1}`}>
+            Edit
+          </button>
+          <button
+            className="av-queue-btn av-queue-icon av-queue-remove"
+            onClick={() => onRemove(entry.id)}
+            title="Cancel this message"
+            aria-label={`Cancel message ${index + 1}`}
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {open && !editing && <QueueDetail digest={digest} raw={entry.text} />}
     </div>
   );

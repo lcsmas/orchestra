@@ -58,18 +58,15 @@ await ev(`(() => {
 await new Promise(r=>setTimeout(r,600));
 check('the structured view mounted', await ev(`!!document.querySelector('.av-view')`));
 
-// Now inject the running turn + parked prompts through the real fold.
+// Now inject the running turn + the waiting messages through the real fold.
 await ev(`(() => {
   let seq=0; const at=Date.now(); const W=${JSON.stringify(W)};
   const mk=b=>({...b,seq:seq++,at});
   window.__injectAgentEvent(W, mk({type:'user-message',text:'Refactor the queue banner to use the new tokens.'}));
-  window.__injectAgentEvent(W, mk({type:'user-message',text:'Also update the codebase map doc.',rewindId:'q1',queued:true}));
-  window.__injectAgentEvent(W, mk({type:'user-message',text:'And check the light theme still works.',rewindId:'q2',queued:true}));
-  window.__injectAgentEvent(W, mk({type:'user-message',text:'Then run the typecheck.',rewindId:'q3',queued:true}));
   window.__injectAgentEvent(W, mk({type:'queue-update',queued:[
-    {id:'q1',text:'Also update the codebase map doc.',coalesceWithNext:false},
-    {id:'q2',text:'And check the light theme still works.',coalesceWithNext:false},
-    {id:'q3',text:'Then run the typecheck.',coalesceWithNext:false},
+    {id:'q1',text:'Also update the codebase map doc.',typedByUser:true},
+    {id:'q2',text:'And check the light theme still works.',typedByUser:true},
+    {id:'q3',text:'Then run the typecheck.',typedByUser:true},
   ]}));
 })()`);
 await new Promise(r=>setTimeout(r,700));
@@ -85,11 +82,11 @@ const geo = await ev(`(() => {
   const cr=comp?comp.getBoundingClientRect():null;
   return {present:true,x:r.x,y:r.y,w:r.width,h:r.height,
     opacity:cs.opacity,display:cs.display,visibility:cs.visibility,
-    bg:cs.backgroundColor,rows:rows.length,
+    rows:rows.length,
     inViewport:r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight,
     aboveComposer: cr? r.bottom<=cr.top+1 : null,
     headText:(document.querySelector('.av-queue-head')||{}).textContent,
-    ghosts:document.querySelectorAll('.av-message-user[data-queued="1"]').length,
+    bubbles:document.querySelectorAll('.av-message-user').length,
   };
 })()`);
 check('the tray element exists', geo.present, JSON.stringify(geo));
@@ -97,64 +94,22 @@ if(geo.present){
   check('it has real size (painted, not collapsed)', geo.w>200&&geo.h>40, `${geo.w}x${geo.h}`);
   check('it is fully inside the viewport', geo.inViewport===true, JSON.stringify({x:geo.x,y:geo.y,w:geo.w,h:geo.h}));
   check('it is not transparent/hidden', geo.opacity==='1'&&geo.visibility==='visible'&&geo.display!=='none', JSON.stringify(geo));
-  check('it renders one row per queued prompt', geo.rows===3, String(geo.rows));
+  check('it renders one row per waiting message', geo.rows===3, String(geo.rows));
   check('it sits ABOVE the composer input', geo.aboveComposer===true, String(geo.aboveComposer));
-  check('the header states the turn count', /3 queued/.test(geo.headText||'')&&/as 3 turns/.test(geo.headText||''), JSON.stringify(geo.headText));
-  check('the parked bubbles are marked in the transcript', geo.ghosts===3, String(geo.ghosts));
+  check('the header says how many wait', /3 waiting/.test(geo.headText||''), JSON.stringify(geo.headText));
+  check('waiting messages are not in the transcript', geo.bubbles===1, String(geo.bubbles));
 }
-// The queued bubble must be VISUALLY distinct from a sent one. This is a
-// cascade assertion, not a DOM one: agent-view-flat.css loads after the theme
-// layer and ties on specificity, so a rule in the wrong file applies the
-// attribute and paints nothing (measured — that exact bug shipped here once).
-const contrast = await ev(`(() => {
-  const all=[...document.querySelectorAll('.av-message-user')];
-  const sent=all.find(n=>!n.hasAttribute('data-queued'));
-  const parked=all.find(n=>n.getAttribute('data-queued')==='1');
-  if(!sent||!parked) return {err:'need one of each', n:all.length};
-  const a=getComputedStyle(sent), b=getComputedStyle(parked);
-  return {sentBorder:a.borderTopStyle,parkedBorder:b.borderTopStyle,
-    sentBg:a.backgroundColor,parkedBg:b.backgroundColor,
-    sentInk:a.color,parkedInk:b.color};
-})()`);
-check('a parked bubble is DASHED where a sent one is solid',
-  contrast.parkedBorder==='dashed'&&contrast.sentBorder==='solid', JSON.stringify(contrast));
-check('a parked bubble is unfilled where a sent one is filled',
-  contrast.parkedBg!==contrast.sentBg&&/rgba\(0, 0, 0, 0\)|transparent/.test(contrast.parkedBg), JSON.stringify(contrast));
-check('a parked bubble uses dimmed ink', contrast.parkedInk!==contrast.sentInk, JSON.stringify(contrast));
 
-const h1 = await shot('tray-3-separate-turns');
-
-// Merge all → the SAME queue must now read as one turn (state must CHANGE).
-console.log('\nMerging changes the stated outcome:');
-await ev(`(() => {
-  let seq=500; const at=Date.now(); const W=${JSON.stringify(W)};
-  window.__injectAgentEvent(W,{type:'queue-update',seq:seq++,at,queued:[
-    {id:'q1',text:'Also update the codebase map doc.',coalesceWithNext:true},
-    {id:'q2',text:'And check the light theme still works.',coalesceWithNext:true},
-    {id:'q3',text:'Then run the typecheck.',coalesceWithNext:false},
-  ]});
-})()`);
-await new Promise(r=>setTimeout(r,600));
-const merged = await ev(`(() => ({
-  head:(document.querySelector('.av-queue-head')||{}).textContent,
-  mergedRows:document.querySelectorAll('.av-queue-row-merged').length,
-  mergeAllGone: !/Merge all/.test(document.body.textContent||''),
-}))()`);
-check('the header now reads ONE turn', /as 1 turn/.test(merged.head||''), JSON.stringify(merged.head));
-check('two rows carry the fused-merge styling', merged.mergedRows===2, String(merged.mergedRows));
-check('merge-all hides once everything is one turn', merged.mergeAllGone===true, String(merged.mergeAllGone));
-const h2 = await shot('tray-merged-one-turn');
-check('the merge actually repainted (frames differ)', h1!==h2, `${h1} vs ${h2}`);
+const h1 = await shot('tray-3-waiting');
 
 // Drain → tray disappears.
 console.log('\nDrain removes the tray entirely:');
 await ev(`window.__injectAgentEvent(${JSON.stringify(W)},{type:'queue-update',seq:900,at:Date.now(),queued:[]})`);
 await new Promise(r=>setTimeout(r,600));
-const gone = await ev(`({tray:!!document.querySelector('.av-queue'),ghosts:document.querySelectorAll('.av-message-user[data-queued="1"]').length})`);
+const gone = await ev(`({tray:!!document.querySelector('.av-queue')})`);
 check('the tray is gone', gone.tray===false, JSON.stringify(gone));
-check('no bubble still reads as pending', gone.ghosts===0, JSON.stringify(gone));
 const h3 = await shot('tray-drained-empty');
-check('the drain repainted (frames differ)', h2!==h3, `${h2} vs ${h3}`);
+check('the drain repainted (frames differ)', h1!==h3, `${h1} vs ${h3}`);
 
 console.log(`\n${fails===0?'PASS':fails+' FAILURE(S)'} — shots in ${OUT}`);
 ws.close();process.exit(fails?1:0);
