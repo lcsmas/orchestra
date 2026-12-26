@@ -12,7 +12,7 @@ import { journalPauseEnded, journalResumeTurn } from './pause-journal.ts';
 import { orchestraHome } from './platform/index.ts';
 import { wakeHeldForMemory } from './admission-wake';
 import { sdkStartAndDeliver } from './sdk-delivery';
-import { sdkAttachIfDetached, sdkHumanTurnInFlight, sdkInterruptForPause, sdkPauseActivity, sdkStopTaskForPause } from './agent-sdk';
+import { sdkAttachIfDetached, sdkHumanTurnInFlight, sdkInterruptForPause, sdkPauseActivity, sdkPauseTakeBack, sdkStopTaskForPause } from './agent-sdk';
 import { keeperPidState, keeperSocketPath, probeKeeper, readTrackedKeeperPid } from './keeper-client';
 import { getInFlightTools } from './hibernation-activity';
 import { snapshotWorktree } from './pause-snapshot';
@@ -150,6 +150,7 @@ export function buildPauseTrapDeps(): TrapDeps {
         bgTasks: (sdk?.bgTasks ?? []).map((b) => ({ id: b.id, type: b.taskType, description: b.description, status: b.status })),
       };
     },
+    takeBack: (m) => sdkPauseTakeBack(m.wsId), // #1216
     interrupt: async (m): Promise<InterruptOutcome> => {
       // Structured session (live, or a detached keeper mid-turn).
       return withTimeout(sdkInterruptForPause(m.wsId), INTERRUPT_TIMEOUT_MS, 'sdk interrupt');

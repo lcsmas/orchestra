@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openerAmong, readBy, takeBackOrder, type Waiting } from './in-flight.ts';
 
-const w = (id: string, handed = true): Waiting => ({ id, uuid: `cli-${id}`, text: id, handed, atOnce: true, msg: null });
+const w = (id: string, handed = true): Waiting => ({ id, uuid: `cli-${id}`, text: id, handed, msg: null });
 const ids = (l: Waiting[]): string[] => l.map((x) => x.id);
 
 test('read = named by a frame AND handed to the CLI, in consumption order', () => {

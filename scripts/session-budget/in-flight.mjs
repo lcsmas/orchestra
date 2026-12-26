@@ -24,6 +24,18 @@ export const CLAUSES = {
   'cancel': ['cancel', (r) => r.removed === true && JSON.stringify(r.trayAfter) === '["Y-KEEP me"]' && r.never && r.keptOther && r.lateRemove === false],
   // 5: edit — only the new text, order kept; too late, false and nothing sent twice.
   'edit': ['edit', (r) => r.edited === true && JSON.stringify(r.trayAfter) === '["E-A first","E-B-NEW second","E-C third"]' && r.noOld && r.orderKept && r.once && r.lateEdit === false && r.nothingTwice && r.afterEdit && r.idsKept],
+  // #1216 — 1: mail of every kind and the wake announcing it reach a busy agent in its current turn.
+  'auto-mail': ['mail', (r) => ['dispatch', 'ask', 'status'].every((k) => r[k]?.sameTurn && r[k].turns === 1)],
+  // #1216 — 2: at most one outstanding wake; 3: delivered live = read, late = taken back; 7: the agent row stays compact.
+  'one-wake': ['wake', (r) => r.outstanding === 1 && r.merged && r.reachedOnce && r.turns === 1],
+  'receipt': ['peer', (r) => r.outcome === 'started' && r.readWhenReported && r.late === 'timeout' && r.lateNever && r.lateTray === 0],
+  'agent-row': ['peer', (r) => r.compact],
+  // #1216 — 6: a loop order read mid-turn is delivered once and counts as taken, the turn's clock unchanged.
+  'loop-order': ['order', (r) => r.once && r.taken && r.startKept],
+  // #1216 — 4 + 5: a Pause takes back what is unread before the interrupt, starts no turn, the Resume delivers once; a person's passes.
+  'pause-hard': ['pause-hard', (r) => r.interrupted && r.paused.autoSeen === 0 && r.paused.running === null && r.paused.ends === 1 && r.paused.held && r.once],
+  'pause-soft': ['pause-soft', (r) => r.paused.autoSeen === 0 && r.paused.running === null && r.paused.ends === 1 && r.paused.held && r.once],
+  'pause-human': ['pause-hard', (r) => r.humanWhilePaused],
   // 7: image + PDF follow the same rule.
   'attachments': ['image', (r) => r.waiting && r.sameTurn && r.kinds.includes('image') && r.pdfGiven && r.shown === 2],
   // 8: with a question pending the message stays waiting, and is read after the answer.
@@ -50,14 +62,19 @@ export function judge(res) {
 
 /** Each mutant removes one behaviour (mutants.mjs `if-*`) and must fail exactly these clauses. */
 export const PROOF = {
-  'if-hold-until-turn-end': ['same-turn', 'read-on-name', 'edit', 'attachments', 'question', 'clock-same-turn'],
-  'if-read-at-send': ['read-on-name', 'next-turn', 'cancel', 'edit', 'attachments', 'question', 'restart'],
-  'if-no-take-back': ['cancel', 'edit'],
-  'if-resend-same-uuid': ['edit'],
+  'if-hold-until-turn-end': ['same-turn', 'read-on-name', 'edit', 'auto-mail', 'one-wake', 'agent-row', 'loop-order', 'attachments', 'question', 'clock-same-turn'],
+  'if-read-at-send': ['read-on-name', 'next-turn', 'cancel', 'edit', 'loop-order', 'pause-hard', 'pause-soft', 'attachments', 'question', 'restart'],
+  'if-no-take-back': ['cancel', 'edit', 'one-wake', 'receipt', 'pause-hard', 'pause-soft', 'pause-human'],
+  'if-resend-same-uuid': ['edit', 'one-wake', 'pause-hard', 'pause-soft', 'pause-human'],
   'if-slash-as-text': ['slash'],
   'if-no-prearm': ['next-turn', 'clock-next-turn'],
-  'if-read-restarts-clock': ['clock-same-turn'],
+  'if-read-restarts-clock': ['loop-order', 'clock-same-turn'],
   'if-no-carry': ['restart'],
+  'if-auto-waits': ['auto-mail', 'one-wake', 'agent-row', 'loop-order'],
+  'if-wake-stacks': ['one-wake'],
+  'if-receipt-no-take-back': ['receipt'],
+  'if-read-unstamped': ['loop-order'],
+  'if-pause-keeps-unread': ['pause-hard', 'pause-soft', 'pause-human'],
 };
 
 ensureBuilt(repo);

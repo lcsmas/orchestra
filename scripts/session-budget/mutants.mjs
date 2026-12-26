@@ -15,7 +15,7 @@ export const MUTANTS = {
   // A message sent during a turn waits for the turn's result again (the pre-#1214 behaviour).
   'if-hold-until-turn-end': {
     file: '/src/main/agent-sdk.ts',
-    find: /    return session\.queue\.findIndex\(\(m\) => waitingByUuid\(session, m\.uuid\)\?\.atOnce === true\);\n/g,
+    find: /    let paused: boolean \| undefined; \/\/ #252: read once, and only when an automatic message asks\n/g,
     replace: '    return -1;\n',
   },
   // A message counts as read when handed to the CLI, not when a frame names it.
@@ -43,7 +43,7 @@ export const MUTANTS = {
   },
   'if-no-prearm': {
     file: '/src/main/agent-sdk.ts',
-    find: /  if \(w && !session\.stopping && session\.turnGate === null\) openTurn\(session, w\.msg, true, false\);\n/g,
+    find: /  openTurn\(session, handed\[0\]\.msg, handed\.some\(\(x\) => session\.humanTurns\.has\(x\.uuid\)\), false\);\n/g,
     replace: '',
   },
   // A mid-turn read restarts the turn's clock.
@@ -57,6 +57,36 @@ export const MUTANTS = {
     file: '/src/main/agent-sdk.ts',
     find: /  const carried = live \? await takeWaiting\(live\) : \[\];\n/g,
     replace: '  const carried: WaitingEntry[] = [];\n',
+  },
+  // #1216: only a person's message goes to a working agent (today's timing for agents and the host).
+  'if-auto-waits': {
+    file: '/src/main/agent-sdk.ts',
+    find: /session\.humanTurns\.has\(m\.uuid!\) \|\| \(canTakeBack && !\(paused \?\?= pauseRefusalById\(session\.wsId, 'auto'\) !== null\)\)/g,
+    replace: 'session.humanTurns.has(m.uuid!)',
+  },
+  // A wake order the CLI holds is left there: the next one is a second order.
+  'if-wake-stacks': {
+    file: '/src/main/agent-sdk.ts',
+    find: /      const held = session\.waiting\.find\(\(w\) => w\.handed && isUnreadWake\(w\)\);\n/g,
+    replace: '      const held = undefined as WaitingEntry | undefined;\n',
+  },
+  // A message not read in time is left with the CLI while the sender falls back to the inbox.
+  'if-receipt-no-take-back': {
+    file: '/src/main/agent-sdk.ts',
+    find: /      if \(handed\?\.handed\) \{\n/g,
+    replace: '      if (handed?.handed === null) {\n',
+  },
+  // A loop order read mid-turn leaves no trace in the turn clock.
+  'if-read-unstamped': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    session\.turnReadAt = Date\.now\(\);[^\n]*\n/g,
+    replace: '',
+  },
+  // A Pause leaves the unread automatic messages with the CLI.
+  'if-pause-keeps-unread': {
+    file: '/src/main/agent-sdk.ts',
+    find: /export async function sdkPauseTakeBack\(wsId: string\): Promise<void> \{\n/g,
+    replace: 'export async function sdkPauseTakeBack(wsId: string): Promise<void> {\n  if (wsId) return;\n',
   },
   // #818 (slack-question rig): each must turn the named clause of scripts/session-budget/slack-question.mjs RED.
   'slack-q-no-owner': {
