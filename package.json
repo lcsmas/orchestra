@@ -212,6 +212,8 @@
     "canary:memhog-bars-mutants": "node scripts/pause-canary/mutate-bars.mjs --memhog",
     "smoke:session-budget-real": "node scripts/session-budget/smoke-real.mjs",
     "test:turn-boundary": "node scripts/session-budget/turn-boundary.mjs --proof",
+    "test:inflight-keys": "pnpm run build:cli && node scripts/session-budget/inflight-keys.mjs --proof",
+    "test:inflight-keys-app": "pnpm run build:bundles && pnpm run build:bus-abi && mkdir -p \"$HOME/.cache/e2e-inflight-keys\" && E2E_RIG_BASE=\"$HOME/.cache/e2e-inflight-keys\" bash scripts/e2e-contained-rig.sh node scripts/e2e-inflight-keys.mjs \"$PWD\" --live-home \"$HOME\"",
     "test:rewind": "node scripts/session-budget/rewind.mjs --proof",
     "test:slack-question": "node scripts/session-budget/slack-question.mjs --proof",
     "test:cli-answer": "pnpm run build:cli && node scripts/session-budget/cli-answer.mjs",

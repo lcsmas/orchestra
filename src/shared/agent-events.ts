@@ -1138,21 +1138,6 @@ export function normalizeResultContent(content: unknown): string | unknown[] {
   return String(content);
 }
 
-/** The `system/init` capability that gates sending `cancel_queued:true` on an
- *  interrupt. Older CLIs "ignore the field and behave as if false" per the SDK
- *  docs — but Orchestra must not RELY on that, since a wrapper in between could
- *  reject an unknown field outright. Feature-detect, never assume. */
-export const CAP_INTERRUPT_CANCEL_QUEUED = 'interrupt_cancel_queued_v1';
-
-/** Whether an interrupt may carry `cancel_queued:true` for this session.
- *
- *  Pure so the gate is unit-testable without a live CLI: the whole point of
- *  #26 item 3 is that the flag is sent ONLY on advertised support, and a gate
- *  nobody has watched refuse is not a gate. */
-export function supportsCancelQueued(capabilities: readonly string[] | null | undefined): boolean {
-  return Array.isArray(capabilities) && capabilities.includes(CAP_INTERRUPT_CANCEL_QUEUED);
-}
-
 /** How a turn that ended with `is_error` terminated, classified STRUCTURALLY
  *  from the result's `api_error_status` rather than from the error prose.
  *   • `rate-limit` (429) — the account hit its usage limit; the existing

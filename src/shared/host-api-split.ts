@@ -84,6 +84,7 @@ export const HOST_API_METHODS: readonly string[] = [
   'releaseAllInboxMessages',
   'restartAgent',
   'agentSdkSend',
+  'agentSdkSendNow',
   'agentSdkRunBash',
   'agentSdkStatus',
   'agentSdkInterrupt',

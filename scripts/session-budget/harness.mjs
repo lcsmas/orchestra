@@ -196,6 +196,11 @@ export function runVagueArm(o) {
   return runContained(o, 'vague-endormie-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null, vague: o.vague !== false }, '{"vague"');
 }
 
+/** The in-flight-keys rig (`inflight-keys.mjs`, #1215): Ctrl/Cmd+Enter and Escape on a session with a real running command. */
+export function runInflightKeysArm(o) {
+  return runContained(o, 'inflight-keys-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null, scenarios: o.scenarios }, '{"inflightKeys"');
+}
+
 /**
  * Host-dependent self-tests of the instruments themselves, run under the SAME containment as the arms (so they
  * cannot live in `pnpm run test`, which must not depend on bwrap or a real `claude`). Modes: `census` (the

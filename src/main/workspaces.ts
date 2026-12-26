@@ -3119,9 +3119,8 @@ async function dispatchMessageRequestUnmirrored(
   const peerOrigin: PeerOrigin = { kind: 'peer', from: fromId, name: fromBranch };
   // 'live' MUST MEAN THE MESSAGE BECAME THE TARGET'S TURN (issue #57 fault b).
   // This used to report 'live' the moment the turn was pushed onto the session
-  // queue — but a queued turn is routinely discarded without running: the
-  // target's user presses Escape (interruptCancellingQueued wipes the queue),
-  // the session ends with turns queued (consume's finally), the prompt is
+  // queue — but a queued turn can be discarded without running: the
+  // session ends with turns queued (consume's finally), the prompt is
   // cancelled from the tray, or the session is stopped. The sender had already
   // been told 'Delivered (live).' and was never corrected. That is the silent
   // half of #57, and it is the dangerous half: a duplicated order is idempotent

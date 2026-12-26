@@ -73,7 +73,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(8, 'jump-palette', 'Jump palette', { frontend: 'jumpPalette' }), // a window gesture with no method: #1046 reports it under this name
   // ── Conversation
   feature(9, 'send-message', 'Send a message',
-    { host: 'agentSdkSend agentSdkClear agentSdkCompact', cli: 'agent send, agent clear, agent compact, agent history, agent wait', phone: '/mobile/send', slack: '/slack/send' },
+    { host: 'agentSdkSend agentSdkSendNow agentSdkClear agentSdkCompact', cli: 'agent send, agent send-now, agent clear, agent compact, agent history, agent wait', phone: '/mobile/send', slack: '/slack/send' },
     { host: 'agentSdkHistory agentSkills', phone: '/mobile/conversation /mobile/skills', cli: 'agent skills' }),
   feature(10, 'interrupt', 'Interrupt', { host: 'agentSdkInterrupt', cli: 'agent interrupt', phone: '/mobile/interrupt' }),
   feature(11, 'rewind', 'Rewind', { host: 'agentSdkRewind', cli: 'agent rewind, agent rewind-preview', phone: '/mobile/rewind' }, { host: 'agentSdkRewindPreview', phone: '/mobile/rewind-preview /mobile/rewind-cancel' }),

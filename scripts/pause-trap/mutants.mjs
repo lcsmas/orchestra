@@ -131,11 +131,11 @@ export const MUTANTS = {
     replace: '      /* mutant: never attach */\n    },',
     mustRedden: 'turn_while_paused_interrupted',
   },
-  // The pause interrupt clears the app-side queue (the plain user Stop button's behaviour): a queued prompt is lost.
+  // The pause interrupt clears the app-side queue: a queued prompt is lost.
   'drop-queue-on-pause-interrupt': {
     file: '/src/main/agent-sdk.ts',
     find: /    await session\.q\.interrupt\(\); \/\/ plain interrupt: no cancel_queued, no queue clearing/g,
-    replace: '    await interruptCancellingQueued(session);',
+    replace: '    session.queue.length = 0;\n    await session.q.interrupt();',
     mustRedden: 'queued_prompt_survives_pause',
   },
   // F1: the supervisor guard removed ENTIRELY (planner AND signal-time re-read, descendant AND ancestor walks — layers cover each other).

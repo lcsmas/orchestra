@@ -427,6 +427,8 @@ export interface OrchestraAPI {
    *  model), renders command+output inline as a `local-command` event, and queues
    *  the pair as context for the agent's NEXT real turn. Resolves when the command
    *  exits. Starts the session lazily so the context/echo have somewhere to live. */
+  /** Ctrl/Cmd+Enter (#1215): the human's message is read at once, with the waiting ones; an empty text sends the waiting ones alone. */
+  agentSdkSendNow: (wsId: string, text: string, images?: AgentImage[]) => Promise<void>;
   agentSdkRunBash: (wsId: string, command: string) => Promise<void>;
   /** Render `/status` for a structured session as a local-command row. Orchestra
    *  answers it itself — the Agent SDK has no `/status` built-in — reporting the

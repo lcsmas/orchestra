@@ -117,7 +117,7 @@ test('composer: a REFUSED send (rejected agentSdkSend) restores the typed text +
   const at = STRUCTURED_VIEW.indexOf('const sentText = text;');
   assert.ok(at > 0, 'send capture not found');
   const blk = STRUCTURED_VIEW.slice(at, at + 900);
-  assert.match(blk, /\.agentSdkSend\(workspaceId, t, images\)\s*\n\s*\.catch\(\(e\) => \{/);
+  assert.match(blk, /\.agentSdkSend\(workspaceId, t, images\)\)\.catch\(\(e\) => \{/); // #1215: one handler for Enter and Ctrl+Enter
   assert.match(blk, /setText\(\(cur\) => \(cur === '' \? sentText : cur\)\);/);
   assert.match(blk, /setPendingImages\(\(cur\) => \(cur\.length === 0 \? sentImages : cur\)\);/);
   // the optimistic clear still happens AFTER the send is issued (the restore is a rejection handler, not a skipped clear)

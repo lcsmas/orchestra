@@ -183,6 +183,7 @@ const api: OrchestraAPI = {
   ptyResize: (id, cols, rows) => ipcRenderer.invoke('pty:resize', id, cols, rows),
   restartAgent: (id) => ipcRenderer.invoke('agent:restart', id),
   agentSdkSend: (wsId, text, images) => ipcRenderer.invoke('agent:sdkSend', wsId, text, images),
+  agentSdkSendNow: (wsId, text, images) => ipcRenderer.invoke('agent:sdkSendNow', wsId, text, images),
   agentSdkRunBash: (wsId, command) => ipcRenderer.invoke('agent:sdkRunBash', wsId, command),
   agentSdkStatus: (wsId) => ipcRenderer.invoke('agent:sdkStatus', wsId),
   agentSdkInterrupt: (wsId) => ipcRenderer.invoke('agent:sdkInterrupt', wsId),
