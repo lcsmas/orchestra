@@ -620,8 +620,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   computes `waits` (a turn of ours or the CLI's is running, or messages are ahead) and then pushes a `WaitingEntry` to
   `session.waiting` instead of emitting the `user-message`. `promptStream` yields the head of the queue with no turn running
   (arming the gate, `openTurn`), and DURING a turn hands the CLI a person's message at once with `priority: 'next'`
-  (`handOver`; `origin === 'human'`, no peer, not an agent's CLI call, not `sdkSendAwaitingStart`). Agents' and host messages
-  still wait for the turn's end.
+  (`handOver`), whatever its sender (#1216).
   **Read** = a CLI frame names the uuid (`user_message_uuids`, `noteRead` → `showRead`; the folded messages are named by a
   `system/status` frame before the reply): the entry leaves the tray and the `user-message` is emitted there, `midTurn` with no
   `rewindId` (the fold does not restart the clock). A turn's result with handed messages unread re-arms the gate for the turn
@@ -636,6 +635,15 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   mid-turn is dropped by the CLI (measured, 2.1.355): `namingPdfFiles` writes it to `.orchestra/attachments/` and names it.
   Pure decisions: `src/shared/in-flight.ts`. Rigs: `pnpm run test:in-flight` (real CLI + fake API, one clause per behaviour,
   8 mutant arms) and `test:in-flight-app` (built app, local only).
+- **Agents' and host messages in flight (#1216).** **Pause**: `sdkPauseTakeBack` cancels every handed message that is not a
+  person's (`humanTurns`), `requeue`s it (held by the pause hold, `next()` skips it mid-turn) and moves or releases the turn
+  gate; called by the trap for every member before any other work, by the Pause douce sweep, and by `sdkInterruptForPause`.
+  An automatic message goes mid-turn only to a CLI that can give it back. **One wake**: `coalesceIntoUnreadWake` takes an
+  unread order back and merges the new one into it. **Delivered live** = named by the stream; on timeout
+  `sdkSendAwaitingStart` takes a handed message back (`sdkQueueRemove`) before the inbox fallback, else waits for the read.
+  **Loop**: a mid-turn read starts no turn, so `sdkTurnClock.readAt` tells the fanout loop the order was taken.
+  Limit: after an app restart the session does not know what the CLI already holds, so a Pause cannot take it back.
+  Slack listening turns still wait out the running turn (`slack-listening-turn.ts`).
 - **The waiting tray** (`QueueTray.tsx`, docked INSIDE `.av-composer` above the input — the transcript scrolls). One LINE per
   message: `digestQueuedPrompt` (`src/shared/queued-prompt-digest.ts`) strips the text written for the agent (Slack wrapper,
   wake order, peer header) and names the source (Slack / Fleet / Agent / Auto / You); a click opens the content, `Show full

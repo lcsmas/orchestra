@@ -18,7 +18,7 @@ and processes** once `runs.paused_at` is set. Wave D ledger #261 (D4 = the destr
    `snapshotWarnings`); checked-out submodules (`.git` FILE) are snapshotted in their own repo (`submodules[]`); a nested standalone repository (`.git` directory) is left untouched and reported. Untracked/ignored semantics = plain `git add -A`.
 3. **Bilan de pause row** (`pause_records`, `src/main/bus-pause-records.ts:124`) written BEFORE any process is touched, so the snapshot
    ref is durable even if the app dies next; `killed_json` stays NULL until step 5 (NULL = "owed", so a boot drain finishes it without a 2nd snapshot).
-4. **Arm + interrupt**. `arm` attaches the member's idle detached keeper (only a live, started, not-shutting-down one — `sdkAttachIfDetached` would KILL a
+4. **Arm + interrupt**. First, for EVERY member before any per-member work, `takeBack` (#1216, `sdkPauseTakeBack`) takes back the automatic messages the CLI holds unread. `arm` attaches the member's idle detached keeper (only a live, started, not-shutting-down one — `sdkAttachIfDetached` would KILL a
    never-started keeper, which D4 forbids) so its CLI-started turns are observed. `sdkInterruptForPause` (`src/main/agent-sdk.ts:4017`) then interrupts the running
    turn with a PLAIN interrupt: **the queue is never dropped** (queued AUTO prompts stay parked by `promptStream`'s pause hold and run after the lift; a HUMAN
    prompt still runs first). PTY agents get ESC. Never stops the CLI session or the keeper. A turn running in a DETACHED keeper this app run never attached to
