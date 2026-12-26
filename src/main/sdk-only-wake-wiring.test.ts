@@ -162,7 +162,7 @@ test('#232 F1: a REFUSED resume id (adopted or not) clears to the \'\' marker at
   const branch = c.slice(at, c.indexOf('} finally {', at));
   assert.match(branch, /void persistWorkspacePatch\(session\.wsId, \{ sdkSessionId: refusedResumeClearValue\(wsNow\) \}\);/);
   assert.doesNotMatch(branch, /sdkSessionId: (?:wasAdopted \? '' : )?undefined/);
-  const s = body(sdk, 'export async function sdkSend(');
+  const s = body(sdk, 'async function sendTurn('); // #1215: sdkSend's body
   const sat = s.indexOf('if (wsNow?.sdkSessionId && isBadResumeError(message)) {');
   assert.notEqual(sat, -1);
   const sb = s.slice(sat, s.indexOf('throw err;', sat));

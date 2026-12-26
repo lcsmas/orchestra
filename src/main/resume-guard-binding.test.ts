@@ -187,7 +187,9 @@ test('#230/#232: consume clears a REFUSED id (adopted or not) to the \'\' marker
 });
 
 test('#232: the sdkSend start-failure catch clears a refused id to the \'\' marker too — same class as consume (undefined = re-adopted)', () => {
-  const body = bodyOf(agentSdkSrc, 'export async function sdkSend');
+  // #1215: sdkSend's body is `sendTurn` (sdkSendNow enters it too).
+  assert.ok(callsUncommented(bodyOf(agentSdkSrc, 'export async function sdkSend('), 'return sendTurn('), 'sdkSend must reach sendTurn');
+  const body = bodyOf(agentSdkSrc, 'async function sendTurn');
   const at = body.indexOf('if (wsNow?.sdkSessionId && isBadResumeError(message)) {');
   assert.notEqual(at, -1, 'the sdkSend bad-resume branch must exist');
   const branch = body.slice(at, body.indexOf('throw err;', at));

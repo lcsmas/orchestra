@@ -996,7 +996,7 @@ importable and the acceptance test drives the exact function agent-sdk calls —
 uncovered — reverting agent-sdk entirely still passed the suite). `agent-sdk.ts`
 calls `rollbackWakeForWithdrawnTurn` at **every** unstarted-turn withdrawal seam:
 `dequeueUnstartedTurn` (delivery timeout), `sdkQueueRemove` (tray cancel), and
-`settleQueuedAsDropped` (Escape via `interruptCancellingQueued` + session-end via
+`settleQueuedAsDropped` (session-end via
 `consume`'s finally + `sdkStop`/`sdkClear`). Bounded by the WITHDRAWAL event, not
 the 60s sweep. The rollback is keyed by **reader** (one `WakeLedgerEntry` per wsId),
 so a **coalesced** wake order (#162: one turn, one reader, the UNION of several

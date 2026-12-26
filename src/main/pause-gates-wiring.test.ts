@@ -56,7 +56,7 @@ test('ENUMERATION: the ONLY sites that pass origin `human` are the composer, tra
   }
   assert.deepEqual(found, {
     'acces-mobile-routes.ts': 2, // the PRIVATE fd-3 channel: /mobile/send (#338, the composer's call) + /mobile/launch (#375: the human starting a workspace on the phone — origin to the agent start), by decision
-    'agent-sdk.ts': 1,          // the `origin === 'human'` tag that feeds the drain gate
+    'agent-sdk.ts': 4,          // the `origin === 'human'` tag that feeds the drain gate + #1215 Ctrl/Cmd+Enter (`sdkSendNow`: the idle send, the joined send, the SDK message origin), refused to agents on /call
     'api-handlers.ts': 5,       // composer + tray release + release-all + Fix checks (4 pause origins) + the sidebar rename's naming-policy `{ kind: 'human' }` (#381, not a pause origin)
     'bus-pause.ts': 1,          // pauseRefusalWith: a human origin is never refused
 

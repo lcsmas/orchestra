@@ -1815,7 +1815,7 @@ function Composer({
               bashMode
                 ? 'Run the shell command locally (Enter)'
                 : running
-                  ? 'Agent is working — message will queue. Ctrl/Cmd+Enter: read at once (a running command moves to the background). Esc: stop the agent, which then reads the waiting messages'
+                  ? `Agent is working — message will queue. Ctrl/Cmd+Enter: read at once (a running command moves to the background). Esc${vimEnabled ? ' (twice from Vim insert mode)' : ''}: stop the agent, which then reads the waiting messages`
                   : 'Send (Enter)'
             }
           >

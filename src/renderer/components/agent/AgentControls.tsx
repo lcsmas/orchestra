@@ -263,7 +263,7 @@ export function AgentControls({
         type="button"
         className="av-controls-interrupt av-btn av-btn-danger"
         disabled={!running}
-        title={running ? 'Stop the current turn (Esc) — waiting messages are then read' : 'Nothing is running'}
+        title={running ? 'Stop the current turn (Esc in the composer) — waiting messages are then read' : 'Nothing is running'}
         onClick={() => void window.orchestra.agentSdkInterrupt(workspaceId)}
       >
         <span className="av-controls-interrupt-dot" aria-hidden="true" />

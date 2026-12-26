@@ -62,7 +62,7 @@ const SECTIONS: HelpSection[] = [
     title: 'Agent view, terminals & status',
     items: [
       { name: 'Agent view', desc: 'The Agent view is the one way to see and drive an agent: streaming messages, collapsible tool cards, real diffs, permission prompts and a composer with image paste — rendered from the Claude Agent SDK. Every workspace opens on it.' },
-      { name: 'While the agent works', desc: 'Ctrl/Cmd+Enter: your message is read at once, together with the waiting ones; a running command moves to the background instead of being killed. Esc: the agent stops, then reads the waiting messages in order; with none waiting, it stays stopped.' },
+      { name: 'While the agent works', desc: 'Ctrl/Cmd+Enter: your message is read at once, together with the waiting ones; a running command moves to the background instead of being killed. Esc: the agent stops, then reads the waiting messages in order; with none waiting, it stays stopped (with the composer’s Vim keys, the first Esc only leaves insert mode).' },
       { name: 'Status glyphs', desc: 'Per workspace, driven by Claude Code’s own lifecycle hooks — no polling, no terminal scraping. A spinner while it works, an amber “?” when the agent is blocked on your answer, an amber bell when it finished and you haven’t opened it yet, a green check once you have. Plus a live context-size badge per agent.' },
       { name: 'Chime', desc: 'A notification sound when an agent finishes while the window is unfocused — pick from ~20 synthesized sounds (Settings > Notification sound).' },
     ],
