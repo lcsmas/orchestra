@@ -1,4 +1,4 @@
-// StructuredView's row-measure circuit breaker, as a pure state machine (#198 T9). Bounds the
+// AgentView's row-measure circuit breaker, as a pure state machine (#198 T9). Bounds the
 // synchronous measure->render chain so a genuine height feedback loop degrades to the coalesced
 // rAF path instead of hitting React error #185 (which black-screens the app).
 import { createFrameReset } from './frame-reset.ts';

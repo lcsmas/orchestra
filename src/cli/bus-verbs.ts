@@ -28,7 +28,7 @@
 
 import type {
   BusDb,
-  BusLot,
+  BusBatch,
   BusMessageKind,
   BusMessage,
   BusDecisionGate,
@@ -37,12 +37,12 @@ import type {
 import type { BusMutationKind, ReceiptOutcome } from '../main/bus-receipts.ts';
 import type { RunHoldOutcome } from '../main/bus-runs.ts';
 import type { RunPauseInfo, RunPauseOutcome } from '../main/bus-pause.ts';
-import { actorText, SOFT_PAUSE_DEADLINE_MS, type PauseMode, type RepriseEntry, type RepriseOutcome } from '../shared/pause-lifecycle.ts';
+import { actorText, SOFT_PAUSE_DEADLINE_MS, type PauseMode, type ResumeEntry, type ResumeOutcome } from '../shared/pause-lifecycle.ts';
 import { summarizeReply } from '../shared/reply-segments.ts';
-import { renderPauseRosterLine, type PauseStatusView } from '../shared/pause-douce.ts';
-import type { ConfirmPauseOutcome } from '../main/pause-douce.ts';
-import type { ConfirmRepriseResult, ReleaseResult } from '../main/pause-reprise.ts';
-import { renderRepriseStatus, type RepriseStatusView } from '../shared/pause-reprise-view.ts';
+import { renderPauseRosterLine, type PauseStatusView } from '../shared/soft-pause.ts';
+import type { ConfirmPauseOutcome } from '../main/soft-pause.ts';
+import type { ConfirmResumeResult, ReleaseResult } from '../main/pause-resume.ts';
+import { renderResumeStatus, type ResumeStatusView } from '../shared/pause-resume-view.ts';
 
 /** The eight kinds `bus.send()` accepts. Duplicated as a VALUE here because
  *  bus.ts exports the list only as a type; keep in sync with MESSAGE_KINDS. */
@@ -242,7 +242,7 @@ export interface BusVerbCtx {
   /** #724 — does this reader's inbox admit a message from `sender`? A member of a fanout run reads only its loop coordinator's orders. Unwired = everything. */
   inboxAdmits?: (m: { sender: string }) => boolean;
   /** #351 — the line under a worker's `worker_done` in its launcher's `check` (null = none). Unwired = none. */
-  congeReminder?: (m: { sender: string; kind: string }) => string | null;
+  workerReleaseReminder?: (m: { sender: string; kind: string }) => string | null;
 }
 
 /** The slice of src/main/bus.ts the verbs use (injected so a test can drive the
@@ -256,8 +256,8 @@ export interface BusModule {
     recipient?: string | null;
     threadId?: string | null;
   }): number;
-  check(db: BusDb, runId: string, reader: string, limit?: number): BusLot;
-  ack(db: BusDb, runId: string, reader: string, lotId: number): boolean;
+  check(db: BusDb, runId: string, reader: string, limit?: number): BusBatch;
+  ack(db: BusDb, runId: string, reader: string, batchId: number): boolean;
   openGate(
     db: BusDb,
     runId: string,
@@ -740,9 +740,9 @@ export interface CheckOutput {
   }>;
 }
 
-export function lotToOutput(
+export function batchToOutput(
   id: BusIdentity,
-  lot: BusLot,
+  lot: BusBatch,
   gates: readonly BusDecisionGate[] = [],
   admits: (m: { sender: string }) => boolean = () => true,
   reminderOf: (m: { sender: string; kind: string }) => string | null = () => null,
@@ -789,7 +789,7 @@ function renderGatesMarkdown(o: CheckOutput): string {
   return `${head}${body}`;
 }
 
-export function renderLotMarkdown(o: CheckOutput): string {
+export function renderBatchMarkdown(o: CheckOutput): string {
   const gatesMd = renderGatesMarkdown(o);
   if (o.count === 0) {
     // A gate is pending even when the lot is empty — a reader woken FOR a gate
@@ -844,11 +844,11 @@ export function verbCheck(ctx: BusVerbCtx, a: CheckArgs): void {
     if (out) ctx.bus.ack(ctx.db, ctx.id.runId, ctx.id.handle, out.id);
   }
   const lot = ctx.bus.check(ctx.db, ctx.id.runId, ctx.id.handle, a.limit);
-  ctx.out(emit(ctx, a, lotToOutput(ctx.id, lot, gates, ctx.inboxAdmits, ctx.congeReminder)));
+  ctx.out(emit(ctx, a, batchToOutput(ctx.id, lot, gates, ctx.inboxAdmits, ctx.workerReleaseReminder)));
 }
 
 function emit(_ctx: BusVerbCtx, a: CheckArgs, o: CheckOutput): string {
-  return a.markdown ? renderLotMarkdown(o) : `${JSON.stringify(o)}\n`;
+  return a.markdown ? renderBatchMarkdown(o) : `${JSON.stringify(o)}\n`;
 }
 
 // ─── ack ────────────────────────────────────────────────────────────────────
@@ -856,13 +856,13 @@ function emit(_ctx: BusVerbCtx, a: CheckArgs, o: CheckOutput): string {
 /** `orchestra ack <lot-id> [--request-id <id>]` — the accusé. */
 export function verbAck(
   ctx: BusVerbCtx,
-  lotIdRaw: string | undefined,
+  batchIdRaw: string | undefined,
   requestId?: string | null,
 ): void {
-  if (!lotIdRaw) ctx.fail('usage: orchestra bus ack <lot-id> [--request-id <id>]');
-  const lotId = Number(lotIdRaw);
-  if (!Number.isInteger(lotId) || lotId <= 0) {
-    ctx.fail(`orchestra bus ack: ${JSON.stringify(lotIdRaw)} is not a lot id (an integer, printed by 'orchestra bus check')`);
+  if (!batchIdRaw) ctx.fail('usage: orchestra bus ack <lot-id> [--request-id <id>]');
+  const batchId = Number(batchIdRaw);
+  if (!Number.isInteger(batchId) || batchId <= 0) {
+    ctx.fail(`orchestra bus ack: ${JSON.stringify(batchIdRaw)} is not a lot id (an integer, printed by 'orchestra bus check')`);
   }
   // Idempotency (#130) OUTERMOST wraps the fence (#128): a `--request-id` replay
   // returns the stored ack result WITHOUT re-running the fence or the ack; a
@@ -870,7 +870,7 @@ export function verbAck(
   // ack is refused with fencing ON, leaving acked_at unchanged (T128.1's "row
   // unchanged"), the ack never runs.
   const closed = runMutation(ctx, requestId, 'ack', () =>
-    fenced(ctx, 'ack', () => ctx.bus.ack(ctx.db, ctx.id.runId, ctx.id.handle, lotId)),
+    fenced(ctx, 'ack', () => ctx.bus.ack(ctx.db, ctx.id.runId, ctx.id.handle, batchId)),
   );
   if (!closed) {
     // NOT silent: an ack that closes nothing means either a wrong id, someone
@@ -878,11 +878,11 @@ export function verbAck(
     // reader that treats "ack returned" as "cursor advanced" would otherwise
     // loop forever on the same lot with no signal.
     ctx.fail(
-      `orchestra bus ack: lot ${lotId} is not an outstanding lot for ${ctx.id.handle} in run ${ctx.id.runId} ` +
+      `orchestra bus ack: lot ${batchId} is not an outstanding lot for ${ctx.id.handle} in run ${ctx.id.runId} ` +
         '(already acked, unknown id, or another reader\'s lot)',
     );
   }
-  ctx.out(`acked ${lotId}\n`);
+  ctx.out(`acked ${batchId}\n`);
 }
 
 // ─── ask ────────────────────────────────────────────────────────────────────
@@ -1135,18 +1135,18 @@ export function verbRunHold(
   const verb = isHold ? 'hold' : 'resume';
   const { outcome, lifted } = fenced(ctx, `run-${verb}`, () => {
     // Pause first: same authority as the hold, so a `refused`/`no-run` here is the hold's too.
-    // #255: `resume` starts the structured Reprise (`beginReprise`) when the deps carry it — it does NOT lift a pause with a roster at once.
-    const lifted: RunPauseOutcome | RepriseOutcome =
+    // #255: `resume` starts the structured Reprise (`beginResume`) when the deps carry it — it does NOT lift a pause with a roster at once.
+    const lifted: RunPauseOutcome | ResumeOutcome =
       !isHold && hold.pause
-        ? hold.pause.beginReprise
-          ? hold.pause.beginReprise(ctx.db, runId, actor, { reason: 'manual' })
+        ? hold.pause.beginResume
+          ? hold.pause.beginResume(ctx.db, runId, actor, { reason: 'manual' })
           : hold.pause.setRunPause(ctx.db, runId, false, actor)
         : 'not-paused';
     return { lifted, outcome: hold.setRunHold(ctx.db, runId, isHold, actor) };
   });
   if (lifted === 'resuming' || lifted === 'already-resuming') {
     const left = hold.pause?.getRunPause(ctx.db, runId);
-    const view = hold.pause?.repriseView?.(ctx.db, runId) ?? null;
+    const view = hold.pause?.resumeView?.(ctx.db, runId) ?? null;
     // An ANCESTOR run's pause still gates this run (descendants carry none of their own) — whether this run's Reprise is open or closed at once.
     const cover = hold.pause?.coverFor(ctx.db, runId);
     const covered = !!cover && cover.runId !== runId;
@@ -1167,7 +1167,7 @@ export function verbRunHold(
           ` Workers stay BLOCKED (no réveil, no turn, no spawn) until their coordinator runs ` +
           `\`orchestra run release <workspace-id>|--all\` (each then gets its Consigne de reprise); the run is active again once every member is released. ` +
           `Nothing restarts on its own; killed commands are listed, never re-run.\n` +
-          (view ? `${renderRepriseStatus(view).join('\n')}\n` : ''),
+          (view ? `${renderResumeStatus(view).join('\n')}\n` : ''),
       );
     }
     if (left && covered) {
@@ -1240,8 +1240,8 @@ export function verbRunHold(
   }
 }
 
-/** `RepriseEntry` WITHOUT the in-process `human` option (src/main/pause-ui.ts only): a CLI verb cannot pass it — the type says so (enumerated by pause-gates-wiring.test.ts). */
-export type CliRepriseEntry = (db: BusDb, carrierRunId: string, actor: string | null, opts?: Omit<NonNullable<Parameters<RepriseEntry>[3]>, 'human'>) => RepriseOutcome;
+/** `ResumeEntry` WITHOUT the in-process `human` option (src/main/pause-ui.ts only): a CLI verb cannot pass it — the type says so (enumerated by pause-gates-wiring.test.ts). */
+export type CliResumeEntry = (db: BusDb, carrierRunId: string, actor: string | null, opts?: Omit<NonNullable<Parameters<ResumeEntry>[3]>, 'human'>) => ResumeOutcome;
 
 /** The pause seams `run pause|resume` take (injected like the hold's, so the verb unit-tests
  *  without a process). Production passes src/main/bus-pause.ts. */
@@ -1251,11 +1251,11 @@ export interface RunPauseDeps {
   /** The pause (if any) that still GATES `runId` through an ancestor — the SAME live-tree walk the host gates use (follow-up: the
    *  write-once `runs.parent_run_id` misses a run re-parented after creation). Production: src/cli/index.ts `coverFor`. */
   coverFor: (db: BusDb, runId: string) => RunPauseInfo | null;
-  /** #255 — the structured Reprise seams (src/main/bus-pause.ts / pause-reprise.ts). Absent = the pre-wave-E plain lift (`setRunPause(…, false)`). */
-  beginReprise?: CliRepriseEntry;
-  repriseView?: (db: BusDb, runId: string) => RepriseStatusView | null;
+  /** #255 — the structured Reprise seams (src/main/bus-pause.ts / pause-resume.ts). Absent = the pre-wave-E plain lift (`setRunPause(…, false)`). */
+  beginResume?: CliResumeEntry;
+  resumeView?: (db: BusDb, runId: string) => ResumeStatusView | null;
   releaseMembers?: (db: BusDb, carrierRunId: string, actor: string, targets: readonly string[] | 'all') => ReleaseResult;
-  confirmReprise?: (db: BusDb, wsId: string) => ConfirmRepriseResult;
+  confirmResume?: (db: BusDb, wsId: string) => ConfirmResumeResult;
   /** The RESUMING carrier governing `runId` through the live tree (or its roster), regardless of who is already released. */
   resumingCarrier?: (db: BusDb, runId: string) => string | null;
   /** #292 — does this carrier still owe a container restart (the Pause stopped attributed containers)? Then the host restarts them FIRST and releases the coordinators right after. */
@@ -1457,11 +1457,11 @@ export function verbRunRelease(
  * (`orchestra bus-status` "N/M repris — manquent : …"); it gates nothing. Store-less; keyed on the caller's workspace id, so it also works after
  * the run went active (the last worker confirms once its coordinator released it).
  */
-export function verbRunConfirmReprise(ctx: BusVerbCtx, deps: Pick<RunPauseDeps, 'confirmReprise'>): void {
+export function verbRunConfirmResume(ctx: BusVerbCtx, deps: Pick<RunPauseDeps, 'confirmResume'>): void {
   const who = ctx.id.handle.trim();
   if (!who) ctx.fail(`orchestra run confirm reprise: you have no identity ($ORCHESTRA_WS_ID unset) — pass --as <handle>`);
-  if (!deps.confirmReprise) ctx.fail('orchestra run confirm reprise: not available in this build');
-  const res = deps.confirmReprise(ctx.db, who);
+  if (!deps.confirmResume) ctx.fail('orchestra run confirm reprise: not available in this build');
+  const res = deps.confirmResume(ctx.db, who);
   if (res.confirmed.length) {
     ctx.out(`Reprise accusé recorded for ${who} (${res.confirmed.map((c) => `run ${c.runId}`).join(', ')}).\n`);
     return;

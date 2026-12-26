@@ -7,7 +7,7 @@ import * as bus from './bus.ts';
 import * as busRuns from './bus-runs.ts';
 import { createMemoryAlert, alertRecipients, type MemoryAlertDeps, type MemoryAlert } from './memory-alert.ts';
 import { createMemoryGuard } from './memory-guard.ts';
-import { setLiveTreeSource } from './pause-reprise.ts';
+import { setLiveTreeSource } from './pause-resume.ts';
 import type { AutoWorkspace } from './pause-auto.ts';
 import { DEFAULT_BUS_SWITCHES, type BusSwitches } from '../shared/bus-switches.ts';
 import { DEFAULT_MEMORY_GUARD_SETTINGS, GIB, type MemoryGuardSettings } from '../shared/memory-guard.ts';

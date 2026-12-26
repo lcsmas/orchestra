@@ -29,7 +29,7 @@ test('the host\'s acceptance route and its dead-loop reaper both carry the notic
 test('archive and delete of a no-agent workspace stop its command through ONE function that tells the launcher — the running state is read BEFORE the stop, and the deletes say `deleted`', () => {
   const n = src('./noagent.ts');
   const fn = body(n, 'export async function stopNoAgentCommand(', 700);
-  assert.ok(fn.indexOf('const wasRunning = noAgentRunner().running(id);') > 0 && fn.indexOf('const wasRunning') < fn.indexOf('await noAgentRunner().stop(id);') && fn.indexOf('await noAgentRunner().stop(id);') < fn.indexOf("noticeBoucleStopped(id, by, wasRunning);"));
+  assert.ok(fn.indexOf('const wasRunning = noAgentRunner().running(id);') > 0 && fn.indexOf('const wasRunning') < fn.indexOf('await noAgentRunner().stop(id);') && fn.indexOf('await noAgentRunner().stop(id);') < fn.indexOf("noticeFanoutLoopStopped(id, by, wasRunning);"));
   const ws = src('./workspaces.ts');
   assert.match(ws, /await stopNoAgentCommand\(ws\.id\); \/\/ #612: its detached command is its only process — an archive stops it/);
   assert.match(ws, /await stopNoAgentCommand\(id, 'deleted'\);/);

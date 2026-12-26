@@ -3,14 +3,14 @@
 // (src/main/pause-trap.ts) and read by `orchestra run status`. `run_id` is the pause CARRIER
 // (the run `run resume` lifts); the member's own run is `activity.memberRun`.
 //
-// `activity` is a JSON object (shape: BilanActivity), `killed_json` a KillReport, both
+// `activity` is a JSON object (shape: PauseRecordActivity), `killed_json` a KillReport, both
 // stored as TEXT so the frozen schema never changes.
 
 import type { BusDb } from './bus.ts';
 import { runSubtreeIds, type RunPauseInfo } from './bus-pause.ts';
 import { parseSwitches } from '../shared/bus-switches.ts';
-import type { BilanContainers } from '../shared/pause-containers.ts';
-import type { ReliquatReport } from '../shared/pause-reliquats.ts';
+import type { PauseRecordContainers } from '../shared/pause-containers.ts';
+import type { LeftoverReport } from '../shared/pause-leftovers.ts';
 
 /** What the member was doing when the Pause took effect + what the trap did (all optional but `surface`). */
 /** One process of the pausing call's ancestry (the CLI records it at pause time; the trap re-verifies pid + start-time against the live CLI). */
@@ -24,7 +24,7 @@ export interface PauseOriginProc {
 /** Reserved `pause_records.ws_id` of the row carrying the pausing call's process chain (the frozen schema has no column for it). Never a member. */
 export const PAUSE_ORIGIN_WS = '__pause_origin__';
 
-export interface BilanActivity {
+export interface PauseRecordActivity {
   /** `'pty'` left with the agent PTY (#233, #378): no stored row carries it, and `run status` reads only `'none'`. */
   surface: 'sdk' | 'none' | 'remote';
   memberRun?: string;
@@ -62,20 +62,20 @@ export interface BilanActivity {
   /** Free-text trail: turn starts observed while paused, partial failures. */
   notes?: string[];
   /** #292 (ledger #295 FI-1.6): the attributed containers a Pause dure stopped for this member and what the Reprise did with them — JSON in `activity`, no migration. */
-  containers?: BilanContainers;
+  containers?: PauseRecordContainers;
   /** #325 (ledger #329 FI-1 v1.4): the Reliquats — processes of the member's kernel scope that left its session's tree — a Pause dure killed for this member. Absent = the member has no tracked scope (nothing was looked at). JSON in `activity`, no migration. */
-  reliquats?: ReliquatReport;
+  reliquats?: LeftoverReport;
   /** Processes the TURN OBSERVER (a CLI-started turn while paused) killed — kept apart from `killed_json`, which belongs to the pause-time trap
    *  (a non-NULL `killed_json` means "this member's trap is complete"). */
   observerKilled?: Array<{ pid: number; cmd: string; signal: string; outcome: string; via?: string; cwd?: string | null; evidence?: string }>;
 }
 
-export interface BilanRow {
+export interface PauseRecordRow {
   id: number;
   runId: string;
   wsId: string;
   pausedAt: number;
-  activity: BilanActivity | null;
+  activity: PauseRecordActivity | null;
   snapshotRef: string | null;
   dirty: boolean | null;
   killed: unknown | null;
@@ -105,13 +105,13 @@ function parse<T>(s: string | null): T | null {
   }
 }
 
-function toRow(r: RawRow): BilanRow {
+function toRow(r: RawRow): PauseRecordRow {
   return {
     id: Number(r.id),
     runId: r.run_id,
     wsId: r.ws_id,
     pausedAt: Number(r.paused_at),
-    activity: parse<BilanActivity>(r.activity),
+    activity: parse<PauseRecordActivity>(r.activity),
     snapshotRef: r.snapshot_ref ?? null,
     dirty: r.dirty === null || r.dirty === undefined ? null : Number(r.dirty) !== 0,
     killed: parse<unknown>(r.killed_json),
@@ -120,18 +120,18 @@ function toRow(r: RawRow): BilanRow {
   };
 }
 
-export interface BilanInput {
+export interface PauseRecordInput {
   runId: string;
   wsId: string;
   pausedAt: number;
-  activity: BilanActivity | null;
+  activity: PauseRecordActivity | null;
   snapshotRef: string | null;
   dirty: boolean | null;
   killed: unknown | null;
   error: string | null;
 }
 
-export function insertBilan(db: BusDb, r: BilanInput, now = Date.now()): number {
+export function insertPauseRecord(db: BusDb, r: PauseRecordInput, now = Date.now()): number {
   const info = db
     .prepare(
       `INSERT INTO pause_records (run_id, ws_id, paused_at, activity, snapshot_ref, dirty, killed_json, error, created_at)
@@ -151,7 +151,7 @@ export function insertBilan(db: BusDb, r: BilanInput, now = Date.now()): number 
   return Number(info.lastInsertRowid);
 }
 
-export function updateBilan(db: BusDb, id: number, patch: Partial<Omit<BilanInput, 'runId' | 'wsId' | 'pausedAt'>>): void {
+export function updatePauseRecord(db: BusDb, id: number, patch: Partial<Omit<PauseRecordInput, 'runId' | 'wsId' | 'pausedAt'>>): void {
   const sets: string[] = [];
   const vals: unknown[] = [];
   if ('activity' in patch) {
@@ -179,7 +179,7 @@ export function updateBilan(db: BusDb, id: number, patch: Partial<Omit<BilanInpu
 }
 
 /** The member's Bilan row for THIS pause (carrier + `paused_at`), newest first, or null. */
-export function bilanForMember(db: BusDb, carrierRunId: string, wsId: string, pausedAt: number): BilanRow | null {
+export function pauseRecordForMember(db: BusDb, carrierRunId: string, wsId: string, pausedAt: number): PauseRecordRow | null {
   const r = db
     .prepare('SELECT * FROM pause_records WHERE run_id = ? AND ws_id = ? AND paused_at = ? ORDER BY id DESC LIMIT 1')
     .get(carrierRunId, wsId, pausedAt) as RawRow | undefined;
@@ -187,7 +187,7 @@ export function bilanForMember(db: BusDb, carrierRunId: string, wsId: string, pa
 }
 
 /** Every Bilan row of one pause (carrier + `paused_at`), oldest first. */
-export function listBilan(db: BusDb, carrierRunId: string, pausedAt?: number): BilanRow[] {
+export function listPauseRecords(db: BusDb, carrierRunId: string, pausedAt?: number): PauseRecordRow[] {
   const rows =
     pausedAt === undefined
       ? (db.prepare('SELECT * FROM pause_records WHERE run_id = ? ORDER BY id').all(carrierRunId) as RawRow[])
@@ -198,9 +198,9 @@ export function listBilan(db: BusDb, carrierRunId: string, pausedAt?: number): B
 }
 
 /** The rows a coordinator of `runId` should read: its own subtree's members under the carrier's pause. */
-export function listBilanForRun(db: BusDb, carrierRunId: string, runId: string, pausedAt: number): BilanRow[] {
+export function listPauseRecordsForRun(db: BusDb, carrierRunId: string, runId: string, pausedAt: number): PauseRecordRow[] {
   const inScope = new Set(runSubtreeIds(db, runId));
-  return listBilan(db, carrierRunId, pausedAt).filter((r) => {
+  return listPauseRecords(db, carrierRunId, pausedAt).filter((r) => {
     const mr = r.activity?.memberRun;
     return mr === undefined ? runId === carrierRunId : inScope.has(mr);
   });
@@ -218,11 +218,11 @@ export function markTrapDone(db: BusDb, carrierRunId: string, pausedAt: number, 
 }
 
 /** Append a note to a member's Bilan (creating a minimal row if the trap has none yet). */
-export function appendBilanNote(db: BusDb, carrierRunId: string, wsId: string, pausedAt: number, note: string): void {
+export function appendPauseRecordNote(db: BusDb, carrierRunId: string, wsId: string, pausedAt: number, note: string): void {
   const tx = db.transaction(() => {
-    const row = bilanForMember(db, carrierRunId, wsId, pausedAt);
+    const row = pauseRecordForMember(db, carrierRunId, wsId, pausedAt);
     if (!row) {
-      insertBilan(db, {
+      insertPauseRecord(db, {
         runId: carrierRunId,
         wsId,
         pausedAt,
@@ -234,8 +234,8 @@ export function appendBilanNote(db: BusDb, carrierRunId: string, wsId: string, p
       });
       return;
     }
-    const a: BilanActivity = row.activity ?? { surface: 'none' };
-    updateBilan(db, row.id, { activity: { ...a, notes: [...(a.notes ?? []), note].slice(-50) } });
+    const a: PauseRecordActivity = row.activity ?? { surface: 'none' };
+    updatePauseRecord(db, row.id, { activity: { ...a, notes: [...(a.notes ?? []), note].slice(-50) } });
   });
   tx.immediate();
 }
@@ -245,26 +245,26 @@ export function appendBilanNote(db: BusDb, carrierRunId: string, wsId: string, p
  * restart results all touch the same row: none may overwrite another's). `fn` gets the current value (undefined when none) and returns the new one.
  * A missing row is created minimal — the Reprise must be able to record a result for a member whose Bilan row the trap never wrote.
  */
-export function updateBilanContainers(db: BusDb, carrierRunId: string, wsId: string, pausedAt: number, fn: (cur: BilanContainers | undefined) => BilanContainers): void {
+export function updatePauseRecordContainers(db: BusDb, carrierRunId: string, wsId: string, pausedAt: number, fn: (cur: PauseRecordContainers | undefined) => PauseRecordContainers): void {
   const tx = db.transaction(() => {
-    const row = bilanForMember(db, carrierRunId, wsId, pausedAt);
+    const row = pauseRecordForMember(db, carrierRunId, wsId, pausedAt);
     if (!row) {
-      insertBilan(db, { runId: carrierRunId, wsId, pausedAt, activity: { surface: 'none', containers: fn(undefined) }, snapshotRef: null, dirty: null, killed: null, error: null });
+      insertPauseRecord(db, { runId: carrierRunId, wsId, pausedAt, activity: { surface: 'none', containers: fn(undefined) }, snapshotRef: null, dirty: null, killed: null, error: null });
       return;
     }
-    const a: BilanActivity = row.activity ?? { surface: 'none' };
-    updateBilan(db, row.id, { activity: { ...a, containers: fn(a.containers) } });
+    const a: PauseRecordActivity = row.activity ?? { surface: 'none' };
+    updatePauseRecord(db, row.id, { activity: { ...a, containers: fn(a.containers) } });
   });
   tx.immediate();
 }
 
 /** #325: persist the Reliquat kill progress (write-ahead of the final whole-activity write) touching ONLY `activity.reliquats`, in one immediate transaction — a concurrent writer's notes / observer kills are never overwritten. */
-export function updateBilanReliquats(db: BusDb, carrierRunId: string, wsId: string, pausedAt: number, fn: (cur: ReliquatReport | undefined) => ReliquatReport): void {
+export function updatePauseRecordLeftovers(db: BusDb, carrierRunId: string, wsId: string, pausedAt: number, fn: (cur: LeftoverReport | undefined) => LeftoverReport): void {
   const tx = db.transaction(() => {
-    const row = bilanForMember(db, carrierRunId, wsId, pausedAt);
+    const row = pauseRecordForMember(db, carrierRunId, wsId, pausedAt);
     if (!row) return; // the trap inserts the provisional row before any process is touched; nothing to attach to otherwise
-    const a: BilanActivity = row.activity ?? { surface: 'none' };
-    updateBilan(db, row.id, { activity: { ...a, reliquats: fn(a.reliquats) } });
+    const a: PauseRecordActivity = row.activity ?? { surface: 'none' };
+    updatePauseRecord(db, row.id, { activity: { ...a, reliquats: fn(a.reliquats) } });
   });
   tx.immediate();
 }
@@ -292,7 +292,7 @@ export function activePauseCarriers(db: BusDb): RunPauseInfo[] {
 
 /** The NEWEST pause that has Bilan rows in scope of `runId` (its own run or any run of its subtree) — readable after the
  *  lift: `pause_records` history outlives `run resume`. Null when none. */
-export function latestPauseBilanFor(db: BusDb, runId: string): { carrierRunId: string; pausedAt: number; rows: BilanRow[] } | null {
+export function latestPauseRecordFor(db: BusDb, runId: string): { carrierRunId: string; pausedAt: number; rows: PauseRecordRow[] } | null {
   const inScope = new Set(runSubtreeIds(db, runId));
   const recent = db.prepare('SELECT * FROM pause_records ORDER BY id DESC LIMIT 500').all() as RawRow[];
   for (const raw of recent) {
@@ -300,7 +300,7 @@ export function latestPauseBilanFor(db: BusDb, runId: string): { carrierRunId: s
     if (r.wsId === PAUSE_ORIGIN_WS) continue;
     const mr = r.activity?.memberRun;
     if (r.runId === runId || (mr !== undefined && inScope.has(mr))) {
-      const rows = listBilanForRun(db, r.runId, runId, r.pausedAt);
+      const rows = listPauseRecordsForRun(db, r.runId, runId, r.pausedAt);
       if (rows.length > 0) return { carrierRunId: r.runId, pausedAt: r.pausedAt, rows };
     }
   }
@@ -317,14 +317,14 @@ export function appendObserverKills(
 ): void {
   if (killed.length === 0) return;
   const tx = db.transaction(() => {
-    const row = bilanForMember(db, carrierRunId, wsId, pausedAt);
+    const row = pauseRecordForMember(db, carrierRunId, wsId, pausedAt);
     const add = killed.map((k) => ({ pid: k.pid, cmd: k.cmd, signal: k.signal, outcome: k.outcome, via: k.via, cwd: k.cwd, evidence: k.evidence })); // D11: pid, cmdline, cwd, reason matched — all kept
     if (!row) {
-      insertBilan(db, { runId: carrierRunId, wsId, pausedAt, activity: { surface: 'none', observerKilled: add }, snapshotRef: null, dirty: null, killed: null, error: null });
+      insertPauseRecord(db, { runId: carrierRunId, wsId, pausedAt, activity: { surface: 'none', observerKilled: add }, snapshotRef: null, dirty: null, killed: null, error: null });
       return;
     }
-    const a: BilanActivity = row.activity ?? { surface: 'none' };
-    updateBilan(db, row.id, { activity: { ...a, observerKilled: [...(a.observerKilled ?? []), ...add].slice(-100) } });
+    const a: PauseRecordActivity = row.activity ?? { surface: 'none' };
+    updatePauseRecord(db, row.id, { activity: { ...a, observerKilled: [...(a.observerKilled ?? []), ...add].slice(-100) } });
   });
   tx.immediate();
 }
@@ -332,8 +332,8 @@ export function appendObserverKills(
 /** Record the pausing call's process chain (called by the CLI right after a successful `run pause`). Idempotent per (carrier, paused_at). */
 export function recordPauseOrigin(db: BusDb, carrierRunId: string, pausedAt: number, chain: PauseOriginProc[]): void {
   const tx = db.transaction(() => {
-    if (bilanForMember(db, carrierRunId, PAUSE_ORIGIN_WS, pausedAt)) return;
-    insertBilan(db, { runId: carrierRunId, wsId: PAUSE_ORIGIN_WS, pausedAt, activity: { surface: 'none', origin: { chain } }, snapshotRef: null, dirty: null, killed: null, error: null });
+    if (pauseRecordForMember(db, carrierRunId, PAUSE_ORIGIN_WS, pausedAt)) return;
+    insertPauseRecord(db, { runId: carrierRunId, wsId: PAUSE_ORIGIN_WS, pausedAt, activity: { surface: 'none', origin: { chain } }, snapshotRef: null, dirty: null, killed: null, error: null });
   });
   tx.immediate();
 }
@@ -341,17 +341,17 @@ export function recordPauseOrigin(db: BusDb, carrierRunId: string, pausedAt: num
 /** The HUMAN took this Pause over (a Pause dure over an agent's douce, D-pick Q1/Q2): REPLACE the recorded chain — nobody is the pauser any more, nobody is spared (`recordPauseOrigin` is first-wins, so it cannot). Inserts when none was recorded. */
 export function replacePauseOrigin(db: BusDb, carrierRunId: string, pausedAt: number, chain: PauseOriginProc[]): void {
   const tx = db.transaction(() => {
-    const row = bilanForMember(db, carrierRunId, PAUSE_ORIGIN_WS, pausedAt);
+    const row = pauseRecordForMember(db, carrierRunId, PAUSE_ORIGIN_WS, pausedAt);
     if (!row) {
-      insertBilan(db, { runId: carrierRunId, wsId: PAUSE_ORIGIN_WS, pausedAt, activity: { surface: 'none', origin: { chain } }, snapshotRef: null, dirty: null, killed: null, error: null });
+      insertPauseRecord(db, { runId: carrierRunId, wsId: PAUSE_ORIGIN_WS, pausedAt, activity: { surface: 'none', origin: { chain } }, snapshotRef: null, dirty: null, killed: null, error: null });
       return;
     }
-    updateBilan(db, row.id, { activity: { ...(row.activity ?? { surface: 'none' }), origin: { chain } } });
+    updatePauseRecord(db, row.id, { activity: { ...(row.activity ?? { surface: 'none' }), origin: { chain } } });
   });
   tx.immediate();
 }
 
 /** The recorded chain of the call that made THIS pause, or null when none was recorded (an older CLI, or a pause written another way). */
 export function readPauseOrigin(db: BusDb, carrierRunId: string, pausedAt: number): PauseOriginProc[] | null {
-  return bilanForMember(db, carrierRunId, PAUSE_ORIGIN_WS, pausedAt)?.activity?.origin?.chain ?? null;
+  return pauseRecordForMember(db, carrierRunId, PAUSE_ORIGIN_WS, pausedAt)?.activity?.origin?.chain ?? null;
 }

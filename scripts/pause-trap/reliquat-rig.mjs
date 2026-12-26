@@ -7,7 +7,7 @@
 // REAL path: the REAL keeper bundle (dist-electron/keeper.js) launched by the REAL keeper-client into a REAL systemd user scope (`systemd-run --user --scope`, unit prefix
 // `orchestra-rig-wh-h3-`, MemoryMax ≤ 300 MB, `--collect`), the REAL memory_cap decision over a scratch bus, a stand-in CLI that spawns tools the way the real CLI does (the real `claude` is
 // ~330 MB RSS and cannot live in a ≤300 MB scope — ledger D2; the real-claude tool-tree path is proven by `pnpm run test:pause-trap`), the pause written by the REAL built
-// `orchestra run pause --hard`, the host trap = the PRODUCTION `buildPauseTrapDeps()` (cliOf, killTrees, killReliquats over the real cgroup tree, snapshot; only the SDK-session-bound
+// `orchestra run pause --hard`, the host trap = the PRODUCTION `buildPauseTrapDeps()` (cliOf, killTrees, killLeftovers over the real cgroup tree, snapshot; only the SDK-session-bound
 // pieces — activity probe aside — `interrupt`/`arm`/`stopTask` are replaced: there is no SDK session behind the stand-in CLI), and the REAL built `run status` / `run resume` / `run release`.
 // It NEVER pauses a real run: scratch ORCHESTRA_HOME/HOME, scratch bus, scratch store. Nothing existing is ever moved into a scope. Rig processes are stopped BY IDENTITY / scope NAME.
 //

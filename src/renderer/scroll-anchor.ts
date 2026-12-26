@@ -1,10 +1,10 @@
 // Resolving the virtualized transcript's scroll anchor to a row index.
 //
-// StructuredView tracks, while follow-mode is released, WHICH item sits under
+// AgentView tracks, while follow-mode is released, WHICH item sits under
 // the viewport top (`{id, delta}`) and restores it to the same offset after
 // every commit — that is what stops row re-measures from making the content
 // the user is reading jump around (see the anchoring effect in
-// StructuredView.tsx).
+// AgentView.tsx).
 //
 // Resolving that anchor with a plain `ids.indexOf(id)` assumes ids are unique.
 // When they were NOT — a hibernated session waking up restarted the event

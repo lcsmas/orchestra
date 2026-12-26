@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clock, gaugeModel, guardChip, parseGbInput, planCapCommit, planReliquatWaitCommit, planThresholdCommit } from './memory-guard-view.ts';
+import { clock, gaugeModel, guardChip, parseGbInput, planCapCommit, planLeftoverWaitCommit, planThresholdCommit } from './memory-guard-view.ts';
 import { DEFAULT_MEMORY_GUARD_SETTINGS, GIB, type MemoryGuardSnapshot } from './memory-guard.ts';
 
 const D = DEFAULT_MEMORY_GUARD_SETTINGS;
@@ -129,21 +129,21 @@ test('cap commit (#323): the thresholds are untouched by a cap commit (the patch
 });
 
 test('Reliquat wait commit (#323/#326): a valid changed value → a patch with ONLY that key; the same value (any spelling) → unchanged', () => {
-  assert.deepEqual(planReliquatWaitCommit('45', D), { kind: 'patch', patch: { reliquatWaitMin: 45 } });
-  assert.deepEqual(planReliquatWaitCommit('30', D), { kind: 'unchanged' });
-  assert.deepEqual(planReliquatWaitCommit('30.0', D), { kind: 'unchanged' });
-  assert.deepEqual(planReliquatWaitCommit('1', D), { kind: 'patch', patch: { reliquatWaitMin: 1 } }, 'the lower bound is allowed');
-  assert.deepEqual(planReliquatWaitCommit('1440', D), { kind: 'patch', patch: { reliquatWaitMin: 1440 } }, 'the upper bound is allowed');
+  assert.deepEqual(planLeftoverWaitCommit('45', D), { kind: 'patch', patch: { reliquatWaitMin: 45 } });
+  assert.deepEqual(planLeftoverWaitCommit('30', D), { kind: 'unchanged' });
+  assert.deepEqual(planLeftoverWaitCommit('30.0', D), { kind: 'unchanged' });
+  assert.deepEqual(planLeftoverWaitCommit('1', D), { kind: 'patch', patch: { reliquatWaitMin: 1 } }, 'the lower bound is allowed');
+  assert.deepEqual(planLeftoverWaitCommit('1440', D), { kind: 'patch', patch: { reliquatWaitMin: 1440 } }, 'the upper bound is allowed');
 });
 
 test('Reliquat wait commit: out-of-range or non-numeric input is REFUSED with a sentence, never a patch (nothing is written)', () => {
   for (const t of ['0', '-5', '1441', '99999', '0.5']) {
-    const r = planReliquatWaitCommit(t, D);
+    const r = planLeftoverWaitCommit(t, D);
     assert.equal(r.kind, 'invalid', t);
     assert.match(r.kind === 'invalid' ? r.error : '', /^The Reliquat wait must be between 1 and 1440 minutes\.$/);
   }
   for (const t of ['', '  ', 'abc', 'Infinity']) {
-    const r = planReliquatWaitCommit(t, D);
+    const r = planLeftoverWaitCommit(t, D);
     assert.equal(r.kind === 'invalid' ? r.error : null, 'Enter the Reliquat wait as a number of minutes.', JSON.stringify(t));
   }
 });
@@ -151,7 +151,7 @@ test('Reliquat wait commit: out-of-range or non-numeric input is REFUSED with a 
 test('cap + Reliquat wait commits (#323 review MAJOR 1): judged by the WRITE PATH\'s own rule — the MemTotal bound applies only to a CHANGED Admission pair, so a small host under the stored 6/3 can still commit its cap levels and its Reliquat wait', () => {
   const small = 7 * GIB; // 6 GB Admission + the 1 GB reopen margin is not below 7 GB: the stored pair is unreachable, and not what the user is editing
   assert.deepEqual(planCapCommit('2', '5', D, small), { kind: 'patch', patch: { capSoftGb: 2, capHardGb: 5 } });
-  assert.deepEqual(planReliquatWaitCommit('45', D, small), { kind: 'patch', patch: { reliquatWaitMin: 45 } });
+  assert.deepEqual(planLeftoverWaitCommit('45', D, small), { kind: 'patch', patch: { reliquatWaitMin: 45 } });
   assert.deepEqual(planCapCommit('3', '6', D, small), { kind: 'unchanged' });
   // positive control: the SAME host still refuses a threshold commit that keeps the unreachable pair (the bound is live, not dropped)
   const t = planThresholdCommit('6', '3', D, small);

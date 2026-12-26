@@ -19,9 +19,9 @@ import {
 } from './pause-memory.ts';
 import type { AutoWorkspace } from './pause-auto.ts';
 import { autoPauseOnLimit, autoPausedRuns, evaluateAutoPaused, type PauseAutoDeps } from './pause-auto.ts';
-import { readPauseOrigin, insertBilan } from './bus-pause-records.ts';
-import { beginReprise as realBeginReprise, setRunPause } from './bus-pause.ts';
-import { containersOwed, owedRows, readCarrierColumns, releaseMembers, setLiveTreeSource, sweepReprise } from './pause-reprise.ts';
+import { readPauseOrigin, insertPauseRecord } from './bus-pause-records.ts';
+import { beginResume as realBeginReprise, setRunPause } from './bus-pause.ts';
+import { containersOwed, owedRows, readCarrierColumns, releaseMembers, setLiveTreeSource, sweepResume } from './pause-resume.ts';
 import { restartOwedContainers } from './pause-containers.ts';
 import { FakeDocker } from './fake-docker.ts';
 import type { ContainerStopEntry } from '../shared/pause-containers.ts';
@@ -30,7 +30,7 @@ import { GIB, DEFAULT_MEMORY_GUARD_SETTINGS, type MemoryGuardSnapshot } from '..
 import { createMemoryGuard } from './memory-guard.ts';
 import { PAUSE_AUTO_BY, encodePauseAuto, parseAutoHeld, parsePauseAuto } from '../shared/pause-auto.ts';
 import { MEMORY_PAUSE_BY, encodeMemoryPause, parseMemoryPause } from '../shared/pause-memory.ts';
-import type { RepriseEntry } from '../shared/pause-lifecycle.ts';
+import type { ResumeEntry } from '../shared/pause-lifecycle.ts';
 
 // #290 (wave G, ledger #295 FI-2 + FI-1.8) — the memory Pause over a REAL bus.sqlite under the real home (btrfs — never /tmp, never the live bus) with a fake workspace tree. The guard is a VIEW
 // (`MemoryGuardView`): what the host reads from `getMemoryGuardSnapshot()` / an edge. Named arms are what scripts/pause-memory/mutate-unit.mjs reddens.
@@ -85,7 +85,7 @@ function rig(sw: { L?: BusSwitches; O?: BusSwitches; X?: BusSwitches; R?: BusSwi
     ['r1', { id: 'r1', parentId: 'R' }],
   ]);
   const r: Rig = { db, ws, clock: { now: T0 }, calls: { reprise: [], logs: [] }, deps: undefined as unknown as MemoryPauseDeps, ledger: newMemoryPauseLedger(), storeReady: true };
-  const beginReprise: RepriseEntry = (d, run, actor, opts) => {
+  const beginResume: ResumeEntry = (d, run, actor, opts) => {
     r.calls.reprise.push({ run, actor, opts });
     return realBeginReprise(d, run, actor, opts);
   };
@@ -98,7 +98,7 @@ function rig(sw: { L?: BusSwitches; O?: BusSwitches; X?: BusSwitches; R?: BusSwi
     },
     getWorkspace: (id) => ws.get(id),
     listWorkspaces: () => [...ws.values()],
-    beginReprise,
+    beginResume,
     now: () => r.clock.now,
     storeReady: () => r.storeReady,
     log: { info: (m) => void r.calls.logs.push(m), warn: (m) => void r.calls.logs.push(`WARN ${m}`) },
@@ -112,7 +112,7 @@ const repriseRows = (db: bus.BusDb) => db.prepare("SELECT run_id, recipient, sen
 /** The trap finished for `run` (its Bilan rows exist and `pause_trap_at` is stamped): what a Reprise needs. */
 function trapDone(r: Rig, run: string, members: string[], at = T0 + 1_000): void {
   const pausedAt = Number(runRow(r.db, run).paused_at);
-  for (const wsId of members) insertBilan(r.db, { runId: run, wsId, pausedAt, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+  for (const wsId of members) insertPauseRecord(r.db, { runId: run, wsId, pausedAt, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
   r.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(at, run);
 }
 const edge = (r: Rig, v: MemoryGuardView) => applyMemoryPause(r.deps, v, r.ledger, 'due');
@@ -184,7 +184,7 @@ test('IMPOSE manual: a MANUAL pause in effect is left EXACTLY as it is (row byte
   assert.deepEqual(lift(r).lifted, [], 'a manual pause is not a memory pause: nothing to lift');
   assert.deepEqual(level(r, recovered()).lifted, []);
   assert.equal(JSON.stringify(runRow(r.db, 'L')), done, 'still paused after recovery');
-  assert.equal(r.calls.reprise.length, 0, 'beginReprise was never called');
+  assert.equal(r.calls.reprise.length, 0, 'beginResume was never called');
 });
 
 test('IMPOSE manual ENDED inside the cycle (review M1): a MANUAL pause is not ledgered as handled — once it ends (the coordinator resumed it) while memory is STILL critical, the run is memory-paused at the next read', () => {
@@ -217,8 +217,8 @@ test('IMPOSE usage-limit Reprise (review #2): the usage-limit evaluator Reprised
   const r = rig();
   const at = T0 - 5_000;
   r.db.prepare('UPDATE runs SET paused_at = ?, paused_by = ?, pause_mode = ?, pause_trap_at = ?, pause_auto = ? WHERE id = ?').run(at, PAUSE_AUTO_BY, 'hard', at + 1, encodePauseAuto({ reason: 'usage_limit', wsIds: ['w1'], accountIds: ['A'] }, at), 'L');
-  insertBilan(r.db, { runId: 'L', wsId: 'L', pausedAt: at, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
-  insertBilan(r.db, { runId: 'L', wsId: 'w1', pausedAt: at, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+  insertPauseRecord(r.db, { runId: 'L', wsId: 'L', pausedAt: at, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+  insertPauseRecord(r.db, { runId: 'L', wsId: 'w1', pausedAt: at, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
   assert.deepEqual(edge(r, view()).imposed, [{ runId: 'L', outcome: 'usage-pause' }], 'in effect: left as it is');
   assert.equal(r.ledger.imposed.has('L'), false, 'not ledgered: its state moves without a human');
   // quota is back: the usage-limit evaluator begins its Reprise
@@ -579,7 +579,7 @@ test('LIFT changed between the check and the Reprise: the re-read inside the Rep
     },
   };
   assert.deepEqual(liftMemoryPause(deps, 7 * GIB), [{ runId: 'L', action: 'wait', why: 'changed-meanwhile' }]);
-  assert.equal(r.calls.reprise.length, 0, 'beginReprise was never called');
+  assert.equal(r.calls.reprise.length, 0, 'beginResume was never called');
 });
 
 test('LIFT a throwing Reprise is retried at the next read and never starves the other runs', () => {
@@ -590,9 +590,9 @@ test('LIFT a throwing Reprise is retried at the next read and never starves the 
   let boom = true;
   const deps: MemoryPauseDeps = {
     ...r.deps,
-    beginReprise: (db, run, actor, opts) => {
+    beginResume: (db, run, actor, opts) => {
       if (boom && run === 'O') throw new Error('bus hiccup');
-      return r.deps.beginReprise(db, run, actor, opts);
+      return r.deps.beginResume(db, run, actor, opts);
     },
   };
   const out = liftMemoryPause(deps, 7 * GIB);
@@ -614,13 +614,13 @@ function usageDepsOf(r: Rig, over: Partial<PauseAutoDeps> = {}): PauseAutoDeps {
     noteAccountChanged: () => {},
     forceRefresh: async () => {},
     requestRefresh: () => {},
-    beginReprise: r.deps.beginReprise,
-    repriseStreak: () => 0,
-    noteReprise: () => {},
+    beginResume: r.deps.beginResume,
+    resumeStreak: () => 0,
+    noteResume: () => {},
     resetStreak: () => {},
     limitMarkedWorkspaces: () => [],
     clearLimitMarker: async () => {},
-    repriseCursor: { get: () => 0, set: () => {} },
+    resumeCursor: { get: () => 0, set: () => {} },
     once: () => true,
     now: () => T0 + 100_000,
     log: r.deps.log,
@@ -658,7 +658,7 @@ test('USAGE Reprise defers while the memory Pause is in effect (review #2): the 
   const r = rig();
   const at = T0 - 5_000;
   r.db.prepare('UPDATE runs SET paused_at = ?, paused_by = ?, pause_mode = ?, pause_trap_at = ?, pause_auto = ? WHERE id = ?').run(at, PAUSE_AUTO_BY, 'hard', at + 1, encodePauseAuto({ reason: 'usage_limit', wsIds: ['w1'], accountIds: [null] }, at), 'L');
-  for (const wsId of ['L', 'O', 'w1']) insertBilan(r.db, { runId: 'L', wsId, pausedAt: at, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+  for (const wsId of ['L', 'O', 'w1']) insertPauseRecord(r.db, { runId: 'L', wsId, pausedAt: at, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
   let held = true;
   const deps = usageDepsOf(r, { memoryPauseHeld: () => held });
   assert.deepEqual(await evaluateAutoPaused(deps), [{ runId: 'L', action: 'wait', why: 'memory-pause-held' }]);
@@ -674,7 +674,7 @@ const stopE = (id: string, atMs: number, outcome: ContainerStopEntry['outcome'] 
 /** The trap finished for `run` and w1's Bilan lists the containers the Pause stopped. */
 function trapDoneWithContainers(r: Rig, run: string, stopped: ContainerStopEntry[], at = T0 + 1_000): number {
   const pausedAt = Number(runRow(r.db, run).paused_at);
-  for (const wsId of ['L', 'O', 'w1']) insertBilan(r.db, { runId: run, wsId, pausedAt, activity: { surface: 'sdk', memberRun: wsId === 'w1' ? 'O' : wsId, ...(wsId === 'w1' && stopped.length ? { containers: { stopped } } : {}) }, snapshotRef: 'r', dirty: false, killed: { killed: [], survivors: [], refused: [], spared: [] }, error: null });
+  for (const wsId of ['L', 'O', 'w1']) insertPauseRecord(r.db, { runId: run, wsId, pausedAt, activity: { surface: 'sdk', memberRun: wsId === 'w1' ? 'O' : wsId, ...(wsId === 'w1' && stopped.length ? { containers: { stopped } } : {}) }, snapshotRef: 'r', dirty: false, killed: { killed: [], survivors: [], refused: [], spared: [] }, error: null });
   r.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(at, run);
   return pausedAt;
 }
@@ -707,7 +707,7 @@ test('G8-fu × memory: memory falls AGAIN while the host\'s container step is re
   assert.deepEqual(d.calls.filter((c) => c.startsWith('start')), ['start db', 'start web'], 'exactly the rest, once: db is NOT started again');
   assert.equal(d.running('web'), true);
   assert.equal(containersOwed(r.db, 'L'), false);
-  sweepReprise({ getBus: () => r.db, members: () => [], subtree: (_d: bus.BusDb, id: string) => (id === 'L' ? ['L', 'O', 'X'] : [id]), storeReady: () => true });
+  sweepResume({ getBus: () => r.db, members: () => [], subtree: (_d: bus.BusDb, id: string) => (id === 'L' ? ['L', 'O', 'X'] : [id]), storeReady: () => true });
   assert.ok(repriseRows(r.db).some((x) => x.recipient === 'L'), 'only now are the coordinators told');
 });
 

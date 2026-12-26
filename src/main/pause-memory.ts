@@ -4,14 +4,14 @@
 //  • `imposeMemoryPause` — the guard says the host is critical ⇒ a Pause DURE with the motive 'memory' (`runs.pause_auto`, no migration) on every TOPMOST run whose FROZEN `pause` switch is ON and
 //    that carries a live local fleet. A pause already in force (MANUAL, usage-limit, or a memory one) is left exactly as it is; a memory pause that is RESUMING goes back to PAUSED in a new epoch.
 //    A `pause`-OFF run is never written to. The existing trap (kill tool trees, Bilan, containers FI-1.8) then runs unchanged.
-//  • `liftMemoryPause` — memory is back above the Admission threshold ⇒ per memory-paused run `beginReprise(db, run, 'host', {host:true, reason:'memory'})` (coordinators first, workers via their
+//  • `liftMemoryPause` — memory is back above the Admission threshold ⇒ per memory-paused run `beginResume(db, run, 'host', {host:true, reason:'memory'})` (coordinators first, workers via their
 //    OPS; the container restart runs first, FI-1.7). Only runs whose stored motive is 'memory' (epoch-matched) are ever lifted: a manual pause — or one a human took over — is never touched.
 //  • `applyMemoryPause` — the entry the host calls on a guard edge (`pause_due` / `pause_liftable`) and on every tick (a LEVEL read of the snapshot: also right after an app restart).
 
 import { mechanismFired, noteLimitHit } from './feature-watch.ts';
 import { openGate, send, type BusDb } from './bus.ts';
 import { getRun } from './bus-runs.ts';
-import { revertResumeToPaused } from './pause-reprise.ts';
+import { revertResumeToPaused } from './pause-resume.ts';
 import {
   ancestorRunIds,
   ancestorStillPaused,
@@ -38,7 +38,7 @@ import {
 } from '../shared/pause-memory.ts';
 
 /** What the memory Pause reads from the store / the bus / the clock — a structural slice of `PauseAutoDeps`. */
-export interface MemoryPauseDeps extends Pick<PauseAutoDeps, 'getBus' | 'beginReprise' | 'now' | 'log' | 'storeReady'> {
+export interface MemoryPauseDeps extends Pick<PauseAutoDeps, 'getBus' | 'beginResume' | 'now' | 'log' | 'storeReady'> {
   /** The workspace store; `host.kind === 'sandbox'` marks a sandbox-hosted workspace (ignored by the guard). */
   getWorkspace: (id: string) => (AutoWorkspace & { host?: { kind: string } }) | undefined;
   /** Every workspace of the store (a fleet = the workspaces below a run's anchor). */
@@ -302,12 +302,12 @@ function liftOne(deps: MemoryPauseDeps, db: BusDb, run: MemoryPausedRun, availBy
   if (parseAutoHeld(cur.pauseAuto, cur.pausedAt)) db.prepare('UPDATE runs SET pause_auto = ? WHERE id = ? AND paused_at = ? AND pause_auto = ?').run(encodeMemoryPause(run.reason, run.pausedAt, null), run.runId, run.pausedAt, cur.pauseAuto); // the offending run is gone: the hold ends with it
   let outcome: string;
   try {
-    // the re-read and the Reprise are ONE immediate transaction (beginReprise nests as a savepoint): a human / coordinator takeover landing between them wins
+    // the re-read and the Reprise are ONE immediate transaction (beginResume nests as a savepoint): a human / coordinator takeover landing between them wins
     outcome = db
       .transaction((): string => {
         const again = readCarrier(db, run.runId);
         if (!again || again.pausedAt !== run.pausedAt || again.resumeStartedAt !== null || parseMemoryPause(again.pauseAuto, again.pausedAt) === null) return 'changed-meanwhile';
-        return deps.beginReprise(db, run.runId, 'host', { host: true, reason: 'memory' });
+        return deps.beginResume(db, run.runId, 'host', { host: true, reason: 'memory' });
       })
       .immediate();
   } catch (e) {

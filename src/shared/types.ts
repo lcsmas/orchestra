@@ -79,7 +79,7 @@ export function isFullWorkspaceId(s: string): boolean {
 }
 
 /** A launcher's (or the host's) permission to archive a finished worker (#350, GLOSSARY "Congé"). */
-export interface Conge {
+export interface WorkerRelease {
   /** Launcher workspace id, or 'host' (the host's own Congé). */
   by: string;
   /** Epoch ms. */
@@ -373,7 +373,7 @@ export interface Workspace {
    *
    * The renderer HAS a parked-inbox cache (`store.parkedInbox`), but it is
    * hydrated per-pane: `inbox:update` only fires on CHANGE, and the one
-   * explicit read runs when a workspace's StructuredView MOUNTS. So a
+   * explicit read runs when a workspace's AgentView MOUNTS. So a
    * workspace whose pane nobody has opened has no entry at all — which is
    * exactly the fleet-freeze case #88 is about, since the human not looking at
    * the frozen agent is WHY it stays frozen. A sidebar badge derived from that
@@ -529,7 +529,7 @@ export interface Workspace {
   /** #350: `namedByParent` was conferred by a parent's RENAME, not by a spawn — {@link isAgentSpawned} reads it (a human-created workspace stays human). */
   namedByRename?: boolean;
   /** #350 (Congé, ADR 0018): who released this worker, when, and what became of it. Persisted. */
-  conge?: Conge;
+  conge?: WorkerRelease;
   /** #350: the bus's last message sequence when the Congé was given — a `dispatch` above it was sent after. */
   congeBusSeq?: number;
   /** #351: the `at` of a pending host Congé the host took back (a turn, a question…): unlike a human's unarchive, it may be given again. */

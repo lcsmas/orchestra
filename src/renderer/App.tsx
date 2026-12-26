@@ -4,7 +4,7 @@ import { useStore } from './store';
 import { Sidebar, OrchestratorIcon, ZapIcon } from './components/Sidebar';
 import { BranchPicker } from './components/BranchPicker';
 import { BrowserPanel } from './components/BrowserPanel';
-import { StructuredView } from './components/StructuredView';
+import { AgentView } from './components/AgentView';
 import { SetupBanner } from './components/SetupBanner';
 import { PromptQueueBanner } from './components/PromptQueueBanner';
 import { MemoryBanner } from './components/MemoryBanner';
@@ -25,7 +25,7 @@ import { dlog } from './debug';
 import { isScratchLike } from '../shared/types';
 import { computeMountedIds } from '../shared/mounted-panes';
 
-// Max number of workspace panes (StructuredView, the Agent view) kept mounted at
+// Max number of workspace panes (AgentView, the Agent view) kept mounted at
 // once. The cap dates from when every pane was an xterm holding a WebGL context
 // (Chromium force-loses contexts past ~16 per page and the GPU process buckles,
 // turning the content area black); the Agent view holds none, but 12 still bounds
@@ -533,7 +533,7 @@ export function App() {
                 banners above. Shows only while the active workspace's account
                 is over its usage limit or prompts are still queued. */}
             <PromptQueueBanner key={`queue-${active.id}`} workspace={active} />
-            {/* Render an Agent view (StructuredView) for the recently-used
+            {/* Render an Agent view (AgentView) for the recently-used
                 workspaces (see mountedWorkspaces / MAX_MOUNTED_PANES) but only
                 show the active one. Keeping each mounted preserves its folded
                 session and the virtualized list's scroll offset across tab
@@ -547,7 +547,7 @@ export function App() {
             >
               <div className="pane">
                 {mountedWorkspaces.map((ws) => (
-                  <StructuredView
+                  <AgentView
                     key={`structured-${ws.id}`}
                     workspaceId={ws.id}
                     isActive={ws.id === activeId}

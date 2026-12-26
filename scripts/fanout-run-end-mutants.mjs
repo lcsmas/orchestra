@@ -46,7 +46,7 @@ export const MUTANTS = [
   ['M25-reconcile-not-told-which-runs-ended', WS, [["(run) => { try { return readLoopState(orchestraHome(), run)?.loop.ended != null; } catch { return false; } });", "() => false);"]]],
   ['M26-reaper-never-started', IX, [["try { startFanoutLoopReaper(); } catch", "try { void 0; } catch"]]],
   // R2 — never a wake for a lot every message of which a `check` showed (0 new); the #183 bound stays for the rest
-  ['M20-bound-wakes-a-shown-lot', BW, [["const lotBoundEligible = lotPending && hasUnacked && !shownNotAcked;", "const lotBoundEligible = lotPending && hasUnacked;"]]],
+  ['M20-bound-wakes-a-shown-lot', BW, [["const batchBoundEligible = batchPending && hasUnacked && !shownNotAcked;", "const batchBoundEligible = batchPending && hasUnacked;"]]],
   ['M21-bound-never-wakes-an-unshown-lot', BW, [["const shownNotAcked = pending.wakeSummary !== undefined && pending.wakeSummary.newCount === 0;", "const shownNotAcked = pending.wakeSummary !== undefined;"]]],
   ['M22-bound-read-without-a-summary', BW, [["const shownNotAcked = pending.wakeSummary !== undefined && pending.wakeSummary.newCount === 0;", "const shownNotAcked = pending.wakeSummary === undefined || pending.wakeSummary.newCount === 0;"]]],
   ['M23-shown-lot-said-as-the-plain-latch', BW, [["unackedThroughSeq ?? 0) > 0 ? 'lot-shown' : 'already-woken' };", "unackedThroughSeq ?? 0) > 0 ? 'already-woken' : 'already-woken' };"]]],

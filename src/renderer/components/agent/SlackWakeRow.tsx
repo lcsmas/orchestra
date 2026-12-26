@@ -3,7 +3,7 @@ import React from 'react';
 import { MarkdownView } from './MarkdownView';
 import { SlackLogo } from '../SlackLogo';
 import { useStore } from '../../store';
-import { wakePlace } from '../../../shared/slack-ecoute-view';
+import { wakePlace } from '../../../shared/slack-listening-view';
 import { slackToMarkdown } from '../../../shared/slack-mrkdwn';
 
 interface Message {

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
-import { configureFilLie, filLieKey, resolveFilLie } from '../main/slack-fil-lie.ts';
+import { configureLinkedThread, linkedThreadKey, resolveLinkedThread } from '../main/slack-linked-thread.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
@@ -28,7 +28,7 @@ const here = path.dirname(new URL(import.meta.url).pathname);
 
 async function harness(settings: Partial<SlackBotSettings> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-repo-test-'));
-  configureFilLie(path.join(dir, 'fil-lie.json'));
+  configureLinkedThread(path.join(dir, 'fil-lie.json'));
   const fake: FakeSlack = await startFakeSlack(TOKENS);
   const cfg: SlackBotSettings = { enabled: true, slackUserId: OWNER, defaultRepo: '/repos/orchestra', ...settings };
   const spawns: { repoPath: string; task: string }[] = [];
@@ -63,12 +63,12 @@ async function harness(settings: Partial<SlackBotSettings> = {}) {
     async mention(user: string, text: string, ts: string): Promise<void> {
       await fake.deliver(fake.mention({ user, channel: CHAN, text: `<@U0BOT0001> ${text}`, ts }));
     },
-    linked: (ts: string) => resolveFilLie(filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: ts })),
+    linked: (ts: string) => resolveLinkedThread(linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: ts })),
     async stop() {
       child.stdin!.end();
       child.kill('SIGTERM');
       await fake.close();
-      configureFilLie(null);
+      configureLinkedThread(null);
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };

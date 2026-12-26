@@ -8,7 +8,7 @@ import type { MemoryGuardSettings, MemoryGuardSetResult, MemoryGuardView } from 
 import type { CapSwitchSummary } from './memory-cap-view.ts';
 import type { AccesMobileSettings, AccesMobileSetResult, AccesMobileView } from './acces-mobile.ts';
 import type { SlackBotSettings, SlackBotSetResult, SlackBotSettingsView } from './slack-bot.ts';
-import type { SlackEcouteSnapshot } from './slack-ecoute-view.ts';
+import type { SlackListeningSnapshot } from './slack-listening-view.ts';
 import type { EffortDefaults } from './effort-defaults.ts';
 import type { HumanGateView, HumanGateResolveResult } from './human-gates.ts';
 import type { HumanWait, HumanWaitEnd } from './human-waits.ts';
@@ -18,7 +18,7 @@ import type { MemoryBannerState } from './memory-banner.ts';
 import type { AppUpdateState } from './app-update.ts';
 import type { ClaudeCodeUpdateState } from './claude-code-update.ts';
 import type { WatchersStatus } from './watcher-status.ts';
-import type { VagueDelays, VagueMarks } from './vague-human.ts';
+import type { WaveDelays, WaveMarks } from './wave-human.ts';
 import type { BlocNavigationRequest } from './bloc-html-navigation.ts';
 import type { VoiceEvent, VoiceStartOptions } from './voice';
 import type { DesignPick } from './design-mode';
@@ -66,7 +66,7 @@ import type {
   SandboxControlState,
   UsageSnapshot,
   Workspace,
-  Conge,
+  WorkerRelease,
   WorkspaceAccount,
 } from './types';
 import type { AgentBrowsing } from './browser-agent-activity';
@@ -186,7 +186,7 @@ export interface OrchestraAPI {
   onHumanGatesUpdate: (cb: (gates: HumanGateView[]) => void) => () => void;
 
   // ---- Fleet Pause UI (#257, wave F ledger #281). The data layer of the Pause / Reprise controls: the READ is `pause:overview`; the WRITES are the SHIPPED writers
-  //      (`setRunPause` / `beginReprise` / `releaseMembers`) run AS THE HUMAN (D-pick Q1: `PAUSE_HUMAN_BY`), their typed outcome returned untouched (a WORKER row's refusal is the UI's own, with a link to its orchestrator — an
+  //      (`setRunPause` / `beginResume` / `releaseMembers`) run AS THE HUMAN (D-pick Q1: `PAUSE_HUMAN_BY`), their typed outcome returned untouched (a WORKER row's refusal is the UI's own, with a link to its orchestrator — an
   //      outcome, never a throw). Not pane channels (the Bus pane's registrar is read-only) — registered by src/main/pause-ui-host.ts. docs/codebase-map/pause-trap.md §UI.
   /** The pause state of the whole fleet: carriers + rosters + Bilan, per-orchestrator controls, per-workspace badges. NEVER rejects (`available:false` + the reason). */
   pauseOverview: () => Promise<PauseUiOverview>;
@@ -334,7 +334,7 @@ export interface OrchestraAPI {
   archiveWorkspace: (id: string) => Promise<void>;
   unarchiveWorkspace: (id: string) => Promise<void>;
   /** #350: the launcher's Congé — the host archives the worker once it is between turns; returns the pending or applied Congé. */
-  releaseWorkspace: (id: string) => Promise<Conge>;
+  releaseWorkspace: (id: string) => Promise<WorkerRelease>;
   deleteWorkspace: (id: string) => Promise<void>;
   /** Hard-delete many workspaces in one call: reaps each worktree/dir
    * sequentially, then drops all records in a single store write and emits a
@@ -738,9 +738,9 @@ export interface OrchestraAPI {
   /** #352: the dry run of the automatic delete — what would be deleted, what is kept and why. Writes nothing. */
   workspaceCleanupReport: () => Promise<string>;
   /** The Vague endormie delays (#429): minutes before a quiet vague is declared asleep, and before the human is told after the coordinator's Relance. Defaults 10 / 15. */
-  vagueDelays: () => Promise<VagueDelays>;
+  vagueDelays: () => Promise<WaveDelays>;
   /** Persist both delays (validated: whole minutes, 1 … 1440). Applies at the sweep's next pass — no restart. An invalid value writes nothing and resolves `{ok:false,error}`. */
-  setVagueDelays: (next: VagueDelays) => Promise<{ ok: true; delays: VagueDelays } | { ok: false; error: string }>;
+  setVagueDelays: (next: WaveDelays) => Promise<{ ok: true; delays: WaveDelays } | { ok: false; error: string }>;
   /** #351 — hours before the host releases a forgotten worker (0 = off, default 24). */
   /** #1137: the model that judges a turn end for « T'attend ». */
   waitJudgeModel: () => Promise<string>;
@@ -751,9 +751,9 @@ export interface OrchestraAPI {
   congeDelayHours: () => Promise<number>;
   setCongeDelayHours: (hours: number) => Promise<{ ok: true; hours: number } | { ok: false; error: string }>;
   /** The marks of the asleep vagues the human was told about (#429) — the boot / reload pull; later changes ride `onVagueMarks`. */
-  vagueMarks: () => Promise<VagueMarks>;
+  vagueMarks: () => Promise<WaveMarks>;
   /** The whole set, pushed (`vague:update`) whenever it changes: a mark appears, a member resumes, the pending count moves. */
-  onVagueMarks: (cb: (marks: VagueMarks) => void) => () => void;
+  onVagueMarks: (cb: (marks: WaveMarks) => void) => () => void;
   /** Relancer (#429): nudge the coordinator of this asleep vague again. Never to a coordinator without a parent (its conversation is the human's). */
   relanceVague: (runId: string) => Promise<'sent' | 'held' | 'pending' | 'failed' | 'no-parent' | 'not-wakeable' | 'not-asleep'>;
   /** The memory guard (#285): thresholds + toggle, the guard state, and a FRESH MemAvailable reading beside them. */
@@ -773,9 +773,9 @@ export interface OrchestraAPI {
   /** Patch the settings (enabling without a Slack user id is refused); a valid patch (re)starts or stops the process at once. */
   setSlackBot: (next: Partial<SlackBotSettings>) => Promise<SlackBotSetResult>;
   /** #1079: the open écoutes of every workspace and whether Slack hears anything — the boot / reload pull; changes ride `onSlackEcoutes`. */
-  slackEcoutes: () => Promise<SlackEcouteSnapshot>;
+  slackEcoutes: () => Promise<SlackListeningSnapshot>;
   /** #1079: the whole set, pushed (`slack:ecoutes`) on every open / change / close and every Slack health change. */
-  onSlackEcoutes: (cb: (snapshot: SlackEcouteSnapshot) => void) => () => void;
+  onSlackEcoutes: (cb: (snapshot: SlackListeningSnapshot) => void) => () => void;
   /** #1079: the human's Stop — closes the écoute on the host. False when it was not open. */
   stopSlackEcoute: (id: string) => Promise<boolean>;
   /** Store (or, blank, clear) one token in the keyring: `bot` = `xoxb-…`, `app` = `xapp-…`. */

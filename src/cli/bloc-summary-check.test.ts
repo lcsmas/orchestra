@@ -1,7 +1,7 @@
 // #420 — what another agent READS from `orchestra check` (JSON and markdown) carries a bloc's title, not its markup.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lotToOutput, renderLotMarkdown } from './bus-verbs.ts';
+import { batchToOutput, renderBatchMarkdown } from './bus-verbs.ts';
 
 const lot = (body: string) =>
   ({
@@ -17,9 +17,9 @@ for (const [name, body, title] of [
   ['bloc only, no title', '```html-render\n<p>SRC</p>\n```', 'Bloc HTML'],
 ] as const) {
   test(`check output (${name}): the reader gets the title`, () => {
-    const o = lotToOutput(id, lot(body));
+    const o = batchToOutput(id, lot(body));
     assert.ok(o.messages[0].body.includes(title), o.messages[0].body);
-    const md = renderLotMarkdown(o);
+    const md = renderBatchMarkdown(o);
     assert.ok(md.includes(`\n${title}`), md);
     for (const s of [JSON.stringify(o), md]) assert.ok(!/SRC|```|<div|<p>/.test(s));
   });

@@ -32,7 +32,7 @@ import { isWakeOrder } from '../shared/bus-wake.ts';
 // restart (the reason `reconcileRunAfterReparent` exists, workspaces.ts). When the
 // run the ledger's high-water was recorded against DROPS OUT of the reader's new
 // related set, `readPendingReaders` builds `cursorByRun` over the CURRENT related
-// set only, so it has NO key for that orphaned run. Pre-fix `lotAxisReArmed` read
+// set only, so it has NO key for that orphaned run. Pre-fix `batchAxisReArmed` read
 // the absent key as cursor 0 → `0 >= wokeLotSeq` false → `decideWake` returned
 // `already-woken` — the ONE skip with no log line (bus-wake.ts:563) — every sweep,
 // forever. Post-fix an orphaned `wokeRunId` RE-ARMS (a stale high-water is not

@@ -1,7 +1,7 @@
 // #756 rule 1 + rule 4 — after a host Reprise, every member whose turn the Pause INTERRUPTED gets ONE resume turn (the gate opening starts nothing: an idle session reads no mail), and the host records each
-// Pause it lifted (motive, length, members, interrupted) in the loop's journal — a Pause shorter than a loop pass is never seen by the loop itself. Pure (node --test); the host halves are src/main/pause-reprise.ts
-// (`releaseMembers` / `sweepReprise` / the ended-sink) and src/main/pause-journal.ts (the journal writer).
-import { interruptKind } from './pause-consigne.ts';
+// Pause it lifted (motive, length, members, interrupted) in the loop's journal — a Pause shorter than a loop pass is never seen by the loop itself. Pure (node --test); the host halves are src/main/pause-resume.ts
+// (`releaseMembers` / `sweepResume` / the ended-sink) and src/main/pause-journal.ts (the journal writer).
+import { interruptKind } from './resume-brief.ts';
 import { PAUSE_HUMAN_BY } from './pause-lifecycle.ts';
 import type { EventInput } from './fanout-loop-events.ts';
 
@@ -9,12 +9,12 @@ import type { EventInput } from './fanout-loop-events.ts';
 export const turnWasInterrupted = (interrupts: ReadonlyArray<string | null | undefined>): boolean => interrupts.some((i) => interruptKind(i) === 'aborted');
 
 /** The turn's text: what happened, the instruction, then the member's own Consigne de reprise (its last order stands). */
-export function renderResumeTurn(consigne: string): string {
+export function renderResumeTurn(resumeBrief: string): string {
   return [
     'REPRISE — the Pause that interrupted your turn is over and you are released. Resume your task where the interrupt cut it (your last order stands); do not wait for another message.',
     'Your Consigne de reprise (the same text is in your inbox):',
     '---',
-    consigne,
+    resumeBrief,
   ].join('\n');
 }
 

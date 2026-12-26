@@ -1,5 +1,5 @@
 // #331 — drives the REAL src/main/resource-monitor.ts `sampleTick` (the 60 s timer's body) with the browser-Reliquat bridge installed, over a fake /proc world. The monitor cannot be
-// imported bare under the strip-types runner (extensionless imports), so src/main/browser-reliquats-monitor.test.ts runs this in one child with the repo's resolve hook and asserts its checks.
+// imported bare under the strip-types runner (extensionless imports), so src/main/browser-leftovers-monitor.test.ts runs this in one child with the repo's resolve hook and asserts its checks.
 //   node --experimental-strip-types --import ./scripts/.r2-register.mjs scripts/browser-reliquats/monitor-drive.mjs   → last line {"checks":[{name,ok,detail}]}
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.ORCHESTRA_HOME = fs.mkdtempSync(path.join(os.homedir(), '.cache', 'browser-monitor-drive-'));
 const { realResourceMonitorDeps, sampleTick, __resetResourceMonitorForTest } = await import(`${REPO}/src/main/resource-monitor.ts`);
-const { BrowserTracker } = await import(`${REPO}/src/main/browser-reliquats.ts`);
+const { BrowserTracker } = await import(`${REPO}/src/main/browser-leftovers.ts`);
 
 const ROOT = '/h/.orchestra/agent-tmp';
 const checks = [];

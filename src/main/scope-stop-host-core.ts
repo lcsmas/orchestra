@@ -5,8 +5,8 @@
 
 import { execFile } from 'node:child_process';
 import path from 'node:path';
-import { killReliquats } from './pause-reliquats.ts';
-import { memberScopeDeps } from './pause-reliquats-scope.ts';
+import { killLeftovers } from './pause-leftovers.ts';
+import { memberScopeDeps } from './pause-leftovers-scope.ts';
 import { realKillDeps } from './pause-kill.ts';
 import { realScopeEnv, scopePrefix, type ScopeEnv } from './memory-scope.ts';
 import { parseProcCgroupV2, scopeGenForWorkspace, scopePathOfCgroup } from '../shared/memory-scope.ts';
@@ -45,7 +45,7 @@ export function realScopeStopDeps(wsId: string, io: HostIo, over: Partial<ScopeS
   return {
     scopes: () => scopeDeps.scopes(wsId),
     list: (scope) => scopeDeps.list(scope),
-    killReliquats: (only) => killReliquats(wsId, { ...scopeDeps, scopes: () => scopeDeps.scopes(wsId).filter((s) => only.some((o) => o.unit === s.unit)) }, kill, { keeperPid: null, cliPid: null }),
+    killLeftovers: (only) => killLeftovers(wsId, { ...scopeDeps, scopes: () => scopeDeps.scopes(wsId).filter((s) => only.some((o) => o.unit === s.unit)) }, kill, { keeperPid: null, cliPid: null }),
     stopUnit: systemctlStop,
     ownsUnit: (unit) => scopeGenForWorkspace(scopePrefix(e), wsId, unit) !== null,
     liveKeeperUnit: () => trackedKeeperUnit(wsId, e, io.pidOf),

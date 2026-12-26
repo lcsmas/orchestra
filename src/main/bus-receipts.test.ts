@@ -111,7 +111,7 @@ test('T130.2: ack is idempotent under a receipt (switch ON) — replay does not 
   send(db, { runId: RUN, sender: 'ops', kind: 'dispatch', body: 'm1' });
   const lot = check(db, RUN, 'reader-1');
   assert.ok(lot.delivery, 'a lot was taken');
-  const lotId = lot.delivery!.id;
+  const batchId = lot.delivery!.id;
 
   let execCount = 0;
   const call = () =>
@@ -120,7 +120,7 @@ test('T130.2: ack is idempotent under a receipt (switch ON) — replay does not 
       { callerFingerprint: 'reader-1', requestId: 'ack-1', mutation: 'ack', runId: RUN, switchOn: true },
       () => {
         execCount++;
-        return ack(db, RUN, 'reader-1', lotId);
+        return ack(db, RUN, 'reader-1', batchId);
       },
     );
 

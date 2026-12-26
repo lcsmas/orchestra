@@ -1,9 +1,9 @@
 // Fleet Pause — the UI half (#257, wave F ledger #281). WIRE shapes + PURE explainers shared by main (src/main/pause-ui.ts builds them)
 // and the renderer. No bus, no store, no Electron. The state machine and the roster shapes stay in ./pause-lifecycle.ts (frozen, wave E);
-// the Pause/Reprise WORDING is ./pause-douce.ts + ./pause-reprise-view.ts — this file only adds what the UI needs on top.
+// the Pause/Reprise WORDING is ./soft-pause.ts + ./pause-resume-view.ts — this file only adds what the UI needs on top.
 
 import type { PauseConfirmVia, PauseMemberRow, PauseMode, PausePhase } from './pause-lifecycle.ts';
-import type { RepriseStatusView } from './pause-reprise-view.ts';
+import type { ResumeStatusView } from './pause-resume-view.ts';
 
 /** What a roster member looks like on screen. Derived ONLY from the phase + its roster row ({@link memberUiState}). */
 export type PauseUiMemberState =
@@ -25,7 +25,7 @@ export function memberUiState(
 }
 
 /** A member's Bilan de pause, reduced to what a screen shows (the full row stays in `pause_records` / `orchestra run status`). */
-export interface PauseUiBilanLine {
+export interface PauseUiRecordLine {
   /** `refs/orchestra/pause/<run>/<ws>/<ms>` — `git diff <head> <ref>` = the uncommitted non-ignored work. null = none taken (say why in `notes`/`error`). */
   snapshotRef: string | null;
   branch: string | null;
@@ -35,7 +35,7 @@ export interface PauseUiBilanLine {
   /** The snapshot did not finish (a very large untracked tree): NO ref — the pause still interrupted and killed. */
   snapshotIncomplete: 'timeout' | null;
   wasDoing: { turnRunning: boolean; inFlight: string[]; bgTasks: string[]; lastTask: string | null };
-  /** `BilanActivity.interrupt` as recorded (never reinterpreted). */
+  /** `PauseRecordActivity.interrupt` as recorded (never reinterpreted). */
   interrupt: string | null;
   /** The pauser of a CLI pause (process ancestry): its turn was NOT interrupted. Never set for a UI pause (no CLI chain). */
   exempt: boolean;
@@ -73,7 +73,7 @@ export interface PauseUiMember {
   releasedBy: string | null;
   repriseConfirmedAt: number | null;
   /** null = the host trap has written no Bilan row for it yet (Pause douce still waiting, or the trap has not reached it). */
-  bilan: PauseUiBilanLine | null;
+  bilan: PauseUiRecordLine | null;
 }
 
 /** "N/M en pause" while pausing/paused, "N/M repris" while resuming — the SAME numbers `orchestra bus-status` prints (`pauseRosterSummary`). */
@@ -263,7 +263,7 @@ export function explainPauseOutcome(outcome: string, c: ExplainCtx): PauseUiExpl
   }
 }
 
-/** The `beginReprise` outcome (pause-reprise.ts) → what to tell the human. `null` = `resuming`. A lifted liveness hold is always named (the CLI verb does). */
+/** The `beginResume` outcome (pause-resume.ts) → what to tell the human. `null` = `resuming`. A lifted liveness hold is always named (the CLI verb does). */
 export function explainResumeOutcome(outcome: string, c: ExplainCtx): PauseUiExplain | null {
   const base = explainResumeBase(outcome, c);
   if (!base || !c.holdLifted) return base;
@@ -292,7 +292,7 @@ function explainResumeBase(outcome: string, c: ExplainCtx): PauseUiExplain | nul
   }
 }
 
-/** A `releaseMembers` result (pause-reprise.ts `ReleaseResult`, passed through untouched) → the lines to show. Empty = fully released, nothing to say. */
+/** A `releaseMembers` result (pause-resume.ts `ReleaseResult`, passed through untouched) → the lines to show. Empty = fully released, nothing to say. */
 export function explainReleaseResult(
   r: {
     error: 'no-run' | 'not-paused' | 'not-resuming' | null;
@@ -359,7 +359,7 @@ export function availabilityFor(i: {
 
 // ── write results (what crosses the IPC) ───────────────────────────────────────────────────────────────────────────────────
 
-/** The writers' typed outcomes, passed through untouched (`RunPauseOutcome` ∪ `RepriseOutcome`, compile-checked in src/main/pause-ui.ts) + the two that mean NO writer ran. */
+/** The writers' typed outcomes, passed through untouched (`RunPauseOutcome` ∪ `ResumeOutcome`, compile-checked in src/main/pause-ui.ts) + the two that mean NO writer ran. */
 export type PauseUiWriteOutcome =
   | 'paused'
   | 'already-paused'
@@ -391,7 +391,7 @@ export interface PauseUiWriteResult {
   overview: PauseUiOverview;
 }
 
-/** `ReleaseResult` (src/main/pause-reprise.ts), field for field (compile-checked in src/main/pause-ui.ts). */
+/** `ReleaseResult` (src/main/pause-resume.ts), field for field (compile-checked in src/main/pause-ui.ts). */
 export interface PauseUiReleaseRaw {
   error: 'no-run' | 'not-paused' | 'not-resuming' | null;
   phase: PausePhase | null;
@@ -413,4 +413,4 @@ export interface PauseUiReleaseResult {
   overview: PauseUiOverview;
 }
 
-export type { RepriseStatusView };
+export type { ResumeStatusView };

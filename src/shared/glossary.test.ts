@@ -51,7 +51,7 @@ test('a listed old name passes; once it is gone the list must shrink, and --writ
 });
 
 test('banned words match whole words only', () => {
-  assert.ok(bannedIn('BusLot', GLOSSARY));
-  assert.ok(bannedIn('slack-fil-lie.ts', GLOSSARY));
+  assert.ok(bannedIn('MemberLot', GLOSSARY));
+  assert.ok(bannedIn('my-fil-lie.ts', GLOSSARY));
   for (const ok of ['slot', 'BranchSlotOptions', 'BrowserProfile', 'profileOf', 'fileText']) assert.equal(bannedIn(ok, GLOSSARY), null, ok);
 });

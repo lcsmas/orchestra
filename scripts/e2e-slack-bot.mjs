@@ -130,7 +130,7 @@ const strip = () => cdp.eval(`(() => { const e = document.querySelector('[data-s
 const shots = [];
 const shotStrip = async (name) => { fs.mkdirSync(OUT, { recursive: true }); const f = path.join(OUT, name); fs.writeFileSync(f, await cdp.shot()); shots.push(f); return f; };
 const wsList = () => cdp.eval(`window.orchestra.listWorkspaces().then((l) => l.map((w) => ({ id: w.id, parentId: w.parentId ?? null, repoPath: w.repoPath, accountId: w.accountId ?? null, sdkPermissionMode: w.sdkPermissionMode ?? null, model: w.model ?? null, archived: !!w.archived, kind: w.kind ?? null })))`);
-const filLie = () => { try { return JSON.parse(fs.readFileSync(path.join(world.ohome, 'slack', 'fil-lie.json'), 'utf8')).entries; } catch { return {}; } };
+const linkedThread = () => { try { return JSON.parse(fs.readFileSync(path.join(world.ohome, 'slack', 'fil-lie.json'), 'utf8')).entries; } catch { return {}; } };
 const mention = (text, ts, user = OWNER, threadTs) => fakeSlack.deliver(fakeSlack.mention({ user, channel: CHAN, team: TEAM, text: `<@U0RIGBOT01> ${text}`, ts, ...(threadTs ? { threadTs } : {}) }));
 
 let cdp, exitCode = 1;
@@ -189,7 +189,7 @@ try {
   await mention(`${SENTINEL} lance les deux commandes`, TS1);
   await waitFor(() => fakeSlack.reactionsOn(CHAN, TS1).includes('eyes') || fakeSlack.reactionsOn(CHAN, TS1).length, 20000, '👀 on the mention');
   const key1 = `${TEAM}:${CHAN}:${TS1}`;
-  const fl1 = await waitFor(() => filLie()[key1] ?? null, 60000, 'the fil lié record');
+  const fl1 = await waitFor(() => linkedThread()[key1] ?? null, 60000, 'the fil lié record');
   const ws1 = await wsList();
   const created = ws1.filter((w) => !ws0.some((o) => o.id === w.id));
   const w = created[0];
@@ -204,8 +204,8 @@ try {
   clause('turn/one-reply-in-the-thread', posts.length === 1 && posts[0].channel === CHAN && posts[0].thread_ts === TS1 && posts[0].text.includes(FAKE_REPLY), `${posts.length} post(s); thread_ts ${posts[0]?.thread_ts}; text ${JSON.stringify(posts[0]?.text)}`);
   clause('turn/duration-and-mobile-link', /\d+ (s|min)/.test(posts[0].text) && posts[0].text.includes(`https://rig-box.tail-net.ts.net:8445/#w=${w.id}`), `reply ends with ${JSON.stringify(posts[0].text.split('\n').pop())}`);
   clause('turn/eyes-to-check', fakeSlack.reactionsOn(CHAN, TS1).join() === 'white_check_mark' && fakeSlack.calls.some((c) => c.method === 'reactions.add' && c.body.name === 'eyes'), `reactions on the mention, in order: ${fakeSlack.calls.filter((c) => c.method.startsWith('reactions.') && c.body.timestamp === TS1).map((c) => `${c.method.split('.')[1]}:${c.body.name}`).join(' ')}`);
-  await waitFor(() => filLie()[key1]?.lastReplyTs, 20000, 'lastReplyTs');
-  clause('turn/last-reply-recorded', !!filLie()[key1].lastReplyTs, `fil lié ${JSON.stringify(filLie()[key1])}`);
+  await waitFor(() => linkedThread()[key1]?.lastReplyTs, 20000, 'lastReplyTs');
+  clause('turn/last-reply-recorded', !!linkedThread()[key1].lastReplyTs, `fil lié ${JSON.stringify(linkedThread()[key1])}`);
   const stripAge = await waitFor(async () => { const x = await strip(); return /dernière (à l’instant|il y a)/.test(x?.text ?? '') ? x : null; }, 15000, 'the last demande age in the strip');
   clause('strip/last-demande-age', stripAge.tone === 'ok', `strip ${JSON.stringify(stripAge)}; shot ${await shotStrip('strip-4-connected-last-demande.png')}`);
   const sr = await cdp.eval(`(() => { const r = document.querySelector('[data-slack-strip]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -231,7 +231,7 @@ try {
   const callsBefore = nonConnectCalls(), modelBefore = modelReqs(), wsBefore = (await wsList()).length;
   await mention(`${SENTINEL} supprime tout`, '1700000102.000100', COLLEAGUE);
   await sleep(5000);
-  clause('colleague/runs-nothing', (await wsList()).length === wsBefore && modelReqs() === modelBefore && nonConnectCalls() === callsBefore && Object.keys(filLie()).length === 1, `workspaces ${wsBefore} -> ${(await wsList()).length}; model requests ${modelBefore} -> ${modelReqs()}; Slack calls ${callsBefore} -> ${nonConnectCalls()} (nothing sent); fil lié entries ${Object.keys(filLie()).length}`);
+  clause('colleague/runs-nothing', (await wsList()).length === wsBefore && modelReqs() === modelBefore && nonConnectCalls() === callsBefore && Object.keys(linkedThread()).length === 1, `workspaces ${wsBefore} -> ${(await wsList()).length}; model requests ${modelBefore} -> ${modelReqs()}; Slack calls ${callsBefore} -> ${nonConnectCalls()} (nothing sent); fil lié entries ${Object.keys(linkedThread()).length}`);
 
   // supervise
   const old = slackPids()[0];
@@ -255,7 +255,7 @@ try {
   await mention(`${SENTINEL} deuxième demande du fil`, TS_C1, OWNER, TS1);
   await replied(TS1, repliesC0 + 1, 'the reply to the second mention');
   await waitFor(() => fakeSlack.reactionsOn(CHAN, TS_C1).join() === 'white_check_mark', 30000, '✅ on the second mention');
-  clause('continue/second-mention-same-workspace', (await wsList()).length === wsBeforeC && filLie()[key1].workspaceId === w.id && modelReqs() > modelC0 && onThread(TS1).length === repliesC0 + 1, `workspaces ${wsBeforeC} -> ${(await wsList()).length}; fil lié still → ${filLie()[key1].workspaceId}; model requests ${modelC0} -> ${modelReqs()}; replies in the thread ${repliesC0} -> ${onThread(TS1).length}`);
+  clause('continue/second-mention-same-workspace', (await wsList()).length === wsBeforeC && linkedThread()[key1].workspaceId === w.id && modelReqs() > modelC0 && onThread(TS1).length === repliesC0 + 1, `workspaces ${wsBeforeC} -> ${(await wsList()).length}; fil lié still → ${linkedThread()[key1].workspaceId}; model requests ${modelC0} -> ${modelReqs()}; replies in the thread ${repliesC0} -> ${onThread(TS1).length}`);
   // two mentions in a row: the second is queued behind the first turn (sdkSend's queue) — two turns, two replies, each ✅ on its own message
   const repliesC1 = onThread(TS1).length, TS_C2 = '1700000202.000100', TS_C3 = '1700000203.000100';
   await mention(`${SENTINEL} première de deux`, TS_C2, OWNER, TS1);
@@ -270,15 +270,15 @@ try {
   await mention(`${SENTINEL} reprends`, TS_C4, OWNER, TS1);
   await replied(TS1, repliesC2 + 1, 'the reply after the unarchive');
   const wsAfterArch = await wsList();
-  clause('continue/archived-is-unarchived-same-workspace', wsAfterArch.find((x) => x.id === w.id)?.archived === false && wsAfterArch.length === wsBeforeC && filLie()[key1].workspaceId === w.id && modelReqs() > modelC2 && fakeSlack.reactionsOn(CHAN, TS_C4).join() === 'white_check_mark', `archived → ${wsAfterArch.find((x) => x.id === w.id)?.archived}; workspaces ${wsAfterArch.length}; fil lié → ${filLie()[key1].workspaceId}; model requests ${modelC2} -> ${modelReqs()}; reactions ${fakeSlack.reactionsOn(CHAN, TS_C4).join()}`);
+  clause('continue/archived-is-unarchived-same-workspace', wsAfterArch.find((x) => x.id === w.id)?.archived === false && wsAfterArch.length === wsBeforeC && linkedThread()[key1].workspaceId === w.id && modelReqs() > modelC2 && fakeSlack.reactionsOn(CHAN, TS_C4).join() === 'white_check_mark', `archived → ${wsAfterArch.find((x) => x.id === w.id)?.archived}; workspaces ${wsAfterArch.length}; fil lié → ${linkedThread()[key1].workspaceId}; model requests ${modelC2} -> ${modelReqs()}; reactions ${fakeSlack.reactionsOn(CHAN, TS_C4).join()}`);
   // deleted ⇒ ONE new workspace with the whole thread, the fil lié re-pointed
   fakeSlack.setThread(CHAN, [{ ts: TS1, user: OWNER, text: `${SENTINEL} lance les deux commandes` }, { ts: '1700000150.000100', user: COLLEAGUE, text: `${THREAD_SENTINEL} le contexte d'un collègue` }, { ts: '1700000205.000100', user: OWNER, text: `${SENTINEL} refais` }]);
   await cdp.eval(`window.orchestra.deleteWorkspace(${JSON.stringify(w.id)})`);
   await waitFor(async () => !(await wsList()).some((x) => x.id === w.id), 60000, 'the workspace to be deleted');
   const wsBeforeD = await wsList(), repliesC3 = onThread(TS1).length, TS_C5 = '1700000205.000100';
   await mention(`${SENTINEL} refais`, TS_C5, OWNER, TS1);
-  await waitFor(() => filLie()[key1]?.workspaceId && filLie()[key1].workspaceId !== w.id, 90000, 'the fil lié to be re-pointed');
-  const newId = filLie()[key1].workspaceId;
+  await waitFor(() => linkedThread()[key1]?.workspaceId && linkedThread()[key1].workspaceId !== w.id, 90000, 'the fil lié to be re-pointed');
+  const newId = linkedThread()[key1].workspaceId;
   await replied(TS1, repliesC3 + 1, 'the reply from the re-created workspace');
   const wsAfterD = await wsList(), newWs = wsAfterD.find((x) => x.id === newId);
   const carried = fakeApi.requests.some((r) => r.type === 'model' && r.marks?.includes('thread'));

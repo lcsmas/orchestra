@@ -33,7 +33,7 @@ test('NO SECOND WRITE PATH: pause-ui.ts and pause-ui-host.ts contain no SQL writ
   const ui = codeOf('src/main/pause-ui.ts');
   for (const w of [
     'setRunPause(db, t.runId, true, actor, req.mode, { human: true })',
-    "beginReprise(db, t.runId, actor, { reason: 'manual', human: true })",
+    "beginResume(db, t.runId, actor, { reason: 'manual', human: true })",
     'setRunHold(db, t.runId, false, actor, { human: true })',
     'releaseMembers(db, carrier ?? t.runId, actor, req.targets, Date.now(), { human: true, ownRuns: [t.runId] })',
     'recordPauseOrigin(db, t.runId, made.pausedAt, [])',

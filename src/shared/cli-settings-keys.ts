@@ -2,10 +2,10 @@
 // with its type, the method that reads it and the one that writes it (HOST_API_METHODS members, or the window's own for `ui.…` keys: the CLI calls the SAME handlers the dialog does).
 // Pure data + pure parsing, no Electron. A secret row is write-only: `get` shows whether one is stored, never the value.
 import { BUS_MECHANISMS } from './bus-switches.ts';
-import { MAX_CONGE_DELAY_HOURS } from './conge-auto.ts';
+import { MAX_WORKER_RELEASE_DELAY_HOURS } from './worker-release-auto.ts';
 import { EFFORT_LEVELS, MODEL_DEFAULT_EFFORT } from './effort-defaults.ts';
 import { isValidModelArg } from './model-defaults.ts';
-import { VAGUE_DELAY_MAX, VAGUE_DELAY_MIN } from './vague-human.ts';
+import { WAVE_DELAY_MAX, WAVE_DELAY_MIN } from './wave-human.ts';
 import { WAIT_DELAY_MAX_MIN } from './wait-send-rule.ts';
 import { CLEANUP_DELAY_MAX_DAYS } from './workspace-cleanup-delay.ts';
 
@@ -55,10 +55,10 @@ export const SETTINGS_KEYS: readonly SettingsKey[] = [
   row({ key: 'wait-judge.enabled', type: 'bool', getMethod: 'waitJudgeEnabled', setMethod: 'setWaitJudgeEnabled', secret: false, read: [], form: 'value', help: 'judge turn ends to list the agents that wait for you (off by default)' }),
   row({ key: 'wait-judge.model', type: 'string', getMethod: 'waitJudgeModel', setMethod: 'setWaitJudgeModel', secret: false, read: [], form: 'value', help: 'model that judges a turn end for « T\'attend » (the next turn end uses it)' }),
   row({ key: 'bloc-html', type: 'bool', getMethod: 'blocHtmlEnabled', setMethod: 'setBlocHtmlEnabled', secret: false, read: [], form: 'value', help: 'Bloc HTML in agent replies (sessions started afterwards follow it)' }),
-  row({ key: 'vague.asleep-min', type: 'int', getMethod: 'vagueDelays', setMethod: 'setVagueDelays', secret: false, read: ['asleepMin'], form: 'merge', field: 'asleepMin', min: VAGUE_DELAY_MIN, max: VAGUE_DELAY_MAX, help: 'minutes before a quiet vague is declared asleep' }),
-  row({ key: 'vague.human-min', type: 'int', getMethod: 'vagueDelays', setMethod: 'setVagueDelays', secret: false, read: ['humanMin'], form: 'merge', field: 'humanMin', min: VAGUE_DELAY_MIN, max: VAGUE_DELAY_MAX, help: 'minutes before the human is told after the coordinator\'s Relance' }),
+  row({ key: 'vague.asleep-min', type: 'int', getMethod: 'vagueDelays', setMethod: 'setVagueDelays', secret: false, read: ['asleepMin'], form: 'merge', field: 'asleepMin', min: WAVE_DELAY_MIN, max: WAVE_DELAY_MAX, help: 'minutes before a quiet vague is declared asleep' }),
+  row({ key: 'vague.human-min', type: 'int', getMethod: 'vagueDelays', setMethod: 'setVagueDelays', secret: false, read: ['humanMin'], form: 'merge', field: 'humanMin', min: WAVE_DELAY_MIN, max: WAVE_DELAY_MAX, help: 'minutes before the human is told after the coordinator\'s Relance' }),
   row({ key: 'cleanup.delay-days', type: 'int', getMethod: 'cleanupDelayDays', setMethod: 'setCleanupDelayDays', secret: false, read: [], form: 'value', min: 0, max: CLEANUP_DELAY_MAX_DAYS, help: 'days after an agent-spawned workspace is archived before it is deleted if nothing is lost (0 = off)' }),
-  row({ key: 'conge.delay-hours', type: 'number', getMethod: 'congeDelayHours', setMethod: 'setCongeDelayHours', secret: false, read: [], form: 'value', min: 0, max: MAX_CONGE_DELAY_HOURS, help: 'hours after its last worker_done before the host releases a forgotten worker (0 = off, default 24)' }),
+  row({ key: 'conge.delay-hours', type: 'number', getMethod: 'congeDelayHours', setMethod: 'setCongeDelayHours', secret: false, read: [], form: 'value', min: 0, max: MAX_WORKER_RELEASE_DELAY_HOURS, help: 'hours after its last worker_done before the host releases a forgotten worker (0 = off, default 24)' }),
   mem('admission-gb', 'admissionGb', 'number', 'MemAvailable (GB) below which Admission is held'),
   mem('critical-gb', 'criticalGb', 'number', 'MemAvailable (GB) below which a memory Pause is due (below admission-gb)'),
   mem('admission-enabled', 'admissionEnabled', 'bool', 'the Admission hold + fast Veille toggle'),

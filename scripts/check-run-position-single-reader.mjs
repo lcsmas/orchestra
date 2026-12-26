@@ -34,10 +34,10 @@ const PATTERNS = [
 export const PARENT_PICK_FILES = [
   'src/main/bus-liveness-roster.ts',
   'src/main/session-watchdog.ts',
-  'src/main/vague-roster.ts',
+  'src/main/wave-roster.ts',
   'src/main/admission-wake.ts',
   'src/main/wake-roster.ts',
-  'src/main/relance-roster.ts',
+  'src/main/nudge-roster.ts',
   'src/main/memory-notice.ts',
   'src/shared/naming-migration.ts',
 ];

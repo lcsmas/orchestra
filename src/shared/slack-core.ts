@@ -43,12 +43,12 @@ export type SlackDecision =
   | { kind: 'ignore'; reason: string };
 
 /** The fil lié key: team + channel + thread ts. A direct message with the bot is keyed by thread like a channel (#1080). */
-export function filLieKeyOf(p: { team: string; channel: string; threadTs?: string }): string {
+export function linkedThreadKeyOf(p: { team: string; channel: string; threadTs?: string }): string {
   return p.threadTs ? `${p.team}:${p.channel}:${p.threadTs}` : `${p.team}:${p.channel}`;
 }
 
-/** Inverse of {@link filLieKeyOf} — Slack ids and timestamps contain no ':'. */
-export function parseFilLieKey(key: string): { team: string; channel: string; threadTs?: string } | null {
+/** Inverse of {@link linkedThreadKeyOf} — Slack ids and timestamps contain no ':'. */
+export function parseLinkedThreadKey(key: string): { team: string; channel: string; threadTs?: string } | null {
   const parts = key.split(':');
   if (parts.length < 2 || parts.length > 3 || parts.some((p) => !p || !/^[A-Za-z0-9._-]+$/.test(p))) return null;
   return { team: parts[0], channel: parts[1], ...(parts[2] ? { threadTs: parts[2] } : {}) };
@@ -107,7 +107,7 @@ export function slackEventFrom(payload: unknown, botUserId?: string): SlackEvent
 
 /** The fil lié key an event belongs to: its thread, else its own ts — a message at the top (channel or DM) is its thread's root. */
 export function eventKey(event: SlackEvent): string {
-  return filLieKeyOf({ team: event.team, channel: event.channel, threadTs: event.threadTs ?? event.ts });
+  return linkedThreadKeyOf({ team: event.team, channel: event.channel, threadTs: event.threadTs ?? event.ts });
 }
 
 /** What a Slack event means. The owner check comes FIRST and nothing below it can start, send or answer for another author. */

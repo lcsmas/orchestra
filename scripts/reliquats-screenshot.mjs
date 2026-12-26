@@ -60,7 +60,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { AgentsTable } from ${JSON.stringify(path.join(repoRoot, 'src/renderer/components/ResourcesView.tsx'))};
 import { groupSnapshot } from ${JSON.stringify(path.join(repoRoot, 'src/shared/resources.ts'))};
-import { buildMemberMemoryReport, memberViewFrom, reliquatsNote } from ${JSON.stringify(path.join(repoRoot, 'src/shared/member-memory.ts'))};
+import { buildMemberMemoryReport, memberViewFrom, leftoversNote } from ${JSON.stringify(path.join(repoRoot, 'src/shared/member-memory.ts'))};
 
 const MB = 1024 * 1024;
 const ws = (id, branch, repo) => ({ id, name: branch, branch, repoPath: '/home/agent/repos/' + repo, baseBranch: 'main', worktreePath: '/wt/' + id, status: 'idle', createdAt: Date.now(), kind: 'spawned' });
@@ -95,7 +95,7 @@ createRoot(document.getElementById('root')).render(
       ctxOf: () => 40000,
       accountLabelFor: () => null,
       warning: null,
-      reliquatsLine: reliquatsNote(members),
+      leftoversLine: leftoversNote(members),
     })),
 );
 document.title = 'rlq-' + state;
@@ -167,9 +167,9 @@ async function shoot(win, state, file, expand) {
     const rows = [...document.querySelectorAll('.res-agent-row')].map((r) => ({
       text: r.innerText.replace(/\\\\s+/g, ' ').trim(),
       stopBtns: r.querySelectorAll('.res-stop-btn, [aria-label^="Stop agent"], button[title^="Stop this agent"]').length,
-      chips: [...r.querySelectorAll('.res-chip')].map((c) => ({ text: c.innerText.trim(), cls: c.className, title: c.getAttribute('title'), reliquats: c.getAttribute('data-res-reliquats'), color: getComputedStyle(c).color })),
+      chips: [...r.querySelectorAll('.res-chip')].map((c) => ({ text: c.innerText.trim(), cls: c.className, title: c.getAttribute('title'), reliquats: c.getAttribute('data-res-leftovers'), color: getComputedStyle(c).color })),
     }));
-    const note = document.querySelector('[data-res-reliquats-note]');
+    const note = document.querySelector('[data-res-leftovers-note]');
     const warn = document.querySelector('[data-res-unattributed]');
     const reliquatProcs = [...document.querySelectorAll('.res-proc.reliquat')].map((p) => p.innerText.replace(/\\\\s+/g, ' ').trim());
     const procNotes = [...document.querySelectorAll('.res-procs-empty')].map((p) => p.innerText.replace(/\\\\s+/g, ' ').trim());
@@ -258,7 +258,7 @@ const reliquatChip = (row) => row?.chips.find((c) => /reliquat/.test(c.cls));
 
 // ── seeded ──
 const x = rowOf(seeded, 'feat-x'), y = rowOf(seeded, 'feat-y'), w6 = rowOf(seeded, 'verifier-w6'), z = rowOf(seeded, 'feat-z'), ptyRow = rowOf(seeded, 'feat-pty');
-check('seeded: feat-x carries the « ⚠ 3 Reliquats » chip with the count in data-res-reliquats and the RSS figure + definition in its tooltip', !!reliquatChip(x) && /3 Reliquats/.test(reliquatChip(x).text) && /⚠/.test(reliquatChip(x).text) && reliquatChip(x).reliquats === '3' && /3 Reliquats · 610 MB RSS — processes this workspace launched that outlived its session/.test(reliquatChip(x).title ?? ''), JSON.stringify(reliquatChip(x)));
+check('seeded: feat-x carries the « ⚠ 3 Reliquats » chip with the count in data-res-leftovers and the RSS figure + definition in its tooltip', !!reliquatChip(x) && /3 Reliquats/.test(reliquatChip(x).text) && /⚠/.test(reliquatChip(x).text) && reliquatChip(x).reliquats === '3' && /3 Reliquats · 610 MB RSS — processes this workspace launched that outlived its session/.test(reliquatChip(x).title ?? ''), JSON.stringify(reliquatChip(x)));
 check('seeded: the chip is YELLOW (a problem state), not the accent/green of the other chips', !!reliquatChip(x) && reliquatChip(x).color === 'rgb(255, 200, 87)', JSON.stringify(reliquatChip(x)?.color));
 check('seeded: feat-x MEM = the scope bill (1.27 GB), NOT the keeper tree (620 MB)', !!x && /1\.27 GB/.test(x.text) && !/620 MB/.test(x.text), x?.text);
 check('seeded: feat-y (tracked, no Reliquat) has NO chip and reads its scope bill (300 MB)', !!y && !reliquatChip(y) && /300 MB/.test(y.text), y?.text);

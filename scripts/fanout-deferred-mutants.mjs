@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // #977 — mutation sweep of the Boucle DIFFÉRÉE: each mutant edits a COPY of src/ (nothing in the repo) and must turn a clause red — the HOLD clauses (src/shared/fanout-loop-deferred.test.ts: nothing starts before every condition holds, the wait is journaled / persisted / audited)
-// or the SIDEBAR clauses (the phase read from the journal + the live process: boucle-phase.test.ts, main/noagent-pane.test.ts, main/boucle-phase-wiring.test.ts). Controls: the unmutated copy passes with 0 skipped; every anchor matches EXACTLY once; one provably equivalent edit must SURVIVE.
+// or the SIDEBAR clauses (the phase read from the journal + the live process: fanout-loop-phase.test.ts, main/noagent-pane.test.ts, main/fanout-loop-phase-wiring.test.ts). Controls: the unmutated copy passes with 0 skipped; every anchor matches EXACTLY once; one provably equivalent edit must SURVIVE.
 // ONE rig at a time (each mutant is one node test process). Run: node scripts/fanout-deferred-mutants.mjs [--only M01,M07] [--check-anchors]   (pnpm run test:fanout-deferred-mutants; exit 0 = every mutant killed)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
-const TESTS = ['src/shared/fanout-loop-deferred.test.ts', 'src/shared/boucle-phase.test.ts', 'src/main/noagent-pane.test.ts', 'src/main/boucle-phase-wiring.test.ts'];
+const TESTS = ['src/shared/fanout-loop-deferred.test.ts', 'src/shared/fanout-loop-phase.test.ts', 'src/main/noagent-pane.test.ts', 'src/main/fanout-loop-phase-wiring.test.ts'];
 const DF = 'src/shared/fanout-loop-deferred.ts', LP = 'src/shared/fanout-loop.ts', AU = 'src/shared/fanout-audit.ts', LF = 'src/shared/fanout-loop-live-forge.ts';
-const NP = 'src/shared/noagent-pane.ts', BW = 'src/shared/boucle-wait.ts', MP = 'src/main/noagent-pane.ts', BP = 'src/renderer/components/BouclePhase.tsx';
+const NP = 'src/shared/noagent-pane.ts', BW = 'src/shared/fanout-loop-wait.ts', MP = 'src/main/noagent-pane.ts', BP = 'src/renderer/components/FanoutLoopPhase.tsx';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
@@ -36,8 +36,8 @@ export const MUTANTS = [
   ['M14-audit-prints-no-line', AU, [['if (!ticketScope && s.deferred) L.push(', 'if (false as boolean && !ticketScope && s.deferred) L.push(']]],
   ['M15-live-forge-unreadable-is-closed', LF, [["catch { return null; } },\n", "catch { return 'closed'; } },\n"]]],
   // SIDEBAR — the phase read from the wrong source
-  ['S01-liveness-from-nowhere', MP, [['phase: bouclePhase(c.board, running)', 'phase: bouclePhase(c.board, true)']]],
-  ['S02-phase-of-a-board-with-no-journal', MP, [['phase: bouclePhase(c.board, running)', 'phase: bouclePhase(emptyBoard(), running)']]],
+  ['S01-liveness-from-nowhere', MP, [['phase: fanoutLoopPhase(c.board, running)', 'phase: fanoutLoopPhase(c.board, true)']]],
+  ['S02-phase-of-a-board-with-no-journal', MP, [['phase: fanoutLoopPhase(c.board, running)', 'phase: fanoutLoopPhase(emptyBoard(), running)']]],
   ['S03-end-event-ignored', NP, [["if (b.end) return { kind: 'done',", "if (false as boolean && b.end) return { kind: 'done',"]]],
   ['S04-gone-process-not-stopped', NP, [["if (!running) return { kind: 'stopped', ...merged, text: 'arrêtée' };", ''] ]],
   ['S05-release-ignored', NP, [['if (d && !d.released) return', 'if (d) return']]],
@@ -46,7 +46,7 @@ export const MUTANTS = [
   ['S08-check-not-folded', NP, [["else if (b.deferred && ph === 'check') {", "else if (b.deferred && ph === 'x-check') {"]]],
   ['S09-sidebar-poll-reads-the-log-too', MP, [['const t = opts?.phaseOnly ? null : await readTail(', 'const t = await readTail(']]],
   ['S10-row-asks-for-the-full-pane', BP, [['window.orchestra.noAgentPane(wsId, true)', 'window.orchestra.noAgentPane(wsId)']]],
-  ['S11-every-workspace-asks', BP, [['useBouclePhase(w.noAgent === true ? w.id : null)', 'useBouclePhase(w.id)']]],
+  ['S11-every-workspace-asks', BP, [['useFanoutLoopPhase(w.noAgent === true ? w.id : null)', 'useFanoutLoopPhase(w.id)']]],
   // equivalent: the tone class of the note (the text is what is pinned)
   ['E01-note-tooltip-wording', BP, [['title={`Boucle — ${phase.text}`}', 'title={`Boucle: ${phase.text}`}']], 'equivalent'],
 ];

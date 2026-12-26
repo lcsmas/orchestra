@@ -1,6 +1,6 @@
 // Should the structured view request an on-disk history backfill for a pane?
 //
-// This is the gate that decides whether a REMOUNTED StructuredView re-reads the
+// This is the gate that decides whether a REMOUNTED AgentView re-reads the
 // workspace's transcript from disk. It is pure so `node --test` can cover the
 // state combinations that only occur after a pane eviction (App.tsx's
 // MAX_MOUNTED_PANES LRU), which is exactly where the "some transcript
@@ -17,7 +17,7 @@
 //      session keeps folding events for the UNMOUNTED workspace. A background
 //      turn appends, say, 3 new messages to a session whose 400 earlier
 //      messages were never in the store (they only ever existed on disk).
-//   3. The user reopens that workspace. StructuredView mounts fresh, and the
+//   3. The user reopens that workspace. AgentView mounts fresh, and the
 //      gate reads `messages.length > 0` → 3 → "already have history, skip".
 //      The pane renders those 3 orphan messages as the ENTIRE conversation.
 //      Everything before them is gone from the view while remaining on disk.

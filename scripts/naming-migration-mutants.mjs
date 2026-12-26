@@ -19,7 +19,7 @@ const M = (id, file, find, to) => ({ id, file, find, to });
 const MUTANTS = [
   // ── planner: the outcome of a workspace ──
   M('M01_remote_skip_off', PL, 'if (renames && input.remoteBranches.has(ws.branch)) {', 'if (false) {'),
-  M('M02_vague_skip_off', PL, 'if (renames && input.activeVagueMembers.has(ws.id)) {', 'if (false) {'),
+  M('M02_vague_skip_off', PL, 'if (renames && input.activeWaveMembers.has(ws.id)) {', 'if (false) {'),
   M('M03_archived_renamed', PL, "    if (ws.archived) {\n      rows.push({ ...base, action: 'untouched-archived'", "    if (false) {\n      rows.push({ ...base, action: 'untouched-archived'"),
   M('M04_done_not_detected', PL, 'if (ws.branch === to && ws.namedByParent) {', 'if (false) {'),
   M('M05_no_parent_applied', PL, 'if (!asParent) {', 'if (false) {'),
@@ -27,7 +27,7 @@ const MUTANTS = [
   M('M08_human_created_misclassified', PL, 'else if (!ws.parentId && !ws.namedByParent) rows.push', 'else if (false) rows.push'),
   M('M09_rejected_row_not_marked', PL, 'if (rejectedIds.has(ws.id)) rows.push', 'if (false) rows.push'),
   M('M10_renames_include_done', PL, ".filter((r) => r.action === 'rename')", ".filter((r) => r.action === 'rename' || r.action === 'done')"),
-  M('M11_remote_checked_after_vague', PL, "    if (renames && input.remoteBranches.has(ws.branch)) {\n      rows.push({ ...base, action: 'skip-remote'", "    if (renames && !input.activeVagueMembers.has(ws.id) && input.remoteBranches.has(ws.branch)) {\n      rows.push({ ...base, action: 'skip-remote'"),
+  M('M11_remote_checked_after_vague', PL, "    if (renames && input.remoteBranches.has(ws.branch)) {\n      rows.push({ ...base, action: 'skip-remote'", "    if (renames && !input.activeWaveMembers.has(ws.id) && input.remoteBranches.has(ws.branch)) {\n      rows.push({ ...base, action: 'skip-remote'"),
   // ── planner: the table rows ──
   M('M12_unknown_id_accepted', PL, "if (!ws) return reject('unknown-workspace'", "if (!ws) return void 0; if (false) return reject('unknown-workspace'"),
   M('M13_duplicate_row_accepted', PL, "if ((idCount.get(r.id) ?? 0) > 1) return reject(", "if (false) return reject("),
@@ -84,7 +84,7 @@ const MUTANTS = [
   M('M62_settled_ignores_the_pin', PL, 'const settled = ws.branch === to && !!ws.namedByParent;', 'const settled = ws.branch === to;'),
   // ── planner: pre-review round ──
   M('M63_pin_only_held_by_remote', PL, 'if (renames && input.remoteBranches.has(ws.branch)) {', 'if (input.remoteBranches.has(ws.branch)) {'),
-  M('M64_pin_only_held_by_vague', PL, 'if (renames && input.activeVagueMembers.has(ws.id)) {', 'if (input.activeVagueMembers.has(ws.id)) {'),
+  M('M64_pin_only_held_by_vague', PL, 'if (renames && input.activeWaveMembers.has(ws.id)) {', 'if (input.activeWaveMembers.has(ws.id)) {'),
   M('M65_pin_only_held_by_dependent', PL, 'const dependent = !renames ? undefined : input.workspaces.find(', 'const dependent = input.workspaces.find('),
   M('M66_holders_not_named', PL, 'const holders = by && by.length > 0 ?', 'const holders = false ?'),
   M('M67_holders_dropped_when_two', PL, '[...(holders.get(member) ?? []), anchor]', '[anchor]'),
@@ -104,7 +104,7 @@ const MUTANTS = [
   M('S14_enoent_not_aborted', SC, "if (r.error?.code === 'ENOENT') {", 'if (false) {'),
   M('S15_apply_ignores_cli_failure', SC, 'if (r.error || r.status !== 0 || !final) {', 'if (false) {'),
   M('S17_only_origin_read', SC, "for (const remote of git(repo, 'remote').split('\\n').filter(Boolean)) {", "for (const remote of git(repo, 'remote').split('\\n').filter((r) => r === 'origin')) {"),
-  M('S18_closed_ids_ignored', SC, 'vagueHolders(workspaces, new Set(closed))', 'vagueHolders(workspaces, new Set())'),
+  M('S18_closed_ids_ignored', SC, 'waveHolders(workspaces, new Set(closed))', 'waveHolders(workspaces, new Set())'),
   M('S19_closed_typo_accepted', SC, 'if (matches.length === 0) die(', 'if (false) die('),
   M('S20_allow_gone_excuses_everything', SC, "const blocking = plan.rejected.filter((x) => !(allowGone && x.code === 'unknown-workspace'));", 'const blocking = allowGone ? [] : plan.rejected;'),
   M('S21_read_back_off', SC, '  if (!seen.ok) {\n    failed++;\n    out(`FAILED   ${id8}', '  if (false) {\n    failed++;\n    out(`FAILED   ${id8}'),

@@ -15,9 +15,9 @@ import { gatherRunStatus, renderRunStatus, type RunStatus, type RunStatusDeps } 
 const deps: RunStatusDeps = {
   getRunPause: busPause.getRunPause,
   activePauseFor: busPause.activePauseFor,
-  listBilanForRun: records.listBilanForRun,
+  listPauseRecordsForRun: records.listPauseRecordsForRun,
   runExists: (d, id) => getRun(d, id) !== null,
-  latestPauseBilan: records.latestPauseBilanFor,
+  latestPauseRecord: records.latestPauseRecordFor,
 };
 
 function rig(t: { after: (f: () => void) => void }): BusDb {
@@ -58,7 +58,7 @@ test('the Bilan renders: dirty tree, snapshot ref, what it was doing, killed com
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W',
     wsId: 'ws-impl',
     pausedAt: p.pausedAt,
@@ -94,7 +94,7 @@ test('a DESCENDANT run reads the ANCESTOR pause, names the carrier to lift, and 
   const db = rig(t);
   busPause.setRunPause(db, 'M', true, 'lead');
   const p = busPause.getRunPause(db, 'M')!;
-  const mk = (ws: string, run: string) => records.insertBilan(db, { runId: 'M', wsId: ws, pausedAt: p.pausedAt, activity: { surface: 'none', memberRun: run }, snapshotRef: null, dirty: false, killed: { skipped: 'x' }, error: null });
+  const mk = (ws: string, run: string) => records.insertPauseRecord(db, { runId: 'M', wsId: ws, pausedAt: p.pausedAt, activity: { surface: 'none', memberRun: run }, snapshotRef: null, dirty: false, killed: { skipped: 'x' }, error: null });
   mk('lead-ws', 'M');
   mk('w1', 'W');
   const st = gatherRunStatus(db, 'W', deps);
@@ -115,7 +115,7 @@ test('AFTER the lift the Bilan is still readable (the footer tells the coordinat
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, { runId: 'W', wsId: 'ws-x', pausedAt: p.pausedAt, activity: { surface: 'sdk', memberRun: 'W', turnRunning: true }, snapshotRef: 'refs/orchestra/pause/W/ws-x/9', dirty: true, killed: { killed: [{ pid: 1, cmd: 'sleep 9', signal: 'SIGTERM', outcome: 'exited' }] }, error: null });
+  records.insertPauseRecord(db, { runId: 'W', wsId: 'ws-x', pausedAt: p.pausedAt, activity: { surface: 'sdk', memberRun: 'W', turnRunning: true }, snapshotRef: 'refs/orchestra/pause/W/ws-x/9', dirty: true, killed: { killed: [{ pid: 1, cmd: 'sleep 9', signal: 'SIGTERM', outcome: 'exited' }] }, error: null });
   assert.equal(busPause.setRunPause(db, 'W', false, 'ops'), 'lifted');
   const st = gatherRunStatus(db, 'W', deps);
   assert.equal(st.pause, null);
@@ -126,14 +126,14 @@ test('AFTER the lift the Bilan is still readable (the footer tells the coordinat
   assert.match(text, /snapshot: refs\/orchestra\/pause\/W\/ws-x\/9/);
   assert.match(text, /killed: 1 tool process\(es\) — sleep 9/);
   // a run that never had a pause says nothing extra
-  assert.ok(!/Last pause/.test(renderRunStatus(gatherRunStatus(db, 'M', { ...deps, latestPauseBilan: () => null }))));
+  assert.ok(!/Last pause/.test(renderRunStatus(gatherRunStatus(db, 'M', { ...deps, latestPauseRecord: () => null }))));
 });
 
 test('D11: a killed ORPHAN is listed with its cmdline, pid, cwd and the reason that matched', (t) => {
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'ws-o', pausedAt: p.pausedAt, activity: { surface: 'sdk', memberRun: 'W' }, snapshotRef: null, dirty: null, error: null,
     killed: { cli: { pid: 100, startTicks: 1000 }, killed: [
       { pid: 7, cmd: 'sleep 7715', signal: 'SIGTERM', outcome: 'exited', via: 'env', cwd: '/work/tree-ws-o', evidence: "CLAUDE_PID=100 names this member's CLI (pid 100, start-time 1000) | re-read now: environ CLAUDE_PID=100 == CLI 100" },
@@ -149,7 +149,7 @@ test('#282: a background task ended THROUGH THE CLI says so (no task-notificatio
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'ws-s', pausedAt: p.pausedAt, activity: { surface: 'sdk', memberRun: 'W' }, snapshotRef: null, dirty: null, error: null,
     killed: { cli: { pid: 100, startTicks: 1000 }, killed: [
       { pid: 9, cmd: 'sleep 7718', signal: 'stop_task', outcome: 'exited', via: 'cli-stop-task', cwd: '/w', evidence: 'the CLI ended it itself: control request stop_task(bq1) accepted' },
@@ -170,7 +170,7 @@ test('#282: a background task ended THROUGH THE CLI says so (no task-notificatio
   const db2 = rig(t);
   busPause.setRunPause(db2, 'W', true, 'ops');
   const p2 = busPause.getRunPause(db2, 'W')!;
-  records.insertBilan(db2, { runId: 'W', wsId: 'ws-t', pausedAt: p2.pausedAt, activity: { surface: 'sdk', memberRun: 'W' }, snapshotRef: null, dirty: null, error: null, killed: { cli: { pid: 100, startTicks: 1000 }, killed: [] } });
+  records.insertPauseRecord(db2, { runId: 'W', wsId: 'ws-t', pausedAt: p2.pausedAt, activity: { surface: 'sdk', memberRun: 'W' }, snapshotRef: null, dirty: null, error: null, killed: { cli: { pid: 100, startTicks: 1000 }, killed: [] } });
   assert.ok(!/stop_task/.test(renderRunStatus(gatherRunStatus(db2, 'W', deps))));
 });
 
@@ -178,7 +178,7 @@ test('F11: control characters in a raw argv / task text are stripped before they
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'ws-c', pausedAt: p.pausedAt, activity: { surface: 'sdk', memberRun: 'W', lastTask: 'do x\u001b[2J\u001b]0;pwned\u0007 then\r\ny', bgTasks: [{ id: 'b', type: 'shell', description: 'rig\u001b[31mRED', status: 'running' }] },
     snapshotRef: null, dirty: null, error: null,
     killed: { killed: [{ pid: 1, cmd: 'sleep\u001b[1m 9\u0000', signal: 'SIGTERM', outcome: 'exited' }] },
@@ -192,7 +192,7 @@ test('F11 (round 2): EVERY recorded string is sanitized — orphan cwd/evidence,
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'ws-d', pausedAt: p.pausedAt,
     activity: {
       surface: 'sdk', memberRun: 'W', branch: 'b\u001b[1m', head: 'abc\u001bdef0123456',
@@ -214,7 +214,7 @@ test('round-3 F8/F7/F5: U+202E / U+2028 are stripped from every recorded string;
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'ws-e', pausedAt: p.pausedAt,
     activity: {
       surface: 'sdk', memberRun: 'W',
@@ -237,7 +237,7 @@ test('round-3 review nits: a small skipped file reads "3.0 MB" (never "0 MB"), t
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'ws-f', pausedAt: p.pausedAt,
     activity: { surface: 'sdk', memberRun: 'W', skippedLarge: Array.from({ length: 25 }, (_, i) => ({ path: `f${i}\u200e\u200f\u061c.bin`, bytes: 3 * 1048576, reason: 'total-cap' as const })) },
     snapshotRef: 'refs/x', dirty: true, error: null, killed: { killed: [] },
@@ -253,7 +253,7 @@ test('round-3 F5b: invisible formatting characters (U+200B/2060/FEFF/00AD/180E) 
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'ws-g', pausedAt: p.pausedAt,
     activity: { surface: 'sdk', memberRun: 'W', notes: ['a\u200bb\u2060c\ufeffd\u00ade\u180ef\u{e0041}\u{e0042}g'] },
     snapshotRef: null, dirty: null, error: null, killed: { killed: [] },
@@ -267,7 +267,7 @@ test('round-3 F1/F4a: snapshot notes (oversize files git < 2.25 could not exclud
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'ws-h', pausedAt: p.pausedAt,
     activity: { surface: 'sdk', memberRun: 'W', skippedLarge: [{ path: 'vendor/', bytes: 900 * 1048576, reason: 'total-cap', files: 240000 }], skippedLargeCount: 1500, snapshotNotes: ['30 oversize entr(ies) could NOT be excluded (git < 2.25) — they ARE in the ref'] },
     snapshotRef: 'refs/x', dirty: true, error: null, killed: { killed: [] },
@@ -281,7 +281,7 @@ test('round-4: a snapshot that timed out reads "snapshot: INCOMPLETE (timeout)" 
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops');
   const p = busPause.getRunPause(db, 'W')!;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'ws-i', pausedAt: p.pausedAt,
     activity: { surface: 'sdk', memberRun: 'W', snapshotIncomplete: 'timeout' },
     snapshotRef: null, dirty: null, error: 'snapshot incomplete: timeout — git add exceeded 120000 ms', killed: { killed: [] },
@@ -353,7 +353,7 @@ test('#292: `run status` lists the member\'s containers (stopped → restarted /
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops', 'hard');
   const pausedAt = busPause.getRunPause(db, 'W')!.pausedAt;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W',
     wsId: 'm1',
     pausedAt,
@@ -380,7 +380,7 @@ test('#292: `run status` lists the member\'s containers (stopped → restarted /
   assert.match(text, /containers the Pause could NOT stop: stuck \(daemon exploded\)/);
   db.prepare('UPDATE runs SET resume_started_at = ? WHERE id = ?').run(pausedAt + 5, 'W');
   assert.match(renderRunStatus(gatherRunStatus(db, 'W', deps)), /RESUMING since .* the host is restarting 2 container\(s\) the Pause stopped/);
-  records.updateBilanContainers(db, 'W', 'm1', pausedAt, (cur) => ({ stopped: cur!.stopped, restarted: [{ id: 'a', outcome: 'started', atMs: 2 }, { id: 'b', outcome: 'gone', atMs: 2 }] }));
+  records.updatePauseRecordContainers(db, 'W', 'm1', pausedAt, (cur) => ({ stopped: cur!.stopped, restarted: [{ id: 'a', outcome: 'started', atMs: 2 }, { id: 'b', outcome: 'gone', atMs: 2 }] }));
   const after = renderRunStatus(gatherRunStatus(db, 'W', deps));
   assert.match(after, /g-db \(mysql:8\) → restarted; g-old \(x\) → gone \(removed meanwhile, skipped\)/);
   assert.doesNotMatch(after, /the host is restarting/);
@@ -390,7 +390,7 @@ test('#292 fu: a `stopping` leftover (the app died mid-stop) is listed as stoppe
   const db = rig(t);
   busPause.setRunPause(db, 'W', true, 'ops', 'hard');
   const pausedAt = busPause.getRunPause(db, 'W')!.pausedAt;
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W',
     wsId: 'm1',
     pausedAt,
@@ -410,7 +410,7 @@ test('#325: `run status` lists the Reliquats the Pause dure killed — command, 
   busPause.setRunPause(db, 'W', true, 'ops', 'hard');
   const pausedAt = busPause.getRunPause(db, 'W')!.pausedAt;
   const k = (pid: number) => ({ pid, startTicks: 1000 + pid, comm: 'chrome', cmd: `/usr/bin/chrome --headless --n=${pid}`, cwd: '/w/rig', startedAt: Date.UTC(2026, 9, 8, 12, 51, 0), scope: 'orchestra-ws-m1-abc.scope', evidence: 'e', signal: 'SIGTERM' as const, outcome: 'exited' as const });
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'm1', pausedAt,
     activity: { surface: 'sdk', memberRun: 'W', reliquats: { scopes: ['orchestra-ws-m1-abc.scope'], killed: [k(500), { ...k(501), signal: 'SIGKILL', outcome: 'survived' }], refused: [{ pid: 7, comm: 'x', cmd: 'x', reason: 'ancestry-unreadable' }], spared: [{ pid: 8, comm: 'claude', cmd: 'claude --print', reason: 'supervisor' }], survivors: [{ pid: 501, comm: 'chrome', cmd: 'chrome --stuck', reason: 'still-alive-after-kill' }], rounds: 2, unknown: 'scope y: cgroup.procs unreadable' } },
     snapshotRef: 'r', dirty: false, killed: { killed: [], survivors: [], refused: [], spared: [] }, error: null,
@@ -426,7 +426,7 @@ test('#325: `run status` lists the Reliquats the Pause dure killed — command, 
   // a member with no tracked scope prints no Reliquat line
   const db2 = rig(t);
   busPause.setRunPause(db2, 'W', true, 'ops', 'hard');
-  records.insertBilan(db2, { runId: 'W', wsId: 'm1', pausedAt: busPause.getRunPause(db2, 'W')!.pausedAt, activity: { surface: 'sdk', memberRun: 'W' }, snapshotRef: 'r', dirty: false, killed: { killed: [], survivors: [], refused: [], spared: [] }, error: null });
+  records.insertPauseRecord(db2, { runId: 'W', wsId: 'm1', pausedAt: busPause.getRunPause(db2, 'W')!.pausedAt, activity: { surface: 'sdk', memberRun: 'W' }, snapshotRef: 'r', dirty: false, killed: { killed: [], survivors: [], refused: [], spared: [] }, error: null });
   assert.doesNotMatch(renderRunStatus(gatherRunStatus(db2, 'W', deps)), /Reliquats/);
 });
 
@@ -435,7 +435,7 @@ test('#325 review F1/F3: `run status` names a live parent that left the scope (N
   busPause.setRunPause(db, 'W', true, 'ops', 'hard');
   const pausedAt = busPause.getRunPause(db, 'W')!.pausedAt;
   const k = (pid: number) => ({ pid, startTicks: 1000 + pid, comm: 'chrome', cmd: `/usr/bin/chrome --n=${pid}`, cwd: '/w/rig', startedAt: Date.UTC(2026, 9, 8, 12, 51, 0), scope: 'orchestra-ws-m1-abc.scope', evidence: 'e', signal: 'SIGTERM' as const, outcome: 'exited' as const });
-  records.insertBilan(db, {
+  records.insertPauseRecord(db, {
     runId: 'W', wsId: 'm1', pausedAt,
     activity: { surface: 'sdk', memberRun: 'W', reliquats: { scopes: ['orchestra-ws-m1-abc.scope'], killed: [k(701), { ...k(702), outcome: 'planned' as const }], refused: [], spared: [], rounds: 1,
       survivors: [{ pid: 700, comm: 'chrome', cmd: '/opt/chromium/chrome --headless=new', reason: 'parent of 1 killed Reliquat (pid 701); it LEFT the scope (now in cgroup app-org.chromium.Chromium-700.scope) and is still alive — NOT killed', kind: 'left-scope-parent' as const }, { pid: 9, comm: 'c', cmd: 'daemon --stuck', reason: 'still-alive-after-kill' }] } },

@@ -8,8 +8,8 @@ import { WorkspaceStatusGlyph, statusGlyphTitle } from './WorkspaceStatusGlyph';
 import { isActionableStopReason } from '../../shared/usage-resume';
 import { groupSnapshot, type ResourceSnapshot, type SessionGroup, type SessionResourceStat } from '../../shared/resources';
 import { containersChipTitle, unattributedWarning } from '../../shared/container-accounting';
-import { reliquatChipTitle, reliquatWord, reliquatsNote } from '../../shared/member-memory';
-import { browserChipOf, type BrowserChip, type BrowserReliquatView } from '../../shared/browser-chip';
+import { leftoverChipTitle, leftoverWord, leftoversNote } from '../../shared/member-memory';
+import { browserChipOf, type BrowserChip, type BrowserLeftoverView } from '../../shared/browser-chip';
 import { CAP_NOT_APPLIED_TIP, CAP_UNPROTECTED_TIP, capSummaryLine } from '../../shared/memory-cap-view';
 import { roomChipOf } from '../../shared/keeper-room';
 import { appMemoryExcludingTabs, browserChipText, browserChipTitle } from '../../shared/browser-tab-memory';
@@ -154,7 +154,7 @@ function CpuCell({ pct }: { pct: number }) {
 }
 
 /** #331 (D-Q4 A'): the row's « 🌐 N arrêtés » chip — a remote (sandbox) row has no local browsers. Exported: the screenshot gate asks the SAME function the page does. */
-export function browsersChipFor(view: BrowserReliquatView | undefined, row: { remote: boolean; key: string }): BrowserChip | null {
+export function browsersChipFor(view: BrowserLeftoverView | undefined, row: { remote: boolean; key: string }): BrowserChip | null {
   return row.remote ? null : browserChipOf(view, row.key);
 }
 
@@ -182,8 +182,8 @@ function SessionChips({ sessions, containers, reliquats, browsers, room, browser
       )}
       {/* #328 (D-Q3 option A): leftover processes this workspace launched that outlived its session — hidden at 0 and for a member whose scope is not tracked; yellow because it IS a problem state */}
       {reliquats && reliquats.count > 0 && (
-        <span className="res-chip reliquat" data-res-reliquats={reliquats.count} title={reliquatChipTitle(reliquats)}>
-          {'\u26A0'} {reliquatWord(reliquats.count)}
+        <span className="res-chip reliquat" data-res-leftovers={reliquats.count} title={leftoverChipTitle(reliquats)}>
+          {'\u26A0'} {leftoverWord(reliquats.count)}
         </span>
       )}
       {/* #343 (D-pick B): keeper + CLI close to the room under the scope's backstop — hidden under 70 %, amber 70–99 %, red from 100 % (k alone fills the room); the same sentence is the MEM tooltip's last line */}
@@ -327,7 +327,7 @@ function AgentRowView({
             </div>
           )}
           {reliquatProcs.map((p) => (
-            <div key={`r${p.pid}`} className="res-proc reliquat" data-res-reliquat-pid={p.pid} title="Reliquat — outlived its session or left its process tree; counted in this workspace's memory">
+            <div key={`r${p.pid}`} className="res-proc reliquat" data-res-leftover-pid={p.pid} title="Reliquat — outlived its session or left its process tree; counted in this workspace's memory">
               <span className="res-proc-comm">{'\u26A0'} {p.comm}</span>
               <span className="res-cell dim">{p.pid}</span>
               <span className="res-cell dim">—</span>
@@ -458,7 +458,7 @@ export function AgentsTable({
   ctxOf,
   accountLabelFor,
   warning,
-  reliquatsLine = null,
+  leftoversLine = null,
   capLine = null,
   browsersOf,
   capLevels = null,
@@ -471,7 +471,7 @@ export function AgentsTable({
   accountLabelFor: (row: AgentRow) => string | null;
   warning: string | null;
   /** #328: the dim « Reliquats not tracked … » line (null = nothing to say). Optional so older callers keep compiling. */
-  reliquatsLine?: string | null;
+  leftoversLine?: string | null;
   /** #323: the dim « N capped members · closest: … » line (null = no member runs under a cap). */
   capLine?: string | null;
   /** #331 (D-Q4 A'): the row's « 🌐 N arrêtés » chip — asked of rows that EXIST only, never creates one. */
@@ -545,9 +545,9 @@ export function AgentsTable({
               {warning}
             </div>
           )}
-          {reliquatsLine && (
-            <div className="res-reliquats-note" role="note" data-res-reliquats-note="">
-              {reliquatsLine}
+          {leftoversLine && (
+            <div className="res-reliquats-note" role="note" data-res-leftovers-note="">
+              {leftoversLine}
             </div>
           )}
           {capLine && (
@@ -829,7 +829,7 @@ export function ResourcesView() {
             ctxOf={(row) => (row.ws ? contextTokens[row.ws.id] : undefined)}
             accountLabelFor={accountLabelFor}
             warning={unattributedWarning(snap?.containers)}
-            reliquatsLine={reliquatsNote(snap?.members)}
+            leftoversLine={leftoversNote(snap?.members)}
             capLine={capSummaryLine(rows.map((r) => ({ key: r.key, name: r.ws ? spaceLabel(r.ws) : r.fallbackName, cap: r.cap, room: r.room })))}
             capLevels={snap?.capLevels ?? null}
             browsersOf={(row) => browsersChipFor(snap?.browserReliquats, row)}

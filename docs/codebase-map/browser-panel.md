@@ -214,7 +214,7 @@ renderer polls browserDesignPoll (150ms while armed)
    ▼  shapePick() — trim HTML, subset styles, build selector path, shapeComponent() (#403)
 store.addDesignPick(wsId, pick)                        src/renderer/store.ts
    ▼  queued per workspace; survives an unmounted composer
-Composer effect → takeDesignPicks() (atomic read+clear) src/renderer/components/StructuredView.tsx
+Composer effect → takeDesignPicks() (atomic read+clear) src/renderer/components/AgentView.tsx
    ▼  appendPickToDraft() into the textarea + screenshot into pendingImages
 ```
 

@@ -351,7 +351,7 @@ try {
     // ── what the member and the page are told ──
     const rows = statusRows(ID.a);
     check('owner_told_once_per_pass: the owning member got ONE bus status per pass that stopped something (3), naming how many and the profile prefix; nobody else got any', rows.length === 3 && rows.every((r) => /stopped 1 orphaned headless browser\(s\)/.test(r.body) && r.body.includes(path.join(AGENT, ID.a) + '/')) && statusRows(ID.b).length === 0 && statusRows(ID.lead).length === 0, `${rows.length} rows: ${rows.map((r) => r.body.slice(0, 60)).join(' | ')}`);
-    const view = monitor.getBrowserReliquatView?.();
+    const view = monitor.getBrowserLeftoverView?.();
     check('counter_counts_each_stop: the Resources counter reads 3 for this workspace (pipe, idle port, ex-client port) and nothing for the others', view?.byWorkspace?.[ID.a]?.stopped === 3 && view.total === 3, JSON.stringify(view));
     check('the profile directories are left in place (stopped, never deleted)', profilesExist(pPipe, pIdle, pClient, pAlive, pOut, pGhost));
     detail = '7 real Chromium; stopped 3 (pipe now, idle port + ex-client port after N), kept 4';

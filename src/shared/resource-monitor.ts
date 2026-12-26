@@ -496,7 +496,7 @@ export interface ThresholdWarning {
  * #328 advisory: a member whose live Reliquats alone hold more than the session threshold (same constant, same unit — Σ RSS). The tree-walk advisory above CANNOT see them (a detached Chromium is not in the tree),
  * which is the leak this wave exists for. WARN only, never kills (stopping one is #325 / #327). A member whose Reliquats could not be listed (`reliquats === null`) says nothing.
  */
-export function decideReliquatWarnings(members: MemberMemoryReport | undefined): ThresholdWarning[] {
+export function decideLeftoverWarnings(members: MemberMemoryReport | undefined): ThresholdWarning[] {
   const out: ThresholdWarning[] = [];
   for (const m of members?.tracked ?? []) {
     if (m.reliquats !== null && m.reliquats > 0 && (m.reliquatBytes ?? 0) > SESSION_RSS_WARN_BYTES) {

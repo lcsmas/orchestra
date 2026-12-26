@@ -317,7 +317,7 @@ if (PHASE === 'restart') {
     process.env.ORCHESTRA_SLACK_API_BASE = fake.apiBase;
     const slack = await import('./slack-host.ts');
     const { setSlackToken } = await import('./secrets.ts');
-    const { recordFilLie, filLieKey } = await import('./slack-fil-lie.ts');
+    const { recordLinkedThread, linkedThreadKey } = await import('./slack-linked-thread.ts');
     const OWNER = 'U0OWNER01';
     const DM = 'D0OWNER01';
     try {
@@ -336,7 +336,7 @@ if (PHASE === 'restart') {
       await humanTurn(ws, 'Which ceiling? [[ATTEND:Fixer le montant]]');
       await until(() => !!wordsOf(ws), 'the wait');
       const root0 = '1700000000.000100';
-      await recordFilLie(filLieKey({ team: 'T0TEAM', channel: DM, threadTs: root0 }), ws);
+      await recordLinkedThread(linkedThreadKey({ team: 'T0TEAM', channel: DM, threadTs: root0 }), ws);
       await answerEnds(ws, async () => {
         await fake.deliver(fake.dm({ user: OWNER, channel: DM, text: 'five hundred', ts: '1700000001.000100', threadTs: root0 }));
         await until(() => turns.some((t) => t.ws === ws && t.text.includes('five hundred')), 'the reply to reach the agent');

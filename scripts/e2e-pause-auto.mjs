@@ -119,7 +119,7 @@ memGuard?.setMemoryGuardSettingsReader(() => ({ admissionGb: 6, criticalGb: 3, a
 const { DEFAULT_BUS_SWITCHES } = await import(`${REPO}/src/shared/bus-switches.ts`);
 
 // the booted app registers the LIVE workspace tree for #255 (pause-trap-host.ts) — the Reprise's coordinators and #256's wake guard read it
-const reprisesMod = await import(`${REPO}/src/main/pause-reprise.ts`);
+const reprisesMod = await import(`${REPO}/src/main/pause-resume.ts`);
 reprisesMod.setLiveTreeSource?.(() => ({ get: (id) => store.getWorkspace(id), ids: () => store.workspaces.filter((w) => !w.archived).map((w) => w.id) }));
 busMod.initBus();
 const db = busMod.getBus();
@@ -212,7 +212,7 @@ async function seed({ pauseSwitch = true, aLimitedMs = 3_600_000, realFlusher = 
 const trapDone = (id = 'ws-ops') => {
   const at = run(id).paused_at;
   if (at === null || at === undefined) return false;   // nothing paused (the unfixed base never pauses): the arm then FAILS on its assertions instead of crashing
-  if (id === 'ws-ops') for (const w of ['ws-m1', 'ws-m2']) busRecords.insertBilan(db, { runId: id, wsId: w, pausedAt: at, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+  if (id === 'ws-ops') for (const w of ['ws-m1', 'ws-m2']) busRecords.insertPauseRecord(db, { runId: id, wsId: w, pausedAt: at, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
   return busRecords.markTrapDone(db, id, at);
 };
 const autoReason = (id = 'ws-ops') => { try { return JSON.parse(run(id).pause_auto); } catch { return null; } };
@@ -552,7 +552,7 @@ if (ARM === 'limit_pause') {
 
 // ═════════════════════════════════════════════════════════════════════════════
 } else if (ARM === 'release_clears_marker') {
-  // m1: a member sent its Reprise row (the coordinator's Bilan at beginReprise, a worker's Consigne at `run release`) loses its #74 marker BEFORE #74's candidates are read —
+  // m1: a member sent its Reprise row (the coordinator's Bilan at beginResume, a worker's Consigne at `run release`) loses its #74 marker BEFORE #74's candidates are read —
   // else the generic nudge (429 path: reset unknown, fresh reading ⇒ nudge at once) wakes it a SECOND time next to the Consigne.
   await seed({ aLimitedMs: 0 });
   await activity.markStoppedOnUsageLimit('ws-m1', null);      // worker trigger, 429 path (no reset time)
@@ -563,14 +563,14 @@ if (ARM === 'limit_pause') {
   rec('reason', autoReason()?.wsIds ?? null);
   trapDone();
   const starts0 = calls.start.length;
-  await pq.__tickForTests();                                  // evaluate → beginReprise (coordinator row) → marker of ws-ops cleared → #74 sees no candidate for it
+  await pq.__tickForTests();                                  // evaluate → beginResume (coordinator row) → marker of ws-ops cleared → #74 sees no candidate for it
   rec('resuming', resumeStarted() !== null);
   rec('opsMarker', ws('ws-ops')?.lastStopReason ?? null);
   rec('m1MarkerBlocked', ws('ws-m1')?.lastStopReason ?? null);
   rec('startsAfterReprise', calls.start.length - starts0);
   let released = null;
   try {
-    const reprise = await import(`${REPO}/src/main/pause-reprise.ts`);
+    const reprise = await import(`${REPO}/src/main/pause-resume.ts`);
     released = reprise.releaseMembers(db, 'ws-ops', 'ws-ops', ['ws-m1'])?.released ?? null;   // the OPS releases m1: its Consigne is sent
   } catch (e) { released = String(e); }
   rec('released', released);

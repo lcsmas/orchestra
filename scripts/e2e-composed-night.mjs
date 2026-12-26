@@ -2,7 +2,7 @@
 //
 // A falling FAKE MemAvailable source is the only fake memory; everything the host DOES to the fleet is the shipped code: the real guard (hand-fired sampler), Admission (start chokepoint:
 // workspaces.ts spawn + restart-workspace.ts), the bus-wake sweep (réveil), the fast-Veille sweep (hibernation.ts), the memory Pause host + the Pause trap + the Reprise (pause-memory-host.ts,
-// pause-trap.ts, pause-reprise.ts, pause-containers.ts) on a REAL bus.sqlite + the REAL store, the alert host (ONE escalation row per episode), the OPS' view (peers / bus-status through the
+// pause-trap.ts, pause-resume.ts, pause-containers.ts) on a REAL bus.sqlite + the REAL store, the alert host (ONE escalation row per episode), the OPS' view (peers / bus-status through the
 // real hooks-server + the BUILT CLI). Agents are stubbed at the SDK delivery seam (it RECORDS starts / stops / turns); Docker is the daemon-faithful in-memory fake (src/main/fake-docker.ts:
 // label + status filtering, AutoRemove). No Electron, no real run, no live bus (scratch ORCHESTRA_HOME / HOME / CLAUDE_CONFIG_DIR under ~/.cache).
 //
@@ -166,7 +166,7 @@ const tray = await import(`${REPO}/src/main/inbox-tray.ts`);
 const hib = await import(`${REPO}/src/main/hibernation.ts`);
 const trapMod = await import(`${REPO}/src/main/pause-trap.ts`);
 const trapHost = await import(`${REPO}/src/main/pause-trap-host.ts`);
-const reprise = await import(`${REPO}/src/main/pause-reprise.ts`);
+const reprise = await import(`${REPO}/src/main/pause-resume.ts`);
 const { DEFAULT_BUS_SWITCHES } = await import(`${REPO}/src/shared/bus-switches.ts`);
 const { isWakeOrder } = await import(`${REPO}/src/shared/bus-wake.ts`);
 const guardMod = await tryImport('src/main/memory-guard.ts');
@@ -553,7 +553,7 @@ await arm('n6_pause_containers', async () => {
   check('only_attributed_running_containers_got_a_stop_call', stopEvents.sort(), [...stoppedIds, 'c-m2-race'].sort());
   check('every_stop_asked_the_daemon_to_wait_10_seconds_before_the_kill', [...new Set(stopTimeouts)], [10]);
   check('a_container_someone_else_stopped_first_stays_stopped_and_is_not_ours', [st['c-m2-race']], ['stopped']);
-  const bil = (ws) => records?.bilanForMember(db, 'ws-ops', ws, c.paused_at)?.activity?.containers?.stopped?.map((x) => [x.name, x.outcome]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))) ?? null;
+  const bil = (ws) => records?.pauseRecordForMember(db, 'ws-ops', ws, c.paused_at)?.activity?.containers?.stopped?.map((x) => [x.name, x.outcome]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))) ?? null;
   check('the_bilan_lists_each_members_stopped_containers', [bil('ws-m1'), bil('ws-m2'), bil('ws-sub')], [[['rig-m1-cache', 'stopped'], ['rig-m1-db', 'stopped'], ['rig-m1-loop', 'stopped'], ['rig-m1-rm', 'skipped-autoremove']], [['rig-m2-app', 'stopped'], ['rig-m2-gone', 'stopped']], [['rig-sub-q', 'stopped']]]);
   const allBilan = JSON.stringify(['ws-m1', 'ws-m2', 'ws-sub', 'ws-m3', 'ws-m4', 'ws-m5', 'ws-s1', 'ws-sub2'].map(bil));
   check('the_bilan_never_names_the_bystander_the_other_member_or_another_run', [bil('ws-m1') !== null, /rig-human|rig-other|rig-off/.test(allBilan)], [true, false]);
@@ -586,7 +586,7 @@ await arm('n7_reprise', async () => {
   check('bystander_other_run_autoremove_never_restarted_or_stopped_again', ['c-human', 'c-other', 'c-off-db', 'c-m1-rm'].map((id) => dockerEvents.some((e) => e.endsWith(` ${id}`))), [false, false, false, false]);
   check('the_removed_container_did_not_break_the_reprise_the_others_came_back', [ok, docker.containers.some((c) => c.id === 'c-m2-gone')], [true, false]);
   const c = world.carrier;
-  const rst = (ws) => records?.bilanForMember(db, 'ws-ops', ws, c.paused_at)?.activity?.containers?.restarted?.map((x) => [x.id, x.outcome]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))) ?? null;
+  const rst = (ws) => records?.pauseRecordForMember(db, 'ws-ops', ws, c.paused_at)?.activity?.containers?.restarted?.map((x) => [x.id, x.outcome]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))) ?? null;
   check('the_bilan_records_each_restart_and_the_gone_one', [rst('ws-m1'), rst('ws-m2'), rst('ws-sub')], [[['c-m1-cache', 'started'], ['c-m1-db', 'started'], ['c-m1-loop', 'started']], [['c-m2-app', 'started'], ['c-m2-gone', 'gone']], [['c-sub-q', 'started']]]);
   const man7 = runRow('ws-man');
   check('a_manual_pause_is_not_lifted_by_the_recovery', [man7?.paused_at === world.manualPausedAt, man7?.resume_started_at ?? null, man7?.paused_by], [true, null, 'ws-man']);
@@ -694,7 +694,7 @@ await arm('n10_third_episode', async () => {
   check('the_third_episodes_memory_pause_is_imposed_at_the_edge', await until(() => runRow('ws-ops')?.paused_at != null, 4000), true);
   check('docker_unavailable_does_not_block_the_trap', await until(() => runRow('ws-ops')?.pause_trap_at != null, 20_000), true);
   const c10 = runRow('ws-ops');
-  check('docker_unavailable_is_recorded_in_the_bilan', /list:/.test(String(records?.bilanForMember(db, 'ws-ops', 'ws-m1', c10?.paused_at)?.activity?.containers?.error ?? '')), true);
+  check('docker_unavailable_is_recorded_in_the_bilan', /list:/.test(String(records?.pauseRecordForMember(db, 'ws-ops', 'ws-m1', c10?.paused_at)?.activity?.containers?.error ?? '')), true);
   check('the_third_row_arrives_after_the_settle_window_while_the_pause_stands', await until(() => escalationRows().length >= 3, 40_000, 100), true);
   const rows = escalationRows();
   const b2 = String(rows[2]?.body ?? '');

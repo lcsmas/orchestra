@@ -91,7 +91,7 @@ const NOW = () => new Date().toISOString();
 const put = (tag, e) => appendEvent(eventsFile(world.ohome, ws[tag].id), { ts: NOW(), pass: null, step: 'rig', ...e }, true);
 /** the row of a workspace: its name, the phase note under it (if any) and the geometry of both */
 const rowOf = (tag) => cdp.eval(`(() => { const name = [...document.querySelectorAll('.ws-name')].find((x) => x.textContent.includes(${JSON.stringify(`boucle-${tag}`)})); if (!name) return null; const item = name.closest('.ws-item'); const note = item.querySelector('.boucle-phase'); const box = (e) => { const b = e.getBoundingClientRect(); return { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom), inside: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight }; };
-  return { text: note ? note.textContent : null, kind: note ? note.getAttribute('data-boucle-phase') : null, color: note ? getComputedStyle(note).color : null, noteBox: note ? box(note) : null, itemBox: box(item), otherNotes: item.querySelectorAll('.ws-status-note:not(.boucle-phase)').length, dot: item.querySelector('.ws-glyph, .ws-dot') ? item.querySelector('.ws-glyph, .ws-dot').getAttribute('class') : null }; })()`);
+  return { text: note ? note.textContent : null, kind: note ? note.getAttribute('data-fanout-loop-phase') : null, color: note ? getComputedStyle(note).color : null, noteBox: note ? box(note) : null, itemBox: box(item), otherNotes: item.querySelectorAll('.ws-status-note:not(.boucle-phase)').length, dot: item.querySelector('.ws-glyph, .ws-dot') ? item.querySelector('.ws-glyph, .ws-dot').getAttribute('class') : null }; })()`);
 const phaseIs = (tag, re) => waitFor(async () => { const r = await rowOf(tag); return r && r.text && re.test(r.text) ? r : null; }, 20000, `${tag} phase ${re}`, 500);
 const varColor = (name) => cdp.eval(`(() => { const e = document.createElement('i'); e.style.color = 'var(${name})'; document.body.appendChild(e); const c = getComputedStyle(e).color; e.remove(); return c; })()`);
 const cleanup = [];
@@ -105,7 +105,7 @@ try {
   const rc = await cdp.send('Page.getResourceContent', { frameId, url: bundle });
   const served = Buffer.from(rc.content, rc.base64Encoded ? 'base64' : 'utf8');
   const ver = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')).version;
-  const marker = fs.readFileSync(path.join(APP_DIR, 'dist', bundle.split('/dist/')[1]), 'utf8').includes('data-boucle-phase');
+  const marker = fs.readFileSync(path.join(APP_DIR, 'dist', bundle.split('/dist/')[1]), 'utf8').includes('data-fanout-loop-phase');
   clause('ctl/app-identity-bundle', md5(served) === md5(fs.readFileSync(path.join(APP_DIR, 'dist', bundle.split('/dist/')[1]))) && marker, `served ${path.basename(bundle)} md5 ${md5(served)} carries the #977 row; package.json version ${ver}`);
   const st = JSON.parse(fs.readFileSync(path.join(storeDir, 'store.json'), 'utf8'));
   clause('ctl/account-pin', st.repos[0].accountId === st.accounts[0].id && !LIVE.some((l) => real(st.accounts[0].configDir).startsWith(l)) && real(st.accounts[0].configDir).startsWith(RIG_BASE), `repo accountId ${st.repos[0].accountId} == account.id ${st.accounts[0].id}; configDir ${st.accounts[0].configDir} (scratch, empty: no agent runs in this drive)`);

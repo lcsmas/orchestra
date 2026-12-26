@@ -1,9 +1,9 @@
 // In-place UNIT mutants of the Pause douce (#254, wave E ledger #276 G2) — merged into scripts/pause-trap/mutate-unit.mjs's list (same harness:
 // byte-exact backup + `cmp`, clean control before/after, every anchor must match EXACTLY ONCE, the named test must go RED).
 // `expect` = a regex over the TITLE of a test in `tests`.
-const D = 'src/main/pause-douce.ts', BP = 'src/main/bus-pause.ts', TRAP = 'src/main/pause-trap.ts', WS = 'src/main/workspaces.ts', IDX = 'src/cli/index.ts', RS = 'src/cli/run-status.ts';
+const D = 'src/main/soft-pause.ts', BP = 'src/main/bus-pause.ts', TRAP = 'src/main/pause-trap.ts', WS = 'src/main/workspaces.ts', IDX = 'src/cli/index.ts', RS = 'src/cli/run-status.ts';
 const HOSTF = 'src/main/pause-trap-host.ts', WIRING = 'src/main/pause-trap-wiring.test.ts';
-const UT = 'src/main/pause-douce.test.ts', CT = 'src/cli/run-pause-douce.test.ts';
+const UT = 'src/main/soft-pause.test.ts', CT = 'src/cli/run-soft-pause.test.ts';
 
 export const DOUCE_UNIT_MUTANTS = [
   // ── the escalation
@@ -18,8 +18,8 @@ export const DOUCE_UNIT_MUTANTS = [
   { id: 'douce-writer-no-deadline', file: BP, find: 'mode === \'soft\' ? softDeadlineAt(now) : null', rep: 'null', tests: [UT], expect: /WRITER soft/ },
   { id: 'douce-writer-mode-always-hard', file: BP, find: ').run(now, who, mode, mode === \'soft\'', rep: ').run(now, who, \'hard\', mode === \'soft\'', tests: [UT], expect: /WRITER soft/ },
   { id: 'douce-hard-over-soft-not-escalated', file: BP, find: "      if (mode === 'hard' && row!.mode === 'soft'", rep: "      if (false && row!.mode === 'soft'", tests: [UT], expect: /`--hard` over a douce/ },
-  { id: 'douce-lift-keeps-deadline', file: 'src/main/pause-reprise.ts', find: 'pause_trap_at = NULL, pause_deadline_at = NULL, pause_escalated_at = NULL,', rep: 'pause_trap_at = NULL, pause_escalated_at = NULL,', tests: [UT], expect: /WRITER lift/ },
-  { id: 'douce-lift-keeps-escalation', file: 'src/main/pause-reprise.ts', find: 'pause_deadline_at = NULL, pause_escalated_at = NULL, resume_started_at = NULL, pause_auto = NULL\';', rep: 'pause_deadline_at = NULL, resume_started_at = NULL, pause_auto = NULL\';', tests: [UT], expect: /WRITER lift/ },
+  { id: 'douce-lift-keeps-deadline', file: 'src/main/pause-resume.ts', find: 'pause_trap_at = NULL, pause_deadline_at = NULL, pause_escalated_at = NULL,', rep: 'pause_trap_at = NULL, pause_escalated_at = NULL,', tests: [UT], expect: /WRITER lift/ },
+  { id: 'douce-lift-keeps-escalation', file: 'src/main/pause-resume.ts', find: 'pause_deadline_at = NULL, pause_escalated_at = NULL, resume_started_at = NULL, pause_auto = NULL\';', rep: 'pause_deadline_at = NULL, resume_started_at = NULL, pause_auto = NULL\';', tests: [UT], expect: /WRITER lift/ },
   { id: 'douce-switch-off-writes', file: BP, find: "    if (!getRun(db, runId)?.flags.pause) return 'switch-off';", rep: '', tests: [UT], expect: /WRITER switch OFF/ },
   // ── the roster and the accusé
   { id: 'douce-accusé-overwrites', file: D, find: '          WHERE run_id = ? AND paused_at = ? AND ws_id = ? AND pause_confirmed_at IS NULL`', rep: '          WHERE run_id = ? AND paused_at = ? AND ws_id = ?`', tests: [UT], expect: /ACCUSÉ: the first writer wins/ },
@@ -44,9 +44,9 @@ export const DOUCE_UNIT_MUTANTS = [
   { id: 'trap-no-roster-enrol', file: TRAP, find: '    enrollRoster(db, carrier, members); // #254', rep: '    void enrollRoster; // #254', tests: [UT], expect: /TRAP roster/ },
   { id: 'trap-no-confirm-by-trap', file: TRAP, find: '            confirmByTrap(db, carrier, m, deps.now()); // #254', rep: '            void confirmByTrap; // #254', tests: [UT], expect: /TRAP roster/ },
   { id: 'trap-arms-while-pausing', file: TRAP, find: "    if (carrierPhase(db, c.runId) === 'pausing') continue;", rep: '', tests: [UT], expect: /ARM: a Pause douce still waiting/ },
-  { id: 'trap-sweep-no-douce-pass', file: TRAP, find: '    const { dueAt } = await sweepSoftPauses(deps);\n    armDouceTimer(deps, dueAt);', rep: '    const dueAt = null as number | null;\n    armDouceTimer(deps, dueAt);', tests: [UT], expect: /SWEEP wiring/ },
-  { id: 'trap-no-deadline-timer', file: TRAP, find: '    armDouceTimer(deps, dueAt);', rep: '    void dueAt;', tests: [UT], expect: /DEADLINE TIMER/ },
-  { id: 'trap-no-poll-while-waiting', file: TRAP, find: '  const at = Math.min(dueAt, deps.now() + (deps.douceCheckMs ?? DOUCE_POLL_MS));', rep: '  const at = dueAt;', tests: [UT], expect: /POLL: a member whose turn ENDS/ },
+  { id: 'trap-sweep-no-douce-pass', file: TRAP, find: '    const { dueAt } = await sweepSoftPauses(deps);\n    armSoftPauseTimer(deps, dueAt);', rep: '    const dueAt = null as number | null;\n    armSoftPauseTimer(deps, dueAt);', tests: [UT], expect: /SWEEP wiring/ },
+  { id: 'trap-no-deadline-timer', file: TRAP, find: '    armSoftPauseTimer(deps, dueAt);', rep: '    void dueAt;', tests: [UT], expect: /DEADLINE TIMER/ },
+  { id: 'trap-no-poll-while-waiting', file: TRAP, find: '  const at = Math.min(dueAt, deps.now() + (deps.softPauseCheckMs ?? SOFT_PAUSE_POLL_MS));', rep: '  const at = dueAt;', tests: [UT], expect: /POLL: a member whose turn ENDS/ },
   { id: 'trap-timer-never-fires', file: TRAP, find: '  }, Math.max(0, at - deps.now()) + 50);', rep: '  }, 3_600_000);', tests: [UT], expect: /DEADLINE TIMER/ },
   // ── the hook (the REAL script text from workspaces.ts) and the CLI
   { id: 'hook-delivers-on-any-event', file: WS, find: 'if [ "\\$event" = posttool ]; then\n  po=', rep: 'if [ "\\$event" != stop ]; then\n  po=', tests: [UT], expect: /HOOK: the real posttool hook script/ },
@@ -66,7 +66,7 @@ export const DOUCE_UNIT_MUTANTS = [
     { find: '    if (r.pauseConfirmedAt === null && !keep.has(r.wsId)) {', rep: '    if (!keep.has(r.wsId)) {' },
     { find: " AND ws_id = ? AND pause_confirmed_at IS NULL').run(c.runId, c.pausedAt, r.wsId);", rep: " AND ws_id = ?').run(c.runId, c.pausedAt, r.wsId);" },
   ], tests: [UT], expect: /ROSTER: a member archived/ },
-  { id: 'trap-timer-armed-after-stop', file: TRAP, find: '  if (dueAt === null || douceStopped) return;', rep: '  if (dueAt === null) return;', tests: [UT], expect: /STOP: a sweep still in flight/ },
+  { id: 'trap-timer-armed-after-stop', file: TRAP, find: '  if (dueAt === null || softPauseStopped) return;', rep: '  if (dueAt === null) return;', tests: [UT], expect: /STOP: a sweep still in flight/ },
   { id: 'hook-subagent-takes-order', file: WS, find: "        *'\"agent_id\"'*) ;;\n", rep: '', tests: [UT], expect: /HOOK: the real posttool hook script/ },
   { id: 'hook-stale-order-delivered', file: WS, find: 'find "\\$po.json" -mmin +5', rep: 'find "\\$po.json" -mmin +500', tests: [UT], expect: /HOOK: the real posttool hook script/ },
   { id: 'hook-forks-dirname', file: WS, find: 'po="\\${dir%/*}/pause-orders/\\$ORCHESTRA_WS_ID"', rep: 'po="\\$(dirname "\\$dir")/pause-orders/\\$ORCHESTRA_WS_ID"', tests: [UT], expect: /PIN: the host writes the order where the hook looks/ },
@@ -82,12 +82,12 @@ export const DOUCE_UNIT_MUTANTS = [
   ], tests: [UT], expect: /OBSERVER \(follow-up R1-2\)/ },
   { id: 'trap-observer-mark-survives-escalation', file: TRAP, find: '    const marked = consumeHumanMark(m.wsId, deps.now(), since);', rep: '    const marked = consumeHumanMark(m.wsId, deps.now(), carrier.pausedAt);', tests: [UT], expect: /OBSERVER \(follow-up R1-2\)/ },
   // ── follow-up V-F1 (the keeperUnknown clause, now a pure function + the full cliOf pin)
-  { id: 'keeper-unknown-state-unknown-is-none', file: 'src/shared/pause-douce.ts', find: "return i.keeperPidState === 'keeper' || i.keeperPidState === 'unknown';", rep: "return i.keeperPidState === 'keeper';", tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
-  { id: 'keeper-unknown-state-keeper-is-none', file: 'src/shared/pause-douce.ts', find: "return i.keeperPidState === 'keeper' || i.keeperPidState === 'unknown';", rep: "return i.keeperPidState === 'unknown';", tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
-  { id: 'keeper-unknown-ignores-state', file: 'src/shared/pause-douce.ts', find: "return i.keeperPidState === 'keeper' || i.keeperPidState === 'unknown';", rep: 'return true;', tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
-  { id: 'keeper-unknown-untracked-is-unknown', file: 'src/shared/pause-douce.ts', find: '  if (i.trackedKeeperPid === null) return false;\n', rep: '', tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
-  { id: 'keeper-unknown-answered-probe-ignored', file: 'src/shared/pause-douce.ts', find: '  if (i.hasSession || i.probeAnswered) return false;', rep: '  if (i.hasSession) return false;', tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
-  { id: 'keeper-unknown-session-ignored', file: 'src/shared/pause-douce.ts', find: '  if (i.hasSession || i.probeAnswered) return false;', rep: '  if (i.probeAnswered) return false;', tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
+  { id: 'keeper-unknown-state-unknown-is-none', file: 'src/shared/soft-pause.ts', find: "return i.keeperPidState === 'keeper' || i.keeperPidState === 'unknown';", rep: "return i.keeperPidState === 'keeper';", tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
+  { id: 'keeper-unknown-state-keeper-is-none', file: 'src/shared/soft-pause.ts', find: "return i.keeperPidState === 'keeper' || i.keeperPidState === 'unknown';", rep: "return i.keeperPidState === 'unknown';", tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
+  { id: 'keeper-unknown-ignores-state', file: 'src/shared/soft-pause.ts', find: "return i.keeperPidState === 'keeper' || i.keeperPidState === 'unknown';", rep: 'return true;', tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
+  { id: 'keeper-unknown-untracked-is-unknown', file: 'src/shared/soft-pause.ts', find: '  if (i.trackedKeeperPid === null) return false;\n', rep: '', tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
+  { id: 'keeper-unknown-answered-probe-ignored', file: 'src/shared/soft-pause.ts', find: '  if (i.hasSession || i.probeAnswered) return false;', rep: '  if (i.hasSession) return false;', tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
+  { id: 'keeper-unknown-session-ignored', file: 'src/shared/soft-pause.ts', find: '  if (i.hasSession || i.probeAnswered) return false;', rep: '  if (i.probeAnswered) return false;', tests: [UT], expect: /keeperActivityUnknown \(V-F1\)/ },
   { id: 'host-keeper-unknown-not-reported', file: HOSTF, find: '        ...(keeperUnknown ? { unknown: true } : {}),\n', rep: '', tests: [WIRING], expect: /snapshots through the no-touch/ },
   { id: 'host-keeper-unknown-facts-wrong', file: HOSTF, find: '        probeAnswered: !!probe,\n', rep: '        probeAnswered: false,\n', tests: [WIRING], expect: /snapshots through the no-touch/ },
 ];

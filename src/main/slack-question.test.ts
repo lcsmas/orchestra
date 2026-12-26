@@ -10,8 +10,8 @@ const KEY = 'T1:C1:111.000';
 const WS = 'ws-fil-lie';
 const INPUT = { questions: [{ question: 'Which branch?', options: [{ label: 'main' }, { label: 'dev' }] }] };
 
-function rig(opts: { filLie?: Record<string, string>; ownerId?: string } = {}) {
-  const filLie = opts.filLie ?? { [WS]: KEY };
+function rig(opts: { linkedThread?: Record<string, string>; ownerId?: string } = {}) {
+  const linkedThread = opts.linkedThread ?? { [WS]: KEY };
   const slack: { key: string; text: string }[] = [];
   let clock = 1_000_000;
   const parked = new Map<string, { wsId: string; settle: (a: Record<string, string[]>) => void }>();
@@ -29,7 +29,7 @@ function rig(opts: { filLie?: Record<string, string>; ownerId?: string } = {}) {
     return { ok: true as const };
   };
   const bridge = createSlackQuestionBridge({
-    filLieKeyOf: (wsId) => filLie[wsId],
+    linkedThreadKeyOf: (wsId) => linkedThread[wsId],
     postInThread: async (key, text) => void slack.push({ key, text }),
     ownerAllows: (op: SlackAnswerOp) => op.user === (opts.ownerId ?? OWNER),
     answer: sessionAnswer,

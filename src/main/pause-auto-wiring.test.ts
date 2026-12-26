@@ -71,17 +71,17 @@ test('WIRING usage.ts: an OLDER-issued poll never replaces a FORCED poll\'s snap
   assert.match(u, /if \(seq > forcedSeq\) \{\s*if \(forced\) forcedSeq = seq;\s*lastSnapshot = snapshot;/);
   assert.match(u, /export async function refreshUsageNow\(\): Promise<void> \{\s*await poll\(true\)/);
   const host = read('pause-auto-host.ts');
-  assert.match(host, /resetStreak: \(runId\) => void reprises\.delete\(runId\),/);
+  assert.match(host, /resetStreak: \(runId\) => void resumes\.delete\(runId\),/);
   assert.match(host, /storeReady: \(\) => store\.loadedFromDisk,/);
 });
 
 test('WIRING markers (m1): the host clears a member\'s #74 marker once its `reprise` row was sent — after the Reprises of the tick, before #74\'s candidates; nothing clears at Reprise itself', () => {
   const host = read('pause-auto-host.ts');
-  assert.match(host, /\.then\(async \(entries\) => \{\s*await clearRepriseDeliveredMarkers\(realDeps\)/);
+  assert.match(host, /\.then\(async \(entries\) => \{\s*await clearResumeDeliveredMarkers\(realDeps\)/);
   assert.match(host, /clearLimitMarker: \(wsId\) => clearStopReason\(wsId\),/);
   assert.match(host, /limitMarkedWorkspaces: \(\) =>\s*store\.workspaces\.filter\(\(w\) => !w\.archived && w\.lastStopReason === 'usage_limit'\)/);
-  assert.match(host, /repriseCursor: \{ get: \(\) => repriseSeq, set: \(seq\) => void \(repriseSeq = seq\) \},/);
-  assert.ok(!/clearStopReason|clearLimitMarker/.test(read('pause-auto.ts').replace(/clearLimitMarker: \(wsId: string\) => Promise<void>;|await deps\.clearLimitMarker\(m\.id\);/g, '')), 'the core only clears through clearRepriseDeliveredMarkers');
+  assert.match(host, /resumeCursor: \{ get: \(\) => resumeSeq, set: \(seq\) => void \(resumeSeq = seq\) \},/);
+  assert.ok(!/clearStopReason|clearLimitMarker/.test(read('pause-auto.ts').replace(/clearLimitMarker: \(wsId: string\) => Promise<void>;|await deps\.clearLimitMarker\(m\.id\);/g, '')), 'the core only clears through clearResumeDeliveredMarkers');
 });
 
 test('WIRING wake guard (M1/N1): the fresh auto Pause needs the frozen wake switch ON in EVERY run of the carrier\'s subtree; a marker is cleared only for a row whose run has wake ON, kind reprise', () => {
@@ -102,12 +102,12 @@ test('WIRING pause-auto.ts is Electron-free (importable under node --test like b
   assert.match(host, /forceRefresh: async \(ids\) => \{/);
 });
 
-test('WIRING one enumeration (R3-1): the wake guard asks #255\'s OWN plan — seedRoster and repriseAddressees both read planRoster; the guard reads repriseAddressees minus ghosts, and re-checks at the Reprise', () => {
-  const rep = read('pause-reprise.ts');
+test('WIRING one enumeration (R3-1): the wake guard asks #255\'s OWN plan — seedRoster and resumeAddressees both read planRoster; the guard reads resumeAddressees minus ghosts, and re-checks at the Reprise', () => {
+  const rep = read('pause-resume.ts');
   assert.match(rep, /for \(const i of planRoster\(db, carrierRunId, pausedAt, subtreeRunIds, extra\)\) \{\s*upsertRosterMember\(/);
   assert.match(rep, /return planRoster\(db, carrierRunId, pausedAt \?\? 0, subtreeRunIds\)\s*\.filter\(\(i\) => i\.role === 'coordinator'\)/);
   const core = read('pause-auto.ts');
-  assert.match(core, /return repriseAddressees\(db, carrier, runSubtreeIds\(db, carrier\), pausedAt\)\s*\.filter\(\(a\) => \{\s*const w = deps\.getWorkspace\(a\.wsId\);\s*return !!w && !w\.archived;\s*\}\)\s*\.filter\(\(a\) => getRun\(db, a\.runId\)\?\.flags\.wake !== true\);/);
+  assert.match(core, /return resumeAddressees\(db, carrier, runSubtreeIds\(db, carrier\), pausedAt\)\s*\.filter\(\(a\) => \{\s*const w = deps\.getWorkspace\(a\.wsId\);\s*return !!w && !w\.archived;\s*\}\)\s*\.filter\(\(a\) => getRun\(db, a\.runId\)\?\.flags\.wake !== true\);/);
   assert.match(core, /const off = wakeOffAddressees\(db, deps, run\.runId, run\.pausedAt\);\s*if \(off\.length > 0\) \{[\s\S]*?escalateNoWake\(db, deps, run, cur\.pauseAuto, off\);[\s\S]*?why: 'no-wake-addressee'/);
   assert.ok(!/runSubtreeIds\(db, carrier\)\.some/.test(core), 'no second (bus-only) enumeration');
   assert.match(read('pause-auto-host.ts'), /once: \(key\) => \(onceKeys\.has\(key\) \? false : \(onceKeys\.add\(key\), true\)\),/);

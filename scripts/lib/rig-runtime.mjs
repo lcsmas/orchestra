@@ -15,7 +15,7 @@ export function privateRuntimeDir(env = process.env) {
 
 /**
  * What a driver HANDED the app, checked on the spawn env object. A clause that reads /proc/<app pid>/environ goes BLIND once
- * DBUS_SESSION_BUS_ADDRESS is in the app's env (Chromium rewrites its title/environ: src/shared/browser-reliquats.ts:37, measured as
+ * DBUS_SESSION_BUS_ADDRESS is in the app's env (Chromium rewrites its title/environ: src/shared/browser-leftovers.ts:37, measured as
  * 1 entry instead of 15), so assert the object and prove the app HONOURED it by an effect (e.g. it loaded the seeded store).
  * Returns the list of problems (empty = ok).
  */

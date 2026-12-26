@@ -7,9 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import * as bus from './bus.ts';
 import * as busRuns from './bus-runs.ts';
-import { beginReprise, getRunPause, runSubtreeIds, setRunPause } from './bus-pause.ts';
-import { insertBilan } from './bus-pause-records.ts';
-import { finishRepriseIfDone, readCarrierColumns, releaseMembers, setLiveTreeSource, setRepriseEndedSink, sweepReprise } from './pause-reprise.ts';
+import { beginResume, getRunPause, runSubtreeIds, setRunPause } from './bus-pause.ts';
+import { insertPauseRecord } from './bus-pause-records.ts';
+import { finishResumeIfDone, readCarrierColumns, releaseMembers, setLiveTreeSource, setResumeEndedSink, sweepResume } from './pause-resume.ts';
 import { journalPauseEnded, journalResumeTurn } from './pause-journal.ts';
 import { DEFAULT_BUS_SWITCHES } from '../shared/bus-switches.ts';
 import { eventsFile, readEvents } from '../shared/fanout-loop-events.ts';
@@ -36,7 +36,7 @@ function rig(by = 'L') {
   if (by !== 'L') db.prepare('UPDATE runs SET paused_by = ? WHERE id = ?').run(by, 'L');
   const pausedAt = getRunPause(db, 'L')!.pausedAt;
   for (const ws of ['L', 't1', 't2', 't3', 't4']) {
-    insertBilan(db, { runId: 'L', wsId: ws, pausedAt, activity: { surface: 'sdk', memberRun: 'L', ...(INTERRUPT[ws] ? { interrupt: INTERRUPT[ws] as 'interrupted' } : {}) }, snapshotRef: `refs/orchestra/pause/L/${ws}/1`, dirty: false, killed: { killed: [], survivors: [], refused: [], spared: [] }, error: null });
+    insertPauseRecord(db, { runId: 'L', wsId: ws, pausedAt, activity: { surface: 'sdk', memberRun: 'L', ...(INTERRUPT[ws] ? { interrupt: INTERRUPT[ws] as 'interrupted' } : {}) }, snapshotRef: `refs/orchestra/pause/L/${ws}/1`, dirty: false, killed: { killed: [], survivors: [], refused: [], spared: [] }, error: null });
   }
   db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(pausedAt + 5, 'L');
   const members = () => NODES.filter((w) => w.parentId).map((w) => ({ wsId: w.id, runId: 'L' }));
@@ -47,8 +47,8 @@ function rig(by = 'L') {
 
 test('R1 the host starts ONE resume turn for each released member whose turn the Pause interrupted — and none for an idle member or the exempt pauser', () => {
   const { db, deps, calls } = rig();
-  assert.equal(beginReprise(db, 'L', null, { host: true, reason: 'memory' }), 'resuming');
-  sweepReprise(deps);
+  assert.equal(beginResume(db, 'L', null, { host: true, reason: 'memory' }), 'resuming');
+  sweepResume(deps);
   assert.deepEqual(calls.map((c) => c.wsId).sort(), ['t1', 't2'], 'interrupted + attached-then-interrupted; idle and exempt get none');
   assert.ok(calls.every((c) => c.run === 'L' && /^REPRISE — the Pause that interrupted your turn is over/.test(c.text) && /CONSIGNE DE REPRISE/.test(c.text)), 'the text carries the member\'s own Consigne');
   db.close();
@@ -56,9 +56,9 @@ test('R1 the host starts ONE resume turn for each released member whose turn the
 
 test('R2 once: a second sweep, or the same members released again, starts no second turn', () => {
   const { db, deps, calls } = rig();
-  beginReprise(db, 'L', null, { host: true, reason: 'memory' });
-  sweepReprise(deps);
-  sweepReprise(deps);
+  beginResume(db, 'L', null, { host: true, reason: 'memory' });
+  sweepResume(deps);
+  sweepResume(deps);
   assert.equal(calls.length, 2);
   assert.deepEqual(releaseMembers(db, 'L', 'host', ['t1'], Date.now(), { host: true }).resumeTurns, undefined, 'already released: nothing to resume');
   db.close();
@@ -66,7 +66,7 @@ test('R2 once: a second sweep, or the same members released again, starts no sec
 
 test('R3 only the HOST release restarts a turn: a coordinator\'s own `run release` returns none (it tells its workers itself, the bus wake carries it)', () => {
   const { db } = rig();
-  beginReprise(db, 'L', null, { host: true, reason: 'memory' });
+  beginResume(db, 'L', null, { host: true, reason: 'memory' });
   const res = releaseMembers(db, 'L', 'L', ['t1', 't2']);
   assert.deepEqual(res.released.sort(), ['t1', 't2']);
   assert.equal(res.resumeTurns, undefined);
@@ -75,18 +75,18 @@ test('R3 only the HOST release restarts a turn: a coordinator\'s own `run releas
 
 test('R4 a Reprise with no `resumeTurn` dep (the pre-#756 host) releases and starts nothing', () => {
   const { db, deps } = rig();
-  beginReprise(db, 'L', null, { host: true, reason: 'memory' });
+  beginResume(db, 'L', null, { host: true, reason: 'memory' });
   const { resumeTurn: _r, ...bare } = deps;
-  sweepReprise(bare);
+  sweepResume(bare);
   assert.equal(readCarrierColumns(db, 'L')!.pausedAt, null, 'the Reprise still closes');
   db.close();
 });
 
 test('R5 a failing turn start is warned, never thrown into the sweep (the release stands)', async () => {
   const { db, deps } = rig();
-  beginReprise(db, 'L', null, { host: true, reason: 'memory' });
+  beginResume(db, 'L', null, { host: true, reason: 'memory' });
   const warns: string[] = [];
-  sweepReprise({ ...deps, resumeTurn: async () => { throw new Error('keeper gone'); }, warn: (m) => void warns.push(m) });
+  sweepResume({ ...deps, resumeTurn: async () => { throw new Error('keeper gone'); }, warn: (m) => void warns.push(m) });
   await new Promise((r) => setImmediate(r));
   assert.equal(warns.length, 2);
   assert.match(warns[0], /resume turn of t[12] failed/);
@@ -96,45 +96,45 @@ test('R5 a failing turn start is warned, never thrown into the sweep (the releas
 test('P1 the lifted Pause is recorded ONCE with its motive, members and the turns it interrupted — before the columns are cleared', () => {
   const { db, deps, pausedAt } = rig('host:memory');
   const got: PauseEnded[] = [];
-  setRepriseEndedSink((p) => void got.push(p));
+  setResumeEndedSink((p) => void got.push(p));
   try {
-    beginReprise(db, 'L', null, { host: true, reason: 'memory' });
-    sweepReprise(deps);
-    sweepReprise(deps);
+    beginResume(db, 'L', null, { host: true, reason: 'memory' });
+    sweepResume(deps);
+    sweepResume(deps);
     assert.equal(got.length, 1);
     assert.deepEqual([got[0].runId, got[0].pausedAt, got[0].by, got[0].mode, got[0].interrupted], ['L', pausedAt, 'host:memory', 'hard', 2]);
     assert.ok(got[0].members >= 4 && got[0].endedAt >= pausedAt);
     assert.equal(pauseMotive(got[0].by), 'memory');
-  } finally { setRepriseEndedSink(null); }
+  } finally { setResumeEndedSink(null); }
   db.close();
 });
 
 test('P2 a sink that throws never blocks the lift; with no sink registered (the store-less CLI) nothing is recorded and the run still goes active', () => {
   const { db, deps } = rig();
-  setRepriseEndedSink(() => { throw new Error('disk full'); });
+  setResumeEndedSink(() => { throw new Error('disk full'); });
   try {
-    beginReprise(db, 'L', null, { host: true, reason: 'memory' });
-    sweepReprise(deps);
+    beginResume(db, 'L', null, { host: true, reason: 'memory' });
+    sweepResume(deps);
     assert.equal(readCarrierColumns(db, 'L')!.pausedAt, null);
-  } finally { setRepriseEndedSink(null); }
+  } finally { setResumeEndedSink(null); }
   const b = rig();
-  beginReprise(b.db, 'L', null, { host: true, reason: 'memory' });
-  sweepReprise(b.deps);
+  beginResume(b.db, 'L', null, { host: true, reason: 'memory' });
+  sweepResume(b.deps);
   assert.equal(readCarrierColumns(b.db, 'L')!.pausedAt, null);
   db.close(); b.db.close();
 });
 
-test('P3 a Pause lifted by a plain `finishRepriseIfDone` (a human\'s release in the app) is recorded too — the sink sits on the lift, not on the sweep', () => {
+test('P3 a Pause lifted by a plain `finishResumeIfDone` (a human\'s release in the app) is recorded too — the sink sits on the lift, not on the sweep', () => {
   const { db } = rig();
   const got: PauseEnded[] = [];
-  setRepriseEndedSink((p) => void got.push(p));
+  setResumeEndedSink((p) => void got.push(p));
   try {
-    beginReprise(db, 'L', null, { host: true, reason: 'memory' });
+    beginResume(db, 'L', null, { host: true, reason: 'memory' });
     releaseMembers(db, 'L', 'L', 'all');
     assert.equal(got.length, 1, 'closed by the last release');
-    assert.equal(finishRepriseIfDone(db, 'L'), false, 'already active: no second record');
+    assert.equal(finishResumeIfDone(db, 'L'), false, 'already active: no second record');
     assert.equal(got.length, 1);
-  } finally { setRepriseEndedSink(null); }
+  } finally { setResumeEndedSink(null); }
   db.close();
 });
 

@@ -10,9 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { openBus, type BusDb } from './bus.ts';
 import { startRun } from './bus-runs.ts';
-import { setRunPause, getRunPause, beginReprise, pausedCarrierForWorkspace, runsOwingPauseTrap } from './bus-pause.ts';
-import { releaseMembers } from './pause-reprise.ts';
-import { activePauseCarriers, appendObserverKills, bilanForMember, latestPauseBilanFor, listBilan, listBilanForRun, markTrapDone, recordPauseOrigin } from './bus-pause-records.ts';
+import { setRunPause, getRunPause, beginResume, pausedCarrierForWorkspace, runsOwingPauseTrap } from './bus-pause.ts';
+import { releaseMembers } from './pause-resume.ts';
+import { activePauseCarriers, appendObserverKills, pauseRecordForMember, latestPauseRecordFor, listPauseRecords, listPauseRecordsForRun, markTrapDone, recordPauseOrigin } from './bus-pause-records.ts';
 import { DEFAULT_BUS_SWITCHES } from '../shared/bus-switches.ts';
 import { snapshotWorktree, SnapshotTimeoutError } from './pause-snapshot.ts';
 import { log } from './logger.ts';
@@ -156,7 +156,7 @@ test('ORDER + CONTENT: snapshot → Bilan row → CLI identity → interrupt →
   const s = await runPauseTrap(rig.deps, c);
   assert.deepEqual(s, { carrier: 'W', pausedAt: c.pausedAt, members: 1, done: true });
   assert.deepEqual(rig.calls.filter((x) => !x.startsWith('members')), ['activity:w1', 'snapshot:w1', 'cliOf:w1', 'interrupt:w1', 'kill:100/90']);
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.ok(row.snapshotRef?.startsWith('refs/orchestra/pause/W/w1/'));
   assert.equal(row.dirty, true);
   assert.equal(row.activity?.surface, 'sdk');
@@ -196,10 +196,10 @@ test('DESCENDANTS are covered: pausing the mission traps its wave run members; a
   const c = pauseW(rig, 'M', 'lead'); // mission coordinator
   await runPauseTrap(rig.deps, c);
   assert.ok(rig.calls.includes('members(M,W)'), `members() must receive the subtree closure, got ${rig.calls.find((x) => x.startsWith('members'))}`);
-  const rows = listBilan(rig.db, 'M', c.pausedAt).map((r) => r.wsId).sort();
+  const rows = listPauseRecords(rig.db, 'M', c.pausedAt).map((r) => r.wsId).sort();
   assert.deepEqual(rows, ['lead-ws', 'w1']);
   assert.ok(!rig.calls.some((x) => x.includes('x1')), 'a member of an unrelated run is never touched');
-  assert.deepEqual(listBilanForRun(rig.db, 'M', 'W', c.pausedAt).map((r) => r.wsId), ['w1'], 'a descendant run sees only its own members');
+  assert.deepEqual(listPauseRecordsForRun(rig.db, 'M', 'W', c.pausedAt).map((r) => r.wsId), ['w1'], 'a descendant run sees only its own members');
 });
 
 /** The chain the CLI records for a `run pause` typed INSIDE ops-w's tool: … zsh (tool shell, pid 200) ← claude CLI (pid 100, start 1000). */
@@ -220,11 +220,11 @@ test('F5 the PAUSER = the member whose CLI is a process ANCESTOR of the `run pau
   assert.ok(!rig.calls.includes('interrupt:ops-w'), 'the pauser\'s turn is not interrupted');
   assert.ok(rig.calls.includes('kill:100/90'), 'its OTHER tool trees are still killed');
   assert.deepEqual(rig.killOpts[0]?.spareRoots, [200], 'exactly the tool shell that holds the call is spared');
-  const row = bilanForMember(rig.db, 'W', 'ops-w', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'ops-w', c.pausedAt)!;
   assert.equal(row.activity?.exempt, 'pauser');
   assert.equal(row.activity?.interrupt, 'exempt');
   assert.ok(row.snapshotRef, 'still snapshotted');
-  assert.ok(listBilan(rig.db, 'W', c.pausedAt).every((r) => r.wsId !== '__pause_origin__'), 'the origin row is never listed as a member');
+  assert.ok(listPauseRecords(rig.db, 'W', c.pausedAt).every((r) => r.wsId !== '__pause_origin__'), 'the origin row is never listed as a member');
 });
 
 test('F5 a pause typed by a HUMAN `--as <coordinator>` in a plain shell exempts NOBODY: the handle is not identity (the coordinator is interrupted and its tools killed)', async (t) => {
@@ -235,7 +235,7 @@ test('F5 a pause typed by a HUMAN `--as <coordinator>` in a plain shell exempts 
   await runPauseTrap(rig.deps, c);
   assert.ok(rig.calls.includes('interrupt:ops-w') && rig.calls.includes('kill:100/90'));
   assert.equal(rig.killOpts[0]?.spareRoots, undefined);
-  assert.equal(bilanForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.exempt, undefined);
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.exempt, undefined);
 });
 
 test('F5 a RECYCLED CLI pid in the recorded chain (start-time differs) or no recorded origin ⇒ nobody is exempt (fail-closed on the spare side)', async (t) => {
@@ -273,7 +273,7 @@ test('a snapshot FAILURE is recorded in the Bilan and the pause still takes effe
   const c = pauseW(rig);
   const s = await runPauseTrap(rig.deps, c);
   assert.equal(s.done, true);
-  const row = bilanForMember(rig.db, 'W', 'gone', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'gone', c.pausedAt)!;
   assert.equal(row.snapshotRef, null);
   assert.equal(row.dirty, null);
   assert.match(row.error ?? '', /snapshot: worktree \/nonexistent\/worktree does not exist/);
@@ -291,7 +291,7 @@ test('F4 UNKNOWN is not NONE: an unprovable/unresponsive CLI is an ERROR — not
   assert.equal(s.incomplete, 1);
   assert.ok(!rig.calls.some((x) => x.startsWith('kill:')));
   assert.equal(getRunPause(rig.db, 'W')?.trapAt, null, 'NOT stamped done');
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.equal(row.killed, null, 'still owed');
   assert.match(row.error ?? '', /did not answer the probe.*fail closed.*retried/);
   assert.ok(row.snapshotRef, 'the snapshot was taken once');
@@ -312,15 +312,15 @@ test('F4 a RETRY keeps the previous attempt\'s error visible until its own final
   rig.cliResult = { error: 'keeper unresponsive' };
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c);
-  assert.match(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.error ?? '', /keeper unresponsive/);
+  assert.match(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.error ?? '', /keeper unresponsive/);
   let seenDuringRetry: string | null | undefined;
   rig.deps.cliOf = async () => {
-    seenDuringRetry = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.error; // the row as a reader sees it while the retry is mid-flight
+    seenDuringRetry = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.error; // the row as a reader sees it while the retry is mid-flight
     return { error: 'still unresponsive' };
   };
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
   assert.match(seenDuringRetry ?? '', /keeper unresponsive/, 'the previous error is still there mid-retry');
-  assert.match(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.error ?? '', /still unresponsive/, 'and the retry\'s own result replaces it');
+  assert.match(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.error ?? '', /still unresponsive/, 'and the retry\'s own result replaces it');
 });
 
 test('F4 a FAILED / UNRESPONSIVE interrupt keeps the trap open too (the turn may still be running)', async (t) => {
@@ -332,7 +332,7 @@ test('F4 a FAILED / UNRESPONSIVE interrupt keeps the trap open too (the turn may
     const s = await runPauseTrap(rig.deps, c);
     assert.equal(s.done, false, outcome);
     assert.equal(getRunPause(rig.db, 'W')?.trapAt, null, outcome);
-    assert.match(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.error ?? '', new RegExp(`interrupt: ${outcome}`));
+    assert.match(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.error ?? '', new RegExp(`interrupt: ${outcome}`));
   }
   const thrown = newRig(t);
   member(thrown, 'w1', 'W');
@@ -380,7 +380,7 @@ test('surviving tool processes are surfaced in the Bilan error (never a silent "
   rig.killReport = { ...rig.killReport, survivors: [{ pid: 9, comm: 'x', cmd: 'x', reason: 'unreadable' }] };
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c);
-  assert.match(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.error ?? '', /1 tool process\(es\) still alive/);
+  assert.match(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.error ?? '', /1 tool process\(es\) still alive/);
 });
 
 test('a sandbox/remote member is recorded as not applicable — no snapshot, no interrupt, no kill', async (t) => {
@@ -389,7 +389,7 @@ test('a sandbox/remote member is recorded as not applicable — no snapshot, no 
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c);
   assert.ok(!rig.calls.some((x) => /^(snapshot|interrupt|kill|cliOf)/.test(x)));
-  assert.match(bilanForMember(rig.db, 'W', 'box', c.pausedAt)!.activity?.notes?.[0] ?? '', /sandbox\/remote member/);
+  assert.match(pauseRecordForMember(rig.db, 'W', 'box', c.pausedAt)!.activity?.notes?.[0] ?? '', /sandbox\/remote member/);
 });
 
 test('LIFT during the trap: no process is touched after the lift, pause_trap_at is NOT stamped', async (t) => {
@@ -457,20 +457,20 @@ test('BOOT COMPLETION: a half-done trap (snapshot taken, kill owed) is finished 
   member(rig, 'w2', 'W');
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c);
-  const firstRef = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.snapshotRef;
+  const firstRef = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.snapshotRef;
   // the app died right after w1's provisional row (snapshot durable, kill result not yet written):
-  const row1 = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row1 = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   rig.db.prepare('UPDATE pause_records SET killed_json = NULL WHERE id = ?').run(row1.id);
   rig.db.prepare('UPDATE runs SET pause_trap_at = NULL WHERE id = ?').run('W');
   rig.calls.length = 0;
   const s = await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
   assert.equal(s.done, true);
   assert.ok(!rig.calls.includes('snapshot:w1'), 'w1 keeps its first snapshot (no second ref)');
-  assert.equal(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.snapshotRef, firstRef);
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.snapshotRef, firstRef);
   assert.ok(rig.calls.includes('kill:100/90'), 'the owed kill ran');
   assert.ok(!rig.calls.includes('activity:w2'), 'w2 was already fully trapped: skipped');
-  assert.equal(listBilan(rig.db, 'W', c.pausedAt).filter((r) => r.wsId === 'w1').length, 1, 'one row per member per pause');
-  assert.notEqual(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.killed, null);
+  assert.equal(listPauseRecords(rig.db, 'W', c.pausedAt).filter((r) => r.wsId === 'w1').length, 1, 'one row per member per pause');
+  assert.notEqual(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.killed, null);
 });
 
 test('SWEEP: only carriers that OWE a trap; a finished one is not redone; concurrent sweeps trap once', async (t) => {
@@ -495,7 +495,7 @@ test('SWITCH OFF ⇒ byte-identical to today: a run whose frozen pause switch is
   assert.deepEqual(await sweepPauseTrap(rig.deps), []);
   assert.deepEqual(rig.calls, []);
   assert.equal(git(w1.worktreePath!, 'for-each-ref'), refsBefore);
-  assert.deepEqual(listBilan(rig.db, 'W'), []);
+  assert.deepEqual(listPauseRecords(rig.db, 'W'), []);
 });
 
 test('no bus ⇒ nothing happens, nothing throws', async (t) => {
@@ -521,7 +521,7 @@ test('ROW 29: a turn that starts on a paused member (CLI /loop, cron) is interru
   rig.calls.length = 0;
   assert.equal(await onTurnStart(rig.deps, tm('w1', 'W')), 'interrupted');
   assert.deepEqual(rig.calls, ['interrupt:w1', 'cliOf:w1', 'kill:100/90']);
-  const notes = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? [];
+  const notes = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? [];
   assert.equal(notes.length, 1);
   assert.match(notes[0], /turn started while paused.*interrupt=interrupted, 1 tool process/);
 });
@@ -560,14 +560,14 @@ test('ROW 29: what the turn observer KILLS is recorded on the Bilan (activity.ob
   const c = pauseW(rig);
   rig.killReport = { ...rig.killReport, killed: [{ pid: 77, comm: 'sleep', cmd: 'sleep 7718', startTicks: 9, cwd: '/w', evidence: 'test', signal: 'SIGTERM', via: 'env', outcome: 'exited' }] };
   assert.equal(await onTurnStart(rig.deps, tm('w1', 'W')), 'interrupted');
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.deepEqual(row.activity?.observerKilled?.map((k) => k.cmd), ['sleep 7718']);
   assert.deepEqual(row.activity?.observerKilled?.map((k) => [k.via, k.cwd, k.evidence]), [['env', '/w', 'test']], 'D11: via, cwd and the evidence survive into the Bilan');
   assert.equal(row.killed, null, 'the pause-time trap of this member is still OWED (an observer row must not mask it)');
   // and the trap that runs afterwards still snapshots this member and keeps the observer's record
   member(rig, 'w1', 'W');
   await runPauseTrap(rig.deps, c);
-  const done = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const done = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.ok(done.snapshotRef, 'the member was trapped after all');
   assert.deepEqual(done.activity?.observerKilled?.map((k) => k.cmd), ['sleep 7718'], 'the observer\'s kills survive the final Bilan write');
   assert.notEqual(done.killed, null);
@@ -584,7 +584,7 @@ test('ROW 29: an observer kill landing DURING the trap\'s own kill step survives
     return origKill(cli, keeper);
   };
   await runPauseTrap(rig.deps, c);
-  assert.deepEqual(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.observerKilled?.map((k) => k.cmd), ['sleep 7717']);
+  assert.deepEqual(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.observerKilled?.map((k) => k.cmd), ['sleep 7717']);
 });
 
 test('F8 the turn observer stops when the pause is lifted between its rounds and hands the killer a stillPaused check', async (t) => {
@@ -680,7 +680,7 @@ test('F2 a HUMAN turn that STARTS during the trap window is not interrupted; its
   const wins = (hw as () => Array<{ from: number; to?: number }>)();
   assert.equal(wins.length, 1, 'the kill shields the tool roots the human turn started');
   assert.ok(wins[0].from >= c.pausedAt && wins[0].to === undefined, 'a window opened at the human turn\'s start, still open');
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.equal(row.activity?.interrupt, 'skipped');
   assert.match((row.activity?.notes ?? []).join(' '), /HUMAN prompt started a turn during the trap/);
 });
@@ -714,7 +714,7 @@ test('the pauser is spared only the PAUSE-TIME interrupt/kill: a CLI-started tur
   const c = pauseW(rig, 'W', 'ops-w');
   recordPauseOrigin(rig.db, 'W', c.pausedAt, CHAIN_FROM_TOOL);
   await runPauseTrap(rig.deps, c);
-  assert.equal(bilanForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.exempt, 'pauser', 'control: the member IS the pauser (by ancestry) and was spared the pause-time interrupt');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.exempt, 'pauser', 'control: the member IS the pauser (by ancestry) and was spared the pause-time interrupt');
   assert.ok(!rig.calls.includes('interrupt:ops-w'));
   rig.calls.length = 0;
   rig.clock = c.pausedAt + 50;
@@ -745,7 +745,7 @@ test('a burst of turn starts is COALESCED, not dropped: a start that lands while
   assert.equal(await first, 'interrupted');
   assert.equal(rig.calls.filter((x) => x === 'interrupt:w1').length, 2, 'the handler re-ran once for the start that landed meanwhile (its tools are killed too)');
   assert.equal(rig.calls.filter((x) => x === 'kill:100/90').length, 2);
-  assert.equal((bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).length, 1, 'one note per burst');
+  assert.equal((pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).length, 1, 'one note per burst');
 });
 
 test('arm: every member\'s idle keeper is re-armed at pause time (exempt pauser too) and for every ACTIVE pause even when nothing is owed (app restarted after the trap)', async (t) => {
@@ -780,7 +780,7 @@ test('activePauseCarriers honours the FROZEN switch: a pause column on a run who
   assert.deepEqual(activePauseCarriers(on.db).map((x) => x.runId), ['W']);
 });
 
-test('latestPauseBilanFor: the Bilan stays readable AFTER the lift (pause_records history outlives run resume); the newest pause wins; scope is the asking run', async (t) => {
+test('latestPauseRecordFor: the Bilan stays readable AFTER the lift (pause_records history outlives run resume); the newest pause wins; scope is the asking run', async (t) => {
   const rig = newRig(t);
   member(rig, 'w1', 'W');
   const c1 = pauseW(rig);
@@ -793,10 +793,10 @@ test('latestPauseBilanFor: the Bilan stays readable AFTER the lift (pause_record
   const c2 = pauseW(rig);
   await runPauseTrap(rig.deps, c2);
   assert.equal(setRunPause(rig.db, 'W', false, 'ops-w'), 'lifted');
-  const last = latestPauseBilanFor(rig.db, 'W');
+  const last = latestPauseRecordFor(rig.db, 'W');
   assert.equal(last?.pausedAt, c2.pausedAt, 'the newest pause');
   assert.deepEqual(last?.rows.map((r) => r.wsId), ['w2']);
-  assert.equal(latestPauseBilanFor(rig.db, 'X'), null, 'a run with no members in any pause sees none');
+  assert.equal(latestPauseRecordFor(rig.db, 'X'), null, 'a run with no members in any pause sees none');
 });
 
 test('arm failure is recorded in the Bilan and never blocks the interrupt/kill', async (t) => {
@@ -807,7 +807,7 @@ test('arm failure is recorded in the Bilan and never blocks the interrupt/kill',
   };
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c);
-  assert.match(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.error ?? '', /arm: attach refused/);
+  assert.match(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.error ?? '', /arm: attach refused/);
   assert.ok(rig.calls.includes('interrupt:w1') && rig.calls.includes('kill:100/90'));
 });
 
@@ -832,7 +832,7 @@ test('members are trapped in PARALLEL (bounded by deps.concurrency): a slow snap
   const s = await runPauseTrap(rig.deps, c);
   assert.equal(s.done, true);
   assert.equal(max, 2, 'two at a time, never more than the bound');
-  assert.equal(listBilan(rig.db, 'W', c.pausedAt).length, 4);
+  assert.equal(listPauseRecords(rig.db, 'W', c.pausedAt).length, 4);
 });
 
 
@@ -846,7 +846,7 @@ test('M3 a RETRY keeps the FIRST attempt\'s observations (was-doing, snapshot fa
   rig.deps.killTrees = async () => { throw new Error('kill boom'); }; // attempt 1: incomplete AFTER the interrupt ran (snapshot + activity + interrupt happen)
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c);
-  const first = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const first = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.equal(first.activity?.turnRunning, true);
   assert.equal(first.activity?.interrupt, 'interrupted', 'control: attempt 1 interrupted');
   assert.ok(first.activity?.head && first.activity?.changed, 'control: attempt 1 recorded the snapshot facts');
@@ -855,7 +855,7 @@ test('M3 a RETRY keeps the FIRST attempt\'s observations (was-doing, snapshot fa
   rig.deps.activityOf = async () => ({ surface: 'sdk', turnRunning: false, inFlightTools: [], bgTasks: [] });
   rig.interruptResult = 'idle';
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.equal(row.activity?.turnRunning, true, 'the pre-interrupt "was doing" survives the retry');
   assert.equal(row.activity?.inFlightTools?.length, 1);
   assert.equal(row.activity?.bgTasks?.length, 1);
@@ -891,7 +891,7 @@ test('M7 a lift DURING the kill step still records what WAS killed (D11: every k
   };
   const s = await runPauseTrap(rig.deps, c);
   assert.equal(s.aborted, 'lifted');
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.equal((row.killed as { killed: unknown[] } | null)?.killed.length, 1, 'the round-1 kills are on the Bilan');
 });
 
@@ -917,7 +917,7 @@ test('M5 a human turn that started AFTER the pause but BEFORE this member\'s tra
   rig.clock = c.pausedAt + 1000; // the member's trap only begins a second after the pause
   await runPauseTrap(rig.deps, c);
   assert.ok(!rig.calls.includes('interrupt:w1'), 'the allowed human turn is not interrupted');
-  assert.equal(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interrupt, 'skipped');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interrupt, 'skipped');
 });
 
 test('M9 the turn start fired by THIS trap\'s own arm() attach is ignored by the observer: the trap handles the member itself — pauser-aware (a boot-drain pauser is not interrupted by the attach)', async (t) => {
@@ -947,7 +947,7 @@ test('M8 a HUNG arm() cannot stall the member: the deadline turns it into an err
   const s = await runPauseTrap(rig.deps, c);
   assert.equal(s.done, false);
   assert.equal(s.incomplete, 1);
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.match(row.error ?? '', /arm timed out after 20 ms/);
   assert.equal(row.killed, null, 'the member stays owed');
   assert.ok(rig.calls.includes('interrupt:w1'), 'the interrupt/kill still ran');
@@ -963,11 +963,11 @@ test('round-2 F2 a flaking keeper probe (cliOf error) on attempt 1 NEVER interru
   const s1 = await runPauseTrap(rig.deps, c);
   assert.equal(s1.done, false, 'attempt 1 is incomplete');
   assert.ok(!rig.calls.includes('interrupt:ops-w'), 'the probe flake did NOT interrupt the pauser');
-  assert.equal(bilanForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.interrupt, 'skipped');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.interrupt, 'skipped');
   rig.cliResult = { cli: { pid: 100, startTicks: 1000 }, keeperPid: 90 };
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
   assert.ok(!rig.calls.includes('interrupt:ops-w'), 'attempt 2 recognises the pauser (exempt) — never interrupted');
-  assert.equal(bilanForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.exempt, 'pauser');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.exempt, 'pauser');
 });
 
 test('round-2 F2 control: a NON-pauser whose probe flaked on attempt 1 is interrupted on the retry (the deferral is not a hole)', async (t) => {
@@ -1038,12 +1038,12 @@ test('pre-review r2 #3: an interrupt attempt 1 made stays on the Bilan when atte
   rig.deps.killTrees = async () => { throw new Error('kill boom'); }; // attempt 1: interrupts, then incomplete
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c);
-  assert.equal(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interrupt, 'interrupted');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interrupt, 'interrupted');
   rig.calls.length = 0;
   rig.deps.killTrees = okKill;
   rig.cliResult = { error: 'keeper unresponsive' }; // attempt 2: the probe flakes
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
-  assert.equal(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interrupt, 'interrupted', 'the first attempt\'s interrupt is kept');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interrupt, 'interrupted', 'the first attempt\'s interrupt is kept');
   assert.ok(!rig.calls.includes('interrupt:w1'), 'and it is not repeated while the CLI is unproven');
 });
 
@@ -1092,14 +1092,14 @@ test('round-3 F2 (reviewer probe D1): a pauser PROVED on attempt 1 is never inte
   rig.deps.armTimeoutMs = 20;
   rig.deps.arm = () => new Promise<void>(() => {}); // attempt 1: the arm hangs ⇒ incomplete, but cliOf proves the pauser first
   await runPauseTrap(rig.deps, c);
-  const r1 = bilanForMember(rig.db, 'W', 'ops-w', c.pausedAt)!;
+  const r1 = pauseRecordForMember(rig.db, 'W', 'ops-w', c.pausedAt)!;
   assert.equal(r1.activity?.exempt, 'pauser');
   assert.deepEqual(r1.activity?.pauserCli, { pid: 100, startTicks: 1000 });
   rig.deps.arm = async () => {};
   rig.cliResult = { error: 'keeper busy' };
   for (let i = 0; i < MAX_INTERRUPT_DEFERRALS + 3; i++) await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!); // far past the deferral bound
   assert.ok(!rig.calls.includes('interrupt:ops-w'), 'the proven pauser is never interrupted while its CLI is unreadable');
-  assert.equal(bilanForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.exempt, 'pauser', 'the exemption is carried');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.exempt, 'pauser', 'the exemption is carried');
   rig.cliResult = { cli: { pid: 100, startTicks: 1000 }, keeperPid: 90 };
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
   assert.ok(!rig.calls.includes('interrupt:ops-w'), 'and a healthy retry re-derives the same pauser');
@@ -1115,10 +1115,10 @@ test('round-3 F2: the interrupt deferral is BOUNDED — MAX_INTERRUPT_DEFERRALS 
     await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
     assert.ok(!rig.calls.includes('interrupt:w1'), `attempt ${i}: deferred`);
   }
-  assert.equal(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interruptDeferrals, MAX_INTERRUPT_DEFERRALS);
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interruptDeferrals, MAX_INTERRUPT_DEFERRALS);
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
   assert.ok(rig.calls.includes('interrupt:w1'), 'the next attempt interrupts anyway');
-  assert.match((bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).join(' '), /still unproven after 3 attempts — interrupting anyway/);
+  assert.match((pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).join(' '), /still unproven after 3 attempts — interrupting anyway/);
 });
 
 test('round-3 F5: a CLI that vanished/was replaced mid-trap makes the member INCOMPLETE (retried, never "0 killed, complete"), with a note; what it killed before stays on the Bilan (earlierKilled) and survives the retry', async (t) => {
@@ -1130,14 +1130,14 @@ test('round-3 F5: a CLI that vanished/was replaced mid-trap makes the member INC
   const s1 = await runPauseTrap(rig.deps, c);
   assert.equal(s1.done, false);
   assert.equal(s1.incomplete, 1);
-  const r1 = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const r1 = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.equal(r1.killed, null, 'the member stays owed');
   assert.match((r1.activity?.notes ?? []).join(' '), /CLI changed identity during the trap/);
   assert.equal(r1.activity?.earlierKilled?.[0]?.pid, 201, 'the kill that did happen is kept');
   rig.killReport = { ...rig.killReport, cliGone: undefined, error: undefined, killed: [] };
   const s2 = await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
   assert.equal(s2.done, true, 'the retry against the current CLI completes');
-  assert.equal(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.earlierKilled?.[0]?.pid, 201, 'and the earlier kill is still listed');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.earlierKilled?.[0]?.pid, 201, 'and the earlier kill is still listed');
 });
 
 test('round-3 F6: the retry delay DOUBLES per failed attempt up to PAUSE_RETRY_MAX_MS (a persistently failing member is not re-snapshotted every 5 s)', async (t) => {
@@ -1193,7 +1193,7 @@ test('round-3 verifier MINOR: a turn start within seconds of the trap\'s OWN kil
     await runPauseTrap(rig.deps, c);
     rig.clock += waitMs;
     await onTurnStart(rig.deps, tm('w1', 'W'));
-    return (bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).filter((n) => /turn started while paused/.test(n)).join(' | ');
+    return (pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).filter((n) => /turn started while paused/.test(n)).join(' | ');
   };
   assert.match(await taskNote(true, 1_000), /task-notification of a background task THIS trap just killed/, 'a start 1 s after the trap\'s kill');
   assert.doesNotMatch(await taskNote(true, 20_000), /task-notification/, 'a start 20 s later: outside the window (the stamp ages, it is not cleared)');
@@ -1208,7 +1208,7 @@ test('round-3 review #3: earlierKilled is BOUNDED (the last 100) however many in
   const many = Array.from({ length: 120 }, (_, i) => ({ pid: 1000 + i, comm: 'sleep', cmd: `sleep ${i}`, startTicks: 5, cwd: '/w', evidence: 'test', signal: 'SIGTERM', via: 'chain', outcome: 'exited' }));
   rig.killReport = { ...rig.killReport, killed: many as KillReport['killed'], cliGone: true, error: 'the CLI exited' };
   await runPauseTrap(rig.deps, c);
-  const ek = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.earlierKilled ?? [];
+  const ek = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.earlierKilled ?? [];
   assert.equal(ek.length, 100);
   assert.equal(ek[0].pid, 1020, 'the OLDEST entries are the ones dropped');
 });
@@ -1225,11 +1225,11 @@ test('round-3 F2 (carry): the deferral COUNT survives an attempt that did not de
   rig.interruptResult = 'idle';
   rig.deps.killTrees = async () => { throw new Error('kill boom'); };
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!); // attempt 2: no deferral, incomplete (the count must be carried)
-  assert.equal(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interruptDeferrals, 1, 'carried through the non-deferring attempt');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interruptDeferrals, 1, 'carried through the non-deferring attempt');
   rig.deps.killTrees = okKill;
   rig.cliResult = { error: 'flake' };
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!); // attempt 3: deferred again
-  assert.equal(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interruptDeferrals, 2);
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interruptDeferrals, 2);
 });
 
 test('round-3 F4e: earlierKilled is written ONLY for attempts that stayed incomplete — a clean, complete trap never shows "killed by EARLIER incomplete attempt(s)"', async (t) => {
@@ -1238,7 +1238,7 @@ test('round-3 F4e: earlierKilled is written ONLY for attempts that stayed incomp
   member(rig, 'w1', 'W');
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c); // complete, with kills (rig.killReport has one)
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.notEqual(row.killed, null);
   assert.equal(row.activity?.earlierKilled, undefined);
 });
@@ -1276,7 +1276,7 @@ test('round-3 review #7: a pauser PROVED on an earlier attempt is still on the B
   rig.deps.arm = () => new Promise<void>(() => {}); // attempt 1 stays incomplete
   await runPauseTrap(rig.deps, c);
   let seen: { exempt?: string; pauserCli?: unknown } | undefined;
-  rig.deps.arm = async () => { seen = bilanForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity ?? undefined; }; // runs right AFTER the provisional write of attempt 2
+  rig.deps.arm = async () => { seen = pauseRecordForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity ?? undefined; }; // runs right AFTER the provisional write of attempt 2
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
   assert.equal(seen?.exempt, 'pauser');
   assert.deepEqual(seen?.pauserCli, { pid: 100, startTicks: 1000 });
@@ -1291,11 +1291,11 @@ test('round-3 review #7 (clear): a pauser proved on attempt 1 is NOT carried ont
   rig.deps.armTimeoutMs = 20;
   rig.deps.arm = () => new Promise<void>(() => {}); // attempt 1: pauser proved, incomplete
   await runPauseTrap(rig.deps, c);
-  assert.equal(bilanForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.exempt, 'pauser');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'ops-w', c.pausedAt)!.activity?.exempt, 'pauser');
   rig.deps.arm = async () => {};
   rig.cliResult = { cli: { pid: 100, startTicks: 2222 }, keeperPid: 90 }; // the CLI was REPLACED (same pid, other start-time): the recorded chain no longer names it
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!);
-  const row = bilanForMember(rig.db, 'W', 'ops-w', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'ops-w', c.pausedAt)!;
   assert.equal(row.activity?.exempt, undefined, 'the stale exemption label is gone');
   assert.equal(row.activity?.pauserCli, undefined);
   assert.ok(rig.calls.includes('interrupt:ops-w'), 'and the replaced CLI\'s member is interrupted like any other');
@@ -1310,7 +1310,7 @@ test('round-4: a snapshot TIMEOUT is recorded loud (snapshotIncomplete: timeout,
   const s = await runPauseTrap(rig.deps, c);
   assert.equal(s.done, true, 'the trap completes');
   assert.ok(rig.calls.includes('interrupt:w1') && rig.calls.includes('kill:100/90'), 'interrupt + kill still ran');
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.equal(row.snapshotRef, null);
   assert.equal(row.activity?.snapshotIncomplete, 'timeout');
   assert.match(row.error ?? '', /snapshot incomplete: timeout/);
@@ -1329,7 +1329,7 @@ test('round-4 review #1: a TIMED-OUT snapshot is never re-taken on a retry (each
   rig.cliResult = { cli: { pid: 100, startTicks: 1000 }, keeperPid: 90 };
   await runPauseTrap(rig.deps, getRunPause(rig.db, 'W')!); // the retry
   assert.equal(snaps, 1, 'the retry did NOT call the snapshot again');
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.equal(row.snapshotRef, null);
   assert.equal(row.activity?.snapshotIncomplete, 'timeout');
   assert.match(row.error ?? '', /snapshot incomplete: timeout/);
@@ -1345,7 +1345,7 @@ test('REPRISE (not a lift) landing mid-trap: no process is touched after `resume
     member(rig, 'w1', 'W');
     member(rig, 'w2', 'W');
     const c = pauseW(rig);
-    const begin = () => assert.equal(beginReprise(rig.db, 'W', 'ops-w'), 'resuming');
+    const begin = () => assert.equal(beginResume(rig.db, 'W', 'ops-w'), 'resuming');
     if (where === 'snapshot') rig.onSnapshot = begin;
     else rig.onInterrupt = begin;
     const s = await runPauseTrap(rig.deps, c);
@@ -1367,7 +1367,7 @@ test('REPRISE: a CLI-started turn on a RELEASED member is left alone; the same o
   await runPauseTrap(rig.deps, c); // the Bilan rows the Reprise seeds its roster from
   const nodes = new Map([['W', { id: 'W', kind: 'orchestrator' }], ['w1', { id: 'w1', parentId: 'W' }], ['w2', { id: 'w2', parentId: 'W' }]]);
   rig.deps.carrierFor = (m) => pausedCarrierForWorkspace(rig.db, nodes.get(m.wsId)!, (id) => nodes.get(id));
-  assert.equal(beginReprise(rig.db, 'W', 'ops-w'), 'resuming');
+  assert.equal(beginResume(rig.db, 'W', 'ops-w'), 'resuming');
   assert.deepEqual(releaseMembers(rig.db, 'W', 'ops-w', ['w1']).released, ['w1']);
   rig.calls.length = 0;
   assert.equal(await onTurnStart(rig.deps, w1), 'not-paused', 'released: not observed');
@@ -1382,7 +1382,7 @@ test('REPRISE: the host SWEEP (sweepPauseTrap) completes a RESUMING carrier\'s r
   member(rig, 'w1', 'W');
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c);
-  assert.equal(beginReprise(rig.db, 'W', 'ops-w'), 'resuming');
+  assert.equal(beginResume(rig.db, 'W', 'ops-w'), 'resuming');
   member(rig, 'late', 'W'); // a live member the Bilan never saw
   await sweepPauseTrap(rig.deps);
   const ws = (rig.db.prepare('SELECT ws_id, released_at FROM pause_members WHERE run_id = ?').all('W') as Array<{ ws_id: string; released_at: number | null }>);
@@ -1400,7 +1400,7 @@ test('RE-PAUSE during RESUMING (pre-review BLOCKING): the NEW epoch has no Bilan
   const c1 = pauseW(rig);
   const first = await runPauseTrap(rig.deps, c1);
   assert.equal(first.done, true, 'epoch 1 fully trapped (every Bilan row has killed_json)');
-  assert.equal(beginReprise(rig.db, 'W', 'ops-w'), 'resuming');
+  assert.equal(beginResume(rig.db, 'W', 'ops-w'), 'resuming');
   assert.deepEqual(releaseMembers(rig.db, 'W', 'ops-w', ['w1']).released, ['w1']); // w1 is released and runs on…
   rig.calls.length = 0;
   const end = Date.now() + 3;
@@ -1413,7 +1413,7 @@ test('RE-PAUSE during RESUMING (pre-review BLOCKING): the NEW epoch has no Bilan
   assert.equal(second.done, true);
   for (const step of ['snapshot:w1', 'interrupt:w1']) assert.ok(rig.calls.includes(step), `${step} ran again on the new epoch: ${rig.calls.join(' ')}`);
   assert.ok(rig.calls.some((x) => x.startsWith('kill:')), `the tool trees were killed again: ${rig.calls.join(' ')}`);
-  assert.notEqual(bilanForMember(rig.db, 'W', 'w1', c2.pausedAt)?.snapshotRef, null, 'a FRESH snapshot of what w1 did since the Reprise');
+  assert.notEqual(pauseRecordForMember(rig.db, 'W', 'w1', c2.pausedAt)?.snapshotRef, null, 'a FRESH snapshot of what w1 did since the Reprise');
 });
 
 // ── #282: the kill is handed a `stop_task` bound to THE MEMBER (the CLI ends a bg task itself → no task-notification turn → no model request on a paused member) ──
@@ -1468,7 +1468,7 @@ test('#282: a stop_task that FAILED is said in the Bilan (the signal kill ended 
   rig.killReport = { ...rig.killReport, stopTask: [{ taskId: 'bfail01', pid: 200, cmd: 'sleep 7718', ok: false, note: 'stop_task: unknown task' }] };
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c);
-  const row = bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!;
   assert.ok((row.activity?.notes ?? []).some((n) => /stop_task failed for bfail01 \(sleep 7718: stop_task: unknown task\) — not confirmed: the task was ended by signal/.test(n)), JSON.stringify(row.activity?.notes));
   assert.equal(row.error, null, 'a failed stop is a note, not an error: the signal path still ended the task, so the trap is complete');
   const ok = newRig(t);
@@ -1476,7 +1476,7 @@ test('#282: a stop_task that FAILED is said in the Bilan (the signal kill ended 
   ok.killReport = { ...ok.killReport, stopTask: [{ taskId: 'bgood001', pid: 200, cmd: 'sleep 7718', ok: true }] };
   const c2 = pauseW(ok);
   await runPauseTrap(ok.deps, c2);
-  assert.ok(!(bilanForMember(ok.db, 'W', 'w1', c2.pausedAt)!.activity?.notes ?? []).some((n) => /stop_task failed/.test(n)), 'a stop that worked adds no note');
+  assert.ok(!(pauseRecordForMember(ok.db, 'W', 'w1', c2.pausedAt)!.activity?.notes ?? []).some((n) => /stop_task failed/.test(n)), 'a stop that worked adds no note');
 });
 
 test('#282: stop_task is offered ONLY once the member\'s turn is provably over (interrupted / idle) and for a STRUCTURED member (a proven keeper): the exempt pauser, a failed / unresponsive / no-session / skipped interrupt and a PTY agent (no keeper) get signals only — a foreground tool\'s shell carries a task id too, stopping it under a live turn would just continue that turn', async (t) => {
@@ -1507,7 +1507,7 @@ test('#282: stop_task is offered ONLY once the member\'s turn is provably over (
   const c = pauseW(rig);
   rig.onSnapshot = () => markPauseHumanTurn('w1', c.pausedAt + 5);
   await runPauseTrap(rig.deps, c);
-  assert.equal(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interrupt, 'skipped');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.interrupt, 'skipped');
   assert.equal('stopTask' in (rig.killOpts[0] ?? {}), false, 'a skipped interrupt (a human turn in flight): signals only');
 });
 
@@ -1528,7 +1528,7 @@ test('#282: the structured-member gate reads THIS attempt\'s proven keeper, not 
   assert.equal(rig.killOpts.length, 0);
   const next = await runPauseTrap(rig.deps, c);
   assert.equal(next.done, true);
-  assert.equal(bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.surface, 'none', 'the retry carried the first attempt\'s surface');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.surface, 'none', 'the retry carried the first attempt\'s surface');
   assert.equal(typeof rig.killOpts[0]?.stopTask, 'function', '…yet the proven keeper of THIS attempt lets stop_task be offered');
 });
 
@@ -1556,7 +1556,7 @@ test('#282: a kill ended by the CLI (stop_task) is NOT attributed to a later tur
     await runPauseTrap(rig.deps, c);
     rig.clock += 1_000;
     await onTurnStart(rig.deps, tm('w1', 'W'));
-    return (bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).filter((n) => /turn started while paused/.test(n)).join(' | ');
+    return (pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).filter((n) => /turn started while paused/.test(n)).join(' | ');
   };
   assert.match(await note('SIGTERM'), /task-notification of a background task THIS trap just killed/);
   assert.doesNotMatch(await note('stop_task'), /task-notification/);
@@ -1569,7 +1569,7 @@ test('#282: a kill ended by the CLI (stop_task) is NOT attributed to a later tur
   await runPauseTrap(rig.deps, c);
   rig.clock += 1_000;
   await onTurnStart(rig.deps, tm('w1', 'W'));
-  assert.doesNotMatch((bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).filter((n) => /turn started while paused/.test(n)).join(' | '), /task-notification/);
+  assert.doesNotMatch((pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).filter((n) => /turn started while paused/.test(n)).join(' | '), /task-notification/);
 });
 
 test('#282: a tool ROOT ended by signal although stop_task was offered had no task link — the Bilan says so (the original bug can silently return for a CLI whose output path differs); a linked/stopped root adds no such note', async (t) => {
@@ -1580,14 +1580,14 @@ test('#282: a tool ROOT ended by signal although stop_task was offered had no ta
   rig.killReport = { ...rig.killReport, killed: [{ pid: 201, comm: 'sleep', cmd: 'sleep 7718', startTicks: 5, cwd: '/w', evidence: 'x', signal: 'SIGTERM', via: 'root-under-cli', outcome: 'exited' }] };
   const c = pauseW(rig);
   await runPauseTrap(rig.deps, c);
-  assert.ok((bilanForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).some((n) => /ended by signal with no task link \(sleep 7718\)/.test(n)));
+  assert.ok((pauseRecordForMember(rig.db, 'W', 'w1', c.pausedAt)!.activity?.notes ?? []).some((n) => /ended by signal with no task link \(sleep 7718\)/.test(n)));
   const ok = newRig(t);
   member(ok, 'w1', 'W');
   ok.deps.stopTask = async () => ({ ok: true });
   ok.killReport = { ...ok.killReport, killed: [{ pid: 201, comm: 'sleep', cmd: 'sleep 7718', startTicks: 5, cwd: '/w', evidence: 'x', signal: 'stop_task', via: 'cli-stop-task', outcome: 'exited' }], stopTask: [{ taskId: 'b1', pid: 201, cmd: 'sleep 7718', ok: true }] };
   const c2 = pauseW(ok);
   await runPauseTrap(ok.deps, c2);
-  assert.ok(!(bilanForMember(ok.db, 'W', 'w1', c2.pausedAt)!.activity?.notes ?? []).some((n) => /no task link/.test(n)));
+  assert.ok(!(pauseRecordForMember(ok.db, 'W', 'w1', c2.pausedAt)!.activity?.notes ?? []).some((n) => /no task link/.test(n)));
   // a root that WAS asked (the stop failed) and ended by signal is the failed-stop note's business — not also "no task link"
   const bad = newRig(t);
   member(bad, 'w1', 'W');
@@ -1595,6 +1595,6 @@ test('#282: a tool ROOT ended by signal although stop_task was offered had no ta
   bad.killReport = { ...bad.killReport, killed: [{ pid: 201, comm: 'sleep', cmd: 'sleep 7718', startTicks: 5, cwd: '/w', evidence: 'x', signal: 'SIGTERM', via: 'root-under-cli', outcome: 'exited' }], stopTask: [{ taskId: 'b1', pid: 201, cmd: 'sleep 7718', ok: false, note: 'unknown task' }] };
   const c3 = pauseW(bad);
   await runPauseTrap(bad.deps, c3);
-  const notes = bilanForMember(bad.db, 'W', 'w1', c3.pausedAt)!.activity?.notes ?? [];
+  const notes = pauseRecordForMember(bad.db, 'W', 'w1', c3.pausedAt)!.activity?.notes ?? [];
   assert.ok(notes.some((n) => /stop_task failed for b1/.test(n)) && !notes.some((n) => /no task link/.test(n)), JSON.stringify(notes));
 });

@@ -13,7 +13,7 @@ import {
   verifyLinearApiKey,
   getLinearKeySource,
 } from './linear';
-import { releaseByCaller } from './conge.ts';
+import { releaseByCaller } from './worker-release.ts';
 import {
   dispatchLinearRemoveRequest,
   refreshPinnedTickets,
@@ -157,12 +157,12 @@ import { isBlocHtmlEnabled, setBlocHtmlEnabled } from './bloc-html-setting.ts';
 import { listHumanWaits, settleHumanWait } from './human-waits';
 import { setJudgingExcluded } from './wait-judge-host';
 import { cleanupReport, getCleanupDelayDays, setCleanupDelayDays } from './workspace-cleanup.ts';
-import { getVagueDelays, setVagueDelays } from './vague-delays-setting.ts';
-import { getCongeDelayHours, setCongeDelayHours } from './conge-delay-setting.ts';
+import { getWaveDelays, setVagueDelays } from './wave-delays-setting.ts';
+import { getWorkerReleaseDelayHours, setCongeDelayHours } from './worker-release-delay-setting.ts';
 import { getWaitJudgeModel, setWaitJudgeModel } from './wait-judge-model-setting.ts';
 import { markMissedWait } from './wait-miss.ts';
 import { accesMobileView, regenerateAccesMobileToken, setAccesMobileSettings } from './acces-mobile-host.ts';
-import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView, slackEcouteViews, slackSwitchesChanged } from './slack-host.ts';
+import { setSlackBotSettings, setSlackBotToken, slackBotSettingsView, slackListeningViews, slackSwitchesChanged } from './slack-host.ts';
 import { markWorkspaceSeen } from './mark-seen.ts';
 import { normalizeEffortDefaults, EFFORT_LEVELS } from '../shared/effort-defaults.ts';
 import { sandboxPausedMessage } from '../shared/sandbox-pause.ts';
@@ -257,7 +257,7 @@ type ServableApi = Omit<
   // #416 — a Bloc HTML navigation's confirmation (`blocNav:*`) is registered by registerBlocNavigationIpc() (src/main/bloc-html-guard.ts): sender-checked to the app window's top frame, never a "served" method.
   | 'blocNavigationPending'
   | 'answerBlocNavigation'
-  // #429 — the Vague endormie marks' pull (`vague:marks`), push and Relancer (`vague:relance`) are registered by registerVagueMarksIpc() (src/main/vague-endormie-host.ts): a write (a Relance) must not be reachable as a "served read".
+  // #429 — the Vague endormie marks' pull (`vague:marks`), push and Relancer (`vague:relance`) are registered by registerWaveMarksIpc() (src/main/asleep-wave-host.ts): a write (a Relance) must not be reachable as a "served read".
   | 'vagueMarks'
   | 'relanceVague'
   // #289 — the memory banner's pull (`memoryGuard:banner`) is registered by registerMemoryBannerIpc() (src/main/memory-banner-host.ts), next to its push; not from this generic table.
@@ -1198,12 +1198,12 @@ export const apiHandlers: ApiHandlerTable = {
   setBlocHtmlEnabled: async (next) => setBlocHtmlEnabled(next),
 
   // Vague endormie delays (#429): live settings — the sweep reads them at every pass, a write asks for a pass at once (no restart).
-  vagueDelays: async () => getVagueDelays(),
+  vagueDelays: async () => getWaveDelays(),
   setVagueDelays: async (next) => setVagueDelays(next),
   waitJudgeModel: async () => getWaitJudgeModel(),
   setWaitJudgeModel: async (model) => setWaitJudgeModel(model),
   markMissedWait: async (workspaceId) => markMissedWait(workspaceId),
-  congeDelayHours: async () => getCongeDelayHours(),
+  congeDelayHours: async () => getWorkerReleaseDelayHours(),
   setCongeDelayHours: async (hours) => setCongeDelayHours(hours),
 
   cleanupDelayDays: async () => getCleanupDelayDays(),
@@ -1223,8 +1223,8 @@ export const apiHandlers: ApiHandlerTable = {
   slackBot: async () => slackBotSettingsView(),
   setSlackBot: async (next) => setSlackBotSettings(next),
   setSlackBotToken: async (kind, token) => setSlackBotToken(kind, token),
-  slackEcoutes: async () => slackEcouteViews().snapshot(),
-  stopSlackEcoute: async (id) => slackEcouteViews().stop(String(id)),
+  slackEcoutes: async () => slackListeningViews().snapshot(),
+  stopSlackEcoute: async (id) => slackListeningViews().stop(String(id)),
 
   // « T'attend » (#1135): the waits, the judging switch (OFF by default) and the per-workspace exclusion.
   listHumanWaits: async () => listHumanWaits(),

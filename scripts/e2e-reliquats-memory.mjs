@@ -389,7 +389,7 @@ try {
     check('member_is_untracked', Array.isArray(m.untracked) && m.untracked.includes(ws) && m.scope === null, m.untracked);
     check('tree_figure_kept', m.tree !== null && m.tree > 0, mb(m.tree));
     if (memberShared && line.members) {
-      const txt = memberShared.formatReliquatsLine(line.members, (id) => id);
+      const txt = memberShared.formatLeftoversLine(line.members, (id) => id);
       out.line = txt;
       check('line_says_not_tracked', /Reliquats not tracked/.test(txt), txt);
       const sdk = { ptyId: `${ws}:sdk`, workspaceId: ws, kind: 'sdk', remote: false, cpuPct: 0, memBytes: m.tree, procCount: 1, processes: [] };
@@ -497,7 +497,7 @@ try {
     check('ON_tree_walk_blind', Math.abs((m1.tree ?? 0) - (m0.tree ?? 0)) <= 25 * MB, out.on_tree_delta_mb);
     check('OFF_not_tracked_tree_figure', mOff.scope === null && Array.isArray(mOff.untracked) && mOff.untracked.includes(off.ws) && mOff.tree !== null, { untracked: mOff.untracked, treeMb: mb(mOff.tree) });
     if (memberShared && line.members) {
-      const txt = memberShared.formatReliquatsLine(line.members, (id) => id);
+      const txt = memberShared.formatLeftoversLine(line.members, (id) => id);
       out.line = txt;
       check('line_names_the_tracked_and_the_untracked', txt.includes(`${on.ws} ×1`) && /Reliquats not tracked for 1 member/.test(txt), txt);
     }
@@ -518,21 +518,21 @@ try {
       p.stdout.on('data', (c) => (so += c)); p.stderr.on('data', (c) => (se += c));
       p.on('close', (code) => resolve({ code, stdout: so, stderr: se }));
     });
-    const reliquatsLine = async () => { const r = await cli(['bus', 'status']); return { code: r.code, line: r.stdout.split('\n').find((l) => l.startsWith('reliquats:')) ?? null, stderr: r.stderr.slice(0, 200) }; };
+    const leftoversLine = async () => { const r = await cli(['bus', 'status']); return { code: r.code, line: r.stdout.split('\n').find((l) => l.startsWith('reliquats:')) ?? null, stderr: r.stderr.slice(0, 200) }; };
     // phase A — an UNSCOPED member only: « Reliquats not tracked »
     const scWs = WS('bs-sc');
     const plain = await startKeeper(WS('bs-pl'), { scoped: false });
     plain.send({ detach: 10 });
     await sleep(1800); // the route's member read is short-cached (1.5 s): let it expire
-    const a = await reliquatsLine();
+    const a = await leftoversLine();
     out.phaseA = a.line;
     check('A_line_present', a.code === 0 && a.line !== null, a);
     check('A_not_tracked', /Reliquats not tracked/.test(a.line ?? ''), a.line);
     // phase B — add a SCOPED member holding a ~100 MB Reliquat
     const sc = await startKeeper(scWs, { scoped: true, gen: scopeMod.newScopeGen(Date.now()) });
     sc.send({ detach: N });
-    await waitFor(async () => { await sleep(1700); const r = await reliquatsLine(); return /1 live/.test(r.line ?? '') && new RegExp(`${scWs} ×1 · (\\d+) MB`).test(r.line ?? '') && Number(new RegExp(`${scWs} ×1 · (\\d+) MB`).exec(r.line)[1]) >= 0.85 * N; }, 20_000, 100);
-    const b = await reliquatsLine();
+    await waitFor(async () => { await sleep(1700); const r = await leftoversLine(); return /1 live/.test(r.line ?? '') && new RegExp(`${scWs} ×1 · (\\d+) MB`).test(r.line ?? '') && Number(new RegExp(`${scWs} ×1 · (\\d+) MB`).exec(r.line)[1]) >= 0.85 * N; }, 20_000, 100);
+    const b = await leftoversLine();
     out.phaseB = b.line;
     check('B_count_per_member', (b.line ?? '').includes(`${scWs} ×1 · `), b.line);
     check('B_size_labelled_RSS', new RegExp(`${scWs} ×1 · \\d+ MB RSS`).test(b.line ?? ''), b.line);
@@ -546,8 +546,8 @@ try {
     await sleep(1500);
     killKeeper(gone);
     await waitFor(() => !alive(gone.keeperPid), 8_000);
-    await waitFor(async () => { await sleep(1700); return /1 scope of workspaces not in the store was not read/.test((await reliquatsLine()).line ?? ''); }, 15_000, 100);
-    const c = await reliquatsLine();
+    await waitFor(async () => { await sleep(1700); return /1 scope of workspaces not in the store was not read/.test((await leftoversLine()).line ?? ''); }, 15_000, 100);
+    const c = await leftoversLine();
     out.phaseC = c.line;
     check('C_stray_scope_counted_not_read', /1 scope of workspaces not in the store was not read/.test(c.line ?? ''), c.line);
     check('C_member_figures_unchanged', (c.line ?? '').includes(`${scWs} ×1 · `) && /1 member tracked/.test(c.line ?? ''), c.line);

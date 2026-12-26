@@ -156,7 +156,7 @@ try {
   if (arm === 'no-client') {
     const toolResults = () => api.requests.filter((r) => r.type === 'model' && r.tools > 0 && lastUser(r.messages).includes('tool_result')).length;
     bridge = createSlackQuestionBridge({
-      filLieKeyOf: (wsId) => (wsId === WS_ID ? KEY : undefined),
+      linkedThreadKeyOf: (wsId) => (wsId === WS_ID ? KEY : undefined),
       postInThread: async (key, text) => void thread.push({ key, text }),
       ownerAllows: (op) => op.user === OWNER,
       answer: sdk.sdkAnswerAskUserQuestion,

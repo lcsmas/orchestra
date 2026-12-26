@@ -9,18 +9,18 @@ import {
   afterAccountChange,
   autoPauseOnLimit,
   autoPausedRuns,
-  clearRepriseDeliveredMarkers,
+  clearResumeDeliveredMarkers,
   wakeOffAddressees,
   evaluateAutoPaused,
   type AutoWorkspace,
   type PauseAutoDeps,
 } from './pause-auto.ts';
-import { readPauseOrigin, insertBilan } from './bus-pause-records.ts';
-import { beginReprise as realBeginReprise, setRunPause } from './bus-pause.ts';
-import { releaseMembers, repriseAddressees, setLiveTreeSource } from './pause-reprise.ts';
+import { readPauseOrigin, insertPauseRecord } from './bus-pause-records.ts';
+import { beginResume as realBeginReprise, setRunPause } from './bus-pause.ts';
+import { releaseMembers, resumeAddressees, setLiveTreeSource } from './pause-resume.ts';
 import { DEFAULT_BUS_SWITCHES, type BusSwitches } from '../shared/bus-switches.ts';
-import { PAUSE_AUTO_BY, REPRISE_STREAK_WINDOW_MS, RESET_GRACE_MS, TRAP_WAIT_MAX_MS, UNKNOWN_RESET_LIFT_MS, encodePauseAuto, parseAutoHeld, parsePauseAuto, repriseBackoffMs, type UsageReading } from '../shared/pause-auto.ts';
-import type { RepriseEntry } from '../shared/pause-lifecycle.ts';
+import { PAUSE_AUTO_BY, RESUME_STREAK_WINDOW_MS, RESET_GRACE_MS, TRAP_WAIT_MAX_MS, UNKNOWN_RESET_LIFT_MS, encodePauseAuto, parseAutoHeld, parsePauseAuto, resumeBackoffMs, type UsageReading } from '../shared/pause-auto.ts';
+import type { ResumeEntry } from '../shared/pause-lifecycle.ts';
 import type { UsageWindows } from '../shared/accounts.ts';
 
 // #256 (ledger #276 D6) — auto Pause on a usage-limit stop + auto Reprise when the quota is back, over a REAL bus.sqlite under the real
@@ -45,7 +45,7 @@ interface Rig {
   changed: Map<string, number>;
   clock: { now: number };
   calls: { reprise: Array<{ run: string; actor: string | null; opts: unknown }>; force: Array<Array<string | null>>; refresh: Array<Array<string | null>>; logs: string[] };
-  reprises: Map<string, number[]>; // the flap guard's streak store (the host keeps the same shape)
+  resumes: Map<string, number[]>; // the flap guard's streak store (the host keeps the same shape)
   deps: PauseAutoDeps;
   /** what `forceRefresh` installs for an account: a reading fetched "now" */
   onForce: (ids: Array<string | null>) => void;
@@ -74,14 +74,14 @@ function rig(sw: { L?: BusSwitches; O?: BusSwitches; X?: BusSwitches } = {}, o: 
   const r: Rig = {
     db, ws, accounts: new Set(['A', 'B']), readings: new Map(), changed: new Map(), clock: { now: T0 },
     calls: { reprise: [], force: [], refresh: [], logs: [] },
-    reprises: new Map(),
+    resumes: new Map(),
     deps: undefined as unknown as PauseAutoDeps,
     onForce: () => {},
     storeReady: true,
     markerCleared: [],
     cursor: 0,
   };
-  const beginReprise: RepriseEntry = (d, run, actor, opts) => {
+  const beginResume: ResumeEntry = (d, run, actor, opts) => {
     r.calls.reprise.push({ run, actor, opts });
     return realBeginReprise(d, run, actor, opts);
   };
@@ -102,10 +102,10 @@ function rig(sw: { L?: BusSwitches; O?: BusSwitches; X?: BusSwitches } = {}, o: 
       r.onForce(ids);
     },
     requestRefresh: (ids) => void r.calls.refresh.push(ids),
-    beginReprise,
-    repriseStreak: (run, now) => (r.reprises.get(run) ?? []).filter((t) => now - t < REPRISE_STREAK_WINDOW_MS).length,
-    noteReprise: (run, now) => void r.reprises.set(run, [...(r.reprises.get(run) ?? []), now]),
-    resetStreak: (run) => void r.reprises.delete(run),
+    beginResume,
+    resumeStreak: (run, now) => (r.resumes.get(run) ?? []).filter((t) => now - t < RESUME_STREAK_WINDOW_MS).length,
+    noteResume: (run, now) => void r.resumes.set(run, [...(r.resumes.get(run) ?? []), now]),
+    resetStreak: (run) => void r.resumes.delete(run),
     now: () => r.clock.now,
     storeReady: () => r.storeReady,
     limitMarkedWorkspaces: () => [...ws.values()].filter((w) => !w.archived && w.lastStopReason === 'usage_limit').map((w) => ({ id: w.id, markedAt: w.lastStopReasonAt ?? 0 })),
@@ -114,7 +114,7 @@ function rig(sw: { L?: BusSwitches; O?: BusSwitches; X?: BusSwitches } = {}, o: 
       const w = ws.get(id);
       if (w) { w.lastStopReason = undefined; w.lastStopReasonAt = undefined; w.usageLimitResetsAt = undefined; }
     },
-    repriseCursor: { get: () => r.cursor, set: (n) => void (r.cursor = n) },
+    resumeCursor: { get: () => r.cursor, set: (n) => void (r.cursor = n) },
     log: { info: (m) => void r.calls.logs.push(m), warn: (m) => void r.calls.logs.push(`WARN ${m}`) },
   };
   return r;
@@ -267,7 +267,7 @@ function pausedByLimit(r: Rig, o: { trapDone?: boolean; account?: string } = {})
   limitStop(r, 'w1', { account: o.account ?? 'A', resetsAtMs: T0 + 3_600_000 });
   if (o.trapDone !== false) {
     // the host trap finishing: a Bilan row per member (the worker stays BLOCKED until its OPS releases it ⇒ the run stays RESUMING), then the stamp
-    insertBilan(r.db, { runId: 'O', wsId: 'w1', pausedAt: T0, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+    insertPauseRecord(r.db, { runId: 'O', wsId: 'w1', pausedAt: T0, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
     r.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(T0 + 1_000, 'O');
   }
 }
@@ -283,7 +283,7 @@ test('REPRISE quota override: a fresh reading showing quota on the member\'s acc
   assert.deepEqual(r.calls.reprise, [{ run: 'O', actor: 'host', opts: { host: true, reason: 'usage_limit' } }]);
   assert.equal(runRow(r.db, 'O').resume_started_at !== null, true);
   assert.equal(r.ws.get('w1')!.lastStopReason, 'usage_limit', 'the trigger\'s marker is LEFT: #74 stays the safety net that restarts a limit-killed member once it may start');
-  assert.deepEqual(r.reprises.get('O'), [T0 + 60_000], 'the Reprise is recorded for the flap guard');
+  assert.deepEqual(r.resumes.get('O'), [T0 + 60_000], 'the Reprise is recorded for the flap guard');
 });
 
 test('REPRISE waits while the account is still limited (fresh reading limited until a reset ahead) — and while only a PRE-BLOCK reading exists', async () => {
@@ -386,12 +386,12 @@ test('REPRISE order: nested auto-paused runs are Reprised ANCESTOR first (coordi
   assert.deepEqual(r.calls.reprise.map((c) => c.run), ['L', 'O']);
 });
 
-test('REPRISE once: a run already RESUMING is not evaluated again; a throwing / refusing beginReprise records nothing and retries next tick', async () => {
+test('REPRISE once: a run already RESUMING is not evaluated again; a throwing / refusing beginResume records nothing and retries next tick', async () => {
   const r = rig();
   pausedByLimit(r);
   r.clock.now = T0 + 60_000;
   fresh(r, 'A', usable);
-  r.deps = { ...r.deps, repriseStreak: () => 0 }; // isolate the selection filter from the flap guard (which would also hold a second Reprise)
+  r.deps = { ...r.deps, resumeStreak: () => 0 }; // isolate the selection filter from the flap guard (which would also hold a second Reprise)
   await evaluateAutoPaused(r.deps);
   await evaluateAutoPaused(r.deps);
   assert.equal(r.calls.reprise.length, 1, 'resume_started_at set ⇒ not selected again');
@@ -399,11 +399,11 @@ test('REPRISE once: a run already RESUMING is not evaluated again; a throwing / 
   pausedByLimit(r2);
   r2.clock.now = T0 + 60_000;
   fresh(r2, 'A', usable);
-  r2.deps = { ...r2.deps, beginReprise: () => { throw new Error('boom'); } };
+  r2.deps = { ...r2.deps, beginResume: () => { throw new Error('boom'); } };
   assert.deepEqual(await evaluateAutoPaused(r2.deps), [{ runId: 'O', action: 'wait', why: 'reprise-threw' }]);
-  r2.deps = { ...r2.deps, beginReprise: () => 'not-paused' };
+  r2.deps = { ...r2.deps, beginResume: () => 'not-paused' };
   await evaluateAutoPaused(r2.deps);
-  assert.deepEqual([...r2.reprises.keys()], [], 'a Reprise that did not start is not recorded for the flap guard');
+  assert.deepEqual([...r2.resumes.keys()], [], 'a Reprise that did not start is not recorded for the flap guard');
 });
 
 test('REPRISE refresh: a passed / unknown reset with no usable reading asks the poller for one; a reset still ahead does not', async () => {
@@ -442,11 +442,11 @@ test('REPRISE ancestor: a child run waits for EVERY ancestor run still paused (t
 });
 
 test('REPRISE backoff: a run Reprised before and limited AGAIN waits 5, 10, 20… min after the latest limit stop (the fleet-wide trap must not flap), and the streak expires after 2 h', async () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(repriseBackoffMs), [0, 300_000, 600_000, 1_200_000, 2_400_000, 3_600_000, 3_600_000]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(resumeBackoffMs), [0, 300_000, 600_000, 1_200_000, 2_400_000, 3_600_000, 3_600_000]);
   const r = rig();
   limitStop(r, 'w1', { account: 'A', resetsAtMs: T0 + 3_600_000 });
   r.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(T0 + 1_000, 'O');
-  r.reprises.set('O', [T0 - 600_000]); // Reprised 10 min before this pause: streak 1 ⇒ 5 min
+  r.resumes.set('O', [T0 - 600_000]); // Reprised 10 min before this pause: streak 1 ⇒ 5 min
   r.clock.now = T0 + 60_000;
   fresh(r, 'A', usable);
   assert.deepEqual(await evaluateAutoPaused(r.deps), [{ runId: 'O', action: 'wait', why: 'backoff' }], 'quota is back but the run flapped');
@@ -456,12 +456,12 @@ test('REPRISE backoff: a run Reprised before and limited AGAIN waits 5, 10, 20�
   r.clock.now = T0 + 300_000;
   fresh(r, 'A', usable);
   assert.equal((await evaluateAutoPaused(r.deps))[0].action, 'reprise');
-  assert.deepEqual(r.reprises.get('O')?.length, 2, 'the new Reprise extends the streak');
+  assert.deepEqual(r.resumes.get('O')?.length, 2, 'the new Reprise extends the streak');
   // a streak older than the window is forgotten
   const r2 = rig();
   limitStop(r2, 'w1', { account: 'A' });
   r2.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(T0 + 1_000, 'O');
-  r2.reprises.set('O', [T0 - REPRISE_STREAK_WINDOW_MS - 1]);
+  r2.resumes.set('O', [T0 - RESUME_STREAK_WINDOW_MS - 1]);
   r2.clock.now = T0 + 60_000;
   fresh(r2, 'A', usable);
   assert.equal((await evaluateAutoPaused(r2.deps))[0].action, 'reprise');
@@ -471,7 +471,7 @@ test('REPRISE backoff is measured from the LATEST limit stop — a member limite
   const r = rig();
   limitStop(r, 'w1', { account: 'A', resetsAtMs: T0 + 3_600_000 }); // the epoch begins at T0
   r.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(T0 + 1_000, 'O');
-  r.reprises.set('O', [T0 + 2_000]); // Reprised once already (streak 1 ⇒ 5 min)
+  r.resumes.set('O', [T0 + 2_000]); // Reprised once already (streak 1 ⇒ 5 min)
   r.clock.now = T0 + 20 * 60_000;
   limitStop(r, 'w2', { account: 'A', resetsAtMs: T0 + 3_600_000 }); // limited AGAIN 20 min later (merged into the same epoch)
   r.clock.now = T0 + 22 * 60_000;
@@ -593,8 +593,8 @@ test('ACCOUNT CHANGE: a failed forced read still re-evaluates on what is cached 
   assert.ok(r.calls.logs.some((l) => l.startsWith('WARN pause-auto: forced usage refresh failed')));
 });
 
-// ─── integration with #255 (the REAL beginReprise / revertResumeToPaused / setRunPause) ──────────────────────────────────────────────────
-test('INTEGRATION Reprise: the REAL beginReprise (host, usage_limit) releases the coordinators and sends each its `reprise` row; the blocked worker keeps the run RESUMING', async () => {
+// ─── integration with #255 (the REAL beginResume / revertResumeToPaused / setRunPause) ──────────────────────────────────────────────────
+test('INTEGRATION Reprise: the REAL beginResume (host, usage_limit) releases the coordinators and sends each its `reprise` row; the blocked worker keeps the run RESUMING', async () => {
   const r = rig();
   pausedByLimit(r, { account: 'A' });
   r.ws.get('w1')!.accountId = 'A';
@@ -702,7 +702,7 @@ test('PAUSE nearest run: a member released by a FARTHER resuming run belongs to 
 test('ACCOUNT CHANGE streak: an explicit switch / re-login ends the flap guard — the Reprise is prompt, not held 5+ min behind a limit that preceded the switch', async () => {
   const r = rig();
   pausedByLimit(r, { account: 'A' });
-  r.reprises.set('O', [T0 - 600_000, T0 - 300_000]); // streak 2 ⇒ 10 min
+  r.resumes.set('O', [T0 - 600_000, T0 - 300_000]); // streak 2 ⇒ 10 min
   r.clock.now = T0 + 30_000;
   r.ws.get('w1')!.accountId = 'B';
   r.clock.now = T0 + 40_000;
@@ -710,7 +710,7 @@ test('ACCOUNT CHANGE streak: an explicit switch / re-login ends the flap guard �
   assert.equal((await afterAccountChange(r.deps, { kind: 'migrate', wsId: 'w1' })).evaluated[0]?.action, 'reprise');
   const r2 = rig();
   pausedByLimit(r2, { account: 'A' });
-  r2.reprises.set('O', [T0 - 600_000, T0 - 300_000]);
+  r2.resumes.set('O', [T0 - 600_000, T0 - 300_000]);
   r2.ws.get('w1')!.accountId = 'A';
   r2.clock.now = T0 + 40_000;
   fresh(r2, 'A', usable);
@@ -778,7 +778,7 @@ test('PAUSE wake guard (M1): a carrier whose frozen `wake` switch is OFF gets NO
   assert.equal(limitStop(r2, 'w1', { account: 'A' }), 'paused');
 });
 
-/** a `reprise` row as E2 sends it (host → coordinator at beginReprise, coordinator → worker at release) */
+/** a `reprise` row as E2 sends it (host → coordinator at beginResume, coordinator → worker at release) */
 function repriseRow(r: Rig, to: string, at: number, runId = 'O', kind: 'reprise' | 'status' = 'reprise'): void {
   const seq = bus.send(r.db, { runId, sender: 'host', kind, recipient: to, body: 'Reprise' });
   r.db.prepare('UPDATE messages SET created_at = ? WHERE sequence = ?').run(at, seq);
@@ -789,33 +789,33 @@ test('MARKERS (m1): a member sent its `reprise` row loses its #74 marker (no sec
   limitStop(r, 'w1', { account: 'A' }); // marker at T0
   limitStop(r, 'w2', { account: 'A' });
   repriseRow(r, 'w1', T0 + 500);
-  assert.deepEqual((await clearRepriseDeliveredMarkers(r.deps)).map((e) => e.wsId), ['w1']);
+  assert.deepEqual((await clearResumeDeliveredMarkers(r.deps)).map((e) => e.wsId), ['w1']);
   assert.equal(r.ws.get('w1')!.lastStopReason, undefined);
   assert.equal(r.ws.get('w2')!.lastStopReason, 'usage_limit', 'w2 has not been sent its row');
   const seq = (r.db.prepare('SELECT MAX(sequence) AS m FROM messages').get() as { m: number }).m;
   assert.equal(r.cursor, seq, 'incremental: the cursor is the highest sequence scanned');
-  assert.deepEqual(await clearRepriseDeliveredMarkers(r.deps), [], 'nothing new');
+  assert.deepEqual(await clearResumeDeliveredMarkers(r.deps), [], 'nothing new');
   // a row OLDER than the marker says nothing about this limit stop
   const r2 = rig();
   repriseRow(r2, 'w1', T0 - 1000);
   limitStop(r2, 'w1', { account: 'A' }); // marker at T0, after the row
-  assert.deepEqual(await clearRepriseDeliveredMarkers(r2.deps), []);
+  assert.deepEqual(await clearResumeDeliveredMarkers(r2.deps), []);
   assert.equal(r2.ws.get('w1')!.lastStopReason, 'usage_limit');
   // recipient matching is case-insensitive (E2 keys on lower-cased ids); a stop recorded in the same ms counts
   const r3 = rig();
   limitStop(r3, 'w1', { account: 'A' });
   repriseRow(r3, 'W1', T0);
-  assert.deepEqual((await clearRepriseDeliveredMarkers(r3.deps)).map((e) => e.wsId), ['w1']);
+  assert.deepEqual((await clearResumeDeliveredMarkers(r3.deps)).map((e) => e.wsId), ['w1']);
 });
 
-test('MARKERS (m1) real flow: beginReprise sends the coordinator its row (its marker goes), the blocked worker keeps its marker until `run release` sends ITS Consigne', async () => {
+test('MARKERS (m1) real flow: beginResume sends the coordinator its row (its marker goes), the blocked worker keeps its marker until `run release` sends ITS Consigne', async () => {
   const r = rig();
   r.db.prepare("UPDATE runs SET coordinator = 'O' WHERE id = 'O'").run(); // the run's coordinator handle IS its workspace id (real fleets)
   limitStop(r, 'w1', { account: 'A', resetsAtMs: null });
   r.ws.get('O')!.accountId = 'A';
   limitStop(r, 'O', { account: 'A', resetsAtMs: null }); // the OPS itself is limited too (merged into the same pause)
   assert.deepEqual(parsePauseAuto(runRow(r.db, 'O').pause_auto as string, T0)?.wsIds, ['w1', 'O']);
-  insertBilan(r.db, { runId: 'O', wsId: 'w1', pausedAt: T0, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null }); // the host trap finished
+  insertPauseRecord(r.db, { runId: 'O', wsId: 'w1', pausedAt: T0, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null }); // the host trap finished
   r.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(T0 + 1_000, 'O');
   r.ws.get('w1')!.accountId = 'A';
   r.clock.now = T0 + 60_000;
@@ -823,11 +823,11 @@ test('MARKERS (m1) real flow: beginReprise sends the coordinator its row (its ma
   assert.equal((await evaluateAutoPaused(r.deps))[0].outcome, 'resuming');
   const stamp = (at: number) => r.db.prepare("UPDATE messages SET created_at = ? WHERE kind = 'reprise' AND created_at < ?").run(at, at); // the bus stamps real time; the fixture's clock is synthetic
   stamp(T0 + 60_000);
-  assert.deepEqual((await clearRepriseDeliveredMarkers(r.deps)).map((e) => e.wsId), ['O'], 'the coordinator was sent its Bilan row at beginReprise: its marker goes in the same tick');
+  assert.deepEqual((await clearResumeDeliveredMarkers(r.deps)).map((e) => e.wsId), ['O'], 'the coordinator was sent its Bilan row at beginResume: its marker goes in the same tick');
   assert.equal(r.ws.get('w1')!.lastStopReason, 'usage_limit', 'the blocked worker keeps its marker');
   assert.deepEqual(releaseMembers(r.db, 'O', 'O', ['w1'], T0 + 70_000).released, ['w1']);
   stamp(T0 + 70_000);
-  assert.deepEqual((await clearRepriseDeliveredMarkers(r.deps)).map((e) => e.wsId), ['w1'], 'its Consigne was sent: the marker goes');
+  assert.deepEqual((await clearResumeDeliveredMarkers(r.deps)).map((e) => e.wsId), ['w1'], 'its Consigne was sent: the marker goes');
 });
 
 test('REPRISE stored reset (m2): the stored reset time only counts WITH the marker that carries it — a restarted trigger (marker cleared, reset left) is not resumed on its old reset + grace', async () => {
@@ -875,7 +875,7 @@ test('MARKERS wake (N2): a `reprise` row only clears the marker when ITS run has
   off.ws.get('w1')!.lastStopReason = 'usage_limit';
   off.ws.get('w1')!.lastStopReasonAt = T0;
   repriseRow(off, 'w1', T0 + 500, 'O'); // run O: wake OFF
-  assert.deepEqual(await clearRepriseDeliveredMarkers(off.deps), []);
+  assert.deepEqual(await clearResumeDeliveredMarkers(off.deps), []);
   assert.equal(off.ws.get('w1')!.lastStopReason, 'usage_limit');
   const on = rig();
   on.ws.get('w1')!.lastStopReason = 'usage_limit';
@@ -884,21 +884,21 @@ test('MARKERS wake (N2): a `reprise` row only clears the marker when ITS run has
   on.ws.get('x2')!.lastStopReason = 'usage_limit';
   on.ws.get('x2')!.lastStopReasonAt = T0;
   repriseRow(on, 'x2', T0 + 400, 'X');
-  assert.deepEqual((await clearRepriseDeliveredMarkers(on.deps)).map((e) => e.wsId), ['x2']);
+  assert.deepEqual((await clearResumeDeliveredMarkers(on.deps)).map((e) => e.wsId), ['x2']);
   // a wake-OFF row first, a wake-ON row later for the same member: the later one clears (the skipped one did not consume the marker)
   const two = rig({ O: { ...DEFAULT_BUS_SWITCHES, pause: true, wake: false } });
   two.ws.get('w1')!.lastStopReason = 'usage_limit';
   two.ws.get('w1')!.lastStopReasonAt = T0;
   repriseRow(two, 'w1', T0 + 500, 'O');
   repriseRow(two, 'w1', T0 + 600, 'X');
-  assert.deepEqual((await clearRepriseDeliveredMarkers(two.deps)).map((e) => e.wsId), ['w1']);
+  assert.deepEqual((await clearResumeDeliveredMarkers(two.deps)).map((e) => e.wsId), ['w1']);
 });
 
 test('MARKERS kind (N4): only a `reprise` row clears a marker — any other mail to a limit-stopped member does not', async () => {
   const r = rig();
   limitStop(r, 'w1', { account: 'A' });
   repriseRow(r, 'w1', T0 + 500, 'O', 'status');
-  assert.deepEqual(await clearRepriseDeliveredMarkers(r.deps), []);
+  assert.deepEqual(await clearResumeDeliveredMarkers(r.deps), []);
   assert.equal(r.ws.get('w1')!.lastStopReason, 'usage_limit');
 });
 
@@ -953,14 +953,14 @@ test('PAUSE wake guard: `no-wake` is WARNED once per carrier naming the addresse
   assert.ok(warns[0].includes('Zc (run Zc, wake OFF)') && warns[0].includes('run O'), warns[0]);
 });
 
-test('INTEGRATION addressees: `repriseAddressees` = exactly the recipients (and runs) of the `reprise` rows beginReprise sends the coordinators — one enumeration', async () => {
+test('INTEGRATION addressees: `resumeAddressees` = exactly the recipients (and runs) of the `reprise` rows beginResume sends the coordinators — one enumeration', async () => {
   const r = rig();
   busRuns.startRun(r.db, { id: 'Zc', kind: 'vague', coordinator: 'Zc', parentRunId: 'O' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: true });
   r.ws.set('Zc', { id: 'Zc', parentId: 'O', ownsRun: true });
   r.ws.set('wc', { id: 'wc', parentId: 'Zc' });
   pausedByLimit(r, { account: 'A' });
   r.ws.get('w1')!.accountId = 'A';
-  const planned = repriseAddressees(r.db, 'O', ['O', 'Zc']).map((a) => `${a.wsId}@${a.runId}`).sort();
+  const planned = resumeAddressees(r.db, 'O', ['O', 'Zc']).map((a) => `${a.wsId}@${a.runId}`).sort();
   assert.deepEqual(planned, ['O@O', 'Zc@Zc']);
   r.clock.now = T0 + 60_000;
   fresh(r, 'A', usable);
@@ -1066,7 +1066,7 @@ test('REPRISE no-wake addressee: a DIFFERENT addressee set escalates again; the 
   r.clock.now = T0 + 120_000; // w2's limit stop was recorded at T0+60 s: a reading AFTER it is needed
   fresh(r, 'A', usable);
   // quota back AND no offender: the hold is cleared before the Reprise (which then also clears pause_auto at close)
-  const out = await evaluateAutoPaused({ ...r.deps, beginReprise: () => 'not-paused' });
+  const out = await evaluateAutoPaused({ ...r.deps, beginResume: () => 'not-paused' });
   assert.equal(out[0].action, 'reprise');
   assert.equal(parseAutoHeld(runRow(r.db, 'O').pause_auto as string, T0), null, 'hold cleared');
 });
@@ -1079,7 +1079,7 @@ test('INTEGRATION addressees (R4-3): a PLAIN run-anchoring carrier\'s `reprise` 
   r.ws.set('D', { id: 'D', ownsRun: true });
   r.ws.set('X2', { id: 'X2', parentId: 'D' }); // plain: not an orchestrator
   r.ws.set('wx', { id: 'wx', parentId: 'X2' });
-  assert.deepEqual(repriseAddressees(r.db, 'X2', ['X2']), [{ wsId: 'X2', runId: 'D' }], 'the row lands in run D — where the sweep reads the coordinator\'s mail');
+  assert.deepEqual(resumeAddressees(r.db, 'X2', ['X2']), [{ wsId: 'X2', runId: 'D' }], 'the row lands in run D — where the sweep reads the coordinator\'s mail');
   const before = allRuns(r.db);
   assert.equal(limitStop(r, 'wx', { account: 'A' }), 'no-wake');
   assert.equal(allRuns(r.db), before);
@@ -1168,7 +1168,7 @@ test('ACCOUNT CHANGE keeps the hold: the stored-account refresh of a migrated tr
 test('LIFT stored date: a trigger that lost its #74 marker (a turn started while paused) still lifts at the stored reset + grace — no reading needed', async () => {
   const r = rig();
   limitStop(r, 'w1', { account: 'A', resetsAtMs: T0 + 899_000 });
-  insertBilan(r.db, { runId: 'O', wsId: 'w1', pausedAt: T0, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+  insertPauseRecord(r.db, { runId: 'O', wsId: 'w1', pausedAt: T0, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
   r.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(T0 + 1_000, 'O');
   const w1 = r.ws.get('w1')!;
   w1.lastStopReason = undefined; // `setStatus(id, 'running', null, true)` of the turn start
@@ -1186,7 +1186,7 @@ test('LIFT unknown reset: a limit stop that reported no reset still gets a lift 
   r.ws.get('w1')!.usageLimitResetsAt = T0 - 5_000; // a stale one from an older limit
   assert.equal(limitStop(r, 'w1', { account: 'A' }), 'paused');
   assert.equal(parsePauseAuto(runRow(r.db, 'O').pause_auto as string, T0)?.resetsAtMs, undefined, 'a past reset is no lift date');
-  insertBilan(r.db, { runId: 'O', wsId: 'w1', pausedAt: T0, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+  insertPauseRecord(r.db, { runId: 'O', wsId: 'w1', pausedAt: T0, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
   r.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(T0 + 1_000, 'O');
   r.clock.now = T0 + UNKNOWN_RESET_LIFT_MS + RESET_GRACE_MS - 1;
   assert.deepEqual(await evaluateAutoPaused(r.deps), [{ runId: 'O', action: 'wait', why: 'quota-not-back' }]);

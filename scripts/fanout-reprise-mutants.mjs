@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// #756 — mutation sweep of "after a host Pause": each mutant edits a COPY of src/shared + src/cli + src/main (nothing in the repo) and must turn src/shared/fanout-loop-reprise.test.ts, src/main/pause-resume-turn.test.ts or the wiring pins of
+// #756 — mutation sweep of "after a host Pause": each mutant edits a COPY of src/shared + src/cli + src/main (nothing in the repo) and must turn src/shared/fanout-loop-resume.test.ts, src/main/pause-resume-turn.test.ts or the wiring pins of
 // src/main/fanout-acceptance-wiring.test.ts red. One rule per group: 1 the Reprise starts ONE turn for each interrupted member, 2 a live container is not work, 3 a turn ended « waiting for a job » with no job reads idle, 4 the audit counts the
 // Pauses the host lifted. Controls: the unmutated copy passes with 0 skipped; every anchor matches EXACTLY once; one provably equivalent edit must SURVIVE. ONE rig at a time (each mutant is one node test process).
 // Run: node scripts/fanout-reprise-mutants.mjs [--only M01,M07] [--check-anchors]   (pnpm run test:fanout-reprise-mutants; exit 0 = every mutant killed)
@@ -13,26 +13,26 @@ import { failureReport, linkRuntime } from './mutant-rig-copy.mjs';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
-const TESTS = ['src/shared/fanout-loop-reprise.test.ts', 'src/main/pause-resume-turn.test.ts', 'src/main/fanout-acceptance-wiring.test.ts'];
-const RT = 'src/shared/pause-resume-turn.ts', PR = 'src/main/pause-reprise.ts', PT = 'src/main/pause-trap.ts', PH = 'src/main/pause-trap-host.ts', PJ = 'src/main/pause-journal.ts', WI = 'src/main/fanout-acceptance-wiring.ts', HO = 'src/shared/fanout-acceptance-host.ts', DE = 'src/shared/fanout-loop-deliver.ts', ID = 'src/shared/fanout-loop-idle.ts', LF = 'src/shared/fanout-loop-live-fleet.ts', AU = 'src/shared/fanout-audit.ts';
+const TESTS = ['src/shared/fanout-loop-resume.test.ts', 'src/main/pause-resume-turn.test.ts', 'src/main/fanout-acceptance-wiring.test.ts'];
+const RT = 'src/shared/pause-resume-turn.ts', PR = 'src/main/pause-resume.ts', PT = 'src/main/pause-trap.ts', PH = 'src/main/pause-trap-host.ts', PJ = 'src/main/pause-journal.ts', WI = 'src/main/fanout-acceptance-wiring.ts', HO = 'src/shared/fanout-acceptance-host.ts', DE = 'src/shared/fanout-loop-deliver.ts', ID = 'src/shared/fanout-loop-idle.ts', LF = 'src/shared/fanout-loop-live-fleet.ts', AU = 'src/shared/fanout-audit.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
   // rule 1 — the Reprise starts ONE turn for each member the Pause interrupted
   ['M01-no-turn-counts-as-interrupted', RT, [["interrupts.some((i) => interruptKind(i) === 'aborted')", "interrupts.some((i) => false && interruptKind(i) === 'aborted')"]]],
   ['M02-the-sweep-starts-no-turn', PR, [["            if (!deps.resumeTurn) break;\n", "            break;\n"]]],
-  ['M03-idle-members-restarted-too', PR, [["if (host && wasInterrupted(db, carrierRunId, pausedAt, row.wsId, bilans.get(row.wsId) ?? null))", "if (host)"]]],
-  ['M04-a-coordinator-release-restarts-too', PR, [["if (host && wasInterrupted(db, carrierRunId, pausedAt, row.wsId, bilans.get(row.wsId) ?? null))", "if (wasInterrupted(db, carrierRunId, pausedAt, row.wsId, bilans.get(row.wsId) ?? null))"]]],
-  ['M05-the-turn-lacks-the-consigne', RT, [["    consigne,\n  ].join('\\n');", "  ].join('\\n');"]]],
+  ['M03-idle-members-restarted-too', PR, [["if (host && wasInterrupted(db, carrierRunId, pausedAt, row.wsId, pauseRecords.get(row.wsId) ?? null))", "if (host)"]]],
+  ['M04-a-coordinator-release-restarts-too', PR, [["if (host && wasInterrupted(db, carrierRunId, pausedAt, row.wsId, pauseRecords.get(row.wsId) ?? null))", "if (wasInterrupted(db, carrierRunId, pausedAt, row.wsId, pauseRecords.get(row.wsId) ?? null))"]]],
+  ['M05-the-turn-lacks-the-consigne', RT, [["    resumeBrief,\n  ].join('\\n');", "  ].join('\\n');"]]],
   ['M06-a-failed-start-is-thrown', PR, [["void deps.resumeTurn({ run: c.id, wsId: t.wsId, text: t.text }).catch((e) => deps.warn?.(`reprise sweep: resume turn of ${t.wsId} failed`, e));", "void deps.resumeTurn({ run: c.id, wsId: t.wsId, text: t.text });"]]],
   ['M07-the-turn-skips-admission', PH, [["(await wakeHeldForMemory(ws, deliver, { site: 'pause-resume', reenters: false })) ? 'held' : await deliver()", "(await deliver())"]]],
   ['M08-the-trap-drops-the-resume-dep', PT, [["...(deps.resumeTurn ? { resumeTurn: (i) => deps.resumeTurn!(i) } : {}), info:", "info:"]]],
   ['M09-the-turn-is-not-journaled', PH, [["journalResumeTurn(orchestraHome(), run, wsId, out);", "void out;"]]],
   // rule 4 — the Pauses the host lifted are recorded, and the audit counts them
-  ['M10-the-lift-records-nothing', PR, [["try { repriseEndedSink(ended); }", "try { void ended; }"]]],
-  ['M11-interrupted-not-counted', PR, [["const interrupted = roster.filter((r) => wasInterrupted(db, carrierRunId, pausedAt, r.wsId, bilans.get(r.wsId) ?? null)).length;", "const interrupted = 0;"]]],
+  ['M10-the-lift-records-nothing', PR, [["try { resumeEndedSink(ended); }", "try { void ended; }"]]],
+  ['M11-interrupted-not-counted', PR, [["const interrupted = roster.filter((r) => wasInterrupted(db, carrierRunId, pausedAt, r.wsId, pauseRecords.get(r.wsId) ?? null)).length;", "const interrupted = 0;"]]],
   ['M12-journal-written-for-any-run', PJ, [["if (isLoopRun(home, p.runId)) journalFromVerb(home, p.runId,", "journalFromVerb(home, p.runId,"]]],
-  ['M13-sink-not-registered', PH, [["setRepriseEndedSink((p) => journalPauseEnded(orchestraHome(), p)); // #756 rule 4", "void 0; // #756 rule 4"]]],
+  ['M13-sink-not-registered', PH, [["setResumeEndedSink((p) => journalPauseEnded(orchestraHome(), p)); // #756 rule 4", "void 0; // #756 rule 4"]]],
   ['M14-motive-always-host', RT, [["return by.startsWith('host:') ? by.slice('host:'.length) || 'host' : 'coordinator';", "return 'host';"]]],
   ['M15-audit-ignores-the-host-pause', AU, [["      case 'pause-record': {", "      case 'pause-record': break; {"]]],
   ['M16-audit-length-not-summed', AU, [["h.ms += ms;", "h.ms += 0;"]]],

@@ -12,7 +12,7 @@ Styling for the structured (SDK-driven) agent view. FOUR cascade layers in
    theme's now-transparent `--av-glow` / `--av-highlight` tokens. Unconditional
    on `.av-view` — no variant attribute.
 
-The components (`StructuredView.tsx` + `components/agent/*.tsx`) stamp `av-*`
+The components (`AgentView.tsx` + `components/agent/*.tsx`) stamp `av-*`
 classes; the theme layer keys on those real classes and supersedes the two
 structural layers. Everything extends Orchestra's existing token system
 (`styles.css`) — it does not introduce a competing look.
@@ -49,7 +49,7 @@ it to each block's source; `.av-md li > .av-md-quote` styles it as a dim sub-lin
 **Two settings, in the sidebar's « Aa » window** (`SidebarAppearanceSettings.tsx`, section « Conversation »):
 text size (12–17px, default 14) and column width (600–1550px, or Full = the default). `transcript-density.ts`
 mirrors `sidebar-density.ts` (localStorage `orchestra.transcriptDensity`, clamp + snap, unit-tested);
-`StructuredView.tsx` puts `--av-prose` / `--av-col` inline on `.av-view`, read by `.av-message`, `.av-md`
+`AgentView.tsx` puts `--av-prose` / `--av-col` inline on `.av-view`, read by `.av-message`, `.av-md`
 (font-size) and `.av-message-list-inner` (max-width, centred). Headings and tables are sized in `em` so they
 follow the setting (a fixed-px h3 was smaller than 16px prose).
 
@@ -130,7 +130,7 @@ wells (`av-tool-bash-out` etc., max-height 320px) get an 8px variant.
 
 ## The real class contract (enumerated at integration)
 
-Shell (`StructuredView.tsx`): `.av-view` (+`.active`) → `.av-message-list` →
+Shell (`AgentView.tsx`): `.av-view` (+`.active`) → `.av-message-list` →
 `.av-message-list-inner` → `.av-row`. Composer `.av-composer` >
 `.av-composer-field` — a **bare card** (#1009) holding only what makes the
 message: `.av-composer-row` = `.av-composer-stack` (pasted-image strip above
@@ -500,7 +500,7 @@ preview refuses to shrink and pushes the actions out of the row.
 Buttons: `.av-btn` + `.av-btn-{primary,danger,ghost}` (permission/question actions
 and the interrupt button share this family).
 
-Control line (`SessionControls` in `StructuredView.tsx`, #1009): `.av-deck-bar`
+Control line (`SessionControls` in `AgentView.tsx`, #1009): `.av-deck-bar`
 is **`display:contents`**, a pure grouping wrapper whose children are hoisted
 into `.av-composer-bar` (the line under the composer card) as direct flex items;
 `.av-controls { display: contents }` dissolves `AgentControls` the same way one

@@ -3,18 +3,18 @@ import assert from 'node:assert/strict';
 import {
   PAUSE_AUTO_BY,
   RESET_GRACE_MS,
-  REPRISE_STREAK_WINDOW_MS,
+  RESUME_STREAK_WINDOW_MS,
   TRAP_WAIT_MAX_MS,
   UNKNOWN_RESET_LIFT_MS,
   liftResetMs,
-  decideRunReprise,
+  decideRunResume,
   encodePauseAuto,
   heldAddresseesKey,
   memberVerdict,
   mergePauseAuto,
   parseAutoHeld,
   parsePauseAuto,
-  repriseBackoffMs,
+  resumeBackoffMs,
   type MemberEvidence,
   type MemberVerdict,
 } from './pause-auto.ts';
@@ -128,26 +128,26 @@ const ok: MemberVerdict = { ok: true, via: 'quota' };
 const wait: MemberVerdict = { ok: false, why: 'limited', refresh: false };
 
 test('RUN decision: every trigger needs quota — one limited member keeps the run paused', () => {
-  assert.deepEqual(decideRunReprise({ verdicts: [ok, ok], pausedAt: T0, trapAt: T0 + 1, now: T0 + 100 }), { action: 'reprise' });
-  assert.deepEqual(decideRunReprise({ verdicts: [ok, wait], pausedAt: T0, trapAt: T0 + 1, now: T0 + 100 }), { action: 'wait', why: 'quota-not-back' });
-  assert.deepEqual(decideRunReprise({ verdicts: [], pausedAt: T0, trapAt: T0 + 1, now: T0 + 100 }), { action: 'wait', why: 'no-trigger-member' });
+  assert.deepEqual(decideRunResume({ verdicts: [ok, ok], pausedAt: T0, trapAt: T0 + 1, now: T0 + 100 }), { action: 'reprise' });
+  assert.deepEqual(decideRunResume({ verdicts: [ok, wait], pausedAt: T0, trapAt: T0 + 1, now: T0 + 100 }), { action: 'wait', why: 'quota-not-back' });
+  assert.deepEqual(decideRunResume({ verdicts: [], pausedAt: T0, trapAt: T0 + 1, now: T0 + 100 }), { action: 'wait', why: 'no-trigger-member' });
 });
 
 test('RUN decision: the Reprise waits for the trap (the Bilans are the Consigne source) — until the trap is overdue', () => {
-  assert.deepEqual(decideRunReprise({ verdicts: [ok], pausedAt: T0, trapAt: null, now: T0 + TRAP_WAIT_MAX_MS - 1 }), { action: 'wait', why: 'trap-pending' });
-  assert.deepEqual(decideRunReprise({ verdicts: [ok], pausedAt: T0, trapAt: null, now: T0 + TRAP_WAIT_MAX_MS }), { action: 'reprise' });
+  assert.deepEqual(decideRunResume({ verdicts: [ok], pausedAt: T0, trapAt: null, now: T0 + TRAP_WAIT_MAX_MS - 1 }), { action: 'wait', why: 'trap-pending' });
+  assert.deepEqual(decideRunResume({ verdicts: [ok], pausedAt: T0, trapAt: null, now: T0 + TRAP_WAIT_MAX_MS }), { action: 'reprise' });
 });
 
 test('RUN decision: the flap guard holds a Reprise until its instant, after the quota check and before the trap check', () => {
-  assert.deepEqual(decideRunReprise({ verdicts: [ok], pausedAt: T0, trapAt: T0 + 1, holdoffUntil: T0 + 500, now: T0 + 499 }), { action: 'wait', why: 'backoff' });
-  assert.deepEqual(decideRunReprise({ verdicts: [ok], pausedAt: T0, trapAt: T0 + 1, holdoffUntil: T0 + 500, now: T0 + 500 }), { action: 'reprise' });
-  assert.deepEqual(decideRunReprise({ verdicts: [ok], pausedAt: T0, trapAt: T0 + 1, holdoffUntil: null, now: T0 + 1 }), { action: 'reprise' });
-  assert.deepEqual(decideRunReprise({ verdicts: [wait], pausedAt: T0, trapAt: T0 + 1, holdoffUntil: T0 + 500, now: T0 + 1 }), { action: 'wait', why: 'quota-not-back' });
+  assert.deepEqual(decideRunResume({ verdicts: [ok], pausedAt: T0, trapAt: T0 + 1, holdoffUntil: T0 + 500, now: T0 + 499 }), { action: 'wait', why: 'backoff' });
+  assert.deepEqual(decideRunResume({ verdicts: [ok], pausedAt: T0, trapAt: T0 + 1, holdoffUntil: T0 + 500, now: T0 + 500 }), { action: 'reprise' });
+  assert.deepEqual(decideRunResume({ verdicts: [ok], pausedAt: T0, trapAt: T0 + 1, holdoffUntil: null, now: T0 + 1 }), { action: 'reprise' });
+  assert.deepEqual(decideRunResume({ verdicts: [wait], pausedAt: T0, trapAt: T0 + 1, holdoffUntil: T0 + 500, now: T0 + 1 }), { action: 'wait', why: 'quota-not-back' });
 });
 
 test('constants: the flap guard doubles from 5 min to a 60 min cap; the streak window is 2 h', () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(repriseBackoffMs), [0, 300_000, 600_000, 1_200_000, 2_400_000, 3_600_000, 3_600_000]);
-  assert.equal(REPRISE_STREAK_WINDOW_MS, 7_200_000);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(resumeBackoffMs), [0, 300_000, 600_000, 1_200_000, 2_400_000, 3_600_000, 3_600_000]);
+  assert.equal(RESUME_STREAK_WINDOW_MS, 7_200_000);
 });
 
 test('HELD codec (R4): encode/parse round-trips for ITS epoch only; malformed or foreign shapes read none; a hold needs a valid auto pause; the key is order-insensitive', () => {

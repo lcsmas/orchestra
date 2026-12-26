@@ -7,7 +7,7 @@ import { EmptyReposFold } from './EmptyReposFold';
 import { GearIcon, GitHubIcon } from './icons';
 import { densityVars, useSidebarDensity } from '../sidebar-density';
 import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos, withWaitGlyph } from '../sidebar-tree';
-import { launcherOf } from '../../shared/conge';
+import { launcherOf } from '../../shared/worker-release';
 import { useStore } from '../store';
 import type {
   EnvStatusItem,
@@ -52,9 +52,9 @@ import { ClaudeCodeUpdateStrip } from './ClaudeCodeUpdateStrip';
 import { SlackBotStrip } from './SlackBotStrip';
 import { PauseMenuHost } from './pause/PauseMenu';
 import { pauseDimClass } from '../../shared/pause-ui-view';
-import { vagueDimClass } from '../../shared/vague-human';
-import { VagueFoldHint, VagueRowBadge, VagueRowNote } from './VagueMark';
-import { BouclePhaseNote } from './BouclePhase';
+import { waveDimClass } from '../../shared/wave-human';
+import { WaveFoldHint, WaveRowBadge, WaveRowNote } from './WaveMark';
+import { FanoutLoopPhaseNote } from './FanoutLoopPhase';
 import { SANDBOX_PAUSED_TICKET } from '../../shared/sandbox-pause';
 import { withExLabel } from '../../shared/former-branch';
 
@@ -1443,7 +1443,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           {ticketHeader(w, depth)}
           <div
             inert={foldedRows.has(w.id)}
-            className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)}${isChild ? ' ws-child' : ''}${isDeleting ? ' deleting' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${vagueDimClass(vagueMarks, w.id)}${dragWs?.id === w.id ? ' dragging' : attachTo === w.id ? ' attach-target' : ''}`}
+            className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)}${isChild ? ' ws-child' : ''}${isDeleting ? ' deleting' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${waveDimClass(vagueMarks, w.id)}${dragWs?.id === w.id ? ' dragging' : attachTo === w.id ? ' attach-target' : ''}`}
             style={isChild ? ({ '--ws-depth': depth } as React.CSSProperties) : undefined}
             onClick={() => setActive(w.id)}
             // Actions float OUTSIDE the sidebar, anchored to this row — see
@@ -1585,8 +1585,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 )}
                 {/* No PR / Linear / CI / diff / unpushed marks on rows (UI clutter, user asks 2026-10-26 and 2026-12-23). */}
                 <PauseRowBadge wsId={w.id} />
-                <VagueRowBadge wsId={w.id} />
-                {isCollapsed && <VagueFoldHint hidden={hidden} />}
+                <WaveRowBadge wsId={w.id} />
+                {isCollapsed && <WaveFoldHint hidden={hidden} />}
                 {/* #88 — "N deliveries waiting, no turn started in X". Renders
                     null unless this workspace is actually stalled, so it costs
                     nothing on the ordinary row. */}
@@ -1600,8 +1600,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
               </div>
               {/* Title-only row: the status note moved into the name tooltip; a fleet-pause note still gets a line. */}
               <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
-              <VagueRowNote wsId={w.id} />
-              <BouclePhaseNote w={w} onMerged={onMergedTickets} />
+              <WaveRowNote wsId={w.id} />
+              <FanoutLoopPhaseNote w={w} onMerged={onMergedTickets} />
             </div>
             {/* Collapse control, right-aligned. It sits OUTSIDE
                 `.ws-row-actions` (which is absolutely positioned and only
@@ -2044,7 +2044,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 {ticketHeader(w, depth)}
                 <div
                   inert={foldedRows.has(w.id)}
-                  className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)} ${w.mergedAt && !w.divergedFromBase ? 'merged' : ''}${isChild ? ' ws-child' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${vagueDimClass(vagueMarks, w.id)}${wsDnd}`}
+                  className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)} ${w.mergedAt && !w.divergedFromBase ? 'merged' : ''}${isChild ? ' ws-child' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${waveDimClass(vagueMarks, w.id)}${wsDnd}`}
                   style={isChild ? ({ '--ws-depth': depth } as React.CSSProperties) : undefined}
                   onClick={() => setActive(w.id)}
                   // Actions float outside the sidebar, anchored to this row.
@@ -2197,8 +2197,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                         </div>
                       )}
                       <PauseRowBadge wsId={w.id} />
-                <VagueRowBadge wsId={w.id} />
-                      {isCollapsed && <VagueFoldHint hidden={hiddenKids} />}
+                <WaveRowBadge wsId={w.id} />
+                      {isCollapsed && <WaveFoldHint hidden={hiddenKids} />}
                       {/* #88 — same badge on the repo-section render path.
                           Both paths render the same component so the two can
                           never drift apart. */}
@@ -2245,8 +2245,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       <RowRight w={w} showTicket={ticketOf.get(w.id)?.row.showTicket} />
                     </div>
                     <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
-              <VagueRowNote wsId={w.id} />
-              <BouclePhaseNote w={w} onMerged={onMergedTickets} />
+              <WaveRowNote wsId={w.id} />
+              <FanoutLoopPhaseNote w={w} onMerged={onMergedTickets} />
                   </div>
                   {/* Right-edge collapse control — mirrors the pinned-tree
                       rows. An OPS worktree gets its chevron here. */}

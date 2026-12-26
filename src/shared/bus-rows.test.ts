@@ -7,8 +7,8 @@ import {
   toolCommand,
   isCheckInvocation,
   isAckInvocation,
-  ackLotId,
-  ackedLotId,
+  ackBatchId,
+  ackedBatchId,
   parseCheckOutput,
   toolResultText,
   deliveryPreview,
@@ -202,30 +202,30 @@ test('parseCheckOutput: handles block-array result content (SDK shape)', () => {
 
 // ── ACK detection + badge flip (G4) ───────────────────────────────────────────
 
-test('isAckInvocation + ackLotId: reads the lot id', () => {
+test('isAckInvocation + ackBatchId: reads the lot id', () => {
   const ack = checkCard(SAMPLE_CHECK, 'orchestra ack 312');
   assert.equal(isAckInvocation(ack), true);
-  assert.equal(ackLotId(ack), 312);
+  assert.equal(ackBatchId(ack), 312);
 });
 
-test('ackLotId: skips flags, reads the positional integer', () => {
-  assert.equal(ackLotId(checkCard(SAMPLE_CHECK, 'orchestra ack 45 --request-id abc')), 45);
-  assert.equal(ackLotId(checkCard(SAMPLE_CHECK, '/x/orchestra ack 7')), 7);
+test('ackBatchId: skips flags, reads the positional integer', () => {
+  assert.equal(ackBatchId(checkCard(SAMPLE_CHECK, 'orchestra ack 45 --request-id abc')), 45);
+  assert.equal(ackBatchId(checkCard(SAMPLE_CHECK, '/x/orchestra ack 7')), 7);
 });
 
 test('REVIEW-145 F1 must-FAIL: a value-flag BEFORE the id — the flag value is NOT the lot id', () => {
   // The CLI strips `--request-id 7` with takeFlag (any order), leaving [312] →
   // lot 312. A naive "first bare integer after ack" reads 7 (the flag's value).
-  assert.equal(ackLotId(checkCard(SAMPLE_CHECK, 'orchestra ack --request-id 7 312')), 312);
-  assert.equal(ackLotId(checkCard(SAMPLE_CHECK, 'orchestra ack --run r5 --request-id 7 312')), 312);
-  assert.equal(ackLotId(checkCard(SAMPLE_CHECK, 'orchestra ack --generation 9 --as ops-g 312')), 312);
+  assert.equal(ackBatchId(checkCard(SAMPLE_CHECK, 'orchestra ack --request-id 7 312')), 312);
+  assert.equal(ackBatchId(checkCard(SAMPLE_CHECK, 'orchestra ack --run r5 --request-id 7 312')), 312);
+  assert.equal(ackBatchId(checkCard(SAMPLE_CHECK, 'orchestra ack --generation 9 --as ops-g 312')), 312);
   // And the id-then-flag form still parses (the arm the original test covered).
-  assert.equal(ackLotId(checkCard(SAMPLE_CHECK, 'orchestra ack 312 --request-id 7')), 312);
+  assert.equal(ackBatchId(checkCard(SAMPLE_CHECK, 'orchestra ack 312 --request-id 7')), 312);
   // An unknown boolean-style flag is skipped without consuming the id.
-  assert.equal(ackLotId(checkCard(SAMPLE_CHECK, 'orchestra ack --verbose 312')), 312);
+  assert.equal(ackBatchId(checkCard(SAMPLE_CHECK, 'orchestra ack --verbose 312')), 312);
 });
 
-test('REVIEW-145 F2: ackedLotId gates on !isError — a FAILED ack does not close the lot', () => {
+test('REVIEW-145 F2: ackedBatchId gates on !isError — a FAILED ack does not close the lot', () => {
   const okAck = {
     role: 'tool' as const,
     toolUse: { name: 'Bash', input: { command: 'orchestra ack 312' } },
@@ -237,11 +237,11 @@ test('REVIEW-145 F2: ackedLotId gates on !isError — a FAILED ack does not clos
     toolResult: { content: 'orchestra ack: lot 312 is not outstanding (fenced)', isError: true },
   };
   // The raw parser reads the lot id either way (it is a syntax read)…
-  assert.equal(ackLotId(okAck), 312);
-  assert.equal(ackLotId(failedAck), 312);
+  assert.equal(ackBatchId(okAck), 312);
+  assert.equal(ackBatchId(failedAck), 312);
   // …but the badge-flip variant refuses a failed ack (must-FAIL arm).
-  assert.equal(ackedLotId(okAck), 312);
-  assert.equal(ackedLotId(failedAck), null);
+  assert.equal(ackedBatchId(okAck), 312);
+  assert.equal(ackedBatchId(failedAck), null);
 });
 
 test('REVIEW-145 F2: a failed ack does not flip the delivery badge to ACKED (fold end-to-end)', () => {
@@ -251,26 +251,26 @@ test('REVIEW-145 F2: a failed ack does not flip the delivery badge to ACKED (fol
     toolUse: { name: 'Bash', input: { command: 'orchestra ack 312' } },
     toolResult: { content: 'refused', isError: true },
   };
-  const ackedLots = new Set<number>();
-  const lot = ackedLotId(failedAck);
-  if (lot !== null) ackedLots.add(lot);
-  assert.equal(foldDelivery(SAMPLE_CHECK, ackedLots).acked, false);
+  const ackedBatches = new Set<number>();
+  const lot = ackedBatchId(failedAck);
+  if (lot !== null) ackedBatches.add(lot);
+  assert.equal(foldDelivery(SAMPLE_CHECK, ackedBatches).acked, false);
   // Positive control: a successful ack flips it.
   const okAck = { ...failedAck, toolResult: { content: 'acked', isError: false } };
   const acked2 = new Set<number>();
-  const lot2 = ackedLotId(okAck);
+  const lot2 = ackedBatchId(okAck);
   if (lot2 !== null) acked2.add(lot2);
   assert.equal(foldDelivery(SAMPLE_CHECK, acked2).acked, true);
 });
 
-test('ackLotId: a check invocation is not an ack', () => {
-  assert.equal(ackLotId(checkCard(SAMPLE_CHECK)), null);
+test('ackBatchId: a check invocation is not an ack', () => {
+  assert.equal(ackBatchId(checkCard(SAMPLE_CHECK)), null);
   assert.equal(isAckInvocation(checkCard(SAMPLE_CHECK)), false);
 });
 
-test('ackLotId must-FAIL: a non-integer / zero ack arg yields null', () => {
-  assert.equal(ackLotId(checkCard(SAMPLE_CHECK, 'orchestra ack notanumber')), null);
-  assert.equal(ackLotId(checkCard(SAMPLE_CHECK, 'orchestra ack 0')), null);
+test('ackBatchId must-FAIL: a non-integer / zero ack arg yields null', () => {
+  assert.equal(ackBatchId(checkCard(SAMPLE_CHECK, 'orchestra ack notanumber')), null);
+  assert.equal(ackBatchId(checkCard(SAMPLE_CHECK, 'orchestra ack 0')), null);
 });
 
 // ── FOLD: delivery model + acked flip (G4) ────────────────────────────────────

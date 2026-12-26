@@ -101,8 +101,8 @@ import { permissionLine, oneLine, questionLine, type OpenAsk } from '../shared/h
 import { registerSessionKey } from './session-identity-host.ts';
 import { SESSION_KEY_ENV } from '../shared/session-identity.ts';
 import { BLOC_HTML_ENV } from '../shared/bloc-html-setting.ts';
-import { SLACK_FIL_LIE_ENV } from '../shared/slack-fil-lie-instruction.ts';
-import { filLieKeyOfWorkspace } from './slack-fil-lie.ts';
+import { SLACK_LINKED_THREAD_ENV } from '../shared/slack-linked-thread-instruction.ts';
+import { linkedThreadKeyOfWorkspace } from './slack-linked-thread.ts';
 import { isBlocHtmlEnabled } from './bloc-html-setting.ts';
 import { clearScopedMember, memberHasScope } from './scope-stop-host';
 import { markPauseHumanTurn, markPauseHumanTurnEnd } from './pause-trap';
@@ -146,7 +146,7 @@ import {
   pendingPromptKey,
   type PendingPrompt,
 } from '../shared/pending-prompts.ts';
-import { isUnacceptedSlackEcouteTurn } from './slack-ecoute-catchup.ts';
+import { isUnacceptedSlackListeningTurn } from './slack-listening-catchup.ts';
 import { findOversizedMemoryFiles } from './memory-files.ts';
 import { contextWindowFromModelId } from '../shared/memory-size.ts';
 import type {
@@ -645,7 +645,7 @@ export function sdkAwaitFirstTurn(wsId: string, timeoutMs: number): Promise<SdkF
  *  therefore restarted id numbering in the middle of a transcript that still
  *  held the earlier rows: waking a hibernated workspace and sending one message
  *  produced a second `user:0` at the bottom of a list whose top was already
- *  `user:0`. `StructuredView`'s anchor lookup resolves an id to its FIRST
+ *  `user:0`. `AgentView`'s anchor lookup resolves an id to its FIRST
  *  occurrence, so scrolling up a little from the bottom jumped to the very
  *  beginning of the transcript.
  *
@@ -954,8 +954,8 @@ async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): P
   delete env[BLOC_HTML_ENV];
   if (isBlocHtmlEnabled()) env[BLOC_HTML_ENV] = '1';
   // #850: the `orchestra slack reply` notice is for a Slack-started workspace only — flagged at its creation, or already linked in the fil lié table (older ones).
-  delete env[SLACK_FIL_LIE_ENV];
-  if (ws.slackFilLie || filLieKeyOfWorkspace(ws.id)) env[SLACK_FIL_LIE_ENV] = '1';
+  delete env[SLACK_LINKED_THREAD_ENV];
+  if (ws.slackFilLie || linkedThreadKeyOfWorkspace(ws.id)) env[SLACK_LINKED_THREAD_ENV] = '1';
   // Same hygiene for the hook socket: a stale inherited path must not leak
   // into a child whose own assignment below is the source of truth. (The
   // value set below is durable across app restarts — hooks-server binds a
@@ -3748,7 +3748,7 @@ async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): 
   // which only one ran leave the other recoverable instead of silently lost.
   const consumedKeys = countConsumedKeys(history.filter((e) => e.type === 'user-message'));
   // #1077: never an écoute turn the host had not accepted.
-  const missing = filterUnconsumedPrompts(recoverable, consumedKeys).filter((p) => !isUnacceptedSlackEcouteTurn(wsId, p.text));
+  const missing = filterUnconsumedPrompts(recoverable, consumedKeys).filter((p) => !isUnacceptedSlackListeningTurn(wsId, p.text));
   // Drop the recoverable ones first (the resend re-appends via sdkSend); KEEP
   // the live ones — their session clears them at its own turn boundary (#112).
   await keepOnlyPendingPrompts(wsId, live);

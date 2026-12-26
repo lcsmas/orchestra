@@ -112,7 +112,7 @@ export interface BusDelivery {
 }
 
 /** What a relève returns. `replay: true` means this lot was already outstanding. */
-export interface BusLot {
+export interface BusBatch {
   delivery: BusDelivery | null;
   replay: boolean;
   messages: BusMessage[];
@@ -780,7 +780,7 @@ export function relatedRunRecipientSql(alias = ''): string {
  * write lock is taken up front — a deferred transaction that upgrades mid-flight
  * is the classic SQLITE_BUSY-on-upgrade source.
  */
-export function check(db: BusDb, runId: string, reader: string, limit = 100): BusLot {
+export function check(db: BusDb, runId: string, reader: string, limit = 100): BusBatch {
   const getOutstanding = db.prepare(
     'SELECT * FROM deliveries WHERE run_id=? AND reader=? AND acked_at IS NULL',
   );
@@ -801,7 +801,7 @@ export function check(db: BusDb, runId: string, reader: string, limit = 100): Bu
 
   const extendDelivery = db.prepare('UPDATE deliveries SET to_seq=? WHERE id=? AND acked_at IS NULL');
 
-  const tx = db.transaction((): BusLot => {
+  const tx = db.transaction((): BusBatch => {
     const out = getOutstanding.get(runId, reader) as BusDelivery | undefined;
     if (out) {
       // Recipient-scoped replay: the from/to bound the range, the shared predicate
@@ -843,7 +843,7 @@ export function ackedThrough(db: BusDb, reader: string, seq: number): boolean | 
 }
 
 /**
- * Accusé: the reader confirms it has read lot `lotId`, closing it and advancing
+ * Accusé: the reader confirms it has read lot `batchId`, closing it and advancing
  * the durable cursor past it. Returns true if this call closed an outstanding
  * lot, false if there was nothing to close (already acked, or not this reader's).
  *
@@ -851,7 +851,7 @@ export function ackedThrough(db: BusDb, reader: string, seq: number): boolean | 
  * may ack on a reader's behalf, which is why this takes the reader's handle and
  * refuses a lot belonging to anyone else.
  */
-export function ack(db: BusDb, runId: string, reader: string, lotId: number): boolean {
+export function ack(db: BusDb, runId: string, reader: string, batchId: number): boolean {
   const close = db.prepare(
     'UPDATE deliveries SET acked_at=? WHERE id=? AND run_id=? AND reader=? AND acked_at IS NULL',
   );
@@ -861,9 +861,9 @@ export function ack(db: BusDb, runId: string, reader: string, lotId: number): bo
     ON CONFLICT(run_id, reader) DO UPDATE SET acked_seq=MAX(acked_seq, excluded.acked_seq)
   `);
   const tx = db.transaction((): boolean => {
-    const row = get.get(lotId) as BusDelivery | undefined;
+    const row = get.get(batchId) as BusDelivery | undefined;
     if (!row) return false;
-    const changed = close.run(Date.now(), lotId, runId, reader).changes;
+    const changed = close.run(Date.now(), batchId, runId, reader).changes;
     if (changed === 0) return false;
     // MAX() so an out-of-order ack of an older lot can never rewind the cursor
     // and re-deliver messages the reader already acked.

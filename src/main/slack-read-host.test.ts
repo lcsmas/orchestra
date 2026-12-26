@@ -17,7 +17,7 @@ function fake(opts: { linked?: Record<string, string>; keyOk?: boolean } = {}) {
   const deps: SlackReadDeps = {
     verify: (_id, key) => (key === 'good' && opts.keyOk !== false ? 'ok' : key === 'old' ? 'superseded' : 'unregistered'),
     isLiveWorkspace: (id) => id !== 'gone',
-    filLieKeyOf: (id) => (opts.linked ?? { ws1: 'T:C1:111', ws2: 'T:C2:222' })[id],
+    linkedThreadKeyOf: (id) => (opts.linked ?? { ws1: 'T:C1:111', ws2: 'T:C2:222' })[id],
     readThread: async (k) => { reads.push(k); return threads[k] ?? []; },
     ownerId: () => OWNER,
   };
@@ -45,7 +45,7 @@ test('--before pages back; limit is capped at 100 even if the caller sends more'
 
 test('ONLY the calling workspace\'s fil lié: a channel / thread / key sent by the caller is ignored, another workspace\'s thread is unreachable', async () => {
   const f = fake();
-  const r = await slackReadReply({ id: 'ws1', key: 'good', channel: 'C2', threadTs: '222', filLieKey: 'T:C2:222', thread: 'T:C2:222' }, f.deps);
+  const r = await slackReadReply({ id: 'ws1', key: 'good', channel: 'C2', threadTs: '222', linkedThreadKey: 'T:C2:222', thread: 'T:C2:222' }, f.deps);
   assert.ok(r.ok);
   assert.deepEqual(f.reads, ['T:C1:111']);
   assert.ok(r.ok && !r.text.includes('SOMEONE ELSE'));

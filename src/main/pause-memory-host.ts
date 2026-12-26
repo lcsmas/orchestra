@@ -3,7 +3,7 @@
 
 import { store } from './store.ts';
 import { getBus } from './bus.ts';
-import { beginReprise } from './bus-pause.ts';
+import { beginResume } from './bus-pause.ts';
 import { log } from './logger.ts';
 import { getMemoryGuardSnapshot, subscribeMemoryGuard } from './memory-guard.ts';
 import { applyMemoryPause, handleMemoryGuardEdge, newMemoryPauseLedger, viewOfSnapshot, type MemoryPauseApplied, type MemoryPauseDeps } from './pause-memory.ts';
@@ -16,7 +16,7 @@ const realDeps: MemoryPauseDeps = {
   getBus,
   getWorkspace: (id) => store.getWorkspace(id),
   listWorkspaces: () => store.workspaces,
-  beginReprise,
+  beginResume,
   storeReady: () => store.loadedFromDisk,
   now: () => Date.now(),
   log: { info: (m) => log.info(m), warn: (m, e) => log.warn(m, e) },

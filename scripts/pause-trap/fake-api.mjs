@@ -33,7 +33,7 @@ function streamReply({ model, id, step }) {
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && b.type === 'text' ? b.text : '')).join('\n') : '');
 /** EVERYTHING a message shows the model — text blocks AND tool_result contents (a hook's additionalContext rides there). */
 const allTextOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (!b ? '' : b.type === 'text' ? b.text : b.type === 'tool_result' ? allTextOf(b.content) : '')).join('\n') : '');
-/** #254: the Pause-douce order text the host injects at a tool-result boundary (src/shared/pause-douce.ts renderPauseOrder). */
+/** #254: the Pause-douce order text the host injects at a tool-result boundary (src/shared/soft-pause.ts renderPauseOrder). */
 export const ORDER_RE = /PAUSE DOUCE — run /;
 
 /** Which scenario + step does this request continue? A scenario is an ARRAY of steps (by index) or a FUNCTION `ctx => step`

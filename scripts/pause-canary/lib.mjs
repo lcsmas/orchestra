@@ -102,7 +102,7 @@ function streamReply({ model, id, step }) {
     sse('message_stop', { type: 'message_stop' })].join('');
 }
 export const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && b.type === 'text' ? b.text : b && b.type === 'tool_result' ? textOf(b.content) : '')).join('\n') : '');
-/** the Pause-douce order the host injects at a tool-result boundary (src/shared/pause-douce.ts renderPauseOrder) */
+/** the Pause-douce order the host injects at a tool-result boundary (src/shared/soft-pause.ts renderPauseOrder) */
 export const ORDER_RE = /PAUSE DOUCE — run /;
 const ROLE_RE = /auto-generated branch 'pc-([a-z0-9]+)'/;
 

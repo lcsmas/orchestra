@@ -30,7 +30,7 @@ function DeliveryRowImpl({ delivery, defaultOpen = false }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const { lot, count, run, messages, acked } = delivery;
   const empty = lot === null || count === 0;
-  const lotLabel = lot === null ? 'no lot' : `Lot #${lot}`;
+  const batchLabel = lot === null ? 'no lot' : `Lot #${lot}`;
   const msgLabel = count === 1 ? '1 message' : `${count} messages`;
   // An empty lot (a check that found no mail) has nothing to ack and nothing to
   // expand — it renders as a quiet "no pending messages" line, no badge, no body.
@@ -71,7 +71,7 @@ function DeliveryRowImpl({ delivery, defaultOpen = false }: Props) {
             <>No pending messages · {run}</>
           ) : (
             <>
-              {lotLabel} · {msgLabel}
+              {batchLabel} · {msgLabel}
             </>
           )}
         </span>

@@ -2,8 +2,8 @@
 // Display only: the prompt delivered to the agent is never rewritten. An unrecognised text is shown as it is.
 import { isWakeOrder, wakeOrderRuns } from './bus-wake.ts';
 import { recognizeFormattedPeerMessage } from './peer-messages.ts';
-import { parseSlackEcoutePrompt } from './slack-ecoute.ts';
-import { wakePlace } from './slack-ecoute-view.ts';
+import { parseSlackListeningPrompt } from './slack-listening.ts';
+import { wakePlace } from './slack-listening-view.ts';
 import { FORWARDED_LABEL, REQUEST_HEADING, SLACK_PROMPT_OPENING } from './slack-thread-prompt.ts';
 
 export type QueuedPromptKind = 'slack' | 'fleet' | 'agent' | 'host' | 'you';
@@ -45,7 +45,7 @@ export function digestQueuedPrompt(raw: string, typedByUser?: boolean): QueuedPr
     return { kind: 'slack', source: 'Slack', title: raw.slice(at + REQUEST_HEADING.length).trim(), meta, thread };
   }
   // #1079: a queued écoute turn (the agent was working) reads as its Slack message, never as the fenced prompt.
-  const ecoute = typedByUser === true ? null : parseSlackEcoutePrompt(raw);
+  const ecoute = typedByUser === true ? null : parseSlackListeningPrompt(raw);
   if (ecoute) {
     const last = ecoute[ecoute.length - 1];
     const thread = ecoute.length > 1 ? ecoute.map((m) => ({ who: m.author, time: '', text: m.text })) : [];

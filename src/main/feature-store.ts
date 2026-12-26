@@ -10,7 +10,7 @@ import { defaultHostLockDeps, ownRecord, probePid } from './host-lock.ts';
 import { FEATURE_CATALOGUE, FEATURE_IDS, PART_NAMES, isCounted } from '../shared/feature-catalogue.ts';
 import { WAIT_FIGURES, type WaitFigure, type WaitFigureRow } from '../shared/wait-figures.ts';
 import { isKnownJudgeModel } from '../shared/wait-judge-model.ts';
-import { dayOf, daysBefore, durationBucket, EMPLOI_OUTCOMES, EMPLOI_SOURCES, type EmploiOutcome, type EmploiSource, type FeatureStoreRows } from '../shared/feature-report.ts';
+import { dayOf, daysBefore, durationBucket, USE_OUTCOMES, USE_SOURCES, type UseOutcome, type UseSource, type FeatureStoreRows } from '../shared/feature-report.ts';
 
 export const FEATURE_STORE_FILE = 'feature-usage.sqlite';
 export const FEATURE_GAPS_FILE = 'feature-gaps.log';
@@ -146,16 +146,16 @@ export function writeFeatureStore(home: string, now: number, run: (db: FeatureDb
   }
 }
 
-const declared = (x: { feature: string; part: string; source: EmploiSource }): boolean =>
-  FEATURE_IDS.has(x.feature) && PART_NAMES.has(x.part) && EMPLOI_SOURCES.includes(x.source);
+const declared = (x: { feature: string; part: string; source: UseSource }): boolean =>
+  FEATURE_IDS.has(x.feature) && PART_NAMES.has(x.part) && USE_SOURCES.includes(x.source);
 
-export function recordEmploi(
+export function recordUse(
   home: string,
-  x: { feature: string; part: string; source: EmploiSource; outcome?: EmploiOutcome; durationMs?: number; at?: number; rebuilt?: boolean },
+  x: { feature: string; part: string; source: UseSource; outcome?: UseOutcome; durationMs?: number; at?: number; rebuilt?: boolean },
 ): void {
   const now = Date.now();
   const at = x.at ?? now;
-  if (!declared(x) || !Number.isFinite(new Date(at).getTime()) || (x.outcome !== undefined && !EMPLOI_OUTCOMES.includes(x.outcome))) return;
+  if (!declared(x) || !Number.isFinite(new Date(at).getTime()) || (x.outcome !== undefined && !USE_OUTCOMES.includes(x.outcome))) return;
   const day = dayOf(at);
   if (day < daysBefore(now, FEATURE_RETENTION_DAYS)) return;
   const rebuilt = x.rebuilt === true;
@@ -169,14 +169,14 @@ export function recordEmploi(
 }
 
 /** A rebuilt row has no outcome. */
-const addDaily = (db: FeatureDb, day: string, x: { feature: string; part: string; source: EmploiSource; outcome?: EmploiOutcome }, rebuilt: boolean): void => {
+const addDaily = (db: FeatureDb, day: string, x: { feature: string; part: string; source: UseSource; outcome?: UseOutcome }, rebuilt: boolean): void => {
   db.prepare('INSERT INTO daily (day, feature, part, source, outcome, rebuilt, n) VALUES (?, ?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').run(
     day, x.feature, x.part, x.source, rebuilt ? '' : (x.outcome ?? 'ok'), rebuilt ? 1 : 0,
   );
 };
 
 /** #1050: rebuilt agent emplois, each tool call once. One transaction for the call's id AND its row: all or nothing, and it THROWS. Returns how many were new. */
-export function recordRebuiltEmplois(db: FeatureDb, rows: readonly { key: string; feature: string; part: string; at: number }[]): number {
+export function recordRebuiltUses(db: FeatureDb, rows: readonly { key: string; feature: string; part: string; at: number }[]): number {
   const claim = db.prepare('INSERT OR IGNORE INTO imported_runs (key) VALUES (?)');
   return db.transaction(() => {
     let added = 0;
@@ -190,7 +190,7 @@ export function recordRebuiltEmplois(db: FeatureDb, rows: readonly { key: string
   }).immediate();
 }
 
-export function recordAbandon(home: string, x: { feature: string; part: string; source: EmploiSource; at?: number }): void {
+export function recordAbandon(home: string, x: { feature: string; part: string; source: UseSource; at?: number }): void {
   const now = Date.now();
   const at = x.at ?? now;
   if (!declared(x) || !Number.isFinite(new Date(at).getTime())) return;

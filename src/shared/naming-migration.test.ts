@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  activeVagueMemberIds,
-  vagueHolders,
+  activeWaveMemberIds,
+  waveHolders,
   planMigration,
   renderPlan,
   type MigrationInputs,
@@ -63,7 +63,7 @@ function inputs(over: Partial<MigrationInputs> = {}): MigrationInputs {
     workspaces,
     remoteBranches: new Set(['old-w5', 'master']),
     localBranches: new Set(['master']),
-    activeVagueMembers: activeVagueMemberIds(workspaces),
+    activeWaveMembers: activeWaveMemberIds(workspaces),
     table: rowsFor(),
     ...over,
   };
@@ -126,7 +126,7 @@ test('skip (active vague): the members of a running vague wait; a closed vague a
 test('a workspace both on origin AND in a running vague is reported as skip (branch on origin): the permanent reason wins', () => {
   const plan = planMigration(inputs({ remoteBranches: new Set(['old-w1']) }));
   assert.equal(actionOf(plan.rows, 'w1'), 'skip-remote');
-  const closed = planMigration(inputs({ remoteBranches: new Set(['old-w1']), activeVagueMembers: new Set() }));
+  const closed = planMigration(inputs({ remoteBranches: new Set(['old-w1']), activeWaveMembers: new Set() }));
   assert.equal(actionOf(closed.rows, 'w1'), 'skip-remote', 'closing the vague does not free a pushed branch');
 });
 
@@ -141,13 +141,13 @@ test('skip (active vague) says HOW the close is declared and that it must happen
 
 test('a --detached member (no parentId, only the NAMER) of a running vague is held too; a live detached member also keeps its OPS running', () => {
   const store = [...fixtureStore(), ws('md', { namedByParent: OPS_RUNNING })];
-  const held = activeVagueMemberIds(store);
+  const held = activeWaveMemberIds(store);
   assert.ok(held.has(id('md')), 'the namer edge counts as membership');
   assert.equal(actionOf(planMigration(inputs({ workspaces: store, table: [{ id: id('md'), new: 'verif-detache-1' }] })).rows, 'md'), 'skip-vague');
   // the vague is running BECAUSE of the detached member alone
   const onlyDetached = [ws('1ead', { id: LEAD, kind: 'orchestrator' }), ws('0b5a', { id: OPS_RUNNING, parentId: LEAD, ownsRun: true }), ws('md', { namedByParent: OPS_RUNNING })];
-  assert.deepEqual([...activeVagueMemberIds(onlyDetached)].sort(), [OPS_RUNNING, id('md')].sort());
-  assert.equal(activeVagueMemberIds(onlyDetached, new Set([OPS_RUNNING])).size, 0, '--closed releases it');
+  assert.deepEqual([...activeWaveMemberIds(onlyDetached)].sort(), [OPS_RUNNING, id('md')].sort());
+  assert.equal(activeWaveMemberIds(onlyDetached, new Set([OPS_RUNNING])).size, 0, '--closed releases it');
 });
 
 test('skip (live branch differs): the app renames the worktree\'s LIVE branch — a mismatch, or an unreadable HEAD, is UNKNOWN and not planned', () => {
@@ -187,14 +187,14 @@ test('a PIN-ONLY step changes no name: it is not held by a remote branch, a runn
 
 test('skip (active vague) names the anchors holding the member, so `--closed` can release every one', () => {
   const store = fixtureStore();
-  const holders = vagueHolders(store);
+  const holders = waveHolders(store);
   assert.deepEqual(holders.get(id('w1')), [OPS_RUNNING]);
-  const plan = planMigration(inputs({ workspaces: store, vagueHolders: holders }));
+  const plan = planMigration(inputs({ workspaces: store, waveHolders: holders }));
   assert.match(plan.rows.find((r) => r.id === id('w1'))!.reason, /held by 0b5a0000-0000-4000-8000-000000000000 — each must be closed/);
   // a member below TWO vagues (its parent's and its namer's) lists both
   const two = [...store, ws('a2', { parentId: LEAD, ownsRun: true }), ws('wk', { parentId: OPS_RUNNING, namedByParent: id('a2') }), ws('wz', { parentId: id('a2') })];
-  assert.deepEqual([...(vagueHolders(two).get(id('wk')) ?? [])].sort(), [OPS_RUNNING, id('a2')].sort());
-  assert.equal(vagueHolders(two, new Set([OPS_RUNNING])).get(id('wk'))?.length, 1, '--closed one of them: the other still holds');
+  assert.deepEqual([...(waveHolders(two).get(id('wk')) ?? [])].sort(), [OPS_RUNNING, id('a2')].sort());
+  assert.equal(waveHolders(two, new Set([OPS_RUNNING])).get(id('wk'))?.length, 1, '--closed one of them: the other still holds');
 });
 
 test('a PIN-ONLY step whose former name is unrecoverable is marked: the table says it came from `old`, the app recorded no former name', () => {
@@ -221,14 +221,14 @@ test('plan after the vague closes: the operator declares it over and exactly tha
   const store = fixtureStore();
   const before = planMigration(inputs({ workspaces: store }));
   // The app has no close event, and archiving an OPS archives its whole subtree (then no rename is possible): the operator DECLARES the vague over while its members are still live.
-  const declared = activeVagueMemberIds(store, new Set([OPS_RUNNING]));
+  const declared = activeWaveMemberIds(store, new Set([OPS_RUNNING]));
   assert.equal(declared.size, 0);
-  const after = planMigration(inputs({ workspaces: store, activeVagueMembers: declared }));
+  const after = planMigration(inputs({ workspaces: store, activeWaveMembers: declared }));
   const newly = renamedIds(after).filter((x) => !renamedIds(before).includes(x));
   assert.deepEqual(newly, [id('w1'), id('w2')].sort());
   assert.deepEqual(renamedIds(before).filter((x) => !renamedIds(after).includes(x)), [], 'nothing else changes');
   // declaring something that is not a running vague (a LEAD, a worker, an unknown id) changes nothing
-  assert.deepEqual([...activeVagueMemberIds(store, new Set([LEAD, id('w1'), id('ffff')]))].sort(), [...activeVagueMemberIds(store)].sort());
+  assert.deepEqual([...activeWaveMemberIds(store, new Set([LEAD, id('w1'), id('ffff')]))].sort(), [...activeWaveMemberIds(store)].sort());
 });
 
 test('after a CASCADE archive (what the app does to an archived OPS) the members are untouched (archived): rename BEFORE archiving', () => {
@@ -443,36 +443,36 @@ test('idempotent, vague close: re-running after the close plans exactly the defe
       return s ? { ...w, branch: s.to, namedByParent: s.asParent, formerBranch: s.from } : w;
     });
   store = apply(planMigration(inputs({ workspaces: store })));
-  const closeRun = planMigration(inputs({ workspaces: store, activeVagueMembers: activeVagueMemberIds(store, new Set([OPS_RUNNING])) }));
+  const closeRun = planMigration(inputs({ workspaces: store, activeWaveMembers: activeWaveMemberIds(store, new Set([OPS_RUNNING])) }));
   assert.deepEqual(renamedIds(closeRun), [id('w1'), id('w2')].sort());
   store = apply(closeRun);
-  assert.deepEqual(planMigration(inputs({ workspaces: store, activeVagueMembers: activeVagueMemberIds(store, new Set([OPS_RUNNING])) })).renames, []);
+  assert.deepEqual(planMigration(inputs({ workspaces: store, activeWaveMembers: activeWaveMemberIds(store, new Set([OPS_RUNNING])) })).renames, []);
 });
 
-test('activeVagueMemberIds: a vague is a LIVE orchestrator with a parent and a live member below it', () => {
+test('activeWaveMemberIds: a vague is a LIVE orchestrator with a parent and a live member below it', () => {
   const base = fixtureStore();
-  assert.deepEqual([...activeVagueMemberIds(base)].sort(), [OPS_RUNNING, id('w1'), id('w2')].sort());
+  assert.deepEqual([...activeWaveMemberIds(base)].sort(), [OPS_RUNNING, id('w1'), id('w2')].sort());
   // a mission (top-level orchestrator) is not a vague
-  assert.ok(!activeVagueMemberIds(base).has(LEAD));
+  assert.ok(!activeWaveMemberIds(base).has(LEAD));
   // no live member left below the OPS → the vague is over
   const emptied = base.map((w) => (w.parentId === OPS_RUNNING ? { ...w, archived: true } : w));
-  assert.equal(activeVagueMemberIds(emptied).size, 0);
+  assert.equal(activeWaveMemberIds(emptied).size, 0);
   // a sandbox-hosted member is not a live LOCAL member
   const sandboxed = base.map((w) => (w.parentId === OPS_RUNNING ? { ...w, host: { kind: 'sandbox', endpoint: 'x' } as const } : w));
-  assert.equal(activeVagueMemberIds(sandboxed).size, 0);
+  assert.equal(activeWaveMemberIds(sandboxed).size, 0);
   // a plain (non-orchestrator) workspace with a parent and a live child is not a vague anchor
   const plain = [
     ...base,
     ws('pp', { parentId: LEAD }),
     ws('pc', { parentId: id('pp') }),
   ];
-  assert.deepEqual([...activeVagueMemberIds(plain)].sort(), [...activeVagueMemberIds(base)].sort());
+  assert.deepEqual([...activeWaveMemberIds(plain)].sort(), [...activeWaveMemberIds(base)].sort());
   // a dangling parent / a cycle must not hang or throw
   // an OPS whose parent has left the store is still a vague (it still owns its vague row): held is the safe side
   const orphanOps = [ws('o1', { parentId: id('gone'), ownsRun: true }), ws('o2', { parentId: id('o1') })];
-  assert.deepEqual([...activeVagueMemberIds(orphanOps)].sort(), [id('o1'), id('o2')].sort());
+  assert.deepEqual([...activeWaveMemberIds(orphanOps)].sort(), [id('o1'), id('o2')].sort());
   const cyc = [ws('c1', { parentId: id('c2'), ownsRun: true }), ws('c2', { parentId: id('c1'), ownsRun: true })];
-  assert.doesNotThrow(() => activeVagueMemberIds(cyc));
+  assert.doesNotThrow(() => activeWaveMemberIds(cyc));
 });
 
 test('renderPlan: a line per actionable workspace, the rejected rows, and the totals', () => {

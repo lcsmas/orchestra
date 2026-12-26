@@ -33,7 +33,7 @@ const M = [
   { id: 'controls-for-workers', file: MAIN, find: '      if (!nodeOrchestrates(ws) && !ownsRun) continue;', rep: '      if (false) continue;', tests: [T.main], expect: /nothing paused: no run, no badge/ },
   { id: 'anchored-always-true', file: MAIN, find: 'const anchored = run !== null && isCoordinatorHandle(run.coordinator, ws.id);', rep: 'const anchored = run !== null;', tests: [T.main], expect: /NOT anchored/ },
   { id: 'controls-phase-ignores-switch', file: MAIN, find: '      const phase: PausePhase = cols && switchOn === true\n', rep: '      const phase: PausePhase = cols\n', tests: [T.main], expect: /FROZEN switch is OFF is not a pause/ },
-  { id: 'bilan-killed-uncapped', file: MAIN, find: 'killed: merged.slice(-KILLED_CAP).map(', rep: 'killed: merged.map(', tests: [T.main], expect: /toBilanLine reads the REAL killed_json/ },
+  { id: 'bilan-killed-uncapped', file: MAIN, find: 'killed: merged.slice(-KILLED_CAP).map(', rep: 'killed: merged.map(', tests: [T.main], expect: /toPauseRecordLine reads the REAL killed_json/ },
   { id: 'bilan-pauser-flag-forced', file: MAIN, find: "exempt: a?.exempt === 'pauser' || a?.interrupt === 'exempt',", rep: 'exempt: true,', tests: [T.main], expect: /FULL CYCLE/ },
   { id: 'closed-reprise-untracked', file: MAIN, find: "  if (!rp || rp.carrier !== carrierId || rp.phase !== 'active') return null;", rep: '  return null;', tests: [T.main], expect: /FULL CYCLE/ },
   // ── pure explainers / state (shared)
@@ -44,7 +44,7 @@ const M = [
   { id: 'explain-covered-unnamed', file: SH, find: "      return c.cover\n        ? {", rep: "      return false && c.cover\n        ? {", tests: [T.shared], expect: /explainResumeOutcome/ },
   { id: 'explain-below-silent', file: SH, find: '  if (r.below.length) {', rep: '  if (false && r.below.length) {', tests: [T.shared], expect: /explainReleaseResult/ },
   { id: 'explain-release-refused-silent', file: SH, find: '  if (r.refused.length) {', rep: '  if (false && r.refused.length) {', tests: [T.shared], expect: /explainReleaseResult/ },
-  { id: 'explain-unknown-outcome-invented', file: SH, find: "    default:\n      return null;\n  }\n}\n\n/** The `beginReprise` outcome", rep: "    default:\n      return { tone: 'error', title: 'Erreur', why: outcome, fix: [] };\n  }\n}\n\n/** The `beginReprise` outcome", tests: [T.shared], expect: /explainPauseOutcome/ },
+  { id: 'explain-unknown-outcome-invented', file: SH, find: "    default:\n      return null;\n  }\n}\n\n/** The `beginResume` outcome", rep: "    default:\n      return { tone: 'error', title: 'Erreur', why: outcome, fix: [] };\n  }\n}\n\n/** The `beginResume` outcome", tests: [T.shared], expect: /explainPauseOutcome/ },
   { id: 'avail-switch-off-ignored', file: SH, find: "const pausable: PauseUiAvailability = i.switchOn === false ? no('switch-off') : authority;", rep: 'const pausable: PauseUiAvailability = authority;', tests: [T.shared], expect: /availabilityFor/ },
   { id: 'avail-anchored-gates-the-human', file: SH, find: 'const authority = ok;', rep: "const authority = i.anchored ? ok : no('refused');", tests: [T.shared], expect: /availabilityFor/ },
   { id: 'avail-covered-resume-allowed', file: SH, find: "resume: i.phase === 'active' ? (i.covered ? no('covered') : no('not-paused'))", rep: "resume: i.phase === 'active' ? no('not-paused')", tests: [T.shared], expect: /availabilityFor/ },

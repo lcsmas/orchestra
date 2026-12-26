@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildMemberMemoryReport,
-  MAX_RELIQUAT_PROCS,
-  reliquatChipTitle,
-  reliquatsNote,
-  formatReliquatsLine,
+  MAX_LEFTOVER_PROCS,
+  leftoverChipTitle,
+  leftoversNote,
+  formatLeftoversLine,
   memberViewFrom,
-  reliquatTotals,
-  reliquatWord,
+  leftoverTotals,
+  leftoverWord,
   rowProcessBytes,
   viewFor,
   type ScopeReading,
@@ -95,75 +95,75 @@ test('M7 rowProcessBytes: a PARTIAL scope read (a generation unreadable) is a lo
   assert.equal(rowProcessBytes(sessions, memberViewFrom('ws-a', [reading('a', 900, []), reading('b', null, [])])), 900 * MB);
 });
 
-test('M8 formatReliquatsLine: nothing tracked → « Reliquats not tracked » with the reason; unsupported host names its reason', () => {
+test('M8 formatLeftoversLine: nothing tracked → « Reliquats not tracked » with the reason; unsupported host names its reason', () => {
   const none = buildMemberMemoryReport(1, [], ['ws-a'], null);
-  assert.match(formatReliquatsLine(none, (id) => id), /^reliquats: Reliquats not tracked — no live member has a scope \(e\.g\. memory_cap OFF/);
+  assert.match(formatLeftoversLine(none, (id) => id), /^reliquats: Reliquats not tracked — no live member has a scope \(e\.g\. memory_cap OFF/);
   const unsup = buildMemberMemoryReport(1, [], ['ws-a'], 'no systemd user manager');
-  assert.equal(formatReliquatsLine(unsup, (id) => id), 'reliquats: Reliquats not tracked — no systemd user manager');
+  assert.equal(formatLeftoversLine(unsup, (id) => id), 'reliquats: Reliquats not tracked — no systemd user manager');
 });
 
-test('M9 formatReliquatsLine: counts per member with labels + bytes; members tracked; the untracked remainder is named; lower bound when a scope could not be listed', () => {
+test('M9 formatLeftoversLine: counts per member with labels + bytes; members tracked; the untracked remainder is named; lower bound when a scope could not be listed', () => {
   const r = buildMemberMemoryReport(
     1,
     [memberViewFrom('ws-a', [reading('a', 900, [proc(1, 'keeper'), proc(2, 'reliquat', 600), proc(3, 'reliquat', 10)])]), memberViewFrom('ws-b', [reading('a', 300, [proc(4, 'cli')])])],
     ['ws-c', 'ws-d'],
     null,
   );
-  assert.equal(formatReliquatsLine(r, (id) => id.toUpperCase()), 'reliquats: 2 live — WS-A ×2 · 610 MB RSS · 2 members tracked · Reliquats not tracked for 2 members (no scope)');
+  assert.equal(formatLeftoversLine(r, (id) => id.toUpperCase()), 'reliquats: 2 live — WS-A ×2 · 610 MB RSS · 2 members tracked · Reliquats not tracked for 2 members (no scope)');
   const zero = buildMemberMemoryReport(1, [memberViewFrom('ws-b', [reading('a', 300, [proc(4, 'cli')])])], [], null);
-  assert.equal(formatReliquatsLine(zero, (id) => id), 'reliquats: 0 live · 1 member tracked');
+  assert.equal(formatLeftoversLine(zero, (id) => id), 'reliquats: 0 live · 1 member tracked');
   const blind = buildMemberMemoryReport(1, [memberViewFrom('ws-a', [reading('a', 300, [proc(2, 'reliquat', 5)]), reading('b', 100, null)])], [], null);
-  assert.equal(formatReliquatsLine(blind, (id) => id), 'reliquats: 1 live (lower bound) — ws-a ×1 · 5 MB RSS · 1 member tracked · 1 member could not be fully read — figures incomplete');
+  assert.equal(formatLeftoversLine(blind, (id) => id), 'reliquats: 1 live (lower bound) — ws-a ×1 · 5 MB RSS · 1 member tracked · 1 member could not be fully read — figures incomplete');
 });
 
-test('M10 reliquatTotals / viewFor / reliquatWord', () => {
+test('M10 leftoverTotals / viewFor / leftoverWord', () => {
   const r = buildMemberMemoryReport(1, [memberViewFrom('ws-a', [reading('a', 1, [proc(1, 'reliquat', 7), proc(2, 'reliquat', 3)])]), memberViewFrom('ws-b', [reading('a', 1, [proc(3, 'reliquat', 1)])])], [], null);
-  assert.deepEqual(reliquatTotals(r), { count: 3, bytes: 11 * MB, members: 2, anyUnlisted: false });
+  assert.deepEqual(leftoverTotals(r), { count: 3, bytes: 11 * MB, members: 2, anyUnlisted: false });
   assert.equal(viewFor(r, 'ws-a')?.reliquats, 2);
   assert.equal(viewFor(r, 'nope'), undefined);
   assert.equal(viewFor(null, 'ws-a'), undefined);
-  assert.deepEqual([reliquatWord(1), reliquatWord(0), reliquatWord(3)], ['1 Reliquat', '0 Reliquats', '3 Reliquats']);
+  assert.deepEqual([leftoverWord(1), leftoverWord(0), leftoverWord(3)], ['1 Reliquat', '0 Reliquats', '3 Reliquats']);
 });
 
 test('M11 strayScopes: scopes of workspaces we did not ask about are COUNTED and said, never read — and the « not tracked » line does not blame a cause when one exists', () => {
   const none = buildMemberMemoryReport(1, [], ['ws-a'], null, 1);
-  assert.equal(formatReliquatsLine(none, (id) => id), 'reliquats: Reliquats not tracked — no live member has a scope (e.g. memory_cap OFF for its run, a session started before it was ON, a human workspace) · 1 scope of workspaces not in the store was not read');
+  assert.equal(formatLeftoversLine(none, (id) => id), 'reliquats: Reliquats not tracked — no live member has a scope (e.g. memory_cap OFF for its run, a session started before it was ON, a human workspace) · 1 scope of workspaces not in the store was not read');
   const some = buildMemberMemoryReport(1, [memberViewFrom('ws-a', [reading('a', 300, [proc(4, 'cli')])])], [], null, 2);
-  assert.match(formatReliquatsLine(some, (id) => id), / · 2 scopes of workspaces not in the store were not read$/);
-  assert.doesNotMatch(formatReliquatsLine(buildMemberMemoryReport(1, [], [], null, 0), (id) => id), /not in the store/);
-  assert.doesNotMatch(formatReliquatsLine(buildMemberMemoryReport(1, [], [], null, null), (id) => id), /not in the store/);
+  assert.match(formatLeftoversLine(some, (id) => id), / · 2 scopes of workspaces not in the store were not read$/);
+  assert.doesNotMatch(formatLeftoversLine(buildMemberMemoryReport(1, [], [], null, 0), (id) => id), /not in the store/);
+  assert.doesNotMatch(formatLeftoversLine(buildMemberMemoryReport(1, [], [], null, null), (id) => id), /not in the store/);
 });
 
 test('M12 a Reliquat size is labelled RSS: it is a per-process sum, not the member\'s bill (shared pages are counted once in the bill and once per process here)', () => {
   const r = buildMemberMemoryReport(1, [memberViewFrom('ws-a', [reading('a', 144, [proc(1, 'reliquat', 100), proc(2, 'reliquat', 95)])])], [], null);
-  assert.match(formatReliquatsLine(r, (id) => id), /ws-a ×2 · 195 MB RSS/);
+  assert.match(formatLeftoversLine(r, (id) => id), /ws-a ×2 · 195 MB RSS/);
 });
 
 test('M13 reliquatProcs: the heaviest Reliquats first (≤ 8, pid + comm only), ties by pid; a missing comm reads « ? »; none / unlisted → []', () => {
   const many = Array.from({ length: 11 }, (_, i) => ({ pid: 100 + i, startTicks: i, rssBytes: (i + 1) * MB, role: 'reliquat', comm: `p${i}` }));
   const v = memberViewFrom('ws-a', [reading('a', 500, [{ pid: 1, startTicks: 1, rssBytes: 999 * MB, role: 'cli', comm: 'node' }, ...many, proc(7, 'reliquat', 6)])]);
   assert.equal(v.reliquats, 12);
-  assert.equal(v.reliquatProcs.length, MAX_RELIQUAT_PROCS);
+  assert.equal(v.reliquatProcs.length, MAX_LEFTOVER_PROCS);
   assert.deepEqual(v.reliquatProcs.slice(0, 3).map((p) => [p.pid, p.comm, p.rssBytes / MB]), [[110, 'p10', 11], [109, 'p9', 10], [108, 'p8', 9]]);
   assert.equal(memberViewFrom('ws-a', [reading('a', 1, [proc(5, 'reliquat', 3)])]).reliquatProcs[0].comm, '?');
   assert.deepEqual(memberViewFrom('ws-a', [reading('a', 1, [proc(5, 'cli')])]).reliquatProcs, []);
   assert.deepEqual(memberViewFrom('ws-a', [reading('a', null, null)]).reliquatProcs, []);
 });
 
-test('M14 reliquatsNote (the page\'s dim line): nothing for a healthy page; « not tracked » with the honest cause when no member has a scope; the untracked remainder; stray scopes; a host reason wins', () => {
-  assert.equal(reliquatsNote(null), null);
-  assert.equal(reliquatsNote(buildMemberMemoryReport(1, [], [], null, 0)), null, 'no live member: nothing to say');
+test('M14 leftoversNote (the page\'s dim line): nothing for a healthy page; « not tracked » with the honest cause when no member has a scope; the untracked remainder; stray scopes; a host reason wins', () => {
+  assert.equal(leftoversNote(null), null);
+  assert.equal(leftoversNote(buildMemberMemoryReport(1, [], [], null, 0)), null, 'no live member: nothing to say');
   const tr = memberViewFrom('ws-a', [reading('a', 1, [])]);
-  assert.equal(reliquatsNote(buildMemberMemoryReport(1, [tr], [], null, 0)), null, 'every live member tracked: no line');
-  assert.match(reliquatsNote(buildMemberMemoryReport(1, [], ['ws-x'], null, 0)) ?? '', /^Reliquats not tracked — no live member has a scope \(e\.g\. memory_cap OFF/);
-  assert.equal(reliquatsNote(buildMemberMemoryReport(1, [], ['ws-x'], 'not linux (darwin)', 0)), 'Reliquats not tracked — not linux (darwin)');
-  assert.equal(reliquatsNote(buildMemberMemoryReport(1, [tr], ['a', 'b', 'c'], null, 0)), 'Reliquats not tracked for 3 members (no scope)');
-  assert.equal(reliquatsNote(buildMemberMemoryReport(1, [tr], [], null, 2)), '2 scopes of workspaces not in the store were not read');
+  assert.equal(leftoversNote(buildMemberMemoryReport(1, [tr], [], null, 0)), null, 'every live member tracked: no line');
+  assert.match(leftoversNote(buildMemberMemoryReport(1, [], ['ws-x'], null, 0)) ?? '', /^Reliquats not tracked — no live member has a scope \(e\.g\. memory_cap OFF/);
+  assert.equal(leftoversNote(buildMemberMemoryReport(1, [], ['ws-x'], 'not linux (darwin)', 0)), 'Reliquats not tracked — not linux (darwin)');
+  assert.equal(leftoversNote(buildMemberMemoryReport(1, [tr], ['a', 'b', 'c'], null, 0)), 'Reliquats not tracked for 3 members (no scope)');
+  assert.equal(leftoversNote(buildMemberMemoryReport(1, [tr], [], null, 2)), '2 scopes of workspaces not in the store were not read');
 });
 
-test('M15 reliquatChipTitle: count, RSS (labelled) and what a Reliquat is; « at least » when a scope could not be listed', () => {
-  assert.equal(reliquatChipTitle({ count: 3, bytes: 610 * MB, partial: false }), '3 Reliquats · 610 MB RSS — processes this workspace launched that outlived its session or left its process tree');
-  assert.match(reliquatChipTitle({ count: 1, bytes: 5 * MB, partial: true }), /^1 Reliquat \(at least — a scope could not be listed\) · 5 MB RSS/);
+test('M15 leftoverChipTitle: count, RSS (labelled) and what a Reliquat is; « at least » when a scope could not be listed', () => {
+  assert.equal(leftoverChipTitle({ count: 3, bytes: 610 * MB, partial: false }), '3 Reliquats · 610 MB RSS — processes this workspace launched that outlived its session or left its process tree');
+  assert.match(leftoverChipTitle({ count: 1, bytes: 5 * MB, partial: true }), /^1 Reliquat \(at least — a scope could not be listed\) · 5 MB RSS/);
 });
 
 test('M16 keeperInScope + rowProcessBytes: when NO scope of the member holds its keeper (a live keeper running unscoped next to an older generation\'s leftovers) the keeper tree and the scope bill are DISJOINT and ADD — never the stale scope in place of the live tree', () => {

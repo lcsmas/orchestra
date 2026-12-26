@@ -22,7 +22,7 @@ import { sdkHasBackgroundTasks, sdkSessionLive, sdkStopIfLive } from './sdk-deli
 // `node --test --experimental-strip-types` suites do not resolve extensionless
 // relative specifiers (see commit 05adb90 — git.ts/ci-state.ts hit this).
 import {
-  fastVeilleLogSuffix,
+  fastHibernationLogSuffix,
   formatIdleDuration,
   resolveHibernateAfterMs,
   resolveHibernateSweepMs,
@@ -45,25 +45,25 @@ import { getMemoryGuardSnapshot, subscribeMemoryGuardSamples } from './memory-gu
 import { isAdmissionHolding } from '../shared/memory-guard.ts';
 import { isFleetMember } from '../shared/admission.ts';
 import type { Workspace } from '../shared/types';
-// #326: Veille and Reliquats — the per-member verdict (live Reliquats delay the Veille, which then stops + lists them). The port is registered by index.ts (veille-reliquats-host.ts):
+// #326: Veille and Reliquats — the per-member verdict (live Reliquats delay the Veille, which then stops + lists them). The port is registered by index.ts (hibernation-leftovers-host.ts):
 // none registered = today's Veille, byte for byte.
-import { judgeVeille, type VeilleReliquatPort } from './veille-reliquats.ts';
-import { stripControl } from '../shared/pause-consigne.ts';
+import { judgeHibernation, type HibernationLeftoverPort } from './hibernation-leftovers.ts';
+import { stripControl } from '../shared/resume-brief.ts';
 
 const hlog = scoped('hibernate');
 
-let veillePort: VeilleReliquatPort | null = null;
+let hibernationPort: HibernationLeftoverPort | null = null;
 /** Members whose Veille verdict is in flight (the Reliquat stop awaits seconds): an overlapping pass (the guard-sample trigger) must not census / stop / tell the same member twice. */
-const veilleBusy = new Set<string>();
+const hibernationBusy = new Set<string>();
 
 /** Register (or clear) the Reliquat port the sweep consults (#326). */
-export function setVeilleReliquatPort(p: VeilleReliquatPort | null): void {
-  veillePort = p;
+export function setHibernationLeftoverPort(p: HibernationLeftoverPort | null): void {
+  hibernationPort = p;
 }
 
 /** The registered port: the Congé (#350) waits for Reliquats under this same rule. */
-export const veilleReliquatPort = (): VeilleReliquatPort | null => veillePort;
-export const veilleAdmissionHeld = (): boolean => isAdmissionHolding(getMemoryGuardSnapshot());
+export const hibernationLeftoverPort = (): HibernationLeftoverPort | null => hibernationPort;
+export const hibernationAdmissionHeld = (): boolean => isAdmissionHolding(getMemoryGuardSnapshot());
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let unsubscribeGuard: (() => void) | null = null;
@@ -157,7 +157,7 @@ export async function sweepHibernation(): Promise<string[]> {
   const now = Date.now();
   const hibernated: string[] = [];
   // #326: the Reliquat delay is a Garde mémoire setting (store, normalised), read HOT at every pass.
-  const reliquatDelayMs = store.getMemoryGuardSettings().reliquatWaitMin * 60_000;
+  const leftoverDelayMs = store.getMemoryGuardSettings().reliquatWaitMin * 60_000;
 
   for (const ws of store.workspaces) {
     if (isBeingDeleted(ws.id)) continue; // delete owns the teardown (#205)
@@ -179,12 +179,12 @@ export async function sweepHibernation(): Promise<string[]> {
       thresholdMs,
       monotonicIdleMs: monotonicIdleOf(ws.id),
       admissionHeld,
-      reliquatDelayMs,
+      leftoverDelayMs,
     };
-    if (veilleBusy.has(ws.id)) continue; // an overlapping pass is already judging / stopping this member's Reliquats
+    if (hibernationBusy.has(ws.id)) continue; // an overlapping pass is already judging / stopping this member's Reliquats
     // A wake can land while the Reliquat stop is awaited, as well as during the session teardown below: snapshot BEFORE either.
     const epochBefore = wakeEpoch.get(ws.id) ?? 0;
-    veilleBusy.add(ws.id);
+    hibernationBusy.add(ws.id);
     // The member judged again on FRESH state (the sweep awaits: a census probes the keeper, a stop waits a TERM grace): the same guards, every signal re-read, `liveReliquats` Reliquats still to wait for.
     const judgedFresh = (liveReliquats: number, heldNow: boolean = isAdmissionHolding(getMemoryGuardSnapshot())): boolean => {
       const fresh = store.getWorkspace(ws.id);
@@ -204,10 +204,10 @@ export async function sweepHibernation(): Promise<string[]> {
         })
       );
     };
-    let verdict: Awaited<ReturnType<typeof judgeVeille>>;
+    let verdict: Awaited<ReturnType<typeof judgeHibernation>>;
     try {
-      verdict = await judgeVeille(ws, signals, {
-        port: veillePort,
+      verdict = await judgeHibernation(ws, signals, {
+        port: hibernationPort,
         strip: stripControl,
         stillWanted: () => (wakeEpoch.get(ws.id) ?? 0) === epochBefore && !isBeingDeleted(ws.id),
         stillEligible: (n) => judgedFresh(n),
@@ -217,11 +217,11 @@ export async function sweepHibernation(): Promise<string[]> {
         warn: (m, e) => hlog.warn(m, e),
       });
     } finally {
-      veilleBusy.delete(ws.id);
+      hibernationBusy.delete(ws.id);
     }
     if (!verdict.hibernate) {
       if (verdict.why === 'reliquat-delay') {
-        hlog.debug(`${ws.name} (${ws.id}) — ${verdict.liveReliquats} live Reliquat(s): Veille waits the Reliquat delay (${formatIdleDuration(reliquatDelayMs)}), ${formatIdleDuration(verdict.waitMs)} to go`);
+        hlog.debug(`${ws.name} (${ws.id}) — ${verdict.liveReliquats} live Reliquat(s): Veille waits the Reliquat delay (${formatIdleDuration(leftoverDelayMs)}), ${formatIdleDuration(verdict.waitMs)} to go`);
       }
       continue;
     }
@@ -243,7 +243,7 @@ export async function sweepHibernation(): Promise<string[]> {
     const early = admissionHeld && !shouldHibernate(ws, { ...signals, admissionHeld: false, liveReliquats: verdict.liveReliquats });
 
     // Liveness is read AGAIN here, after the verdict awaited, and NOTHING awaits between this read and the stop calls below: a second pass in the same tick cannot interleave
-    // between the check and the stop (pinned by hibernation-fast-veille-wiring.test.ts); a session stopped meanwhile (user stop, crash) is not "hibernated".
+    // between the check and the stop (pinned by hibernation-fast-wiring.test.ts); a session stopped meanwhile (user stop, crash) is not "hibernated".
     const liveSdkNow = sdkSessionLive(ws.id);
     if (!liveSdkNow) continue;
     const idleFor = formatIdleDuration(now - lastActivityAt);
@@ -251,7 +251,7 @@ export async function sweepHibernation(): Promise<string[]> {
       `hibernating ${ws.name} (${ws.id}) — idle ${idleFor} sdk` +
         (verdict.stopped ? ` — stopped ${verdict.report?.killed.filter((k) => k.outcome !== 'planned').length ?? 0} Reliquat(s) first${verdict.told ? ', member told' : ''}${verdict.fast ? ' (fast Veille)' : ''}` : '') +
         // Every Veille taken under the hold names the MemAvailable behind it (#288, for incident reconstruction).
-        fastVeilleLogSuffix(admissionHeld, guardSnap, early, thresholdMs),
+        fastHibernationLogSuffix(admissionHeld, guardSnap, early, thresholdMs),
     );
 
     // Stop the structured session: it is the path that persists `sdkSessionId`, and stopping it is async.

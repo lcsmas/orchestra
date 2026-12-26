@@ -1,4 +1,4 @@
-// The HOST PROCESS of conge.test.ts (#350): the product's own modules, started as `startHostServices` starts the ones a Congé needs, over a
+// The HOST PROCESS of worker-release.test.ts (#350): the product's own modules, started as `startHostServices` starts the ones a Congé needs, over a
 // scratch home. Bundled by the test (electron stubbed) and run as a child, so « restart the daemon host » is a real process restart.
 // Never imported by the app.
 import { ipcMain } from 'electron';
@@ -15,10 +15,10 @@ import { setWakeDeliver, setWakeRoster, setWakeRosterEntry, setWakeSwitchReader,
 import { wakeRosterEntry } from '../../src/main/wake-roster';
 import { startEventsSpool } from '../../src/main/events-spool';
 import { registerSdkDelivery, type SdkDelivery } from '../../src/main/sdk-delivery';
-import { setVeilleReliquatPort } from '../../src/main/hibernation.ts';
-import { startCongeSweeper } from '../../src/main/conge.ts';
-import { sweepAutoConge } from '../../src/main/conge-auto.ts';
-import { deps as congeAutoDeps, startCongeAuto } from '../../src/main/conge-auto-host.ts';
+import { setHibernationLeftoverPort } from '../../src/main/hibernation.ts';
+import { startWorkerReleaseSweeper } from '../../src/main/worker-release.ts';
+import { sweepAutoWorkerRelease } from '../../src/main/worker-release-auto.ts';
+import { deps as congeAutoDeps, startWorkerReleaseAuto } from '../../src/main/worker-release-auto-host.ts';
 import { noAgentRunner } from '../../src/main/noagent.ts';
 import { startPauseTrap } from '../../src/main/pause-trap';
 import { buildPauseTrapDeps } from '../../src/main/pause-trap-host';
@@ -64,7 +64,7 @@ const ops: Record<string, (a: any) => unknown> = { // eslint-disable-line @types
   ws: (a: { id: string }): Workspace | null => store.getWorkspace(a.id) ?? null,
   wakes: () => wakes,
   /** #351: one pass of the automatic Congé with the product's own wiring, at `now`. */
-  autoSweep: (a: { now: number }) => sweepAutoConge({ ...congeAutoDeps, now: () => a.now }),
+  autoSweep: (a: { now: number }) => sweepAutoWorkerRelease({ ...congeAutoDeps, now: () => a.now }),
   register: (a: { id: string; key: string }) => registerSessionKey(a.id, a.key),
   patch: async (a: { id: string; patch: Partial<Workspace> }) => store.upsertWorkspace({ ...store.getWorkspace(a.id)!, ...a.patch }),
   background: (a: { id: string; on: boolean }) => void (a.on ? background.add(a.id) : background.delete(a.id)),
@@ -107,7 +107,7 @@ async function main(): Promise<void> {
   startEventsSpool();
   startBusWake();
   registerSdkDelivery({ hasSession: () => false, hasBackgroundTask: (id: string) => background.has(id), stop: () => new Promise<void>((ok) => setTimeout(ok, stopDelayMs)) } as unknown as SdkDelivery);
-  setVeilleReliquatPort({
+  setHibernationLeftoverPort({
     census: async (wsId) => (reliquats.has(wsId) ? 1 : 0),
     stop: async (wsId) => {
       reliquatStops.push(wsId);
@@ -117,8 +117,8 @@ async function main(): Promise<void> {
     tell: async () => true,
   });
   startPauseTrap(buildPauseTrapDeps()); // a Pause's roster and its Reprise read the live tree this registers
-  startCongeAuto(); // as `startHostServices`: before the sweeper
-  startCongeSweeper();
+  startWorkerReleaseAuto(); // as `startHostServices`: before the sweeper
+  startWorkerReleaseSweeper();
   process.on('message', (m: { n: number; op: string; args: unknown }) => {
     void Promise.resolve()
       .then(() => ops[m.op]!(m.args))

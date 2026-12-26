@@ -215,7 +215,7 @@ const lastNudge = new Map<string, number>();
  *  starts asking it for work — which is exactly what did NOT happen in the
  *  field incident this ticket comes from. */
 async function resumeUsageLimited(now: number, only?: string): Promise<void> {
-  // #256 fleet PAUSE auto: a run the host paused on a usage limit is Reprised (beginReprise) once its triggering members' pinned accounts
+  // #256 fleet PAUSE auto: a run the host paused on a usage limit is Reprised (beginResume) once its triggering members' pinned accounts
   // have quota — a fresh reading beats the stored reset time. Runs FIRST: a member sent its `reprise` row (wake ON in its run) loses its #74 marker here, before
   // the nudge below could wake it a SECOND time; a member not sent one yet keeps its marker (#74 stays its safety net). Switch OFF / no auto-paused run ⇒ one SELECT, nothing else.
   if (only === undefined) await evaluatePausedRuns(); // `only` = an Admission release re-running THIS member's nudge: not a whole tick (no 2nd per-tick budget, no re-evaluation)

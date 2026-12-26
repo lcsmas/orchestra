@@ -9,7 +9,7 @@ const read = (rel: string): string => fs.readFileSync(path.join(import.meta.dirn
 const code = (rel: string): string => read(rel).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 
 // the loop's host side: its host ops, the no-agent command's start / restart / vouch, the Reprise + its resume turn, the order delivery
-const LOOP_HOST_MODULES = ['fanout-acceptance-wiring.ts', 'noagent.ts', 'noagent-runner.ts', 'restart-workspace.ts', 'pause-reprise.ts', 'pause-journal.ts', 'session-identity-host.ts', 'sdk-delivery.ts'];
+const LOOP_HOST_MODULES = ['fanout-acceptance-wiring.ts', 'noagent.ts', 'noagent-runner.ts', 'restart-workspace.ts', 'pause-resume.ts', 'pause-journal.ts', 'session-identity-host.ts', 'sdk-delivery.ts'];
 
 test('W1 no module of the loop\'s host side needs a window: no electron import, no BrowserWindow / mainWindow, no attached-UI or focus read', () => {
   for (const f of LOOP_HOST_MODULES) {

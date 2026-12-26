@@ -645,9 +645,9 @@ if (ARM === 'spawn') {
   const r = rec('cliResume', cli(['run', 'resume', '--run', 'ws-ops']));
   const after = rec('afterResume', await msg('CP-AFTER'));
   // the host sweep (the app's own, here called directly with the live members) completes the roster: every worker joins BLOCKED
-  const reprise = await import(`${REPO}/src/main/pause-reprise.ts`);
+  const reprise = await import(`${REPO}/src/main/pause-resume.ts`);
   const members = [['ws-m1', 'ws-ops'], ['ws-m2', 'ws-ops'], ['ws-m3', 'ws-sub']].map(([wsId, runId]) => ({ wsId, runId }));
-  reprise.sweepReprise({ getBus: () => busMod.getBus(), members: () => members, subtree: busPause.runSubtreeIds });
+  reprise.sweepResume({ getBus: () => busMod.getBus(), members: () => members, subtree: busPause.runSubtreeIds });
   const stillAfterSweep = rec('afterSweep', await msg('CP-SWEEP'));
   const relOne = rec('releaseOne', cli(['run', 'release', 'ws-m1', '--run', 'ws-ops']));
   const m1Live = rec('m1AfterRelease', await msg('CP-M1'));
@@ -656,7 +656,7 @@ if (ARM === 'spawn') {
   const m2Live = rec('m2AfterReleaseAll', await msgTo('ws-m2', 'CP-M2-LATE'));
   const relSub = rec('releaseSub', cli(['run', 'release', 'ws-m3', '--run', 'ws-ops']));   // ws-m3 belongs to the run BELOW (ws-sub): `--all` left it, an explicit id releases it (review M1)
   rec('openUntilHostSweep', busPause.activePauseFor(busMod.getBus(), 'ws-ops') !== null);        // the host trap never finished here: the CLI's last release does not close it…
-  reprise.sweepReprise({ getBus: () => busMod.getBus(), members: () => members, subtree: busPause.runSubtreeIds });   // …the HOST sweep does
+  reprise.sweepResume({ getBus: () => busMod.getBus(), members: () => members, subtree: busPause.runSubtreeIds });   // …the HOST sweep does
   rec('runActive', busPause.activePauseFor(busMod.getBus(), 'ws-ops') === null);
   ok = before.delivery === 'live' && p.rc === 0 && /PAUSED \(hard\)/.test(p.out) && out.appSeesPause === true
     && during.delivery === 'inbox' && worker.rc !== 0 && still.delivery === 'inbox' && r.rc === 0 && /REPRISE STARTED/.test(r.out)

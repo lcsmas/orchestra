@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
-import { configureFilLie, filLieKey, filLieKeyOfWorkspace, resolveFilLie } from '../main/slack-fil-lie.ts';
+import { configureLinkedThread, linkedThreadKey, linkedThreadKeyOfWorkspace, resolveLinkedThread } from '../main/slack-linked-thread.ts';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from '../main/slack-question.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
 import type { AgentEvent } from '../shared/types.ts';
@@ -42,7 +42,7 @@ interface H {
 
 async function harness(): Promise<H> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-question-test-'));
-  configureFilLie(path.join(dir, 'fil-lie.json'));
+  configureLinkedThread(path.join(dir, 'fil-lie.json'));
   const fake = await startFakeSlack(TOKENS);
   const settings: SlackBotSettings = { enabled: true, slackUserId: OWNER, defaultRepo: REPO };
   const sends: H['sends'] = [];
@@ -61,7 +61,7 @@ async function harness(): Promise<H> {
     return { ok: true as const };
   };
   bridge = createSlackQuestionBridge({
-    filLieKeyOf: filLieKeyOfWorkspace,
+    linkedThreadKeyOf: linkedThreadKeyOfWorkspace,
     postInThread: async (key, text) => void routes.postNote(key, text),
     ownerAllows: (op) => settings.enabled && op.user === settings.slackUserId,
     answer: sessionAnswer,
@@ -102,16 +102,16 @@ async function harness(): Promise<H> {
       child.stdin!.end();
       child.kill('SIGTERM');
       await fake.close();
-      configureFilLie(null);
+      configureLinkedThread(null);
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };
 }
 
-const KEY = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: ROOT });
+const KEY = linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: ROOT });
 async function linked(h: H): Promise<void> {
   await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT0001> ask me something', ts: ROOT }));
-  await h.fake.waitFor(() => resolveFilLie(KEY)?.workspaceId === 'ws-1', 8000, 'the fil lié');
+  await h.fake.waitFor(() => resolveLinkedThread(KEY)?.workspaceId === 'ws-1', 8000, 'the fil lié');
 }
 const turnEnd = { type: 'turn-end', seq: 2, at: 2000, isError: false, stopReason: 'end_turn', resultText: 'Used dev as asked.', durationMs: 5000 };
 const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
@@ -130,7 +130,7 @@ test('the question is posted ONCE in the thread with its options; the owner answ
     assert.match(q[0].text, /Which branch\?/);
     assert.match(q[0].text, /1\. \*main\* — the trunk/);
     assert.match(q[0].text, /2\. \*dev\*/);
-    assert.equal(resolveFilLie(KEY)?.lastReplyTs, undefined, 'a question is not the bot\'s last reply');
+    assert.equal(resolveLinkedThread(KEY)?.lastReplyTs, undefined, 'a question is not the bot\'s last reply');
     assert.deepEqual(h.fake.reactionsOn(CHAN, ROOT), ['eyes'], 'no reaction is swapped by a question');
 
     await h.plain('2', '1700000101.000100');

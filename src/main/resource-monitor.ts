@@ -19,12 +19,12 @@ import { createDockerApi, readRelayUpstream, type DockerApi } from './docker-api
 import { getBus, send as busSend } from './bus';
 import { runIdOf } from '../shared/run-position';
 import { realKillDeps } from './pause-kill';
-import { BrowserTracker, browserOrphansOf, browserPass, browserStatusText, realClientState, type BrowserPassDeps, type BrowserPassOpts } from './browser-reliquats';
+import { BrowserTracker, browserOrphansOf, browserPass, browserStatusText, realClientState, type BrowserPassDeps, type BrowserPassOpts } from './browser-leftovers';
 import { AGENT_TMP_REL } from '../shared/home-root-guard';
 import { agentTmpName } from '../shared/agent-tmpdir';
 import { rootPath as agentTmpRootPath } from './agent-tmpdir';
-import type { BrowserReliquatView } from '../shared/browser-reliquats';
-import type { ReliquatReport } from '../shared/pause-reliquats';
+import type { BrowserLeftoverView } from '../shared/browser-leftovers';
+import type { LeftoverReport } from '../shared/pause-leftovers';
 import { earliestLiveFleetRunStart, runKnownIn, workspaceKnownIn, type ContainerWindowDeps } from './container-window';
 import { getContainerAccounting, realContainerAccountingDeps, refreshContainerAccounting } from './container-accounting';
 import { accountingView, type ContainerAccountingView } from '../shared/container-accounting';
@@ -46,7 +46,7 @@ import {
   classifySurvivors,
   decideDuplicateReap,
   decideReap,
-  decideReliquatWarnings,
+  decideLeftoverWarnings,
   decideThresholdWarnings,
   firstSampleAt,
   isKeeperCmdline,
@@ -510,7 +510,7 @@ export function productionBrowserBridge(): NonNullable<ResourceMonitorDeps['brow
 }
 
 /** The Resources page's counter: browsers stopped per workspace since the app started (the monitor tick + the Pause dure). */
-export function getBrowserReliquatView(): BrowserReliquatView {
+export function getBrowserLeftoverView(): BrowserLeftoverView {
   return productionBrowserBridge().tracker.view();
 }
 
@@ -518,7 +518,7 @@ export function getBrowserReliquatView(): BrowserReliquatView {
  * A Pause dure of ONE member: stop its browser Reliquats (the idle window does not apply — a frozen member drives nothing; a live client still protects), through a FRESH
  * process table. Returns the Bilan-shaped report, or null when the member has none worth recording (its Bilan row then stays byte-identical).
  */
-export async function stopBrowserReliquatsOf(wsId: string, opts: Pick<BrowserPassOpts, 'stillWanted' | 'stillWantedAfterSignal' | 'onProgress' | 'humanWindows' | 'ignoreWindow'> = {}, b: NonNullable<ResourceMonitorDeps['browser']> = productionBrowserBridge(), table?: () => Promise<ProcSample[]>): Promise<ReliquatReport | null> {
+export async function stopBrowserLeftoversOf(wsId: string, opts: Pick<BrowserPassOpts, 'stillWanted' | 'stillWantedAfterSignal' | 'onProgress' | 'humanWindows' | 'ignoreWindow'> = {}, b: NonNullable<ResourceMonitorDeps['browser']> = productionBrowserBridge(), table?: () => Promise<ProcSample[]>): Promise<LeftoverReport | null> {
   const r = await browserPass(b.deps, b.tracker, await (table ? table() : sampleProcTable()), { onlyWs: wsId, ignoreWindow: true, ...opts });
   for (const e of r.errors) b.deps.warn(`resources: browser pass (Pause dure of ${wsId}) — ${e}`);
   return r.report;
@@ -536,7 +536,7 @@ function censusProcTable(ttlMs = 3_000): Promise<ProcSample[]> {
  * The orphaned headless browsers of ONE member alive right now (#326: the Veille census of a member with no tracked scope) — read-only, through the SAME selection as the pass
  * (`browserOrphansOf`), a FRESH process table. `'unknown'` = the table could not be read. A browser a pass would only SPARE (a client is connected) still counts: it is live.
  */
-export async function countBrowserReliquatsOf(wsId: string, b: NonNullable<ResourceMonitorDeps['browser']> = productionBrowserBridge(), table?: () => Promise<ProcSample[]>): Promise<number | 'unknown'> {
+export async function countBrowserLeftoversOf(wsId: string, b: NonNullable<ResourceMonitorDeps['browser']> = productionBrowserBridge(), table?: () => Promise<ProcSample[]>): Promise<number | 'unknown'> {
   try {
     // only what a pass with the idle window ignored would STOP: a browser a client is connected to (or whose clients cannot be read) is spared by it, so it must not delay a Veille for nothing
     return browserOrphansOf(b.deps, await (table ? table() : censusProcTable()), wsId).filter((o) => o.client === 'no').length;
@@ -648,7 +648,7 @@ export async function sampleTick(d: ResourceMonitorDeps = defaultDeps): Promise<
   );
   d.appendLine(line);
 
-  for (const w of [...decideThresholdWarnings(line.sessions, electron), ...decideReliquatWarnings(line.members)]) {
+  for (const w of [...decideThresholdWarnings(line.sessions, electron), ...decideLeftoverWarnings(line.members)]) {
     const val = w.kind.endsWith('rss')
       ? `${(w.value / (1024 * 1024)).toFixed(0)} MB`
       : `${w.value.toFixed(0)}% cpu`;

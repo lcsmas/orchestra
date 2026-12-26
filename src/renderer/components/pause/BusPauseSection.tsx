@@ -4,23 +4,23 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useStore } from '../../store';
 import type { PauseUiExplain, PauseUiMember, PauseUiRun } from '../../../shared/pause-ui';
-import { killedText, memberAttention, noBilanState, releaseLabel, releaseScope, runHeadline, treeText, wasDoingText } from '../../../shared/pause-ui-view';
+import { killedText, memberAttention, noPauseRecordState, releaseLabel, releaseScope, runHeadline, treeText, wasDoingText } from '../../../shared/pause-ui-view';
 import { PauseActionButton, PauseBadge, PauseBar, PauseExplain, PauseGlyph, PauseIcon, PauseUnreadable, useNowTick } from './PauseBlocks';
 import { GONE_ROW, gotoWorkspace, runPause, runRelease, runReleaseAll, runReleaseMany, runResume, selectPauseOverview } from './pause-actions';
 
 const VIA: Record<string, string> = { member: 'accusé', 'host-idle': 'au repos', trap: 'trap hôte' };
 
-function BilanRow({ run, m, onRelease }: { run: PauseUiRun; m: PauseUiMember; onRelease: (m: PauseUiMember) => void }) {
+function PauseRecordRow({ run, m, onRelease }: { run: PauseUiRun; m: PauseUiMember; onRelease: (m: PauseUiMember) => void }) {
   const b = m.bilan;
   const attention = memberAttention(b, run);
-  const missing = b ? null : noBilanState(run); // no Bilan row: still owed ('pending') or never coming ('absent')
+  const missing = b ? null : noPauseRecordState(run); // no Bilan row: still owed ('pending') or never coming ('absent')
   const doing = b && (b.wasDoing.turnRunning || b.wasDoing.inFlight.length > 0 || b.wasDoing.bgTasks.length > 0) ? wasDoingText(b) : null;
   const killed = b ? b.killed.slice(0, 4) : [];
   // info-only lines (a remote member's "non applicable", the not-a-git note of an orchestrator, trap notes) do NOT open a detail row on their own: they would sit under every idle member
   const hasDetail = attention.some((x) => x.tone !== 'info') || killed.length > 0 || doing !== null;
   return (
     <Fragment>
-      <tr data-pause-bilan={m.wsId} data-pause-state={m.ui}>
+      <tr data-pause-record={m.wsId} data-pause-state={m.ui}>
         <td className="pause-bilan-agent"><PauseGlyph wsId={m.wsId} ui={m.ui} />{m.label}</td>
         <td className="pause-bilan-dim">{m.role === 'coordinator' ? 'coord.' : 'worker'}</td>
         <td><PauseBadge wsId={m.wsId} ui={m.ui} /></td>
@@ -35,7 +35,7 @@ function BilanRow({ run, m, onRelease }: { run: PauseUiRun; m: PauseUiMember; on
         </td>
       </tr>
       {hasDetail && (
-        <tr className="pause-bilan-detail" data-pause-bilan-detail={m.wsId}>
+        <tr className="pause-bilan-detail" data-pause-record-detail={m.wsId}>
           <td colSpan={8}>
             {doing !== null && <div className="pause-bilan-line">faisait : <code>{doing}</code></div>}
             {killed.map((k, i) => (
@@ -114,7 +114,7 @@ function RunCard({ run }: { run: PauseUiRun }) {
           <tr><th>Agent</th><th>Rôle</th><th>État</th><th>Accusé</th><th>Snapshot (git diff &lt;head&gt; &lt;ref&gt;)</th><th>Arbre</th><th>Outils</th><th /></tr>
         </thead>
         <tbody>
-          {run.members.map((m) => <BilanRow key={m.wsId} run={run} m={m} onRelease={(t) => void act(runRelease(actor, t.wsId, run.carrierRunId, null))} />)}
+          {run.members.map((m) => <PauseRecordRow key={m.wsId} run={run} m={m} onRelease={(t) => void act(runRelease(actor, t.wsId, run.carrierRunId, null))} />)}
         </tbody>
       </table>
       {run.phase === 'resuming' && run.blocked.length > 0 && (

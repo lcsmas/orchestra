@@ -6,7 +6,7 @@
 export const MUTANTS = {
   // V-F1: a tracked, alive, unanswering keeper reads as NONE (idle): the member is confirmed host-idle while its turn may be running.
   'keeper-unknown-is-none': {
-    file: '/src/shared/pause-douce.ts',
+    file: '/src/shared/soft-pause.ts',
     find: /  return i\.keeperPidState === 'keeper' \|\| i\.keeperPidState === 'unknown';/g,
     replace: '  return false;',
     mustRedden: 'keeper_stopped_member_not_confirmed_idle',
@@ -28,14 +28,14 @@ export const MUTANTS = {
   // ── #254 Pause douce (each edits the shipped host code in memory; the named douce-arm check must go red) ──
   // The 3-min deadline never escalates: a member that never answers is waited on for ever.
   'no-deadline-escalation': {
-    file: '/src/main/pause-douce.ts',
+    file: '/src/main/soft-pause.ts',
     find: /  if \(allConfirmed \|\| now >= deadline\) \{/g,
     replace: '  if (allConfirmed) {',
     mustRedden: 'straggler_not_cut_short_then_escalated_at_deadline',
   },
   // The accusé COUNT: escalates as soon as ANY member confirmed (instead of ALL): a straggler is cut short.
   'escalate-on-any-confirm': {
-    file: '/src/main/pause-douce.ts',
+    file: '/src/main/soft-pause.ts',
     find: /const allConfirmed = members\.length > 0 && sum\.confirmed === members\.length;/g,
     replace: 'const allConfirmed = members.length > 0 && sum.confirmed > 0;',
     mustRedden: 'straggler_not_cut_short_then_escalated_at_deadline',
@@ -49,14 +49,14 @@ export const MUTANTS = {
   },
   // The host sends the pause row but drops the order the member's tool-result hook injects: nobody ever sees the Pause.
   'no-order-file': {
-    file: '/src/main/pause-douce.ts',
+    file: '/src/main/soft-pause.ts',
     find: /        deps\.pauseOrders\?\.write\(m\.wsId, text\); \/\/ the order file first[^\n]*\n/g,
     replace: '        /* mutant: order not written */\n',
     mustRedden: 'order_delivered_at_tool_boundary_mid',
   },
   // Every member is read as idle: confirmed `host-idle` without ever being told (a running turn is never notified).
   'host-idle-for-running': {
-    file: '/src/main/pause-douce.ts',
+    file: '/src/main/soft-pause.ts',
     find: /      const act = await deps\.activityOf\(m\);\n      running = act\.turnRunning \|\| act\.unknown === true;/g,
     replace: '      await deps.activityOf(m);\n      running = false;',
     mustRedden: 'order_delivered_at_tool_boundary_mid',
@@ -77,7 +77,7 @@ export const MUTANTS = {
   },
   // The douce sweep ignores the frozen `pause` switch: a stale soft pause on an OFF run is acted on.
   'sweep-ignores-switch': {
-    file: '/src/main/pause-douce.ts',
+    file: '/src/main/soft-pause.ts',
     find: /\.pause === true\)\n    \.map\(\(r\) => \(\{\n      runId: String\(r\.id\),\n      pausedAt: Number\(r\.paused_at\),\n      pausedBy: \(r\.paused_by as string \| null\) \?\? null,\n      mode: 'soft',/g,
     replace: ".pause === true || true)\n    .map((r) => ({\n      runId: String(r.id),\n      pausedAt: Number(r.paused_at),\n      pausedBy: (r.paused_by as string | null) ?? null,\n      mode: 'soft',",
     mustRedden: 'off_host_inert_on_a_stale_soft_pause',

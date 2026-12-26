@@ -3,8 +3,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { assertRunId } from '../shared/fanout-state.ts';
-import { LOG_TAIL_BYTES, boardView, bouclePhase, emptyBoard, filterLog, foldJournal, parsePlanNames, parsePlanTitles, type Board, type LogView, type NoAgentPaneData } from '../shared/noagent-pane.ts';
-import { between, type PastBoucle } from '../shared/boucle-timing.ts';
+import { LOG_TAIL_BYTES, boardView, fanoutLoopPhase, emptyBoard, filterLog, foldJournal, parsePlanNames, parsePlanTitles, type Board, type LogView, type NoAgentPaneData } from '../shared/noagent-pane.ts';
+import { between, type PastFanoutLoop } from '../shared/fanout-loop-timing.ts';
 import { followUpNames } from '../shared/space-name.ts';
 import type { NoAgentRecord } from '../shared/noagent.ts';
 
@@ -33,7 +33,7 @@ export async function readTail(file: string, bytes = LOG_TAIL_BYTES): Promise<{ 
 }
 
 /** A FINISHED run that merged something, in one line; null = nothing to compare with (running, stopped with no end, nothing merged, unreadable). */
-async function summarize(file: string, id: string): Promise<PastBoucle | null> {
+async function summarize(file: string, id: string): Promise<PastFanoutLoop | null> {
   const b = emptyBoard();
   foldJournal(b, await fs.readFile(file, 'utf8'));
   const merged = b.order.filter((t) => b.rows[t].state === 'merged').length;
@@ -48,14 +48,14 @@ export interface NoAgentPaneReader {
 
 export function createNoAgentPaneReader(home: string, now: () => Date = () => new Date()): NoAgentPaneReader {
   const journals = new Map<string, JournalCache>();
-  const summaries = new Map<string, { size: number; mtime: number; run: PastBoucle | null }>(); // a journal that did not move is never read twice
-  let past: { at: number; runs: PastBoucle[] } | null = null;
+  const summaries = new Map<string, { size: number; mtime: number; run: PastFanoutLoop | null }>(); // a journal that did not move is never read twice
+  let past: { at: number; runs: PastFanoutLoop[] } | null = null;
 
-  async function allPast(): Promise<PastBoucle[]> {
+  async function allPast(): Promise<PastFanoutLoop[]> {
     const at = now().getTime();
     if (past && at - past.at < PAST_TTL_MS) return past.runs;
     const root = path.join(home, 'fanout');
-    const runs: PastBoucle[] = [];
+    const runs: PastFanoutLoop[] = [];
     for (const id of await fs.readdir(root).catch(() => [] as string[])) {
       const file = path.join(root, id, 'events.jsonl');
       const st = await statOrNull(file);
@@ -104,7 +104,7 @@ export function createNoAgentPaneReader(home: string, now: () => Date = () => ne
       c.titles = parsePlanTitles(text);
       c.names = parsePlanNames(text);
     }
-    return { board: boardView(c.board, c.titles), phase: bouclePhase(c.board, running) }; // #977: the phase is the JOURNAL's + the process's, nothing else
+    return { board: boardView(c.board, c.titles), phase: fanoutLoopPhase(c.board, running) }; // #977: the phase is the JOURNAL's + the process's, nothing else
   }
 
   return {

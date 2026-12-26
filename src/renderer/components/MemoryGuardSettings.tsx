@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatGb, RELEASE_MARGIN_GB, type MemoryGuardSettings, type MemoryGuardView } from '../../shared/memory-guard';
-import { gaugeModel, guardChip, planCapCommit, planReliquatWaitCommit, planThresholdCommit } from '../../shared/memory-guard-view';
+import { gaugeModel, guardChip, planCapCommit, planLeftoverWaitCommit, planThresholdCommit } from '../../shared/memory-guard-view';
 import type { CapSwitchSummary } from '../../shared/memory-cap-view';
 
 interface Props {
@@ -72,7 +72,7 @@ export function MemoryGuardSettings({ onClose, initial }: Props) {
   const capPlan = settings && capDraft ? planCapCommit(capDraft.soft, capDraft.hard, settings, view?.totalBytes) : null;
   const liveCapError = capPlan?.kind === 'invalid' ? capPlan.error : null;
   const typedWait = waitDraft ?? (settings ? String(settings.reliquatWaitMin) : '');
-  const waitPlan = settings && waitDraft !== null ? planReliquatWaitCommit(waitDraft, settings, view?.totalBytes) : null;
+  const waitPlan = settings && waitDraft !== null ? planLeftoverWaitCommit(waitDraft, settings, view?.totalBytes) : null;
   const liveWaitError = waitPlan?.kind === 'invalid' ? waitPlan.error : null;
 
   /** `committed` = the draft object this patch came from: the echo clears the inputs only if the user has not typed again since. */
@@ -137,7 +137,7 @@ export function MemoryGuardSettings({ onClose, initial }: Props) {
   const commitWait = () => {
     const basis = inflight.current.expected ?? settings;
     if (!basis || waitDraft === null) return;
-    const p = planReliquatWaitCommit(waitDraft, basis, view?.totalBytes);
+    const p = planLeftoverWaitCommit(waitDraft, basis, view?.totalBytes);
     if (p.kind === 'unchanged') {
       setWaitDraft(null);
       setError(null);
@@ -328,7 +328,7 @@ export function MemoryGuardSettings({ onClose, initial }: Props) {
                   className="mg-input"
                   inputMode="decimal"
                   aria-label="Reliquat wait (minutes)"
-                  data-mg-reliquat-wait
+                  data-mg-leftover-wait
                   value={typedWait}
                   disabled={!settings}
                   onChange={(e) => {

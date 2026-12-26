@@ -4,7 +4,7 @@ import os from 'node:os';
 import { planImport } from '../shared/feature-import.ts';
 import { partOf } from '../shared/feature-catalogue.ts';
 import { daysBefore } from '../shared/feature-report.ts';
-import { FEATURE_RETENTION_DAYS, openFeatureStore, readFeatureRows, recordRebuiltEmplois } from '../main/feature-store.ts';
+import { FEATURE_RETENTION_DAYS, openFeatureStore, readFeatureRows, recordRebuiltUses } from '../main/feature-store.ts';
 import { commandName } from './feature-count.ts';
 import { scanTranscripts, transcriptConfigDirs } from './feature-transcripts.ts';
 
@@ -36,7 +36,7 @@ export function importPastCommands(deps: { home: string; now(): number; env?: No
       countedSince: (feature) => countedSince[feature],
       keptFrom: daysBefore(now, FEATURE_RETENTION_DAYS),
     });
-    const imported = recordRebuiltEmplois(db, plan.emplois);
+    const imported = recordRebuiltUses(db, plan.emplois);
     return { imported, already: plan.emplois.length - imported, covered: plan.covered, ignored: plan.ignored, transcripts: scan.files, skipped: scan.skipped };
   } finally {
     db.close();

@@ -7,8 +7,8 @@ import type { MemoryBannerState } from '../shared/memory-banner';
 import type { AppUpdateState } from '../shared/app-update';
 import type { ClaudeCodeUpdateState } from '../shared/claude-code-update';
 import type { WatchersStatus } from '../shared/watcher-status';
-import type { VagueMarks } from '../shared/vague-human';
-import type { SlackEcouteSnapshot } from '../shared/slack-ecoute-view';
+import type { WaveMarks } from '../shared/wave-human';
+import type { SlackListeningSnapshot } from '../shared/slack-listening-view';
 import type { HostLinkState } from '../shared/hostd-protocol';
 import type { BlocNavigationRequest } from '../shared/bloc-html-navigation';
 import type { WindowCommandEnvelope } from '../shared/window-verbs';
@@ -319,7 +319,7 @@ const api: OrchestraAPI = {
   setCongeDelayHours: (hours) => ipcRenderer.invoke('settings:setCongeDelayHours', hours),
   vagueMarks: () => ipcRenderer.invoke('vague:marks'),
   onVagueMarks: (cb) => {
-    const listener = (_e: unknown, payload: unknown) => cb(payload as VagueMarks);
+    const listener = (_e: unknown, payload: unknown) => cb(payload as WaveMarks);
     ipcRenderer.on('vague:update', listener);
     return () => ipcRenderer.off('vague:update', listener);
   },
@@ -337,7 +337,7 @@ const api: OrchestraAPI = {
   setSlackBotToken: (kind, token) => ipcRenderer.invoke('settings:setSlackBotToken', kind, token),
   slackEcoutes: () => ipcRenderer.invoke('slack:ecouteList'),
   onSlackEcoutes: (cb) => {
-    const listener = (_e: unknown, payload: unknown) => cb(payload as SlackEcouteSnapshot);
+    const listener = (_e: unknown, payload: unknown) => cb(payload as SlackListeningSnapshot);
     ipcRenderer.on('slack:ecoutes', listener);
     return () => ipcRenderer.off('slack:ecoutes', listener);
   },

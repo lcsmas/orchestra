@@ -70,9 +70,9 @@ import { FANOUT_REVIEWER_SKILL_TEMPLATE } from '../shared/fanout-reviewer-skill.
 import { FANOUT_IMPLEMENTER_SKILL_TEMPLATE } from '../shared/fanout-implementer-skill.ts';
 import { FANOUT_LOOP_IMPLEMENTER_TEMPLATE, FANOUT_LOOP_REVIEWER_TEMPLATE } from '../shared/fanout-loop-roles.ts';
 import { blocHtmlInstructionScript } from '../shared/bloc-html-instruction.ts';
-import { slackFilLieInstructionScript } from '../shared/slack-fil-lie-instruction.ts';
-import { slackEcouteRulesScript } from '../shared/slack-ecoute-rules.ts';
-import { closeSlackEcoutesOf } from './slack-ecoute.ts';
+import { slackLinkedThreadInstructionScript } from '../shared/slack-linked-thread-instruction.ts';
+import { slackListeningRulesScript } from '../shared/slack-listening-rules.ts';
+import { closeSlackListeningsOf } from './slack-listening.ts';
 import { settleWorkspaceWaits } from './human-waits.ts';
 import { DEFAULT_BUS_SWITCHES, busSwitchNotice, busSwitchNoticeDecision, mechanismFromWire, serializeSwitches } from '../shared/bus-switches.ts';
 import { anyChildLive } from '../shared/refreeze-liveness.ts';
@@ -174,7 +174,7 @@ import { destroyPanel as destroyBrowserPanel } from './browser-panel';
 import type { Account, AgentImage, CreateWorkspaceInput, RepoEntry, Workspace, WorkspaceStatus } from '../shared/types';
 import { isScratchLike } from '../shared/types';
 import { coordinates, coordinatorOf, coordinatorRoleOf, coordinatorSentinelWanted, isCoordinatorKind, isTopLevel, memberRunOf, roleOf, runIdOf, type RolePosition, COORDINATOR_HOOK_GATE, COORDINATOR_SENTINEL_FILE } from '../shared/run-position';
-import { isAgentSpawned } from '../shared/conge.ts';
+import { isAgentSpawned } from '../shared/worker-release.ts';
 import { parseBtrfsDuSizes, parseDuSizes, type WorktreeSizes } from '../shared/worktree-sizes';
 
 const ORCHESTRA_ROOT = path.join(os.homedir(), '.orchestra', 'worktrees');
@@ -733,7 +733,7 @@ function collectWorkspaceTree(id: string): Workspace[] {
 
 /** #350 — the Congé fields an archive writes. A pending Congé is carried out by a Congé's archive (`given` = the worker it names), cancelled
  *  by any other; a spawned descendant archived along with `given` is released by the same Congé, so a `dispatch` still reaches it. */
-function congeAtArchive(ws: Workspace, given: Workspace | undefined, busSeq: () => number): Partial<Pick<Workspace, 'conge' | 'congeBusSeq'>> {
+function workerReleaseAtArchive(ws: Workspace, given: Workspace | undefined, busSeq: () => number): Partial<Pick<Workspace, 'conge' | 'congeBusSeq'>> {
   const own = ws.conge;
   if (given?.conge && ws.id !== given.id && isAgentSpawned(ws)) {
     // released along: marked at the bus sequence of THIS archive — a dispatch sent before it brings nothing back
@@ -747,11 +747,11 @@ function congeAtArchive(ws: Workspace, given: Workspace | undefined, busSeq: () 
  *  A child archived on its own stays archived independently; unarchiving the
  *  parent later brings back every descendant that was live at archive time
  *  along with any that were archived while nested (see {@link unarchiveWorkspace}). */
-export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: () => number } } = {}): Promise<void> {
+export async function archiveWorkspace(id: string, opts: { byWorkerRelease?: { busSeq: () => number } } = {}): Promise<void> {
   const tree = collectWorkspaceTree(id);
   if (tree.length === 0) return;
   // #350: the Congé being carried out — every spawned worker archived along with it is released by it too.
-  const given = opts.byConge ? store.getWorkspace(id) : undefined;
+  const given = opts.byWorkerRelease ? store.getWorkspace(id) : undefined;
   for (const ws of tree) {
     if (ws.archived) continue;
     forgetWorkspaceProbes(ws.id);
@@ -760,7 +760,7 @@ export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: (
     // workspace record (flagged archived) and the worktree. The sidebar hides
     // archived workspaces from the main list and surfaces them under a
     // dedicated Archived section where they can be restored or hard-deleted.
-    closeSlackEcoutesOf(ws.id); // #1075: an archived workspace listens to nothing — BEFORE the stop, so no message wakes a session being torn down
+    closeSlackListeningsOf(ws.id); // #1075: an archived workspace listens to nothing — BEFORE the stop, so no message wakes a session being torn down
     await stopNoAgentCommand(ws.id); // #612: its detached command is its only process — an archive stops it
     // Tear down the embedded browser panel as well. Its content is a native
     // WebContentsView composited ABOVE the renderer, so it is invisible to both
@@ -784,7 +784,7 @@ export async function archiveWorkspace(id: string, opts: { byConge?: { busSeq: (
       archived: true,
       archivedAt: Date.now(),
       status: 'stopped',
-      ...congeAtArchive(fresh ?? ws, given, opts.byConge?.busSeq ?? (() => 0)),
+      ...workerReleaseAtArchive(fresh ?? ws, given, opts.byWorkerRelease?.busSeq ?? (() => 0)),
     };
     await store.upsertWorkspace(updated);
     closeRunsOf([ws.id]); // #437: the run this agent coordinates closes with it (every archived descendant's too — the loop covers the subtree)
@@ -1005,7 +1005,7 @@ export async function deleteWorkspace(id: string, opts: DeleteOptions = {}): Pro
   await store.removeWorkspace(id);
   removingWorktrees.delete(id);
   await settleWorkspaceWaits(id, 'deleted'); // #1135
-  closeSlackEcoutesOf(id); // #1075
+  closeSlackListeningsOf(id); // #1075
   expireBusAsksForDeleted(id);
   forgetSessionKey(id); // #379: a deleted workspace has no session to vouch for
   platform.broadcast('workspace:removed', id);
@@ -1043,7 +1043,7 @@ export async function deleteWorkspaces(
   await store.removeWorkspaces(removed);
   for (const id of removed) {
     await settleWorkspaceWaits(id, 'deleted'); // #1135
-    closeSlackEcoutesOf(id); // #1075
+    closeSlackListeningsOf(id); // #1075
     expireBusAsksForDeleted(id);
     forgetSessionKey(id); // #379
   }
@@ -1133,7 +1133,7 @@ export async function pruneOrphanedWorkspaces(): Promise<void> {
       closeRunsOf([ws.id]); // #437: an out-of-band removal (worktree gone) is a delete too
       await store.removeWorkspace(ws.id);
       await settleWorkspaceWaits(ws.id, 'deleted'); // #1135
-      closeSlackEcoutesOf(ws.id); // #1075
+      closeSlackListeningsOf(ws.id); // #1075
       expireBusAsksForDeleted(ws.id);
       forgetSessionKey(ws.id); // #379
       platform.broadcast('workspace:removed', ws.id);
@@ -3573,10 +3573,10 @@ const HOOK_BLOC_HTML_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/bloc-html-instruction.sh"; [ -f "$f" ] && bash "$f" || true';
 
 // #850: the fil lié workspace's `orchestra slack reply` rule, SessionStart only (re-injected after a compaction); silent unless the CLI carries ORCHESTRA_SLACK_FIL_LIE.
-const HOOK_SLACK_FIL_LIE_CMD =
+const HOOK_SLACK_LINKED_THREAD_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/slack-fil-lie-instruction.sh"; [ -f "$f" ] && bash "$f" || true';
 // #1078: the écoute standing rules, SessionStart only (after a compaction too); the script asks the host and is silent unless this workspace listens.
-const HOOK_SLACK_ECOUTE_CMD =
+const HOOK_SLACK_LISTENING_CMD =
   'f="${ORCHESTRA_WORKTREE:-.}/.orchestra/slack-ecoute-rules.sh"; [ -f "$f" ] && bash "$f" || true';
 
 // #233: the SessionStart readiness-sentinel hook (touched $ORCHESTRA_READY_FILE for the PTY task injector) is retired — evicted from installed settings.
@@ -4325,8 +4325,8 @@ exit 0
 
 // The hook script (src/shared/bloc-html-instruction.ts): a hash-gated constant; WHETHER it prints is the env var, frozen per CLI.
 const BLOC_HTML_INSTRUCTION_SCRIPT = blocHtmlInstructionScript();
-const SLACK_FIL_LIE_INSTRUCTION_SCRIPT = slackFilLieInstructionScript();
-const SLACK_ECOUTE_RULES_SCRIPT = slackEcouteRulesScript();
+const SLACK_LINKED_THREAD_INSTRUCTION_SCRIPT = slackLinkedThreadInstructionScript();
+const SLACK_LISTENING_RULES_SCRIPT = slackListeningRulesScript();
 
 // Hard-enforcement companion to the reminder above, wired as a PreToolUse
 // hook on the file-mutation tools (ORCHESTRATOR_GUARD_MATCHER). An
@@ -4599,8 +4599,8 @@ const HOOKS_VERSION = createHash('sha256')
       SELF_MODIFY_INSTRUCTION_SCRIPT,
       BUS_SWITCHES_INSTRUCTION_SCRIPT,
       BLOC_HTML_INSTRUCTION_SCRIPT,
-      SLACK_FIL_LIE_INSTRUCTION_SCRIPT,
-      SLACK_ECOUTE_RULES_SCRIPT,
+      SLACK_LINKED_THREAD_INSTRUCTION_SCRIPT,
+      SLACK_LISTENING_RULES_SCRIPT,
       FIELDGUIDE_INSTRUCTION_SCRIPT,
       SPAWN_SKILL,
       COMMS_SKILL,
@@ -4635,8 +4635,8 @@ const HOOKS_VERSION = createHash('sha256')
       HOOK_SELF_MODIFY_CMD,
       HOOK_BUS_SWITCHES_CMD,
       HOOK_BLOC_HTML_CMD,
-      HOOK_SLACK_FIL_LIE_CMD,
-      HOOK_SLACK_ECOUTE_CMD,
+      HOOK_SLACK_LINKED_THREAD_CMD,
+      HOOK_SLACK_LISTENING_CMD,
       HOOK_FIELDGUIDE_CMD,
       ORCHESTRATOR_GUARD_MATCHER,
       HOOK_HOME_ROOT_GUARD_CMD,
@@ -4990,8 +4990,8 @@ export async function installOrchestraHooks(
       w('self-modify-instruction.sh', SELF_MODIFY_INSTRUCTION_SCRIPT),
       w('bus-switches-instruction.sh', BUS_SWITCHES_INSTRUCTION_SCRIPT),
       w('bloc-html-instruction.sh', BLOC_HTML_INSTRUCTION_SCRIPT),
-      w('slack-fil-lie-instruction.sh', SLACK_FIL_LIE_INSTRUCTION_SCRIPT),
-      w('slack-ecoute-rules.sh', SLACK_ECOUTE_RULES_SCRIPT),
+      w('slack-fil-lie-instruction.sh', SLACK_LINKED_THREAD_INSTRUCTION_SCRIPT),
+      w('slack-ecoute-rules.sh', SLACK_LISTENING_RULES_SCRIPT),
       w('fieldguide-instruction.sh', FIELDGUIDE_INSTRUCTION_SCRIPT),
     ]);
 
@@ -5176,8 +5176,8 @@ export async function installOrchestraHooks(
     // the run, so a per-turn injection would re-bill an unchanging block forever.
     upsertHookCommand(sessionStartList, HOOK_BUS_SWITCHES_CMD);
     upsertHookCommand(sessionStartList, HOOK_BLOC_HTML_CMD);
-    upsertHookCommand(sessionStartList, HOOK_SLACK_FIL_LIE_CMD);
-    upsertHookCommand(sessionStartList, HOOK_SLACK_ECOUTE_CMD);
+    upsertHookCommand(sessionStartList, HOOK_SLACK_LINKED_THREAD_CMD);
+    upsertHookCommand(sessionStartList, HOOK_SLACK_LISTENING_CMD);
     // Parent's swarm field guide, re-injected at every context reset (the
     // script self-silences without a parent or a guide file).
     upsertHookCommand(sessionStartList, HOOK_FIELDGUIDE_CMD);

@@ -514,7 +514,7 @@ test('#153 acceptance 1b (Option A, LEAD D-C5-2): counted through N, flip ON, NO
 test('#153 acceptance 1: counted under OFF, flip ON + NEW mail → FIRES the full pending (real bus)', async (t) => {
   // The load-bearing arm. Pre-fix (count writes the fire ledger): the reader is
   // counted at seq N; the flip-ON sweep with new mail at seq M>N reads
-  // lotAxisReArmed = cursor(0) >= N → false → SKIP already-woken across every
+  // batchAxisReArmed = cursor(0) >= N → false → SKIP already-woken across every
   // later sweep — the exact live starvation. Post-fix (separate count ledger):
   // the fire ledger is EMPTY for a counted reader, so the first ON-sweep fires
   // through the full pending.

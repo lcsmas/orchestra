@@ -146,11 +146,11 @@ test('who imports Admission: the #286 start gates + the #287 wake path + the REA
   // Tripwires BY DESIGN: #288 (Veille) adds its importer HERE.
   // #289's alert and banner READ the held-start count (`listHeldStarts().length`) for what they tell the LEAD / the human — they never gate or release a start.
   assert.deepEqual(importers(/from '\.\/admission(\.ts)?'/), ['admission-wake.ts', 'bus-wake.ts', 'hooks-server.ts', 'host-services.ts', 'memory-alert-host.ts', 'memory-banner-host.ts', 'restart-workspace.ts', 'workspaces.ts']);
-  // #427: the Relance is a wake site too — a Relance of a SLEEPING fleet member is a start (pinned in relance-wiring.test.ts: the hold precedes `sdkStartAndDeliver`).
+  // #427: the Relance is a wake site too — a Relance of a SLEEPING fleet member is a start (pinned in nudge-wiring.test.ts: the hold precedes `sdkStartAndDeliver`).
   // #747: the loop's order is a start of a sleeping member too — `deliverOrderNow` (fanout-acceptance-wiring.ts) holds it behind Admission before `sdkStartAndDeliver`.
   // #756: the Reprise's resume turn (pause-trap-host.ts) is a start of a sleeping member too — held behind Admission before `sdkStartAndDeliver` (pinned in fanout-acceptance-wiring.test.ts).
-  // #1075: an écoute's wake is a start of a sleeping member too — `slack-ecoute-turn.ts` asks the hold (`heldForMemory`, wired in slack-host.ts) before `sdkWakeUntilStarted`.
-  assert.deepEqual(importers(/from '\.\/admission-wake'/), ['fanout-acceptance-wiring.ts', 'host-services.ts', 'pause-trap-host.ts', 'prompt-queue.ts', 'relance-host.ts', 'slack-host.ts', 'workspaces.ts']);
+  // #1075: an écoute's wake is a start of a sleeping member too — `slack-listening-turn.ts` asks the hold (`heldForMemory`, wired in slack-host.ts) before `sdkWakeUntilStarted`.
+  assert.deepEqual(importers(/from '\.\/admission-wake'/), ['fanout-acceptance-wiring.ts', 'host-services.ts', 'nudge-host.ts', 'pause-trap-host.ts', 'prompt-queue.ts', 'slack-host.ts', 'workspaces.ts']);
 });
 
 // ─── #287: the wake sites (each: the hold sits BEFORE anything is started or cleared, durable state untouched) ───────────────────────

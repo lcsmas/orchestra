@@ -22,7 +22,7 @@ test('the route is served by hooks-server and the CLI verb posts to it with the 
 test('the clear is restart --fresh\'s path (sdkRestart fresh: coordinator generation bumped), never a kill; the start goes through the Relance delivery behind Admission', () => {
   const host = read('handoff-host.ts');
   assert.match(host, /await sdkRestart\(id, \{ fresh: true, trigger: 'cli' \}\)/);
-  assert.match(host, /deliverRelance\(\s*id, withBusFrame\(id, text\), 'handoff'/, 'every delivery attempt carries the bus frame read at that moment (#496)');
+  assert.match(host, /deliverNudge\(\s*id, withBusFrame\(id, text\), 'handoff'/, 'every delivery attempt carries the bus frame read at that moment (#496)');
   assert.doesNotMatch(host, /killKeeper|sdkStop|removeWorkspace|git /, 'a handoff never kills a keeper, deletes, or touches git');
   assert.doesNotMatch(host, /origin:\s*'human'/);
 });
@@ -67,7 +67,7 @@ test('a held opening is kept while OWED, not while asleep: stillOwed reads the o
   const host = read('handoff-host.ts');
   assert.match(host, /stillOwed: \(\) => stillOwed\(id\)/);
   assert.match(host, /readOwed\(OWED_ROOT\(\), id\) !== null/);
-  assert.match(read('relance-host.ts'), /wakeHeldForMemory\(ws, retry, \{ site, stillOwed: opts\.stillOwed \}\)/);
+  assert.match(read('nudge-host.ts'), /wakeHeldForMemory\(ws, retry, \{ site, stillOwed: opts\.stillOwed \}\)/);
 });
 
 test('m1/m2: the owed marker is cleared ONLY on a delivered opening, an app-start sweep re-delivers it, and the handoff clears the stale-run flag like restart', () => {

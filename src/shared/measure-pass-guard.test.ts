@@ -29,7 +29,7 @@ const setup = () => {
   return { c, guard: createMeasurePassGuard(MAX, c.raf, c.caf) };
 };
 
-// Mirrors StructuredView's onHeight: an UNCHANGED height is not a pass; a changed one is a
+// Mirrors AgentView's onHeight: an UNCHANGED height is not a pass; a changed one is a
 // pass, and in a feedback loop every changed height arrives in its OWN render commit.
 function measure(guard: MeasurePassGuard, heights: number[]): PassVerdict[] {
   const out: PassVerdict[] = [];

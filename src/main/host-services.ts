@@ -19,16 +19,16 @@ import { configureTurnErrorRetry, startTurnErrorRetry } from './turn-error-retry
 import { coordinatorOf as coordinatorOfWs } from '../shared/run-position';
 import { sdkStartAndDeliver } from './sdk-delivery';
 import { wakeRosterEntry } from './wake-roster';
-import { startRelanceHost, stopRelance } from './relance-host';
-import { startVagueEndormieHost, stopVagueEndormie } from './vague-endormie-host';
-import { startCongeAuto, stopCongeAuto } from './conge-auto-host';
+import { startNudgeHost, stopNudge } from './nudge-host';
+import { startAsleepWaveHost, stopAsleepWave } from './asleep-wave-host';
+import { startWorkerReleaseAuto, stopWorkerReleaseAuto } from './worker-release-auto-host';
 import { pauseRefusal } from './pause-gate';
 import { ensureRoot, pruneOrphanedWorkspaces, resolveWaveRunId, startRunsForParentlessWorkspaces, startRunsForOwnerWorkspaces, reconcileRunClosureAtStart } from './workspaces';
 import { startHooksServer, stopHooksServer } from './hooks-server';
 import { slackBotView } from './slack-host';
 import { configureHostClients } from './host-clients';
-import { filLieKeyOfWorkspace } from './slack-fil-lie';
-import { listSlackEcoutes } from './slack-ecoute';
+import { linkedThreadKeyOfWorkspace } from './slack-linked-thread';
+import { listSlackListenings } from './slack-listening';
 import { mobileFeedState } from './acces-mobile-feed';
 import { startHostSidecars, stopHostSidecars } from './host-sidecars';
 import { installCliShim, installAgentCliShim, installAgentGuiLaunchShims } from './cli-shim';
@@ -40,10 +40,10 @@ import { restoreRunningFromKeeper, setTurnStartObserver } from './activity';
 import { startPauseTrap, stopPauseTrap } from './pause-trap';
 import { buildPauseTrapDeps, makeTurnStartObserver } from './pause-trap-host';
 import { startEventsSpool, stopEventsSpool } from './events-spool';
-import { setVeilleReliquatPort, startHibernationSweeper, stopHibernationSweeper } from './hibernation.ts';
+import { setHibernationLeftoverPort, startHibernationSweeper, stopHibernationSweeper } from './hibernation.ts';
 import { startWorkspaceCleanup, stopWorkspaceCleanup } from './workspace-cleanup.ts';
-import { productionVeilleReliquatPort } from './veille-reliquats-host.ts';
-import { startCongeSweeper, stopCongeSweeper } from './conge.ts';
+import { productionHibernationLeftoverPort } from './hibernation-leftovers-host.ts';
+import { startWorkerReleaseSweeper, stopWorkerReleaseSweeper } from './worker-release.ts';
 import { startLoopScan, stopLoopScan } from './loop-scan';
 import { startUsagePolling, stopUsagePolling } from './usage';
 import { startAccountUsagePolling, stopAccountUsagePolling } from './account-usage';
@@ -188,7 +188,7 @@ export async function startHostServices(): Promise<void> {
     reattachSession: sdkAttachIfDetached,
     hasSession: sdkHasSession,
     keeperAlive: async (ws) => !!(await probeKeeper(ws))?.running,
-    slackReaches: (ws) => !!filLieKeyOfWorkspace(ws) || listSlackEcoutes(ws).length > 0, // a fil lié, or (#1081) a listening workspace
+    slackReaches: (ws) => !!linkedThreadKeyOfWorkspace(ws) || listSlackListenings(ws).length > 0, // a fil lié, or (#1081) a listening workspace
     log: (l) => log.info(l),
     parkedDropped: syncHumanWaits,
   });
@@ -353,11 +353,11 @@ export async function startHostServices(): Promise<void> {
   startTurnErrorRetry();
   // Relance (#427): a fleet member idle with an unfinished task is handed ONE turn, naming them, when its Reliquats end (its detached test chain, a script it launched) — the
   // end of a detached process wakes nobody otherwise (the incident of 2026-11-10). Reads the kernel-scope census; delivery = a Réveil's path + Admission.
-  startRelanceHost();
+  startNudgeHost();
   // Vague endormie (#428): a vague with unfinished tasks where nothing can wake anyone (nobody active / waiting, no live process, no Pause) for 10 min gets its COORDINATOR one Relance; shown in `orchestra bus-status`.
-  startVagueEndormieHost({ heldStart: livenessSilencedByAdmission });
+  startAsleepWaveHost({ heldStart: livenessSilencedByAdmission });
   // Congé (#351): a finished worker whose launcher forgot to release it is released by the host after the delay (default 24 h).
-  startCongeAuto();
+  startWorkerReleaseAuto();
   // Plafond mémoire (#322): when the cap kills a member's command (or its memory crosses the warning level) the member gets a notice row and its coordinator ONE bus message; then deliver what the
   // keepers recorded while the app was closed (m1) — AFTER the sink is subscribed, BEFORE any session starts. Tolerates `getBus() === null` (the record stays owed and is retried).
   startMemoryNotices(
@@ -402,11 +402,11 @@ export async function startHostServices(): Promise<void> {
   // the conversation survives (SDK sdkSessionId) so a
   // hibernated agent restores on the next send/activation.
   // Veille and Reliquats (#326): an idle member with live Reliquats waits the Reliquat delay (Garde mémoire setting), then its Veille stops + lists them. Registered BEFORE the first sweep.
-  setVeilleReliquatPort(productionVeilleReliquatPort());
+  setHibernationLeftoverPort(productionHibernationLeftoverPort());
   startHibernationSweeper();
   // #352: delete archived, agent-spawned workspaces older than the delay when nothing would be lost (first pass after 5 min, then hourly).
   startWorkspaceCleanup();
-  startCongeSweeper(); // #350: carries out the Congés in force (a restart picks up the pending ones); after the Reliquat port it waits on
+  startWorkerReleaseSweeper(); // #350: carries out the Congés in force (a restart picks up the pending ones); after the Reliquat port it waits on
 }
 
 /** One-shot sweeps of host state, before a renderer fetches the list. Best-effort — never blocks startup. */
@@ -515,7 +515,7 @@ export function stopHostServices(): void {
   stopMemoryGuard();
   stopHibernationSweeper();
   stopWorkspaceCleanup();
-  stopCongeSweeper();
+  stopWorkerReleaseSweeper();
   closeAllSandboxConnections();
   // Before closeBus(): the sweep reads the bus connection, so stopping it after
   // the close would leave a timer able to fire against a closed handle.
@@ -523,10 +523,10 @@ export function stopHostServices(): void {
   // Same reason as stopBusWake: the liveness sweep reads the bus connection, so
   // stop its timer before closeBus() so it can never fire against a closed handle.
   stopBusLiveness();
-  stopRelance();
+  stopNudge();
   stopFeatureMechanisms();
-  stopVagueEndormie();
-  stopCongeAuto();
+  stopAsleepWave();
+  stopWorkerReleaseAuto();
   stopPauseTrap();
   // Last: a clean close checkpoints the WAL back into the main file and
   // truncates it to 0 (spike #109 arm 3 measured ~600 KB left behind by a

@@ -83,14 +83,14 @@ const probe = (cdp) => cdp.eval(`(() => {
   const out = {};
   for (const r of document.querySelectorAll('.ws-item')) {
     const n = r.querySelector('.ws-name')?.textContent.trim(); if (!n) continue;
-    const b = r.getBoundingClientRect(), note = r.querySelector('[data-vague-note]'), pill = r.querySelector('[data-vague-pill]'), btn = r.querySelector('[data-vague-relance]');
+    const b = r.getBoundingClientRect(), note = r.querySelector('[data-wave-note]'), pill = r.querySelector('[data-wave-pill]'), btn = r.querySelector('[data-wave-nudge]');
     const nb = note ? note.getBoundingClientRect() : null;
     out[n] = { cls: r.className, opacity: +getComputedStyle(r).opacity, dim: r.classList.contains('vague-dim'), visible: b.height > 2 && !r.closest('[inert]'),
-      pill: pill ? pill.textContent : null, sub: note ? note.querySelector('.vague-note-text').textContent : null, since: note ? +note.querySelector('.vague-note-text').dataset.vagueSince : null, pending: note ? +note.querySelector('.vague-note-text').dataset.vaguePending : null,
-      btn: !!btn, btnRect: btn ? (({ left, top, width, height }) => ({ left, top, width, height }))(btn.getBoundingClientRect()) : null, result: r.querySelector('[data-vague-result]')?.getAttribute('data-vague-result') ?? null,
+      pill: pill ? pill.textContent : null, sub: note ? note.querySelector('.vague-note-text').textContent : null, since: note ? +note.querySelector('.vague-note-text').dataset.waveSince : null, pending: note ? +note.querySelector('.vague-note-text').dataset.wavePending : null,
+      btn: !!btn, btnRect: btn ? (({ left, top, width, height }) => ({ left, top, width, height }))(btn.getBoundingClientRect()) : null, result: r.querySelector('[data-wave-result]')?.getAttribute('data-wave-result') ?? null,
       noteInside: nb ? nb.left >= b.left - 1 && nb.right <= b.right + 1 && nb.height > 4 : null,
-      hint: !!r.querySelector('[data-vague-hint]'), hintTitle: r.querySelector('[data-vague-hint]')?.getAttribute('title') ?? null, relancerName: btn ? btn.getAttribute('aria-label') : null,
-      resultRegion: (() => { const x = r.querySelector('[data-vague-note] [role=status]'); return x ? { live: x.getAttribute('aria-live'), text: x.textContent } : null; })(),
+      hint: !!r.querySelector('[data-wave-hint]'), hintTitle: r.querySelector('[data-wave-hint]')?.getAttribute('title') ?? null, relancerName: btn ? btn.getAttribute('aria-label') : null,
+      resultRegion: (() => { const x = r.querySelector('[data-wave-note] [role=status]'); return x ? { live: x.getAttribute('aria-live'), text: x.textContent } : null; })(),
       // the name row must not spill: nothing of it right of the chevron's left edge, nothing past the row
       nameRow: (() => { const nr = r.querySelector('.ws-name-row'), ch = r.querySelector('.ws-chevron'); if (!nr) return null; const rr = r.getBoundingClientRect(), cl = ch ? ch.getBoundingClientRect().left : rr.right; let maxRight = 0; for (const c of nr.children) { const cb = c.getBoundingClientRect(); if (cb.width > 0) maxRight = Math.max(maxRight, cb.right); } return { maxRight, chevronLeft: cl, rowRight: rr.right, overChevron: maxRight > cl + 1, pastRow: maxRight > rr.right + 1 }; })(),
       rect: { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height } };
@@ -135,7 +135,7 @@ async function launch(world, tag, { appDir = APP_DIR, size = [1400, 1000], mutan
   const running = await a.cdp.eval('window.orchestra.getAppVersion()').catch((e) => `ERR ${e.message}`);
   const bundle = await a.cdp.eval(`[...document.querySelectorAll('script[src]')].map((s) => s.src).find((s) => /assets\\/index-.*\\.js/.test(s))`);
   const served = (() => { try { return fs.readFileSync(path.join(appDir, 'dist', bundle.split('/dist/')[1]), 'utf8'); } catch { return ''; } })(); // the page's own script, read from the build it was loaded from
-  clause(arm, 'ctl/app-identity-version-and-bundle', running === ver && served.includes('data-vague-pill') && (mutantNote ? served.includes('vague-dlm') && !served.includes('vague-dim') : served.includes('vague-dim')), `running app says ${running}, built tree ${ver}; the renderer bundle it serves contains the mark's markers (data-vague-pill, vague-dim)`);
+  clause(arm, 'ctl/app-identity-version-and-bundle', running === ver && served.includes('data-wave-pill') && (mutantNote ? served.includes('vague-dlm') && !served.includes('vague-dim') : served.includes('vague-dim')), `running app says ${running}, built tree ${ver}; the renderer bundle it serves contains the mark's markers (data-wave-pill, vague-dim)`);
   return { ...a, off, world, arm };
 }
 async function stop(L) {
@@ -169,25 +169,25 @@ async function launch1() {
     const btn = await cdp.eval(`(() => { const b = document.querySelector('${vagueItem}'); if (!b) return null; const r = b.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
     if (!btn) throw new Error('the settings menu has no Vague endormie line');
     await cdp.click(...centre(btn));
-    const dlg = await waitFor(() => cdp.eval(`(() => { const m = document.querySelector('[data-vague-settings]'); if (!m) return null; const a = document.querySelector('[data-vague-asleep-min]'), h = document.querySelector('[data-vague-human-min]'); const r = m.getBoundingClientRect(); const ra = a.getBoundingClientRect(), rh = h.getBoundingClientRect(); return { a: a.value, h: h.value, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, ra: { left: ra.left, top: ra.top, width: ra.width, height: ra.height }, rh: { left: rh.left, top: rh.top, width: rh.width, height: rh.height } }; })()`), 10000, 'the Settings dialog');
+    const dlg = await waitFor(() => cdp.eval(`(() => { const m = document.querySelector('[data-wave-settings]'); if (!m) return null; const a = document.querySelector('[data-wave-asleep-min]'), h = document.querySelector('[data-wave-human-min]'); const r = m.getBoundingClientRect(); const ra = a.getBoundingClientRect(), rh = h.getBoundingClientRect(); return { a: a.value, h: h.value, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, ra: { left: ra.left, top: ra.top, width: ra.width, height: ra.height }, rh: { left: rh.left, top: rh.top, width: rh.width, height: rh.height } }; })()`), 10000, 'the Settings dialog');
     clause('L1', 'settings/dialog-shows-the-two-delays-inside-the-window', dlg.a === '10' && dlg.h === '15' && dlg.inside, `inputs read ${dlg.a} / ${dlg.h} min, dialog inside the window: ${dlg.inside}`);
     await cdp.shot().then((b) => saveShot(`${LABEL}-L1-1-settings-defaults.png`, b));
     // a trusted click focuses the field, the text is selected in the page, then CDP inserts the typed text (React sees a real input event)
     const typeInto = async (rect, text, sel) => { await cdp.click(...centre(rect)); await cdp.eval(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); el.focus(); el.select(); return 1; })()`); await cdp.send('Input.insertText', { text }); };
     // an invalid value is refused inline and NOTHING is written (the must-FAIL arm of the write path)
-    await typeInto(dlg.ra, '0', '[data-vague-asleep-min]');
+    await typeInto(dlg.ra, '0', '[data-wave-asleep-min]');
     await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    const err = await waitFor(() => cdp.eval(`document.querySelector('[data-vague-error]')?.textContent ?? null`), 5000, 'the inline refusal');
+    const err = await waitFor(() => cdp.eval(`document.querySelector('[data-wave-error]')?.textContent ?? null`), 5000, 'the inline refusal');
     clause('L1', 'settings/invalid-value-refused-nothing-written', /entre 1 et 1440/.test(err) && readJson(world.storeFile).vagueDelays === undefined, `« ${err} » · store.json vagueDelays still ${JSON.stringify(readJson(world.storeFile).vagueDelays)}`);
-    await typeInto(dlg.ra, '1', '[data-vague-asleep-min]');
-    await typeInto(dlg.rh, '1', '[data-vague-human-min]');
+    await typeInto(dlg.ra, '1', '[data-wave-asleep-min]');
+    await typeInto(dlg.rh, '1', '[data-wave-human-min]');
     await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     const stored = await waitFor(() => { const v = readJson(world.storeFile).vagueDelays; return v && v.asleepMin === 1 && v.humanMin === 1 ? v : null; }, 10000, 'store.json to hold 1 / 1').catch(async (e) => { throw new Error(`${e.message} — it holds ${JSON.stringify(readJson(world.storeFile).vagueDelays)}; the fields read ${JSON.stringify(await cdp.eval(`[...document.querySelectorAll('.vague-settings input')].map((i) => i.value)`))}`); });
     const echo = await cdp.eval(`window.orchestra.vagueDelays()`);
     clause('L1', 'settings/edit-persists-and-applies-without-restart', stored.asleepMin === 1 && echo.humanMin === 1 && L.app.pid > 0, `typed 1 and 1 in the dialog: store.json ${JSON.stringify(stored)}, host answers ${JSON.stringify(echo)}, same app pid ${L.app.pid} (no restart)`);
     await cdp.shot().then((b) => saveShot(`${LABEL}-L1-2-settings-1-and-1.png`, b));
     await cdp.eval(`[...document.querySelectorAll('.vague-settings .modal-actions button')][0].click(); 1`);
-    await waitFor(() => cdp.eval(`!document.querySelector('[data-vague-settings]')`), 5000, 'the dialog to close');
+    await waitFor(() => cdp.eval(`!document.querySelector('[data-wave-settings]')`), 5000, 'the dialog to close');
 
     // ── bring both vagues into play the way the incident did: members end a turn, then NOTHING can wake anyone ──
     turnEnded(world, 'i1'); turnEnded(world, 'i2'); turnEnded(world, 'iB');
@@ -238,7 +238,7 @@ async function launch1() {
     const stubBefore = fs.existsSync(world.stubLog) ? fs.readFileSync(world.stubLog, 'utf8') : '';
     const logOff = logSize(world);
     const a11y0 = await probe(cdp);
-    await cdp.eval(`document.querySelector('[data-vague-note] [role=status]').__rigNode = 'same'; 1`);
+    await cdp.eval(`document.querySelector('[data-wave-note] [role=status]').__rigNode = 'same'; 1`);
     await cdp.click(...centre((await probe(cdp)).rows[NAME.opsA].btnRect));
     const relanced = await waitFor(() => /relanced by the human \(Relancer\)|delivery to .* threw|could not deliver|Relancer/.test(logSince(world, logOff)) || null, 60000, 'the Relancer to reach the coordinator delivery').catch(() => null);
     const resultText = await waitFor(async () => (await probe(cdp)).rows[NAME.opsA].result, 45000, 'the Relancer\'s result on the row').catch(() => null);
@@ -253,7 +253,7 @@ async function launch1() {
     const stubFinal = fs.existsSync(world.stubLog) ? fs.readFileSync(world.stubLog, 'utf8') : '';
     const startedInFinal = (k) => stubFinal.split('\n').some((l) => l.split(' ')[1] === cwdOf(k));
     clause('L1', 'relancer/nudges-the-parented-coordinator-and-reports', !!resultText && ['sent', 'failed', 'held', 'pending', 'not-wakeable'].includes(resultText), `click on Relancer → the row reports « ${resultText} » (host outcome); app log: ${JSON.stringify((logSince(world, logOff).match(/vague-endormie: [^\n]*/g) ?? []).slice(0, 3))}; the click did not select another workspace (active row: ${selectedStill})`);
-    const region = await cdp.eval(`(() => { const x = document.querySelector('[data-vague-note] [role=status]'); return x ? { same: x.__rigNode === 'same', text: x.textContent, live: x.getAttribute('aria-live') } : null; })()`);
+    const region = await cdp.eval(`(() => { const x = document.querySelector('[data-wave-note] [role=status]'); return x ? { same: x.__rigNode === 'same', text: x.textContent, live: x.getAttribute('aria-live') } : null; })()`);
     const headerLabel = await cdp.eval(`document.querySelector('${await openSettingsMenu(cdp, 'vague')} span')?.textContent ?? null`);
     await cdp.eval(`document.querySelector('${SETTINGS_GEAR}').click(); 1`);
     clause('L1', 'a11y/relancer-named-live-region-updated-french-header', a11y0.rows[NAME.opsA].relancerName === 'Relancer ops-bloc-html' && a11y0.rows[NAME.opsA].resultRegion?.live === 'polite' && !!region && region.same && /Relancé|Échec|Mémoire|Démarrage/.test(region.text) && headerLabel === 'Vague endormie', `button name « ${a11y0.rows[NAME.opsA].relancerName} »; the status region was mounted before the click (aria-live ${a11y0.rows[NAME.opsA].resultRegion?.live}) and the SAME node now reads « ${region?.text} » (updated, not remounted); header button « ${headerLabel} »`);

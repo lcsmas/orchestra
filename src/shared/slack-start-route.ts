@@ -1,5 +1,5 @@
 // Bot Slack (#816): the repo step between the owner's decided `start` (decideSlackEvent, #813) and `POST /slack/start`. Pure + ports:
-// the Slack process runs `routeStartDemande` (it alone talks to Slack), main wraps its start op in `guardSlackStart` (re-check).
+// the Slack process runs `routeStartSlackRequest` (it alone talks to Slack), main wraps its start op in `guardSlackStart` (re-check).
 // A refusal is a thread reply and NO start call — never a workspace.
 
 import { checkSlackStartRepo, formatRepoRefusal, resolveSlackRepo, type SlackRepoDecision, type SlackRepoRow } from './slack-repo.ts';
@@ -13,7 +13,7 @@ export interface SlackStartRequest {
 
 export type SlackStartResult = { ok: true; id: string } | { ok: false; error: string; code?: string };
 
-export interface StartDemandePorts {
+export interface StartSlackRequestPorts {
   /** The registered repos (main's projection, over the private channel). */
   repos: () => Promise<readonly SlackRepoRow[]> | readonly SlackRepoRow[];
   /** Settings' default repo. */
@@ -24,14 +24,14 @@ export interface StartDemandePorts {
   start: (req: SlackStartRequest) => Promise<SlackStartResult>;
 }
 
-export type StartDemandeOutcome =
+export type StartSlackRequestOutcome =
   | { kind: 'started'; id: string }
   | { kind: 'refused'; decision: Exclude<SlackRepoDecision, { kind: 'use' }> }
   /** Main refused the start after the process chose (its re-check): `error` is main's. */
   | { kind: 'failed'; error: string };
 
 /** The first demande of a fil lié: pick the repo, refuse with a reply when it cannot be used, else start in it. `text` = the mention text. */
-export async function routeStartDemande(input: { key: string; ts: string; text: string }, ports: StartDemandePorts): Promise<StartDemandeOutcome> {
+export async function routeStartSlackRequest(input: { key: string; ts: string; text: string }, ports: StartSlackRequestPorts): Promise<StartSlackRequestOutcome> {
   const decision = resolveSlackRepo({ text: input.text, defaultRepo: ports.defaultRepo(), repos: await ports.repos() });
   if (decision.kind !== 'use') {
     await ports.reply(formatRepoRefusal(decision) ?? '');

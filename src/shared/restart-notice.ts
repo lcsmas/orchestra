@@ -150,7 +150,7 @@ export function classifyConsumeTermination(input: {
 
 /** Build the neutral restart NOTICE event both the live catch and the backfill
  *  emit. `kind: 'restarted'` routes it to the dedicated expandable RestartRow
- *  (StructuredView), and `restartTrigger` carries the producer for the detail.
+ *  (AgentView), and `restartTrigger` carries the producer for the detail.
  *
  *  This is the ONE builder — calling it from both paths is what makes the live
  *  row and the reopened row byte-identical (#57). `at`, when provided, overrides

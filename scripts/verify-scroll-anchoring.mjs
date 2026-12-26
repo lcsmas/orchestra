@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Reproduces / gates the StructuredView scroll-UP jump: while the user wheel-
+/* Reproduces / gates the AgentView scroll-UP jump: while the user wheel-
  * scrolls up through history, first-mount measurements of rows entering the
  * overscan replace their 72px estimates, shifting every offset below them —
  * the content the user is reading moves under a fixed scrollTop ("random

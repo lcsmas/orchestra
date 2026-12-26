@@ -133,9 +133,9 @@ function orchestra(home: string, who: string, gen: number | null, args: string[]
   }
 }
 
-const ackedAt = (home: string, lotId: number): number | null =>
+const ackedAt = (home: string, batchId: number): number | null =>
   withDb(home, (db) =>
-    (db.prepare('SELECT acked_at FROM deliveries WHERE id=?').get(lotId) as { acked_at: number | null }).acked_at,
+    (db.prepare('SELECT acked_at FROM deliveries WHERE id=?').get(batchId) as { acked_at: number | null }).acked_at,
   );
 const msgCount = (home: string, body: string): number =>
   withDb(home, (db) =>
@@ -151,10 +151,10 @@ for (const presented of [1, 0]) {
   test(`member ACK with a stale env generation (${presented} < run 2) lands, no fence event`, needsBuild, (t) => {
     const home = freshHome(t);
     seedRun(home);
-    const lotId = seedLot(home, MEMBER);
-    const r = orchestra(home, MEMBER, presented, ['bus', 'ack', String(lotId)]);
+    const batchId = seedLot(home, MEMBER);
+    const r = orchestra(home, MEMBER, presented, ['bus', 'ack', String(batchId)]);
     assert.equal(r.code, 0, `member ack must not be fenced (master: rc 1 "stale coordinator generation"): ${r.stderr}`);
-    assert.notEqual(ackedAt(home, lotId), null, 'the ack landed');
+    assert.notEqual(ackedAt(home, batchId), null, 'the ack landed');
     assert.deepEqual(fences(home), [], 'a member write records NO fence_events row');
   });
 }
@@ -208,11 +208,11 @@ test('ZOMBIE coordinator SEND (handle == coordinator, old generation) is REFUSED
 test('ZOMBIE coordinator ACK is REFUSED and its lot stays outstanding', needsBuild, (t) => {
   const home = freshHome(t);
   seedRun(home);
-  const lotId = seedLot(home, COORD);
-  const r = orchestra(home, COORD, 1, ['bus', 'ack', String(lotId)]);
+  const batchId = seedLot(home, COORD);
+  const r = orchestra(home, COORD, 1, ['bus', 'ack', String(batchId)]);
   assert.equal(r.code, 1, `stale coordinator ack is fenced: ${r.stdout}`);
   assert.match(r.stderr, STALE);
-  assert.equal(ackedAt(home, lotId), null, 'the ack never ran');
+  assert.equal(ackedAt(home, batchId), null, 'the ack never ran');
   assert.equal(fences(home).filter((e) => e.fired === 1 && e.verb === 'ack').length, 1);
 });
 

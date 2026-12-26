@@ -156,7 +156,7 @@ if (phase === 'first' && !scenario) {
 
 // #254: a stand-in for the app's socket: `/busStatus` answered with the REAL bus readers, so the REAL built `orchestra bus status` prints the pause line.
 if (process.env.ORCHESTRA_SOCK && cfg.statusSock) {
-  const douce = await import(`${SRC}/src/main/pause-douce.ts`).catch(() => null);
+  const douce = await import(`${SRC}/src/main/soft-pause.ts`).catch(() => null);
   const http = await import('node:http');
   try { fs.rmSync(process.env.ORCHESTRA_SOCK, { force: true }); } catch { /* none */ }
   http.createServer((req, res) => {

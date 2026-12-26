@@ -51,12 +51,12 @@ test('the settings-changed log line names the cap levels too (a change of the Pl
 
 test('WINDOW (#326): the Reliquat wait is committed alone through the shared planner on blur AND Enter; an invalid value is refused inline (nothing sent); only that key travels', () => {
   const w = codeOf('src/renderer/components/MemoryGuardSettings.tsx');
-  assert.ok(/planReliquatWaitCommit\(waitDraft, basis, view\?\.totalBytes\)/.test(w));
+  assert.ok(/planLeftoverWaitCommit\(waitDraft, basis, view\?\.totalBytes\)/.test(w));
   assert.ok(/p\.kind === 'invalid'\) \{\s*setError\(p\.error\);/.test(w.slice(w.indexOf('const commitWait'))), 'invalid ⇒ the inline error, no apply');
   assert.ok(/void apply\(p\.patch, null, null, waitDraft\);/.test(w));
   assert.ok(/onBlur=\{commitWait\}/.test(w) && /if \(e\.key === 'Enter'\) commitWait\(\);/.test(w));
   assert.ok(/const shownError = error \?\? liveError \?\? liveCapError \?\? liveWaitError;/.test(w));
-  assert.ok(/data-mg-reliquat-wait/.test(w));
+  assert.ok(/data-mg-leftover-wait/.test(w));
 });
 
 test('WINDOW LAYOUT (gate c/6112245304, built app): the fields scroll INSIDE a height-bounded dialog; the refusal line and Done sit OUTSIDE the scrolling part, so a refusal and Done are always on screen', () => {
@@ -72,7 +72,7 @@ test('WINDOW LAYOUT (gate c/6112245304, built app): the fields scroll INSIDE a h
   const m = new RegExp(`\\n${indent}</div>\\s*\\{shownError && \\(`).exec(w);
   assert.ok(m, 'the scrolling body is closed BEFORE the refusal line');
   const close = m!.index;
-  for (const hook of ['data-mg-cap-section', 'data-mg-reliquat-wait', 'data-mg-admission', 'data-mg-critical']) {
+  for (const hook of ['data-mg-cap-section', 'data-mg-leftover-wait', 'data-mg-admission', 'data-mg-critical']) {
     const at = w.indexOf(hook);
     assert.ok(at > open && at < close, `${hook} is inside the scrolling body`);
   }

@@ -76,7 +76,7 @@ test('#419 BlocFrame: a zero-height report (the head-time first message) settles
 });
 
 test('#419 pinning: the windowed transcript widens its slice for pinned rows, and every row provides the row-pin context', () => {
-  const v = code(`${DIR}/StructuredView.tsx`);
+  const v = code(`${DIR}/AgentView.tsx`);
   assert.ok(/usePinnedRowIds\(\)/.test(v) && /widenWindowForPins\(start, end,/.test(v), 'the slice is widened by the pure function');
   assert.ok(/<RowPinContext\.Provider value=\{pinRow\}>/.test(v) && /pinRowFor\(item\.id\)/.test(v), 'MeasuredRow provides the pin of ITS row id');
   const p = code(`${DIR}/agent/bloc-pin.ts`);
@@ -110,7 +110,7 @@ test('#419 review: focus inside a slot keeps it mounted (overlay close hands foc
 test('#419 follow-ups: the handoff acquires a row pin only while the slot is alive; every row exposes its pin count; the mount-time box writer waits for the frame (no unmount-time capture)', () => {
   const sl = code(`${DIR}/agent/BlocSlot.tsx`);
   assert.ok(/alive\.current && focusRef\.current && !focusRowPin\.current/.test(sl) && /alive\.current = false;/.test(sl), 'no row pin is taken after the slot unmounted (it was never released)');
-  const v = code(`${DIR}/StructuredView.tsx`);
+  const v = code(`${DIR}/AgentView.tsx`);
   assert.ok(/data-row-pins=\{rowPinCount\(item\.id\)\}/.test(v), 'data-row-pins on .av-row: a rig can assert a bare focus holds no row');
   const f = code(`${DIR}/agent/BlocFrame.tsx`);
   assert.ok(/if \(!r\.querySelector\('\.av-bloc-frame'\)\) return;/.test(f), 'a box is recorded only once the iframe exists (before it the root is the 28 px « Réduire » button: a remounted EXPANDED bloc stored that — a 904 px jump)');

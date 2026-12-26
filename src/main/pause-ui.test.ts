@@ -5,12 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import * as bus from './bus.ts';
 import * as busRuns from './bus-runs.ts';
-import { beginReprise, getRunPause, setRunPause } from './bus-pause.ts';
+import { beginResume, getRunPause, setRunPause } from './bus-pause.ts';
 import { getRunHold, setRunHold } from './bus-runs.ts';
-import { appendBilanNote, insertBilan, readPauseOrigin, recordPauseOrigin, replacePauseOrigin } from './bus-pause-records.ts';
-import { confirmMember, enrollMember } from './pause-douce.ts';
-import { confirmReprise, readCarrierColumns, readRoster, releaseMembers, setLiveTreeSource } from './pause-reprise.ts';
-import { pauseOverviewFingerprint, readPauseOverview, toBilanLine, uiPause, uiRelease, uiResume, type PauseUiDeps } from './pause-ui.ts';
+import { appendPauseRecordNote, insertPauseRecord, readPauseOrigin, recordPauseOrigin, replacePauseOrigin } from './bus-pause-records.ts';
+import { confirmMember, enrollMember } from './soft-pause.ts';
+import { confirmResume, readCarrierColumns, readRoster, releaseMembers, setLiveTreeSource } from './pause-resume.ts';
+import { pauseOverviewFingerprint, readPauseOverview, toPauseRecordLine, uiPause, uiRelease, uiResume, type PauseUiDeps } from './pause-ui.ts';
 import { DEFAULT_BUS_SWITCHES, type BusSwitches } from '../shared/bus-switches.ts';
 import { PAUSE_HUMAN_BY } from '../shared/pause-lifecycle.ts';
 import { PAUSE_AUTO_BY } from '../shared/pause-auto.ts';
@@ -67,7 +67,7 @@ function trap(db: bus.BusDb, carrier = 'L'): number {
   const pausedAt = getRunPause(db, carrier)!.pausedAt;
   for (const ws of ['L', 'O', 'S', 'o1', 'o2', 's1', 'l1']) {
     enrollMember(db, carrier, pausedAt, { wsId: ws, memberRun: ws === 'S' ? 'O' : memberRun(ws) });
-    insertBilan(db, {
+    insertPauseRecord(db, {
       runId: carrier,
       wsId: ws,
       pausedAt,
@@ -310,7 +310,7 @@ test('FULL CYCLE: pause → Bilan → progress "N/M en pause" → Reprise → "N
   assert.equal(tracked.progress.kind, 'repris');
   assert.equal(tracked.progress.done, 0);
   assert.equal(tracked.progress.total, 7);
-  for (const ws of ['L', 'O', 'S', 'o1', 'o2', 's1', 'l1']) confirmReprise(db, ws);
+  for (const ws of ['L', 'O', 'S', 'o1', 'o2', 's1', 'l1']) confirmResume(db, ws);
   assert.deepEqual(readPauseOverview(db, deps).runs, [], 'every accusé in: nothing left to chase');
   db.close();
 });
@@ -383,10 +383,10 @@ test("a stale pause column on a switch-OFF CHILD run under a live pause is not a
   db.close();
 });
 
-test('toBilanLine reads the REAL killed_json (a KillReport: killed + survivors + refused) ∪ earlier attempts ∪ the observer, like the Consigne; null = trap pending; {skipped} = remote', () => {
+test('toPauseRecordLine reads the REAL killed_json (a KillReport: killed + survivors + refused) ∪ earlier attempts ∪ the observer, like the Consigne; null = trap pending; {skipped} = remote', () => {
   const k = (i: number) => ({ pid: i, cmd: `c${i}`, cwd: `/w${i}`, signal: 'SIGTERM', outcome: i === 2 ? 'survived' : 'exited' });
   const report = killReport([k(1), k(2), k(3)], { survivors: [{ pid: 2, comm: 'sleep', cmd: 'sleep 600', reason: 'same identity after SIGKILL' }], refused: [{ pid: 9, comm: 'x', cmd: 'x', reason: 'unreadable' }] });
-  const line = toBilanLine({ id: 1, runId: 'L', wsId: 'x', pausedAt: 1, activity: { surface: 'sdk', earlierKilled: [{ pid: 50, cmd: 'earlier', cwd: null, signal: 'SIGTERM', outcome: 'exited' }], observerKilled: [{ pid: 60, cmd: 'observer', cwd: '/o', signal: 'SIGTERM', outcome: 'exited' }, { pid: 1, cmd: 'c1', cwd: '/w1', signal: 'SIGTERM', outcome: 'exited' }], snapshotWarnings: ['unreadable.bin'], notes: Array.from({ length: 20 }, (_, i) => `n${i}`) }, snapshotRef: 'refs/orchestra/pause/L/x/1', dirty: true, killed: report, error: 'kill: 1 still alive', createdAt: 1 });
+  const line = toPauseRecordLine({ id: 1, runId: 'L', wsId: 'x', pausedAt: 1, activity: { surface: 'sdk', earlierKilled: [{ pid: 50, cmd: 'earlier', cwd: null, signal: 'SIGTERM', outcome: 'exited' }], observerKilled: [{ pid: 60, cmd: 'observer', cwd: '/o', signal: 'SIGTERM', outcome: 'exited' }, { pid: 1, cmd: 'c1', cwd: '/w1', signal: 'SIGTERM', outcome: 'exited' }], snapshotWarnings: ['unreadable.bin'], notes: Array.from({ length: 20 }, (_, i) => `n${i}`) }, snapshotRef: 'refs/orchestra/pause/L/x/1', dirty: true, killed: report, error: 'kill: 1 still alive', createdAt: 1 });
   assert.deepEqual(line.killed.map((x) => x.cmd), ['c1', 'c2', 'c3', 'earlier', 'observer'], 'the Consigne\'s merge: trap kills ∪ earlier ∪ observer, de-duplicated (c1 appears twice)');
   assert.equal(line.killedCount, 5);
   assert.equal(line.killed.find((x) => x.cmd === 'c2')!.outcome, 'survived', 'the trap\'s own per-process outcome is kept');
@@ -396,15 +396,15 @@ test('toBilanLine reads the REAL killed_json (a KillReport: killed + survivors +
   assert.deepEqual(line.warnings, ['unreadable.bin']);
   assert.equal(line.notes.length, 8);
   assert.equal(line.error, 'kill: 1 still alive');
-  const many = toBilanLine({ id: 1, runId: 'L', wsId: 'x', pausedAt: 1, activity: null, snapshotRef: null, dirty: null, killed: killReport(Array.from({ length: 30 }, (_, i) => k(i + 10))), error: null, createdAt: 1 });
+  const many = toPauseRecordLine({ id: 1, runId: 'L', wsId: 'x', pausedAt: 1, activity: null, snapshotRef: null, dirty: null, killed: killReport(Array.from({ length: 30 }, (_, i) => k(i + 10))), error: null, createdAt: 1 });
   assert.equal(many.killed.length, 12, 'newest 12');
   assert.equal(many.killed[11].cmd, 'c39');
   assert.equal(many.killedCount, 30);
-  const pending = toBilanLine({ id: 2, runId: 'L', wsId: 'y', pausedAt: 1, activity: null, snapshotRef: null, dirty: null, killed: null, error: null, createdAt: 1 });
+  const pending = toPauseRecordLine({ id: 2, runId: 'L', wsId: 'y', pausedAt: 1, activity: null, snapshotRef: null, dirty: null, killed: null, error: null, createdAt: 1 });
   assert.deepEqual([pending.trap, pending.killedCount, pending.skipped], ['pending', 0, null], 'NULL killed_json = the trap has not finished for this member — never "no tool killed"');
-  const remote = toBilanLine({ id: 3, runId: 'L', wsId: 'z', pausedAt: 1, activity: { surface: 'remote' }, snapshotRef: null, dirty: null, killed: { skipped: 'sandbox member: not applicable' }, error: null, createdAt: 1 });
+  const remote = toPauseRecordLine({ id: 3, runId: 'L', wsId: 'z', pausedAt: 1, activity: { surface: 'remote' }, snapshotRef: null, dirty: null, killed: { skipped: 'sandbox member: not applicable' }, error: null, createdAt: 1 });
   assert.deepEqual([remote.trap, remote.skipped, remote.killedCount], ['skipped', 'sandbox member: not applicable', 0]);
-  assert.equal(toBilanLine({ id: 4, runId: 'L', wsId: 'w', pausedAt: 1, activity: { surface: 'sdk', interrupt: 'exempt' }, snapshotRef: null, dirty: null, killed: killReport([]), error: null, createdAt: 1 }).exempt, true);
+  assert.equal(toPauseRecordLine({ id: 4, runId: 'L', wsId: 'w', pausedAt: 1, activity: { surface: 'sdk', interrupt: 'exempt' }, snapshotRef: null, dirty: null, killed: killReport([]), error: null, createdAt: 1 }).exempt, true);
 });
 
 test('a UI pause records an EMPTY origin (the shipped writer): the trap does not wait for a CLI chain, and nobody is spared', () => {
@@ -471,7 +471,7 @@ test('pauseOverviewFingerprint: EVERY column the overview reads moves it; a mess
   };
   trap(db);
   still('a bus message', () => bus.send(db, { runId: 'L', sender: 'L', recipient: 'O', kind: 'status', body: 'hi' }));
-  moved('a Bilan note appended after the trap', () => appendBilanNote(db, 'L', 'o1', pausedAt, 'late note'));
+  moved('a Bilan note appended after the trap', () => appendPauseRecordNote(db, 'L', 'o1', pausedAt, 'late note'));
   moved('pause_auto cleared (a human takes over a host pause)', () => { db.prepare("UPDATE runs SET pause_auto = '{}' WHERE id = 'L'").run(); void 0; });
   moved('pause_auto set', () => db.prepare('UPDATE runs SET pause_auto = NULL WHERE id = ?').run('L'));
   moved('a roster role flip', () => db.prepare("UPDATE pause_members SET role = 'worker' WHERE ws_id = 'O'").run());
@@ -496,19 +496,19 @@ test('a pause on a run whose FROZEN switch is OFF is not a pause for the UI (a s
   db.close();
 });
 
-test('toBilanLine carries what the snapshot did NOT capture (skippedLarge, submodules, snapshotNotes) — the facts `orchestra run status` prints', () => {
-  const line = toBilanLine({ id: 1, runId: 'L', wsId: 'x', pausedAt: 1, activity: { surface: 'sdk', skippedLarge: [{ path: 'a.bin', bytes: 100 }, { path: 'data/huge.bin', bytes: 3 * 1024 ** 3, reason: 'file-cap' }, { path: 'out/m.ckpt', bytes: 800 * 1048576, reason: 'total-cap', files: 4 }], skippedLargeCount: 9, snapshotNotes: ['captured anyway'], submodules: [{ path: 'vendor/lib', ref: null, dirty: true, error: 'git add failed' }, { path: 'vendor/ok', ref: 'refs/x', dirty: false }] }, snapshotRef: 'refs/orchestra/pause/L/x/1', dirty: true, killed: killReport([]), error: null, createdAt: 1 });
+test('toPauseRecordLine carries what the snapshot did NOT capture (skippedLarge, submodules, snapshotNotes) — the facts `orchestra run status` prints', () => {
+  const line = toPauseRecordLine({ id: 1, runId: 'L', wsId: 'x', pausedAt: 1, activity: { surface: 'sdk', skippedLarge: [{ path: 'a.bin', bytes: 100 }, { path: 'data/huge.bin', bytes: 3 * 1024 ** 3, reason: 'file-cap' }, { path: 'out/m.ckpt', bytes: 800 * 1048576, reason: 'total-cap', files: 4 }], skippedLargeCount: 9, snapshotNotes: ['captured anyway'], submodules: [{ path: 'vendor/lib', ref: null, dirty: true, error: 'git add failed' }, { path: 'vendor/ok', ref: 'refs/x', dirty: false }] }, snapshotRef: 'refs/orchestra/pause/L/x/1', dirty: true, killed: killReport([]), error: null, createdAt: 1 });
   assert.deepEqual(line.notCaptured.map((f) => [f.path, f.bytes, f.files, f.reason]), [['data/huge.bin', 3 * 1024 ** 3, null, 'file-cap'], ['out/m.ckpt', 800 * 1048576, 4, 'total-cap'], ['a.bin', 100, null, null]], 'the LARGEST first');
   assert.equal(line.notCapturedCount, 9, 'the total, even though the list keeps 6');
   assert.deepEqual(line.snapshotNotes, ['captured anyway']);
   assert.deepEqual(line.submodules, [{ path: 'vendor/lib', ref: null, dirty: true, error: 'git add failed' }, { path: 'vendor/ok', ref: 'refs/x', dirty: false, error: null }]);
-  const none = toBilanLine({ id: 2, runId: 'L', wsId: 'y', pausedAt: 1, activity: null, snapshotRef: null, dirty: null, killed: null, error: null, createdAt: 1 });
+  const none = toPauseRecordLine({ id: 2, runId: 'L', wsId: 'y', pausedAt: 1, activity: null, snapshotRef: null, dirty: null, killed: null, error: null, createdAt: 1 });
   assert.deepEqual([none.notCaptured, none.notCapturedCount, none.snapshotNotes, none.submodules], [[], 0, [], []]);
 });
 
-test('toBilanLine strips control / invisible / bidi characters from EVERY recorded string (agent- and filesystem-chosen text), like `run status` and the Consigne', () => {
+test('toPauseRecordLine strips control / invisible / bidi characters from EVERY recorded string (agent- and filesystem-chosen text), like `run status` and the Consigne', () => {
   const evil = 'make test\u202E gnirts \u202C\x1b[2J\u2028forged line\u200b\u206a\u206f\u2065';
-  const line = toBilanLine({ id: 1, runId: 'L', wsId: 'x', pausedAt: 1, activity: { surface: 'sdk', branch: 'b\u202Ec', notes: [evil], snapshotWarnings: [evil], snapshotNotes: [evil], inFlightTools: [{ tool: 'Bash', toolUseId: 't', sinceMs: 1, input: evil }], bgTasks: [{ id: 'b', description: evil, status: 'running' }], skippedLarge: [{ path: evil, bytes: 5 }], submodules: [{ path: evil, ref: evil, dirty: false, error: evil }], observerKilled: [{ pid: 3, cmd: evil, cwd: evil, signal: 'SIGTERM', outcome: 'exited' }] }, snapshotRef: 'refs/x\u202E', dirty: true, killed: killReport([{ pid: 1, cmd: evil, cwd: evil, signal: 'SIGTERM', outcome: 'exited' }], { survivors: [{ pid: 2, cmd: evil, reason: evil }], refused: [{ pid: 3, cmd: evil, reason: evil }] }), error: evil, createdAt: 1 });
+  const line = toPauseRecordLine({ id: 1, runId: 'L', wsId: 'x', pausedAt: 1, activity: { surface: 'sdk', branch: 'b\u202Ec', notes: [evil], snapshotWarnings: [evil], snapshotNotes: [evil], inFlightTools: [{ tool: 'Bash', toolUseId: 't', sinceMs: 1, input: evil }], bgTasks: [{ id: 'b', description: evil, status: 'running' }], skippedLarge: [{ path: evil, bytes: 5 }], submodules: [{ path: evil, ref: evil, dirty: false, error: evil }], observerKilled: [{ pid: 3, cmd: evil, cwd: evil, signal: 'SIGTERM', outcome: 'exited' }] }, snapshotRef: 'refs/x\u202E', dirty: true, killed: killReport([{ pid: 1, cmd: evil, cwd: evil, signal: 'SIGTERM', outcome: 'exited' }], { survivors: [{ pid: 2, cmd: evil, reason: evil }], refused: [{ pid: 3, cmd: evil, reason: evil }] }), error: evil, createdAt: 1 });
   const bad = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\ufeff]/u; // U+206A-206F (deprecated format controls) + the unassigned U+2065 included
   const all: string[] = [];
   const walk = (v: unknown): void => { if (typeof v === 'string') all.push(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
@@ -714,7 +714,7 @@ test('Q1 writers: the HUMAN skips the coordinator rule ONLY through the in-proce
   assert.equal(setRunPause(db, 'L', true, 'whoever', 'hard', { human: true }), 'paused');
   assert.equal(getRunPause(db, 'L')!.pausedBy, PAUSE_HUMAN_BY);
   trap(db);
-  assert.equal(beginReprise(db, 'L', PAUSE_HUMAN_BY, { reason: 'manual' }), 'refused', 'Reprise: the string alone grants nothing');
+  assert.equal(beginResume(db, 'L', PAUSE_HUMAN_BY, { reason: 'manual' }), 'refused', 'Reprise: the string alone grants nothing');
   assert.equal(setRunHold(db, 'O', true, PAUSE_HUMAN_BY), 'refused', 'a hold by the bare string is refused too');
   assert.equal(setRunHold(db, 'O', true, 'whoever', { human: true }), 'held', 'the human may hold');
   assert.equal(getRunHold(db, 'O')!.heldBy, PAUSE_HUMAN_BY, 'recorded as the human\'s');
@@ -722,7 +722,7 @@ test('Q1 writers: the HUMAN skips the coordinator rule ONLY through the in-proce
   setRunHold(db, 'L', true, 'L');
   assert.equal(setRunHold(db, 'L', false, PAUSE_HUMAN_BY), 'refused', 'hold: the string alone grants nothing');
   assert.equal(setRunHold(db, 'L', false, 'whoever', { human: true }), 'resumed');
-  assert.equal(beginReprise(db, 'L', 'whoever', { human: true, reason: 'manual' }), 'resuming');
+  assert.equal(beginResume(db, 'L', 'whoever', { human: true, reason: 'manual' }), 'resuming');
   // release: refused for a non-coordinator; the human releases (explicit id), recorded as the human, the Consigne says so
   assert.equal(releaseMembers(db, 'L', PAUSE_HUMAN_BY, ['o1']).refused[0]?.wsId, 'o1', 'release: the string alone grants nothing');
   const rel = releaseMembers(db, 'L', 'whoever', ['o1'], Date.now(), { human: true });

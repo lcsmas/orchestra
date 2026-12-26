@@ -9,8 +9,8 @@ import {
   resolveHibernateSweepMs,
   shouldHibernate,
   idleClockStart,
-  fastVeilleLogSuffix,
-  effectiveVeilleWaitMs,
+  fastHibernationLogSuffix,
+  effectiveHibernationWaitMs,
   type HibernationSignals,
 } from './hibernation.ts';
 import type { Workspace, WorkspaceStatus } from './types.ts';
@@ -50,7 +50,7 @@ function signals(over: Partial<HibernationSignals> = {}): HibernationSignals {
     monotonicIdleMs: 0,
     admissionHeld: false,
     liveReliquats: 0,
-    reliquatDelayMs: RELIQUAT_DELAY,
+    leftoverDelayMs: RELIQUAT_DELAY,
     ...over,
   };
   // a NORMAL clock: the monotonic idle time is the wall idle time, unless the test says otherwise (#326-fu m2)
@@ -374,23 +374,23 @@ test('fast Veille: an auto-unread fleet member goes under the hold (bell kept), 
 });
 
 test('fast Veille log tail: empty with Admission open (byte-identical line), whatever the snapshot says', () => {
-  assert.equal(fastVeilleLogSuffix(false, { availBytes: 4 * 1024 ** 3, measured: true }, true, THRESHOLD), '');
-  assert.equal(fastVeilleLogSuffix(false, { availBytes: null, measured: false }, false, THRESHOLD), '');
+  assert.equal(fastHibernationLogSuffix(false, { availBytes: 4 * 1024 ** 3, measured: true }, true, THRESHOLD), '');
+  assert.equal(fastHibernationLogSuffix(false, { availBytes: null, measured: false }, false, THRESHOLD), '');
 });
 
 test('fast Veille log tail: under the hold it names MemAvailable (2 decimals) and marks an EARLY Veille only when the hold made the difference', () => {
   const gb = (n: number) => Math.round(n * 1024 ** 3);
   assert.equal(
-    fastVeilleLogSuffix(true, { availBytes: gb(4.123), measured: true }, true, 5 * 60 * 1000),
+    fastHibernationLogSuffix(true, { availBytes: gb(4.123), measured: true }, true, 5 * 60 * 1000),
     ' — Admission HELD, MemAvailable 4.12 GB, fast Veille (idle below the 5m threshold)',
   );
-  assert.equal(fastVeilleLogSuffix(true, { availBytes: gb(4), measured: true }, false, 5 * 60 * 1000), ' — Admission HELD, MemAvailable 4.00 GB');
+  assert.equal(fastHibernationLogSuffix(true, { availBytes: gb(4), measured: true }, false, 5 * 60 * 1000), ' — Admission HELD, MemAvailable 4.00 GB');
 });
 
 test('fast Veille log tail: an unreadable meter is said so — never a fabricated figure', () => {
-  assert.equal(fastVeilleLogSuffix(true, { availBytes: null, measured: false }, false, THRESHOLD), ' — Admission HELD, MemAvailable unknown');
+  assert.equal(fastHibernationLogSuffix(true, { availBytes: null, measured: false }, false, THRESHOLD), ' — Admission HELD, MemAvailable unknown');
   assert.equal(
-    fastVeilleLogSuffix(true, { availBytes: 3 * 1024 ** 3, measured: false }, false, THRESHOLD),
+    fastHibernationLogSuffix(true, { availBytes: 3 * 1024 ** 3, measured: false }, false, THRESHOLD),
     ' — Admission HELD, MemAvailable 3.00 GB (last good reading)',
   );
 });
@@ -418,21 +418,21 @@ test('#326 live Reliquats: idle past the delay → eligible; the boundary is the
 
 test('#326 the delay never SHORTENS the wait: below the threshold it is the threshold that governs', () => {
   const short = 2 * 60 * 1000;
-  assert.equal(shouldHibernate(member(), signals({ lastActivityAt: NOW - THRESHOLD + 1000, liveReliquats: 1, reliquatDelayMs: short })), false);
-  assert.equal(shouldHibernate(member(), signals({ lastActivityAt: NOW - THRESHOLD - 1000, liveReliquats: 1, reliquatDelayMs: short })), true);
+  assert.equal(shouldHibernate(member(), signals({ lastActivityAt: NOW - THRESHOLD + 1000, liveReliquats: 1, leftoverDelayMs: short })), false);
+  assert.equal(shouldHibernate(member(), signals({ lastActivityAt: NOW - THRESHOLD - 1000, liveReliquats: 1, leftoverDelayMs: short })), true);
 });
 
 test('#326 a garbage delay (NaN / 0 / negative / Infinity) adds NO wait: the normal threshold applies', () => {
   for (const bad of [NaN, 0, -5, Infinity]) {
-    assert.equal(shouldHibernate(member(), signals({ lastActivityAt: NOW - BETWEEN, liveReliquats: 1, reliquatDelayMs: bad })), true, `delay ${bad}`);
+    assert.equal(shouldHibernate(member(), signals({ lastActivityAt: NOW - BETWEEN, liveReliquats: 1, leftoverDelayMs: bad })), true, `delay ${bad}`);
   }
 });
 
-test('#326 effectiveVeilleWaitMs: the longer of threshold and delay while Reliquats live, the threshold otherwise', () => {
-  assert.equal(effectiveVeilleWaitMs(THRESHOLD, 0, RELIQUAT_DELAY), THRESHOLD);
-  assert.equal(effectiveVeilleWaitMs(THRESHOLD, 1, RELIQUAT_DELAY), RELIQUAT_DELAY);
-  assert.equal(effectiveVeilleWaitMs(THRESHOLD, 3, 1000), THRESHOLD);
-  assert.equal(effectiveVeilleWaitMs(THRESHOLD, 1, NaN), THRESHOLD);
+test('#326 effectiveHibernationWaitMs: the longer of threshold and delay while Reliquats live, the threshold otherwise', () => {
+  assert.equal(effectiveHibernationWaitMs(THRESHOLD, 0, RELIQUAT_DELAY), THRESHOLD);
+  assert.equal(effectiveHibernationWaitMs(THRESHOLD, 1, RELIQUAT_DELAY), RELIQUAT_DELAY);
+  assert.equal(effectiveHibernationWaitMs(THRESHOLD, 3, 1000), THRESHOLD);
+  assert.equal(effectiveHibernationWaitMs(THRESHOLD, 1, NaN), THRESHOLD);
 });
 
 test('#326 fast Veille (Admission held, fleet member) is NOT delayed by Reliquats — under pressure they are what must be freed', () => {

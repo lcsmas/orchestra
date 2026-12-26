@@ -16,8 +16,8 @@ test('a test that writes the default écoute file never touches the home of the 
     const fixture = path.join(dir, 'fixture.test.ts');
     fs.writeFileSync(fixture, `
 import { writeFileSync } from 'node:fs';
-import { openSlackEcoute } from ${JSON.stringify(path.join(root, 'src/main/slack-ecoute.ts'))};
-openSlackEcoute({ workspaceId: 'w', team: 'T', channel: 'C', awaited: [{ id: 'U', name: 'u' }], link: 'l' });
+import { openSlackListening } from ${JSON.stringify(path.join(root, 'src/main/slack-listening.ts'))};
+openSlackListening({ workspaceId: 'w', team: 'T', channel: 'C', awaited: [{ id: 'U', name: 'u' }], link: 'l' });
 writeFileSync(${JSON.stringify(path.join(dir, 'home'))}, String(process.env.ORCHESTRA_HOME));
 `);
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir, ORCHESTRA_HOME: path.join(dir, '.orchestra'), ALL_TESTS: '1' };

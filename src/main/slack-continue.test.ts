@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createContinueFilLie, continueFilLie, wholeThreadPrompt, type ContinuePorts, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
+import { createContinueLinkedThread, continueLinkedThread, wholeThreadPrompt, type ContinuePorts, type ThreadItem, type WorkspaceState } from './slack-continue.ts';
 
-// Slack bot #814: the decisions of continueFilLie, ports recorded. The end-to-end behaviour from Slack's side is in src/slack-bot/slack-bot.test.ts.
+// Slack bot #814: the decisions of continueLinkedThread, ports recorded. The end-to-end behaviour from Slack's side is in src/slack-bot/slack-bot.test.ts.
 function harness(opts: { state?: WorkspaceState; createFails?: boolean; sendFails?: boolean; thread?: ThreadItem[]; noRepo?: boolean } = {}) {
   const calls: string[] = [];
   const table = new Map<string, { workspaceId: string; lastReplyTs?: string }>([['T1/C1/100.1', { workspaceId: 'w-old', lastReplyTs: '100.5' }]]);
@@ -10,8 +10,8 @@ function harness(opts: { state?: WorkspaceState; createFails?: boolean; sendFail
   const state = new Map<string, WorkspaceState>([['w-old', opts.state ?? 'live']]);
   let n = 0;
   const ports: ContinuePorts = {
-    resolveFilLie: (k) => table.get(k),
-    recordFilLie: (k, id) => {
+    resolveLinkedThread: (k) => table.get(k),
+    recordLinkedThread: (k, id) => {
       calls.push(`record ${k} -> ${id}`);
       table.set(k, { workspaceId: id, lastReplyTs: table.get(k)?.lastReplyTs });
     },
@@ -37,7 +37,7 @@ function harness(opts: { state?: WorkspaceState; createFails?: boolean; sendFail
     isOwed: (id, ts) => owed.has(`${id}@${ts}`),
     ...(opts.thread ? { readThread: async () => opts.thread! } : {}),
   };
-  return { calls, table, state, owed, cont: createContinueFilLie(ports) };
+  return { calls, table, state, owed, cont: createContinueLinkedThread(ports) };
 }
 
 test('second mention in the thread ⇒ the prompt goes to the SAME workspace, none is created, the demande is owed a reply', async () => {
@@ -55,9 +55,9 @@ test('archived workspace ⇒ unarchived BEFORE the prompt is delivered, same wor
 });
 
 test('a failed unarchive delivers nothing and is not owed', async () => {
-  const c = createContinueFilLie({
-    resolveFilLie: () => ({ workspaceId: 'w-old' }),
-    recordFilLie: () => assert.fail('re-pointed'),
+  const c = createContinueLinkedThread({
+    resolveLinkedThread: () => ({ workspaceId: 'w-old' }),
+    recordLinkedThread: () => assert.fail('re-pointed'),
     workspaceState: () => 'archived',
     unarchive: async () => {
       throw new Error('no worktree');
@@ -136,7 +136,7 @@ test('wholeThreadPrompt: bounded — the root stays, the newest fit, a cut is ma
   assert.equal(wholeThreadPrompt([], '1.1', 'go'), 'go');
 });
 
-test('the exported continueFilLie refuses (never drops) until configured', async () => {
+test('the exported continueLinkedThread refuses (never drops) until configured', async () => {
   // slack-routes configures it when created; a fresh process has nothing
-  assert.deepEqual(await continueFilLie('k', 'p', '1.1'), { ok: false, error: 'slack continue is not configured' });
+  assert.deepEqual(await continueLinkedThread('k', 'p', '1.1'), { ok: false, error: 'slack continue is not configured' });
 });

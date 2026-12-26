@@ -24,7 +24,7 @@ export interface LiveFleetDeps {
   /** Tokens spent on a ticket (#608's `makeCostOf` over the host's transcript directories). Absent = unmeasured. */
   costOf?: (ticket: string) => Promise<{ tokens: number } | null>;
   /** Largest lot read per `check`. */
-  lotLimit?: number;
+  batchLimit?: number;
   /** Pauses between retries of a transient CLI failure (default: real timers). */
   sleep?: (ms: number) => Promise<void>;
   /** #774 rule 5 — `fanout run --prompt-orders` (default OFF): try the host's prompt path (#747's op `order`) before the bus. OFF = every loop order is a bus message the member acks (`check` / `ack`), the one mechanism that proves the read. */
@@ -58,7 +58,7 @@ export function verbError(verb: string, r: ExecResult): FanoutStateError {
   return r.code === 2 && m ? new SeatRefusal(m[1], m[2].trim()) : new FanoutStateError(`orchestra ${verb} failed (exit ${r.code}): ${text.slice(0, 400)}`);
 }
 
-interface LotOut { lot: number | null; messages: Array<{ sequence: number; kind: string; sender: string; body: string }> }
+interface BatchOut { lot: number | null; messages: Array<{ sequence: number; kind: string; sender: string; body: string }> }
 
 /** The bus calls the question `question`; the loop's convention (frozen, ledger #613) calls it `ask`. */
 const loopKind = (kind: string): string => (kind === 'question' ? 'ask' : kind);
@@ -149,10 +149,10 @@ export async function createLiveFleet(deps: LiveFleetDeps): Promise<LiveFleet> {
     send: async (to, text, _kind) => { await say(to, text); }, // the bus has no `answer` kind: the fixed answer is an ordinary status the agent reads on its next turn
     async mail() { // never acks (FleetPort.ack does): until it is acked, the same lot comes back — `check` replays an outstanding lot
       await refresh();
-      const r = await retried(['bus', 'check', '--limit', String(deps.lotLimit ?? 200)]); // a plain check NEVER acks (#115)
+      const r = await retried(['bus', 'check', '--limit', String(deps.batchLimit ?? 200)]); // a plain check NEVER acks (#115)
       if (r.code !== 0) throw verbError('check', r);
-      let lot: LotOut;
-      try { lot = JSON.parse(r.stdout) as LotOut; } catch { throw new FanoutStateError(`orchestra bus check: not JSON: ${r.stdout.slice(0, 120)}`); }
+      let lot: BatchOut;
+      try { lot = JSON.parse(r.stdout) as BatchOut; } catch { throw new FanoutStateError(`orchestra bus check: not JSON: ${r.stdout.slice(0, 120)}`); }
       held = lot.lot !== null && lot.messages.length ? { lot: lot.lot, last: Math.max(...lot.messages.map((m) => m.sequence)) } : null;
       const fresh = lot.messages.filter((m) => m.sequence > skip);
       if (held && !fresh.length) { await fleet.ack(held.last); return fleet.mail(); } // every message of the lot is already covered by a partial ack: close it and read the next

@@ -8,13 +8,13 @@ import { parseSlackPermission } from './slack-question.ts';
 test('shouldPostWait: the messages on globally and for the repo, a sure wait of any kind, no fil lié', () => {
   const on = { enabled: true, slackUserId: 'U0OWNER01', waitMessages: true };
   const wait = { kind: 'words' as const, sure: true, line: 'Valider le plan' };
-  const base = { wait, settings: on, repo: undefined, hasFilLie: false };
+  const base = { wait, settings: on, repo: undefined, hasLinkedThread: false };
   assert.equal(shouldPostWait(base), true);
   assert.equal(shouldPostWait({ ...base, repo: {} }), true, 'a repo posts unless switched off');
   assert.equal(shouldPostWait({ ...base, repo: { slackWaitMessages: false } }), false);
   assert.equal(shouldPostWait({ ...base, wait: { ...wait, sure: false } }), false);
   assert.equal(shouldPostWait({ ...base, wait: { ...wait, line: MISSED_WAIT_LINE } }), false, 'opened by « il m’attendait », not judged');
-  assert.equal(shouldPostWait({ ...base, hasFilLie: true }), false);
+  assert.equal(shouldPostWait({ ...base, hasLinkedThread: true }), false);
   assert.equal(shouldPostWait({ ...base, settings: { ...on, waitMessages: false } }), false, 'switched off');
   assert.equal(shouldPostWait({ ...base, settings: { ...on, enabled: false } }), false);
   assert.equal(shouldPostWait({ ...base, settings: { ...on, slackUserId: '' } }), false);

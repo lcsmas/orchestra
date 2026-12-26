@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentsUnder, agoText, bilanAttention, memberAttention, newerOverview, noBilanState, controlOf, countdown, coveringRun, groupByMemberRun, killedText, pauseDimClass, pauseHoldsGlyph, pauseStateOf, PAUSE_STATE_WORD, releasableIds, releaseLabel, releaseScope, rowNoteText, sizeText, runHeadline, runOfControl, stateTone, treeText, wasDoingText } from './pause-ui-view.ts';
-import type { PauseUiBilanLine, PauseUiControl, PauseUiMember, PauseUiOverview, PauseUiRun } from './pause-ui.ts';
+import { agentsUnder, agoText, pauseRecordAttention, memberAttention, newerOverview, noPauseRecordState, controlOf, countdown, coveringRun, groupByMemberRun, killedText, pauseDimClass, pauseHoldsGlyph, pauseStateOf, PAUSE_STATE_WORD, releasableIds, releaseLabel, releaseScope, rowNoteText, sizeText, runHeadline, runOfControl, stateTone, treeText, wasDoingText } from './pause-ui-view.ts';
+import type { PauseUiRecordLine, PauseUiControl, PauseUiMember, PauseUiOverview, PauseUiRun } from './pause-ui.ts';
 
 const mem = (wsId: string, role: 'coordinator' | 'worker', ui: PauseUiMember['ui'], memberRun: string | null, extra: Partial<PauseUiMember> = {}): PauseUiMember => ({
   wsId, label: wsId, role, memberRun, ui, confirmVia: null, confirmedAt: null, releasedAt: null, releasedBy: null, repriseConfirmedAt: null, bilan: null, ...extra,
@@ -10,7 +10,7 @@ const run = (over: Partial<PauseUiRun>): PauseUiRun => ({
   carrierRunId: 'L', carrierLabel: 'fleet-lead', title: null, phase: 'paused', mode: 'hard', pausedAt: 1_000_000, pausedBy: 'L', pausedByLabel: 'fleet-lead', deadlineAt: null, escalatedAt: null, trapAt: null, resumeStartedAt: null, auto: false,
   progress: { kind: 'en-pause', done: 7, total: 7, missing: [] }, blocked: [], members: [], ...over,
 });
-const bilan = (over: Partial<PauseUiBilanLine>): PauseUiBilanLine => ({ snapshotRef: 'refs/orchestra/pause/L/w/1', branch: 'b', head: 'h', dirty: true, changed: { modified: 3, added: 1, deleted: 0 }, snapshotIncomplete: null, wasDoing: { turnRunning: true, inFlight: ['npx tsc --noEmit'], bgTasks: [], lastTask: null }, interrupt: 'interrupted', exempt: false, killed: [], killedCount: 2, trap: 'done', skipped: null, survivors: [], refused: [], warnings: [], notCaptured: [], notCapturedCount: 0, snapshotNotes: [], submodules: [], notes: [], error: null, ...over });
+const bilan = (over: Partial<PauseUiRecordLine>): PauseUiRecordLine => ({ snapshotRef: 'refs/orchestra/pause/L/w/1', branch: 'b', head: 'h', dirty: true, changed: { modified: 3, added: 1, deleted: 0 }, snapshotIncomplete: null, wasDoing: { turnRunning: true, inFlight: ['npx tsc --noEmit'], bgTasks: [], lastTask: null }, interrupt: 'interrupted', exempt: false, killed: [], killedCount: 2, trap: 'done', skipped: null, survivors: [], refused: [], warnings: [], notCaptured: [], notCapturedCount: 0, snapshotNotes: [], submodules: [], notes: [], error: null, ...over });
 
 test('words and tones: the mockups\' vocabulary, blue for held (blocked included), green for back', () => {
   assert.deepEqual(PAUSE_STATE_WORD, { pausing: 'finit…', paused: 'en pause', blocked: 'bloqué', released: 'libéré', resumed: 'repris' });
@@ -30,10 +30,10 @@ test('countdown / ago: m:ss clamped at 0:00; "<1 min" under a minute', () => {
 });
 
 test('runHeadline: douce waiting names the deadline; dure; escalated; resuming counts released/blocked; closed Reprise counts missing accusés', () => {
-  const douce = runHeadline(run({ phase: 'pausing', mode: 'soft', deadlineAt: 1_000_000 + 180_000, progress: { kind: 'en-pause', done: 5, total: 7, missing: ['a', 'b'] } }), 1_070_000);
-  assert.deepEqual([douce.tone, douce.title, douce.count], ['pausing', 'Pause douce en cours', '5/7 en pause']);
-  assert.match(douce.sub, /posée par fleet-lead il y a 1 min · Pause dure dans 1:50 pour les retardataires/);
-  assert.equal(Math.round(douce.fraction * 100), 71);
+  const softPause = runHeadline(run({ phase: 'pausing', mode: 'soft', deadlineAt: 1_000_000 + 180_000, progress: { kind: 'en-pause', done: 5, total: 7, missing: ['a', 'b'] } }), 1_070_000);
+  assert.deepEqual([softPause.tone, softPause.title, softPause.count], ['pausing', 'Pause douce en cours', '5/7 en pause']);
+  assert.match(softPause.sub, /posée par fleet-lead il y a 1 min · Pause dure dans 1:50 pour les retardataires/);
+  assert.equal(Math.round(softPause.fraction * 100), 71);
   const dure = runHeadline(run({}), 1_000_000 + 8 * 60_000);
   assert.deepEqual([dure.tone, dure.title, dure.fraction], ['paused', 'Pause dure', 1]);
   assert.equal(runHeadline(run({ progress: { kind: 'en-pause', done: 3, total: 7, missing: [] } }), 2_000_000).fraction.toFixed(2), '0.43', 'a hard pause whose trap is still taking members: the bar says 3/7, not full');
@@ -92,8 +92,8 @@ test('selectors: a row\'s state, its control, the run it anchors, the run that c
 });
 
 test('rowNoteText: the three note lines of the mockup (douce countdown / dure since / Reprise blocked)', () => {
-  const douce = rowNoteText(run({ phase: 'pausing', mode: 'soft', deadlineAt: 1_000_000 + 180_000, progress: { kind: 'en-pause', done: 5, total: 7, missing: ['a', 'b'] } }), 1_070_000);
-  assert.deepEqual([douce.tone, douce.text], ['pausing', 'Pause douce · 5/7 · dure dans 1:50']);
+  const softPause = rowNoteText(run({ phase: 'pausing', mode: 'soft', deadlineAt: 1_000_000 + 180_000, progress: { kind: 'en-pause', done: 5, total: 7, missing: ['a', 'b'] } }), 1_070_000);
+  assert.deepEqual([softPause.tone, softPause.text], ['pausing', 'Pause douce · 5/7 · dure dans 1:50']);
   const dure = rowNoteText(run({}), 1_000_000 + 8 * 60_000);
   assert.deepEqual([dure.tone, dure.text, dure.fraction], ['paused', 'En pause · 7/7 · depuis 8 min', 1]);
   assert.equal(rowNoteText(run({ mode: 'soft', escalatedAt: 1 }), 1_000_000 + 60_000).text, 'En pause (douce → dure) · 7/7 · depuis 1 min');
@@ -110,19 +110,19 @@ test('agentsUnder: the row itself + every live descendant, archived ones left ou
   assert.equal(agentsUnder('c1', ws), 2);
 });
 
-test('bilanAttention: an error, a survivor, an incomplete trap / snapshot, an unconfirmed interrupt are SHOWN (worst first) — a clean Bilan says nothing', () => {
-  assert.deepEqual(bilanAttention(null), []);
-  assert.deepEqual(bilanAttention(bilan({})), []);
-  const rows = bilanAttention(bilan({ error: 'kill: 2 tool process(es) still alive after the trap', survivors: [{ cmd: 'sleep 600', pid: 7, reason: 'same identity' }], refused: [{ cmd: 'x', pid: 9, reason: 'unreadable' }], trap: 'pending', snapshotIncomplete: 'timeout', warnings: ['a.bin'], interrupt: 'unresponsive', notes: ['n1', 'n2', 'n3', 'n4'] }));
+test('pauseRecordAttention: an error, a survivor, an incomplete trap / snapshot, an unconfirmed interrupt are SHOWN (worst first) — a clean Bilan says nothing', () => {
+  assert.deepEqual(pauseRecordAttention(null), []);
+  assert.deepEqual(pauseRecordAttention(bilan({})), []);
+  const rows = pauseRecordAttention(bilan({ error: 'kill: 2 tool process(es) still alive after the trap', survivors: [{ cmd: 'sleep 600', pid: 7, reason: 'same identity' }], refused: [{ cmd: 'x', pid: 9, reason: 'unreadable' }], trap: 'pending', snapshotIncomplete: 'timeout', warnings: ['a.bin'], interrupt: 'unresponsive', notes: ['n1', 'n2', 'n3', 'n4'] }));
   assert.deepEqual(rows.map((r) => r.tone), ['error', 'error', 'warn', 'warn', 'warn', 'warn', 'warn', 'info', 'info', 'info']);
   assert.match(rows[0].text, /^erreur : kill: 2 tool process/);
   assert.match(rows[1].text, /encore vivant après la pause : sleep 600 \(pid 7\)/);
   assert.equal(rows.filter((r) => r.tone === 'info').map((r) => r.text).join(), 'n2,n3,n4', 'the last 3 notes');
-  assert.match(bilanAttention(bilan({ trap: 'skipped', skipped: 'sandbox member' }))[0].text, /non applicable : sandbox member/);
-  const nogit = bilanAttention(bilan({ snapshotRef: null, error: 'snapshot: git rev-parse failed: fatal: not a git repository (or any parent up to mount point /)' }));
+  assert.match(pauseRecordAttention(bilan({ trap: 'skipped', skipped: 'sandbox member' }))[0].text, /non applicable : sandbox member/);
+  const nogit = pauseRecordAttention(bilan({ snapshotRef: null, error: 'snapshot: git rev-parse failed: fatal: not a git repository (or any parent up to mount point /)' }));
   assert.deepEqual(nogit.map((r) => r.tone), ['info'], 'a workspace without a git worktree (an orchestrator, a scratch session) is EXPECTED: info, not a red error on every pause');
-  assert.deepEqual(bilanAttention(bilan({ snapshotRef: null, error: 'snapshot: git add timed out' })).map((r) => r.tone), ['error'], 'any other snapshot error stays an error');
-  assert.deepEqual(bilanAttention(bilan({ snapshotRef: 'refs/orchestra/pause/L/w/1', error: 'fatal: not a git repository' })).map((r) => r.tone), ['error'], 'but a member that HAS a ref and still reports it is odd: error');
+  assert.deepEqual(pauseRecordAttention(bilan({ snapshotRef: null, error: 'snapshot: git add timed out' })).map((r) => r.tone), ['error'], 'any other snapshot error stays an error');
+  assert.deepEqual(pauseRecordAttention(bilan({ snapshotRef: 'refs/orchestra/pause/L/w/1', error: 'fatal: not a git repository' })).map((r) => r.tone), ['error'], 'but a member that HAS a ref and still reports it is odd: error');
 });
 
 test('pauseDimClass: held (pausing / paused / blocked) dims the name; released / resumed does not', () => {
@@ -132,8 +132,8 @@ test('pauseDimClass: held (pausing / paused / blocked) dims the name; released /
   assert.equal(pauseDimClass(null, 'w'), '');
 });
 
-test('bilanAttention: what the snapshot did NOT capture is SHOWN (too large, submodule failed) — the worktree is the only copy of it', () => {
-  const rows = bilanAttention(bilan({
+test('pauseRecordAttention: what the snapshot did NOT capture is SHOWN (too large, submodule failed) — the worktree is the only copy of it', () => {
+  const rows = pauseRecordAttention(bilan({
     notCaptured: [{ path: 'data/huge.bin', bytes: 3 * 1024 * 1048576, files: null, reason: 'file-cap' }, { path: 'out/model.ckpt', bytes: 800 * 1048576, files: 4, reason: 'total-cap' }],
     notCapturedCount: 9,
     submodules: [{ path: 'vendor/lib', ref: null, dirty: true, error: 'git add failed' }, { path: 'vendor/ok', ref: 'refs/orchestra/pause/x', dirty: true, error: null }],
@@ -174,22 +174,22 @@ test('releaseLabel: honest about its scope — never counts the workers « tout 
   assert.equal(releaseLabel({ own: [], below: ['x'] }), 'Libérer… (1 plus bas, à part)');
 });
 
-test('noBilanState / memberAttention: a member with no Bilan row is PENDING while the trap is coming, ABSENT (and said so) once it ran or an OWED trap never finished, NONE when no trap was ever owed', () => {
+test('noPauseRecordState / memberAttention: a member with no Bilan row is PENDING while the trap is coming, ABSENT (and said so) once it ran or an OWED trap never finished, NONE when no trap was ever owed', () => {
   const r = (phase: PauseUiRun['phase'], trapAt: number | null, mode: PauseUiRun['mode'] = 'hard', escalatedAt: number | null = null) => ({ phase, trapAt, mode, escalatedAt });
-  assert.equal(noBilanState(r('pausing', null, 'soft')), 'pending');
-  assert.equal(noBilanState(r('paused', null)), 'pending', 'a dure whose trap is still taking members');
-  assert.equal(noBilanState(r('paused', 5)), 'absent', 'the trap is done: no Bilan is coming');
-  assert.equal(noBilanState(r('pausing', 5, 'soft')), 'absent');
-  assert.equal(noBilanState(r('resuming', 5)), 'absent', 'a Reprise AFTER a trap: nothing more will be recorded, and some member has none');
-  assert.equal(noBilanState(r('resuming', 5, 'soft', 3)), 'absent');
-  assert.equal(noBilanState(r('resuming', 5, 'soft', null)), 'absent', 'a RECORDED trap wins over the mode/escalation inference');
+  assert.equal(noPauseRecordState(r('pausing', null, 'soft')), 'pending');
+  assert.equal(noPauseRecordState(r('paused', null)), 'pending', 'a dure whose trap is still taking members');
+  assert.equal(noPauseRecordState(r('paused', 5)), 'absent', 'the trap is done: no Bilan is coming');
+  assert.equal(noPauseRecordState(r('pausing', 5, 'soft')), 'absent');
+  assert.equal(noPauseRecordState(r('resuming', 5)), 'absent', 'a Reprise AFTER a trap: nothing more will be recorded, and some member has none');
+  assert.equal(noPauseRecordState(r('resuming', 5, 'soft', 3)), 'absent');
+  assert.equal(noPauseRecordState(r('resuming', 5, 'soft', null)), 'absent', 'a RECORDED trap wins over the mode/escalation inference');
   // a trap that was OWED and never finished (trapOwed: a dure, or an escalated douce) leaves members with no Bilan: that stays an alarm
-  assert.equal(noBilanState(r('resuming', null, 'hard')), 'absent', 'a dure whose trap FAILED part-way, then ▶: still an alarm (pre-review r2)');
-  assert.equal(noBilanState(r('resuming', null, 'soft', 3)), 'absent', 'an escalated douce whose trap never finished');
+  assert.equal(noPauseRecordState(r('resuming', null, 'hard')), 'absent', 'a dure whose trap FAILED part-way, then ▶: still an alarm (pre-review r2)');
+  assert.equal(noPauseRecordState(r('resuming', null, 'soft', 3)), 'absent', 'an escalated douce whose trap never finished');
   // no trap was ever owed: a douce cancelled before it escalated — nothing interrupted, no alarm (R2-2)
-  assert.equal(noBilanState(r('resuming', null, 'soft', null)), 'none', 'a douce CANCELLED before it escalated');
-  assert.equal(noBilanState(r('active', null, null)), 'none', 'a closed Reprise: the pause columns are cleared (mode null) — nothing left to tell the cases apart');
-  assert.equal(noBilanState(r('active', 5, 'hard')), 'absent', '…unless the trap is recorded');
+  assert.equal(noPauseRecordState(r('resuming', null, 'soft', null)), 'none', 'a douce CANCELLED before it escalated');
+  assert.equal(noPauseRecordState(r('active', null, null)), 'none', 'a closed Reprise: the pause columns are cleared (mode null) — nothing left to tell the cases apart');
+  assert.equal(noPauseRecordState(r('active', 5, 'hard')), 'absent', '…unless the trap is recorded');
   assert.deepEqual(memberAttention(null, r('resuming', null, 'soft', null)), [], 'none: no warn line either');
   assert.deepEqual(memberAttention(null, r('paused', null)), []);
   const gone = memberAttention(null, r('resuming', 5));
@@ -197,7 +197,7 @@ test('noBilanState / memberAttention: a member with no Bilan row is PENDING whil
   assert.equal(gone[0].tone, 'warn');
   assert.match(gone[0].text, /aucun Bilan.*seule copie/);
   assert.equal(memberAttention(null, r('resuming', null, 'hard')).length, 1, 'an unfinished owed trap warns too');
-  assert.deepEqual(memberAttention(bilan({ error: 'boom', snapshotRef: null }), r('paused', 5)), bilanAttention(bilan({ error: 'boom', snapshotRef: null })), 'a member WITH a Bilan: its own attention, unchanged');
+  assert.deepEqual(memberAttention(bilan({ error: 'boom', snapshotRef: null }), r('paused', 5)), pauseRecordAttention(bilan({ error: 'boom', snapshotRef: null })), 'a member WITH a Bilan: its own attention, unchanged');
 });
 
 test('newerOverview: an OLDER host-stamped overview never replaces a newer one (a write reply racing a fresher push); unstamped ones always win', () => {

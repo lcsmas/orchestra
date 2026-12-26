@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// #350 — mutation sweep of the Congé: each mutant edits a COPY of src/ (nothing in the repo) and must turn src/main/conge.test.ts + src/shared/conge.test.ts red (the real CLI against a real host process).
+// #350 — mutation sweep of the Congé: each mutant edits a COPY of src/ (nothing in the repo) and must turn src/main/worker-release.test.ts + src/shared/worker-release.test.ts red (the real CLI against a real host process).
 // Controls: the unmutated copy passes with 0 skipped; every anchor matches EXACTLY once; one equivalent edit must SURVIVE.
 // Each mutant runs the test(s) named in PROVES (the whole suite per mutant is too long for one CI job); the control runs everything.
 // Run: node scripts/conge-mutants.mjs [--only M01,M07] [--check-anchors]   (pnpm run test:conge-mutants; exit 0 = every mutant killed)
@@ -13,8 +13,8 @@ import { failureReport, linkRuntime } from './mutant-rig-copy.mjs';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? new Set(args[args.indexOf('--only') + 1].split(',')) : null;
-const TESTS = ['src/main/conge.test.ts', 'src/shared/conge.test.ts'];
-const RU = 'src/shared/conge.ts', NP = 'src/shared/naming-policy.ts', CO = 'src/main/conge.ts', WS = 'src/main/workspaces.ts', HS = 'src/main/host-services.ts', IX = 'src/cli/index.ts', BV = 'src/cli/bus-verbs.ts';
+const TESTS = ['src/main/worker-release.test.ts', 'src/shared/worker-release.test.ts'];
+const RU = 'src/shared/worker-release.ts', NP = 'src/shared/naming-policy.ts', CO = 'src/main/worker-release.ts', WS = 'src/main/workspaces.ts', HS = 'src/main/host-services.ts', IX = 'src/cli/index.ts', BV = 'src/cli/bus-verbs.ts';
 
 /** [id, file, [[from, to], …], note?] — `from` must occur exactly once in `file`; note 'equivalent' = must SURVIVE. */
 export const MUTANTS = [
@@ -45,7 +45,7 @@ export const MUTANTS = [
   ['M38-not-rechecked-after-the-stops', CO, [["if (!stillFree(id)) return; // the stops", "// the stops"]]],
   ['M21-keeper-not-asked', CO, [["if (await keeperInTurn(w.id)) return", "if (false as boolean && (await keeperInTurn(w.id))) return"]]],
   ['M22-boucle-command-ignored', CO, [["if (w.noAgent && noAgentRunner().running(w.id)) return", "if (false as boolean && noAgentRunner().running(w.id)) return"]]],
-  ['M23-sweeper-not-started', HS, [["  startCongeSweeper(); // #350", "  // #350"]]],
+  ['M23-sweeper-not-started', HS, [["  startWorkerReleaseSweeper(); // #350", "  // #350"]]],
   // dispatch wins
   ['M24-dispatch-never-seen', CO, [["const seq = ws.congeBusSeq ?? 0;", "const seq = Number.MAX_SAFE_INTEGER;"]]],
   ['M25-earlier-dispatch-counted', CO, [["const seq = ws.congeBusSeq ?? 0;", "const seq = 0;"]]],
@@ -68,7 +68,7 @@ export const MUTANTS = [
   ['E01-log-wording', CO, [["clog.info(`Congé given to ", "clog.info(`Congé granted to "]], 'equivalent'],
 ];
 const IDLE = 'an idle worker is archived', REFUSALS = 'each refusal exits non-zero', HOLDS = 'a queued prompt, a background task', BACK = 'brings back that worker alone';
-const RULES = 'launcherOf / congeRefusal', PAUSED = 'a paused run archives nothing', SENT = 'a dispatch after the Congé', MANUAL = 'a manual archive cancels', DEEP = 'a descendant’s background task';
+const RULES = 'launcherOf / workerReleaseRefusal', PAUSED = 'a paused run archives nothing', SENT = 'a dispatch after the Congé', MANUAL = 'a manual archive cancels', DEEP = 'a descendant’s background task';
 /** Mutant number → the test-name pattern that must go red. */
 const PROVES = {
   M01: REFUSALS, M02: 'isAgentSpawned: the spawn marks', M03: 'a parent RENAME', M04: REFUSALS, M05: REFUSALS, M06: RULES, M07: RULES, M08: RULES, M09: REFUSALS, M10: 'a human shell records', M11: 'a second release right after',
