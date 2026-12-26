@@ -318,6 +318,8 @@ async function douceStep(deps: TrapDeps, db: BusDb, c: RunPauseInfo): Promise<{ 
     new Set(listRoster(db, c.runId, c.pausedAt).filter((r) => r.pauseConfirmedAt !== null).map((r) => r.wsId));
   let done = confirmedNow();
   for (const m of members) {
+    // #1216: entering the Pause takes back the unread automatic messages of EVERY member (a confirmed one may still be in its turn); idempotent.
+    if (deps.takeBack && !m.remote) await deps.takeBack(m).catch((e) => warnOnce(`${c.runId}@${c.pausedAt}:takeback:${m.wsId}`, `pause-douce: could not take back the unread messages of ${m.wsId}`, e));
     if (done.has(m.wsId)) continue;
     // A sandbox member has no turn the host can reach or wait on: the gate refuses its starts, the trap records it as not applicable.
     if (m.remote) {

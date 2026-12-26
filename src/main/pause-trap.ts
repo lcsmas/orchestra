@@ -78,6 +78,9 @@ export interface TrapDeps {
   /** The pause carrier governing `m` right now through the live tree (production: D1a's `pausedCarrierForWorkspace`, the
    *  gate's own decision). Omitted ⇒ the bus-level walk over `[m.runId, ...m.chain]`. */
   carrierFor?(m: TrapMember): RunPauseInfo | null;
+  /** #1216: take back every automatic message the member's CLI holds unread, so a Pause reaches no paused agent and the interrupt starts no turn for them;
+   *  the session holds them until the Resume. A human's message stays. Called BEFORE the interrupt (hard) and while a Pause douce waits. Omitted ⇒ no step. */
+  takeBack?(m: TrapMember): Promise<void>;
   /** Read-only: what the member is doing — called BEFORE any interrupt/kill. */
   activityOf(m: TrapMember): Promise<MemberActivity>;
   /** Interrupt the running turn. Never stops the session/keeper. */
@@ -339,6 +342,7 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
     delete activity.pauserCli;
   }
   let killed: unknown = null;
+  await takeBackUnread(deps, m); // #1216: before the interrupt — an interrupted CLI starts a turn for what is still waiting
   // 4. Interrupt — the model must stop issuing tool calls before the trees are killed. Skipped for the pauser, and for a HUMAN turn that began
   // during the trap (D9: a human prompt is allowed — never interrupted by the trap).
   // Bounded by "a human turn is in flight NOW" (round-3 F1c): a human turn that already ended shields nothing on a retry (no dep ⇒ unknown ⇒ shielded).
@@ -573,6 +577,15 @@ async function waitForOrigin(deps: TrapDeps, db: BusDb, carrier: RunPauseInfo): 
 
 function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** #1216: never a reason to stop the trap — a message the host could not take back is treated as read by the session. */
+async function takeBackUnread(deps: TrapDeps, m: TrapMember): Promise<void> {
+  try {
+    await deps.takeBack?.(m);
+  } catch (e) {
+    log.warn(`pause-trap: could not take back the unread messages of ${m.wsId}`, e);
+  }
 }
 
 /** Run the trap for one pause carrier. Safe to call again for a half-done trap (members done are skipped). */

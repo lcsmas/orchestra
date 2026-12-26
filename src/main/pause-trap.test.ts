@@ -174,6 +174,20 @@ test('ORDER + CONTENT: snapshot → Bilan row → CLI identity → interrupt →
   assert.ok(getRunPause(rig.db, 'W')?.trapAt, 'pause_trap_at stamped');
 });
 
+test('#1216: the unread messages are taken back BEFORE the interrupt, for the pauser too, and a take-back that throws does not stop the trap', async (t) => {
+  const rig = newRig(t);
+  member(rig, 'w1', 'W');
+  rig.deps.takeBack = async (m) => void rig.calls.push(`takeBack:${m.wsId}`);
+  await runPauseTrap(rig.deps, pauseW(rig));
+  assert.deepEqual(rig.calls.filter((x) => /^(takeBack|interrupt):/.test(x)), ['takeBack:w1', 'interrupt:w1']);
+  const failing = newRig(t);
+  member(failing, 'w1', 'W');
+  failing.deps.takeBack = async () => { throw new Error('boom'); };
+  const s = await runPauseTrap(failing.deps, pauseW(failing));
+  assert.equal(s.done, true);
+  assert.ok(failing.calls.includes('interrupt:w1'));
+});
+
 test('liveChainIncludes: the carrier anchor is self-or-ancestor on the LIVE parent chain; a dangling parent is reported (the gate\'s fallback case)', () => {
   const ws: Record<string, { parentId?: string }> = { lead: {}, ops: { parentId: 'lead' }, w1: { parentId: 'ops' }, plain: { parentId: 'w1' }, other: { parentId: 'x' }, x: {}, loopA: { parentId: 'loopB' }, loopB: { parentId: 'loopA' }, dangling: { parentId: 'gone' } };
   const look = (id: string) => ws[id];

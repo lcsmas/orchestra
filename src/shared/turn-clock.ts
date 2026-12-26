@@ -2,14 +2,15 @@
 // the SDK session itself KNOWS when it hands a turn to the CLI and when the result lands (agent-sdk.ts `promptStream` / `releaseTurnGate`). The loop reads the later of the two, so a 6 s wake turn whose spool lines are late is still a turn.
 // Pure (node --test); the wiring is src/main/fanout-acceptance-wiring.ts.
 
-/** What the live SDK session stamped (epoch ms); null = no live session / no turn since it started. */
-export interface SdkTurnClock { startedAt: number | null; endedAt: number | null }
+/** What the live SDK session stamped (epoch ms); null = no live session / no turn since it started. `readAt`: the last time a running turn read a
+ *  message sent during it (#1216): such a message opens no turn, so its reading is the only sign the session took it. */
+export interface SdkTurnClock { startedAt: number | null; endedAt: number | null; readAt?: number | null }
 
 const fin = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n);
 
-/** Epoch ms the last turn STARTED: the later of the spool's stamp (`Workspace.lastTurnStartAt`, persisted across a restart) and the SDK session's. null = neither knows. */
+/** Epoch ms a turn last took something in: the later of the spool's turn start (`Workspace.lastTurnStartAt`, persisted across a restart), the SDK session's, and the last in-flight read. null = none known. */
 export function mergedTurnStart(spoolMs: number | null | undefined, sdk: SdkTurnClock | null): number | null {
-  const all = [spoolMs, sdk?.startedAt].filter(fin);
+  const all = [spoolMs, sdk?.startedAt, sdk?.readAt].filter(fin);
   return all.length ? Math.max(...all) : null;
 }
 

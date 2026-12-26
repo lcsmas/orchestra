@@ -229,6 +229,17 @@ test('case 2 — essai-13 NMC-6312 c94258e0 replayed: order 00:50:36, a turn 00:
   assert.equal(read(sdk), 'ended-without-action', 'with the session\'s own clock the turn is seen');
   assert.equal(idleReading({ status: 'idle', idleSince: idleSinceOf(spool.idleClock, sdk), now }), now - sdk.endedAt, 'idle since the turn END (25 s), not since the last spooled event (5 min)');
 });
+// #1216 — an order sent while the member works is read DURING that turn: no turn starts after it, only the read stamp says it was taken.
+test('an order read by a running turn counts as taken: ended without the action is re-ordered once, never "no turn" (which replaces the member)', () => {
+  const sentAt = 10_000, spoolStart = 1000, now = 100_000;
+  const read = (readAt: number | null) => {
+    const clock = { startedAt: 2000, endedAt: 20_000, readAt };
+    const idle = idleReading({ status: 'idle', idleSince: idleSinceOf(spoolStart, clock), now });
+    return wakeOutcome({ idle, started: (mergedTurnStart(spoolStart, clock) ?? -1) >= sentAt });
+  };
+  assert.equal(read(null), 'no-turn');
+  assert.equal(read(12_000), 'ended-without-action');
+});
 test('the grace is the host\'s own bound plus a sweep: REWAKE_BOUND_MS (5 min), not a number of its own', () => {
   assert.equal(REWAKE_BOUND_MS, 5 * 60_000);
   assert.equal(BUS_WAKE_GRACE_MS, REWAKE_BOUND_MS + 30_000);

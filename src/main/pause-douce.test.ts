@@ -786,3 +786,27 @@ test('RENDER: "N/M en pause — manquent : …" (and "repris" while resuming); t
   assert.match(line, /^Pause douce en cours — 2\/4 en pause — manquent : w2, w4 — Pause dure à 1970-01-01T00:03:00\.000Z \(dans 80s\)/);
   assert.match(renderPauseStatusLine({ carrierRunId: 'W', mode: 'soft', phase: 'pausing', pausedAt: 0, pausedBy: 'x', deadlineAt: 1, escalatedAt: null, trapAt: null, summary: { phase: 'pausing', total: 0, done: 0, missing: [] }, rows: [] }), /aucun membre inscrit/);
 });
+
+test('#1216: entering a Pause douce takes back the unread messages of every member with a session — before any order is waited on, confirmed members included; the pauser and a sandbox aside', async (t) => {
+  const r = rig(t);
+  const taken: string[] = [];
+  r.deps.takeBack = async (m) => void taken.push(m.wsId);
+  mem(r, 'w1', 'W', true);
+  mem(r, 'w2', 'W', false); // host-idle: confirmed in this very sweep — still swept the next time
+  mem(r, 'far', 'W', true, { remote: true });
+  setRunPause(r.db, 'W', true, 'ops-ws', 'soft');
+  await sweepSoftPauses(r.deps);
+  assert.deepEqual(taken.sort(), ['w1', 'w2']);
+  taken.length = 0;
+  await sweepSoftPauses(r.deps);
+  assert.deepEqual(taken.sort(), ['w1', 'w2'], 'a confirmed member may still be in its turn: swept again (a no-op when nothing is handed)');
+});
+
+test('#1216: a take-back that throws never stops the douce (the member is still told)', async (t) => {
+  const r = rig(t);
+  r.deps.takeBack = async () => { throw new Error('boom'); };
+  mem(r, 'w1', 'W', true);
+  setRunPause(r.db, 'W', true, 'ops-ws', 'soft');
+  await sweepSoftPauses(r.deps);
+  assert.deepEqual([...r.orders.keys()], ['w1']);
+});
