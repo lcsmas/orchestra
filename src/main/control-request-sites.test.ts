@@ -18,7 +18,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const ALLOWED: Record<string, string[]> = {
   sessionModels: ['supportedModels'], // automatic (model picker mount) — measured local, 1 ms
   probeRuntimeModels: ['supportedModels'], // a SEPARATE probe query, never the session's CLI
-  interruptCancellingQueued: ['interrupt'],
+  sdkInterrupt: ['interrupt'],
   sdkInterruptForPause: ['interrupt'],
   sdkStop: ['interrupt'],
   sdkStopTask: ['stopTask'],

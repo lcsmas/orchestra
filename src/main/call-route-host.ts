@@ -6,6 +6,7 @@ import { asAgentCall } from './call-author.ts';
 import { registryEntryForMethod, type CliArg, type CliRegistryEntry } from '../shared/cli-registry.ts';
 import { thrownIsRefusal } from '../shared/feature-report.ts';
 import { resolveWorkspaceRef, type WorkspaceRefCandidate } from '../shared/workspace-ref.ts';
+import { refuseAgentReadNow } from './cli-self-approval.ts';
 
 export interface CallRefusalCtx { callerWs: string; target: string | null; method: string; entry: CliRegistryEntry; args: readonly unknown[] }
 export type CallRefusal = (ctx: CallRefusalCtx) => string | null | Promise<string | null>;
@@ -198,7 +199,7 @@ export async function dispatchCallRequest(msg: Record<string, unknown>): Promise
     verify: (id, key) => sessionKeys().verify(id, key),
     workspaces: () => store.workspaces,
     handlerFor: (m) => resolveHostHandler(m, apiHandlers as unknown as Record<string, unknown>),
-    refusals: registeredRefusals,
+    refusals: [refuseAgentReadNow, ...registeredRefusals],
     overrides: [...registeredOverrides, congeCallOverride, answerCallOverride({ liveOf: sdkLiveAnswerables, handlers: apiHandlers })], // #897: answering for the human
     journal: appendCallJournal,
     now: () => Date.now(),

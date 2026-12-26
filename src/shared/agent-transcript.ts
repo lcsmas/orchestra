@@ -368,17 +368,16 @@ export function transcriptToEvents(
         // Reconstruct pasted images so a reopened workspace shows them instead of
         // silently dropping them (the live echo carried them via makeUserMessage,
         // but the on-disk backfill used to skip `image` blocks entirely). The SDK
-        // serializes a user turn as `[...image blocks, text block]`; we gather the
-        // images and attach them to the turn's user-message.
-        const images: AgentImage[] = [];
+        // serializes a user turn as `[...image blocks, text block]`; each text
+        // block takes the images in front of it, so a message joined from several
+        // (Ctrl/Cmd+Enter, #1215) keeps each one's own.
+        let images: AgentImage[] = [];
         for (const b of blocks) {
           const att = attachmentFromBlock(b); // image OR pasted PDF document
-          if (att) images.push(att);
-        }
-        let imagesAttached = false;
-        // Attach the images to the FIRST text block so they render on the same
-        // bubble; emit any remaining text blocks plain.
-        for (const b of blocks) {
+          if (att) {
+            images.push(att);
+            continue;
+          }
           if (b?.type === 'tool_result' && typeof b.tool_use_id === 'string') {
             out.push(
               st(ctx, {
@@ -401,15 +400,15 @@ export function transcriptToEvents(
             );
           } else if (!synthetic && b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
             const emitted = pushUserText(b.text, {
-              ...(!imagesAttached && images.length > 0 ? { images } : {}),
+              ...(images.length > 0 ? { images } : {}),
               ...(rewindId ? { rewindId } : {}),
               ...(origin ? { origin } : {}),
             });
-            if (emitted) imagesAttached = true;
+            if (emitted) images = [];
           }
         }
         // An image-only turn (no caption) still renders a bubble with the images.
-        if (!synthetic && !imagesAttached && images.length > 0) {
+        if (!synthetic && images.length > 0) {
           out.push(
             st(ctx, {
               type: 'user-message',

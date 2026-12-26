@@ -11,6 +11,52 @@ const FAKE_MCP_SERVER = fileURLToPath(new URL('./fake-mcp-server.mjs', import.me
 
 /** name -> { file suffix, regex (global), replace } */
 export const MUTANTS = {
+  // #1215 (inflight-keys rig): each must turn the clauses named in scripts/session-budget/inflight-keys.mjs RED.
+  'ik-now-is-next': {
+    file: '/src/main/agent-sdk.ts',
+    find: /\.\.\.\(readNow \? \{ priority: 'now' as const, origin/g,
+    replace: "...(readNow ? { priority: 'next' as const, origin",
+  },
+  'ik-cut-is-error': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        if \(\(msg as \{ subtype\?: string \}\)\.subtype === 'error_during_execution'\) session\.interruptRequested = true; \/\/ #1215: the cut reply\n/g,
+    replace: '',
+  },
+  'ik-no-take-back': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    if \(await sdkQueueRemove\(wsId, m\.uuid!\)\) taken\.push\(m\);\n/g,
+    replace: '',
+  },
+  'ik-resend-gone': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    if \(await sdkQueueRemove\(wsId, m\.uuid!\)\) taken\.push\(m\);\n/g,
+    replace: '    await sdkQueueRemove(wsId, m.uuid!);\n    taken.push(m);\n',
+  },
+  'ik-empty-noop': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const taken: SDKUserMessage\[\] = \[\];\n/g,
+    replace: '  if (!draft) return null;\n  const taken: SDKUserMessage[] = [];\n',
+  },
+  'ik-agent-allowed': {
+    file: '/src/main/cli-self-approval.ts',
+    find: /  if \(!callerWs \|\| method !== 'agentSdkSendNow'\) return null;\n/g,
+    replace: '  return null;\n',
+  },
+  'ik-every-send-now': {
+    file: '/src/main/agent-sdk.ts',
+    find: /\.\.\.\(readNow \? \{ priority: 'now' as const, origin: \{ kind: 'human' as const \} \} : \{\}\),/g,
+    replace: "priority: 'now' as const, origin: { kind: 'human' as const },",
+  },
+  'ik-escape-drops': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    releaseCancelledTurn\(session, await session\.q\.interrupt\(\)\);\n  \} catch/g,
+    replace: '    session.queue.length = 0;\n    releaseCancelledTurn(session, await session.q.interrupt());\n  } catch',
+  },
+  'ik-escape-goes-on': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    releaseCancelledTurn\(session, await session\.q\.interrupt\(\)\);\n  \} catch/g,
+    replace: "    releaseCancelledTurn(session, await session.q.interrupt());\n    void sdkSend(wsId, 'go on', undefined, undefined, undefined, false, false, 'human');\n  } catch",
+  },
   // #818 (slack-question rig): each must turn the named clause of scripts/session-budget/slack-question.mjs RED.
   'slack-q-no-owner': {
     file: '/src/main/slack-question.ts',

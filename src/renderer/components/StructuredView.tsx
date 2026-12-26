@@ -1448,7 +1448,7 @@ function Composer({
     if (isActive) cmRef.current?.focus();
   }, [isActive]);
 
-  const submit = useCallback((interruptFirst = false) => {
+  const submit = useCallback((readNow = false) => {
     // Bash mode: run the command locally instead of sending a turn to the model.
     // The `!` prefix is the mode trigger; strip it. Empty command → no-op.
     if (text.startsWith('!')) {
@@ -1491,9 +1491,12 @@ function Composer({
       setText('');
       return;
     }
+    // Ctrl/Cmd+Enter while the agent works (#1215): read at once — an empty composer then sends the waiting messages alone.
+    // A slash command keeps its normal timing (it runs when the turn ends).
+    const now = readNow && running && !t.startsWith('/');
     // Allow send when there's text OR at least one pasted image (an image with
     // no caption is a valid turn).
-    if (!t && pendingImages.length === 0) return;
+    if (!now && !t && pendingImages.length === 0) return;
     const images: AgentImage[] | undefined =
       pendingImages.length > 0
         ? pendingImages.map(({ mediaType, dataBase64 }) => ({ mediaType, dataBase64 }))
@@ -1502,30 +1505,14 @@ function Composer({
     // Main emits an `error` agent event on failure (rendered in the list), so we
     // don't need to surface it here — but log rather than silently swallow, so a
     // failure is never invisible in devtools either.
-    //
-    // `interruptFirst` (Shift/Cmd+Enter while a turn runs) stops the current
-    // turn so this prompt runs NOW instead of queueing. The interrupt is
-    // awaited: sending first would race the queue-clearing inside
-    // `interruptCancellingQueued` and could discard this very prompt.
     const sentText = text;
     const sentImages = pendingImages;
-    const send = () =>
-      window.orchestra
-        .agentSdkSend(workspaceId, t, images)
-        .catch((e) => {
-          console.error('agentSdkSend failed', e);
-          // A REFUSED send (start failed, sandbox paused #226) must not eat what the user typed: restore it, but only into an EMPTY composer.
-          setText((cur) => (cur === '' ? sentText : cur));
-          setPendingImages((cur) => (cur.length === 0 ? sentImages : cur));
-        });
-    if (interruptFirst && running) {
-      void window.orchestra
-        .agentSdkInterrupt(workspaceId)
-        .catch((e) => console.error('agentSdkInterrupt failed', e))
-        .then(send);
-    } else {
-      void send();
-    }
+    void (now ? window.orchestra.agentSdkSendNow(workspaceId, t, images) : window.orchestra.agentSdkSend(workspaceId, t, images)).catch((e) => {
+      console.error('agentSdkSend failed', e);
+      // A REFUSED send (start failed, sandbox paused #226) must not eat what the user typed: restore it, but only into an EMPTY composer.
+      setText((cur) => (cur === '' ? sentText : cur));
+      setPendingImages((cur) => (cur.length === 0 ? sentImages : cur));
+    });
     setText('');
     setPendingImages([]);
   }, [text, pendingImages, workspaceId, setMcpOpen, running]);
@@ -1720,8 +1707,7 @@ function Composer({
               return true;
             }}
             onModEnter={() => {
-              // Cmd/Ctrl+Enter — jump the queue: interrupt the running turn so
-              // this prompt runs now. With nothing running it's just a send.
+              // Cmd/Ctrl+Enter — read at once (#1215); with nothing running it's just a send.
               if (acOpen) return false;
               submit(true);
               return true;
@@ -1820,8 +1806,8 @@ function Composer({
           <button
             className={`av-composer-send${bashMode ? ' av-composer-send-bash' : ''}`}
             // Wrapped, NOT `onClick={submit}`: React passes the MouseEvent as
-            // the first argument, which would land in `interruptFirst` and make
-            // every click on the send button kill the running turn.
+            // the first argument, which would land in `readNow` and make
+            // every click on the send button cut into the running turn.
             onClick={(e) => submit(e.metaKey || e.ctrlKey)}
             disabled={bashMode ? !bashCommand.trim() : !text.trim() && pendingImages.length === 0}
             aria-label={bashMode ? 'Run command' : running ? 'Queue message' : 'Send message'}
@@ -1829,7 +1815,7 @@ function Composer({
               bashMode
                 ? 'Run the shell command locally (Enter)'
                 : running
-                  ? 'Agent is working — message will queue'
+                  ? 'Agent is working — message will queue. Ctrl/Cmd+Enter: read at once (a running command moves to the background). Esc: stop the agent, which then reads the waiting messages'
                   : 'Send (Enter)'
             }
           >

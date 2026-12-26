@@ -730,3 +730,17 @@ test('transcript: a reasoning summary is restored with its duration; an empty th
   const m = s.messages[1];
   assert.deepEqual([m.reasoning, m.reasoningMs, m.messageId, m.thinking], ['Checking.\n\n', 4_000, 'm1', false]);
 });
+
+test('backfill: a message joined from several (Ctrl/Cmd+Enter, #1215) shows each one, with its own images', () => {
+  const img = (data: string) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data } });
+  const jsonl = JSON.stringify({
+    type: 'user',
+    uuid: 'u-joined',
+    message: { role: 'user', content: [img('AAA'), { type: 'text', text: 'first' }, { type: 'text', text: 'second' }, img('BBB'), { type: 'text', text: 'draft' }] },
+  });
+  const users = foldEvents(emptySession('ws1'), transcriptToEvents(jsonl, ctx())).messages.filter((m) => m.role === 'user');
+  assert.deepEqual(
+    users.map((m) => [m.text, (m.images ?? []).map((i) => i.dataBase64)]),
+    [['first', ['AAA']], ['second', []], ['draft', ['BBB']]],
+  );
+});

@@ -7,3 +7,9 @@ export function refuseSelfApproval(callerWs: string, targetWs: string): string |
   if (!callerWs || callerWs !== targetWs) return null;
   return `self-approval refused: workspace ${targetWs} cannot answer a permission request or question of its own session (ADR 0016)`;
 }
+
+/** `now` is the human's alone (#1215, spec #1211: no agent or host prompt may use it). Non-null when an agent asks for it. */
+export function refuseAgentReadNow({ callerWs, method }: { callerWs: string; method: string }): string | null {
+  if (!callerWs || method !== 'agentSdkSendNow') return null;
+  return 'refused: only the human can have a message read at once (Ctrl/Cmd+Enter); an agent message is read after the running tools (`orchestra agent send`)';
+}

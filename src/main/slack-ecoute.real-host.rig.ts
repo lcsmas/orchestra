@@ -351,7 +351,7 @@ test('5. a message received during a turn is delivered on the next one; the same
   assert.deepEqual(parseSlackEcoutePrompt(turnsOf(two.id)[1].text)!.map((m) => m.text), ['alice answers', 'bob answers']);
   holding.delete(two.id);
   await sdk.sdkInterrupt(two.id);
-  // a turn queued behind the human's follow-up and thrown away by Escape, then by a Restart: delivered once, with nobody writing again
+  // a turn queued behind the human's follow-up, kept across an Escape (#1215) or thrown away by a Restart: delivered once, with nobody writing again
   for (const [what, throwAway] of [
     ['after the Escape', () => sdk.sdkInterrupt(two.id)],
     // the recipe of a stalled Restart and of the watchdog's recycle: stop the session, then replay the pending prompts
@@ -471,7 +471,7 @@ test('8. nothing is posted automatically at the end of a turn started by an éco
   holding.delete(w.id);
   finish(w.id);
   await until(() => posts() === before_ + 1, "the owner's reply");
-  // Escape on an écoute turn throws the queued demande away: it is accounted then, never answered by a later, unrelated turn
+  // Escape on an écoute turn keeps the queued demande (#1215): it runs next and is accounted then, never by a later, unrelated turn
   holding.add(w.id);
   await say(t, ALICE, 'again', t.next());
   await until(() => turnsOf(w.id).length === 3, 'another écoute turn');
@@ -480,7 +480,7 @@ test('8. nothing is posted automatically at the end of a turn started by an éco
   await until(() => fake.reactionsOn(CHAN, dropped).includes('eyes'), 'the second demande to be taken');
   holding.delete(w.id);
   await sdk.sdkInterrupt(w.id);
-  await until(() => posts() === before_ + 2, 'the dropped demande to be accounted');
+  await until(() => posts() === before_ + 2, 'the queued demande to be accounted');
   await sdk.sdkSend(w.id, 'typed in Orchestra', undefined, undefined, undefined, false, false, 'human');
   await until(() => turnsOf(w.id).some((x) => x.text.includes('typed in Orchestra')), 'the typed turn');
   await sleep(500);

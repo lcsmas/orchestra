@@ -107,6 +107,7 @@ import {
   sdkStatus,
   sdkInterrupt,
   sdkQueuedHumanPrompts,
+  sdkSendNow,
   sdkQueueRemove,
   sdkQueueList,
   sdkBackgroundTaskDetails,
@@ -346,6 +347,7 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   ptyResize: 'pty:resize',
   restartAgent: 'agent:restart',
   agentSdkSend: 'agent:sdkSend',
+  agentSdkSendNow: 'agent:sdkSendNow',
   agentSdkRunBash: 'agent:sdkRunBash',
   agentSdkStatus: 'agent:sdkStatus',
   agentSdkInterrupt: 'agent:sdkInterrupt',
@@ -932,6 +934,10 @@ export const apiHandlers: ApiHandlerTable = {
     await sdkSend(wsId, text, images, undefined, undefined, false, false, 'human');
   },
 
+  agentSdkSendNow: async (wsId, text, images) => {
+    await sdkSendNow(wsId, text ?? '', images ?? undefined); // #896: an omitted CLI arg is null
+  },
+
   agentSdkRunBash: async (wsId, command) => {
     await sdkRunBash(wsId, command);
   },
@@ -941,9 +947,8 @@ export const apiHandlers: ApiHandlerTable = {
   },
 
   agentSdkInterrupt: async (wsId) => {
-    const droppedPrompts = sdkQueuedHumanPrompts(wsId);
     await sdkInterrupt(wsId);
-    return { droppedPrompts };
+    return { droppedPrompts: 0 }; // #1215: an interrupt throws no waiting prompt away
   },
 
   // Queue-tray mutations. Each returns false when the id is unknown — the entry

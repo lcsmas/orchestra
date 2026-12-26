@@ -127,7 +127,6 @@ import {
   shouldAutoApprovePermission,
   isBadResumeError,
   stamp,
-  supportsCancelQueued,
   foldTaskEventForLiveness,
   hasRunningBackgroundTask,
   type NormalizeContext,
@@ -464,6 +463,9 @@ interface Session {
    *  OUR OWN action instead of pattern-matching /abort/ against arbitrary error
    *  text (which relabeled genuine crashes as interrupts). */
   interruptRequested?: boolean;
+  /** #1215: a Ctrl/Cmd+Enter message joined the running turn. With no tool to background, the CLI cuts the reply being written and
+   *  ends that turn `error_during_execution`: the human's doing, like a Stop, not a failure. Cleared at every result. */
+  readNowPending?: boolean;
   /** Latched when a `rate-limit` notice is seen during the CURRENT turn (#74),
    *  carrying the reset time in epoch MS (null = reported without one).
    *
@@ -487,13 +489,7 @@ interface Session {
    *  this the banner would re-announce on every turn — the same noise that got
    *  per-init MCP notices rejected (see the init branch in agent-events.ts). */
   memoryWarned?: boolean;
-  /** Protocol capabilities the CLI advertised on `system/init`, so control
-   *  requests can be feature-detected instead of assumed. Measured at CLI
-   *  2.1.241: `["interrupt_receipt_v1","interrupt_cancel_queued_v1",
-   *  "msg_lifecycle_v1"]`. Undefined until the first init lands — treat that
-   *  as "no capabilities", never as "assume supported". */
-  capabilities?: string[];
-  /** `session/init`'s `slash_commands`, latched like `capabilities` — the phone's `/` menu reads it (sdkSlashCommands). */
+  /** `session/init`'s `slash_commands`, latched at each init — the phone's `/` menu reads it (sdkSlashCommands). */
   slashCommands?: string[];
   /** Last effort read from the CLI ({@link refreshAppliedEffort}); null = the model takes none. */
   appliedEffort?: AgentEffortLevel | null;
@@ -825,11 +821,6 @@ function emitFrom(session: Session, msg: SdkMessage): AgentEvent[] {
     if (ev.type === 'turn-end') session.rateLimitHit = undefined;
     if (ev.type === 'task') session.bgTasks = foldTaskEventForLiveness(session.bgTasks, ev);
     if (ev.type === 'session/init') {
-      // Feature-detection state for control requests. `system/init` repeats on
-      // EVERY request, so this re-latches each turn — deliberately, since a
-      // reconnect/keeper-reattach can land on a different CLI build than the
-      // one that started the session.
-      session.capabilities = ev.capabilities ?? [];
       if (ev.slashCommands) {
         // init repeats every request: relearn only when the list moved.
         if (session.slashCommands?.join() !== ev.slashCommands.join()) {
@@ -1251,9 +1242,20 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
   let turnInFlight: Promise<void> | null = null;
 
   for (;;) {
-    // Gate: don't yield the next turn until the previous one's result landed.
+    // Gate: don't yield the next turn until the previous one's result landed. Only a Ctrl/Cmd+Enter message (#1215) goes through:
+    // it joins the running turn.
     if (turnInFlight) {
-      await turnInFlight;
+      let open = false;
+      void turnInFlight.then(() => { open = true; });
+      while (!open && !session.stopping) {
+        const now = takeReadNow(session);
+        if (now) {
+          yield now;
+          continue;
+        }
+        await Promise.race([turnInFlight, new Promise<void>((res) => { session.pump = res; })]);
+        session.pump = null;
+      }
       turnInFlight = null;
     }
     if (session.stopping) return;
@@ -1290,6 +1292,9 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     if (session.stopping) return;
     if (session.queue.length === 0) continue; // emptied while held (tray cancel)
 
+    // #1215: a Ctrl/Cmd+Enter that found the turn over still goes before anything parked.
+    const nowAt = session.queue.findIndex((m) => m.priority === 'now');
+    if (nowAt > 0) session.queue.unshift(...session.queue.splice(nowAt, 1));
     const msg = session.queue.shift()!;
     // #252 D1b (review F2): is a HUMAN-typed prompt part of the turn about to start? Marked at the YIELD below (the turn's real start), so a prompt
     // parked behind a running turn — or a second one typed during the first — is allowed when IT starts, however late.
@@ -1347,6 +1352,19 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     session.turnStartedAt = Date.now(); // #747: the turn really starts here — read by the Boucle's turn reading (`sdkTurnClock`), whatever the spool says
     yield msg;
   }
+}
+
+/** #1215: take the parked Ctrl/Cmd+Enter message (if any) for the turn that is RUNNING: no new gate, and the turn becomes a human one. */
+function takeReadNow(session: Session): SDKUserMessage | null {
+  const i = session.queue.findIndex((m) => m.priority === 'now');
+  if (i < 0) return null;
+  const [msg] = session.queue.splice(i, 1);
+  emitQueueUpdate(session);
+  settleDelivery(msg.uuid, true);
+  session.gateTurnHuman = true;
+  markPauseHumanTurn(session.wsId);
+  session.readNowPending = true;
+  return msg;
 }
 
 /** Release the turn gate so `promptStream` can proceed to the next queued turn.
@@ -1426,6 +1444,10 @@ async function consume(session: Session): Promise<void> {
       const named = namedTurnUuids(msg as Parameters<typeof namedTurnUuids>[0]);
       if (named.length) session.cliNamesTurns = true;
       session.resultOfAnotherTurn = msg.type === 'result' && resultEndsAnotherTurn({ gateUuid: session.gateTurnUuid, named, cliNamesTurns: session.cliNamesTurns === true, originKind: (msg as { origin?: { kind?: string } }).origin?.kind });
+      if (msg.type === 'result' && session.readNowPending) {
+        session.readNowPending = false;
+        if ((msg as { subtype?: string }).subtype === 'error_during_execution') session.interruptRequested = true; // #1215: the cut reply
+      }
       const emitted = emitFrom(session, msg);
       // #227 D7: init is proof of LIFE, not of delivery. While the claimed brief's first turn is undecided this message may decide it:
       // the first non-error output delivers the brief; the turn's ERRORED END (`result is_error` — the synthetic API-error assistant
@@ -2869,7 +2891,8 @@ function emitQueueUpdate(session: Session): void {
     session.wsId,
     stamp(session.ctx, {
       type: 'queue-update',
-      queued: session.queue.map((m) => ({
+      // #1215: a Ctrl/Cmd+Enter message is on its way out, not waiting — listed, its joined text would replace the draft's bubble.
+      queued: session.queue.filter((m) => m.priority !== 'now').map((m) => ({
         id: m.uuid ?? '',
         text: queueEntryText(m),
         coalesceWithNext: !!m.uuid && session.coalesce.has(m.uuid),
@@ -2965,6 +2988,43 @@ export function sdkQueueSetCoalesce(wsId: string, id: string, on: boolean): bool
   return true;
 }
 
+/** #1215: what a Ctrl/Cmd+Enter adds to a send: the waiting messages taken back, joined in FRONT of the draft in one `now` message. */
+interface ReadNow {
+  taken: SDKUserMessage[];
+}
+
+type ContentBlock = Extract<SDKUserMessage['message']['content'], unknown[]>[number];
+const IMAGE_ONLY_PART = '(image)';
+
+function contentBlocks(content: SDKUserMessage['message']['content']): ContentBlock[] {
+  if (typeof content !== 'string') return content;
+  return content ? [{ type: 'text', text: content }] : [];
+}
+
+/** One message of a joined one. An image-only message gets a text block: history splits the joined message at its text blocks. */
+function joinedPart(content: SDKUserMessage['message']['content']): ContentBlock[] {
+  const blocks = contentBlocks(content);
+  if (!blocks.length || blocks.some((b) => b.type === 'text')) return blocks;
+  return [...blocks, { type: 'text', text: IMAGE_ONLY_PART }];
+}
+
+/** Ctrl/Cmd+Enter (#1215): the HUMAN's message is read at once — running work that can continue moves to the background. The waiting
+ *  human messages are taken back and sent with the draft as ONE `now` message; one already read is left alone (never sent twice).
+ *  The ONLY producer of `priority: 'now'`: an agent is refused at the CLI route (`refuseAgentReadNow`), host prompts never come here.
+ *  Resolves to null when there was nothing to send. */
+export async function sdkSendNow(wsId: string, text: string, images?: AgentImage[]): Promise<string | null> {
+  const draft = text.trim() !== '' || !!images?.length;
+  const session = sessions.get(wsId);
+  // Nothing runs: there is nothing to cut in on, so this is a plain send.
+  if (!session || sdkRunningTurn(wsId) === null) return draft ? sdkSend(wsId, text, images, undefined, undefined, false, false, 'human') : null;
+  const taken: SDKUserMessage[] = [];
+  for (const m of session.queue.filter((q) => q.uuid && session.humanTurns.has(q.uuid))) {
+    if (await sdkQueueRemove(wsId, m.uuid!)) taken.push(m);
+  }
+  if (!draft && !taken.length) return null;
+  return sendTurn(wsId, text, images, undefined, undefined, false, false, 'human', { taken });
+}
+
 export async function sdkSend(
   wsId: string,
   text: string,
@@ -3001,6 +3061,21 @@ export async function sdkSend(
   origin: PauseOrigin = 'auto',
   /** Resolves to the minted turn uuid — the handle a caller uses to await
    *  whether this turn actually STARTED (issue #57 b, sdkSendAwaitingStart). */
+): Promise<string> {
+  return sendTurn(wsId, text, images, peerOrigin, onTurnQueued, fromClaim, dedupeOpeningBrief, origin);
+}
+
+/** {@link sdkSend}'s body; `readNow` is {@link sdkSendNow}'s alone. */
+async function sendTurn(
+  wsId: string,
+  text: string,
+  images: AgentImage[] | undefined,
+  peerOrigin: PeerOrigin | undefined,
+  onTurnQueued: ((uuid: string) => void) | undefined,
+  fromClaim: boolean,
+  dedupeOpeningBrief: boolean,
+  origin: PauseOrigin,
+  readNow?: ReadNow,
 ): Promise<string> {
   noteExternalSend(wsId); // #789: any send but the retry ladder's own supersedes a pending retry and clears ERRORED (synchronous — the ladder's own send is told apart by its flag)
   // #252: the COMMIT-POINT pause gate for every AUTO start (a site gate upstream can be raced by a pause
@@ -3119,13 +3194,22 @@ export async function sdkSend(
   // With pasted images, the SDK message content becomes an ARRAY of content
   // blocks — image blocks (base64 source, per the Messages API vision shape)
   // followed by the text block. Plain text stays a bare string (the common path).
-  const content =
+  const own =
     images && images.length > 0
       ? [
           ...images.map(attachmentContentBlock), // image, or `document` for a PDF
           ...(sendText ? [{ type: 'text' as const, text: sendText }] : []),
         ]
       : sendText;
+  const taken = readNow?.taken ?? [];
+  // #1215: an empty composer adds nothing of its own — the message is the taken-back ones, and there is no bubble to echo.
+  const drafted = !readNow || text.trim() !== '' || !!images?.length;
+  const content = taken.length
+    ? [
+        ...taken.flatMap((m) => joinedPart(m.message.content)),
+        ...(drafted ? joinedPart(own as SDKUserMessage['message']['content']) : []),
+      ]
+    : own;
   // Mint this turn's message uuid OURSELVES — the rewind target. `uuid` is an
   // optional *input* on SDKUserMessage that the CLI persists verbatim to the
   // on-disk transcript (verified, with a uuid-omitted negative control, in
@@ -3158,6 +3242,8 @@ export async function sdkSend(
     // The SDK's content-block union is wider than our narrowed shape; the base64
     // image + text blocks match the Messages API vision contract exactly.
     message: { role: 'user', content: content as SDKUserMessage['message']['content'] },
+    // The human origin is what makes the CLI background a running command instead of waiting for it (measured, #1211).
+    ...(readNow ? { priority: 'now' as const, origin: { kind: 'human' as const } } : {}),
   };
   if (origin === 'human') {
     session.humanTurns.add(rewindId);
@@ -3172,15 +3258,14 @@ export async function sdkSend(
   session.queue.push(msg);
   // Echo the prompt (text + images) to every attached UI — the SDK stream never
   // repeats plain user content, so this event is the transcript's only record.
-  const userMsg = makeUserMessage(session.ctx, text, images, rewindId, parked, peerOrigin);
-  emit(session.wsId, userMsg);
+  if (drafted) emit(session.wsId, makeUserMessage(session.ctx, text, images, rewindId, parked, peerOrigin));
   // Publish the new queue depth so the tray appears the instant a prompt parks.
   if (parked) emitQueueUpdate(session);
   // Remember what we fed the generator so emitFrom can drop a stream replay of
   // this exact text (see the guard there). `sendText` is what a replay would
   // carry (context prefix included). Bounded — this is a dedupe window, not a log.
-  session.recentEchoes.push(sendText);
-  if (session.recentEchoes.length > 8) session.recentEchoes.shift();
+  session.recentEchoes.push(...taken.map(queueEntryText), sendText);
+  while (session.recentEchoes.length > 8) session.recentEchoes.shift();
   // Insurance for a wedged start: until this turn COMPLETES (cleared in
   // consume() at the result), the raw prompt is persisted on the workspace, so
   // a restart of the wedged session (recoverPendingPrompts) can re-send it. Raw `text`, not sendText: a replay must not carry a
@@ -3199,6 +3284,13 @@ export async function sdkSend(
   // the SAME base array and the first entry was LOST (measured: two concurrent
   // sends → one surviving entry). Losing the insurance silently is exactly the
   // silent-drop class fault (b) is about, so it is fixed here too.
+  // #1215: taking them back dropped their recovery copy; one entry PER message, since history shows one bubble per message.
+  for (const m of taken) {
+    const part = queueEntryText(m);
+    if (!part.trim()) continue;
+    sentThisRun.add(rewindId);
+    await appendPendingPrompt(wsId, { id: rewindId, key: pendingPromptKey({ text: part }), text: part });
+  }
   if (text.trim()) {
     const entry: PendingPrompt = {
       // Per-SEND id (review finding F2): two senders posting the same body are
@@ -3227,7 +3319,7 @@ export type SdkDeliveryOutcome = 'started' | 'dropped';
  *  `sdkDeliver` used to report success the instant `sdkSend` pushed onto
  *  `session.queue`, and `dispatchMessageRequest` turned that into the CLI's
  *  `Delivered (live).` But a queued entry is not a delivered one: the target's
- *  user can press Escape (`interruptCancellingQueued` wipes the queue), the
+ *  user can clear the conversation, the
  *  session can end with turns still queued (`consume`'s finally), the user can
  *  cancel the prompt from the tray, or the session can be stopped. In every one
  *  of those cases the sender had already been told 'live' and was never
@@ -3949,16 +4041,6 @@ export async function sdkRunBash(wsId: string, command: string): Promise<void> {
  *  before the H1 ledger-close existed, or a history backfill ended mid-turn),
  *  the click used to be a silent no-op; now it emits a synthetic turn-end so
  *  the view self-heals (silent-failure audit M4). */
-/** The control-request escape hatch. `Query.interrupt()` hardcodes
- *  `{subtype:'interrupt'}` and cannot carry `cancel_queued` (verified in
- *  sdk.mjs at 0.3.241), and `request()` is NOT on the public `Query` type — but
- *  it IS a real method on the runtime object (verified live: `typeof q.request
- *  === 'function'`). Same runtime-superset situation as `tool_result_meta`.
- *  Narrow, local, and only reached behind a capability check. */
-type ControlRequester = {
-  request?: (req: { subtype: 'interrupt'; cancel_queued?: boolean }) => Promise<unknown>;
-};
-
 /** #1078: a prompt the interrupt cancelled inside the CLI never runs and gets no `result` of its own (the CLI turn's names none): end its turn here. */
 function releaseCancelledTurn(session: Session, receipt: unknown): void {
   const uuid = session.gateTurnUuid;
@@ -3969,46 +4051,6 @@ function releaseCancelledTurn(session: Session, receipt: unknown): void {
     return keep.length === pending.length ? null : keep;
   });
   releaseTurnGate(session);
-}
-
-/** Stop means stop: when the CLI advertises `interrupt_cancel_queued_v1`, the
- *  interrupt ALSO cancels queued/pending-dispatch messages (peer deliveries,
- *  task notifications) instead of letting them start a fresh turn the instant
- *  the abort lands. Orchestra's Stop button is exactly the "Stop-means-stop-
- *  everything client" the SDK docs describe.
- *
- *  Gated three ways, because each can independently be false on an older CLI or
- *  a future SDK: the capability must be advertised, `request` must exist on the
- *  runtime object, and the call must succeed — any miss falls back to the plain
- *  typed `interrupt()`, which is the pre-#26 behavior. */
-async function interruptCancellingQueued(session: Session): Promise<void> {
-  // Orchestra's OWN queue holds prompts never handed to the CLI, so
-  // `cancel_queued` cannot see them: without this they would be delivered as
-  // fresh turns the moment the interrupt settles — the user hits Escape and the
-  // agent keeps going. Clear locally and republish so the tray empties too.
-  if (session.queue.length > 0) {
-    // Tell every sender still holding a delivery receipt that its message was
-    // thrown away rather than run (issue #57 fault b) — before the array is
-    // emptied, while the entries are still readable.
-    settleQueuedAsDropped(session);
-    session.queue.length = 0;
-    session.coalesce.clear();
-    emitQueueUpdate(session);
-  }
-  const supported = supportsCancelQueued(session.capabilities);
-  const req = (session.q as unknown as ControlRequester).request;
-  if (supported && typeof req === 'function') {
-    try {
-      // The raw control response wraps the receipt; `interrupt()` unwraps it.
-      releaseCancelledTurn(session, ((await req.call(session.q, { subtype: 'interrupt', cancel_queued: true })) as { response?: unknown } | undefined)?.response);
-      return;
-    } catch (err) {
-      // The capability was advertised but the request failed — fall through to
-      // the plain interrupt rather than leaving the turn running.
-      log.warn(`agent-sdk: cancel_queued interrupt failed, falling back`, err);
-    }
-  }
-  releaseCancelledTurn(session, await session.q.interrupt());
 }
 
 /** #1078: the turn about to end was started by the CLI itself (background task, /loop), not by a queued prompt. */
@@ -4054,7 +4096,8 @@ export async function sdkInterrupt(wsId: string): Promise<void> {
   // resulting throw an interrupt (not a crash) without text-matching /abort/.
   session.interruptRequested = true;
   try {
-    await interruptCancellingQueued(session);
+    // #1215: a PLAIN interrupt — nothing waiting is thrown away (Orchestra's queue and the CLI's keep it), so it is read next.
+    releaseCancelledTurn(session, await session.q.interrupt());
   } catch (err) {
     log.warn(`agent-sdk: interrupt failed for ${wsId}`, err);
     emit(
@@ -4551,7 +4594,6 @@ function persistSessionId(wsId: string, sessionId: string): Promise<void> {
  *  entry and yields it to the SDK — the first moment the message is genuinely
  *  the target's turn rather than a hope. Every path that DESTROYS a queued entry
  *  without running it settles `false`:
- *    • `interruptCancellingQueued` — the target's user pressed Escape
  *    • `consume`'s finally — the session ended with turns still queued
  *    • `sdkClear` / `sdkStop`
  *  so the sender is told, instead of holding a 'Delivered (live)' receipt for a

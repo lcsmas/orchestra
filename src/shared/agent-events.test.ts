@@ -24,11 +24,9 @@ import {
   indexToolResultMeta,
   toNonExecutionKind,
   classifyTurnError,
-  supportsCancelQueued,
   foldTaskEvent,
   foldTaskEventForLiveness,
   hasRunningBackgroundTask,
-  CAP_INTERRUPT_CANCEL_QUEUED,
   type NormalizeContext,
   type SdkMessage,
 } from './agent-events.ts';
@@ -2512,27 +2510,6 @@ test('normalize: a 500 error keeps the pre-#26 behaviour (no notice)', () => {
   assert.equal(evs.find((e) => e.type === 'notice'), undefined);
 });
 
-// ─── #26 item 3: cancel_queued gated on the advertised capability ────────────
-
-test('supportsCancelQueued: true ONLY when the capability is advertised', () => {
-  // Measured live at CLI 2.1.241, system/init capabilities:
-  // ["interrupt_receipt_v1","interrupt_cancel_queued_v1","msg_lifecycle_v1"]
-  assert.equal(
-    supportsCancelQueued([
-      'interrupt_receipt_v1',
-      CAP_INTERRUPT_CANCEL_QUEUED,
-      'msg_lifecycle_v1',
-    ]),
-    true,
-  );
-  // An older CLI advertising only the receipt must NOT get the flag.
-  assert.equal(supportsCancelQueued(['interrupt_receipt_v1']), false);
-  // Absent capabilities read as unsupported, never "assume yes".
-  assert.equal(supportsCancelQueued([]), false);
-  assert.equal(supportsCancelQueued(undefined), false);
-  assert.equal(supportsCancelQueued(null), false);
-});
-
 test('normalize: system/init carries the advertised capabilities through', () => {
   const evs = normalizeSdkMessage(
     {
@@ -2542,7 +2519,7 @@ test('normalize: system/init carries the advertised capabilities through', () =>
       model: 'claude-opus-4-8',
       cwd: '/tmp',
       tools: [],
-      capabilities: ['interrupt_receipt_v1', CAP_INTERRUPT_CANCEL_QUEUED],
+      capabilities: ['interrupt_receipt_v1'],
     },
     ctx(),
   );
@@ -2550,21 +2527,7 @@ test('normalize: system/init carries the advertised capabilities through', () =>
     AgentEvent,
     { type: 'session/init' }
   >;
-  assert.deepEqual(init.capabilities, ['interrupt_receipt_v1', CAP_INTERRUPT_CANCEL_QUEUED]);
-  assert.equal(supportsCancelQueued(init.capabilities), true);
-});
-
-test('normalize: an init WITHOUT capabilities leaves the gate closed', () => {
-  const evs = normalizeSdkMessage(
-    { type: 'system', subtype: 'init', session_id: 'S', model: 'm', cwd: '/tmp', tools: [] },
-    ctx(),
-  );
-  const init = evs.find((e) => e.type === 'session/init') as Extract<
-    AgentEvent,
-    { type: 'session/init' }
-  >;
-  assert.equal(init.capabilities, undefined);
-  assert.equal(supportsCancelQueued(init.capabilities), false);
+  assert.deepEqual(init.capabilities, ['interrupt_receipt_v1']);
 });
 
 // ─── fold: queued prompts (the queue tray) ───────────────────────────────────

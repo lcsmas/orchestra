@@ -7,7 +7,7 @@
 // live structured session's queue. A queue push is not a delivery. Every one of
 // these routinely discards a queued turn without ever running it:
 //
-//   • the target's user presses Escape  (interruptCancellingQueued wipes the queue)
+//   • the target's user clears the conversation (sdkClear)
 //   • the session ends with turns queued (consume()'s finally drops them)
 //   • the user cancels the prompt from the queue tray (sdkQueueRemove)
 //   • the session is stopped/cleared/rewound (sdkStop)
