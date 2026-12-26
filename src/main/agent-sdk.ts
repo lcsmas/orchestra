@@ -1254,6 +1254,8 @@ const PAUSE_DRAIN_POLL_MS = 2_000;
 type WaitingEntry = Waiting<SDKUserMessage> & {
   /** Set by {@link takeWaiting}: the successor re-marks a person's message as typed. */
   byHuman?: boolean;
+  /** Set by {@link takeWaiting}: a sender was waiting on its receipt. */
+  watched?: boolean;
   images?: AgentImage[];
   peerOrigin?: PeerOrigin;
   /** The `!command` output prepended to the SDK message, kept across an edit. */
@@ -1392,7 +1394,9 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     if (session.stopping) return;
 
     if (session.turnGate !== null) {
-      const [msg] = session.queue.splice(next(), 1);
+      const i = next(); // read once: a Pause landing between two readings would splice the wrong entry
+      if (i < 0) continue;
+      const [msg] = session.queue.splice(i, 1);
       yield handOver(session, msg, true);
       continue;
     }
@@ -1496,8 +1500,11 @@ export async function sdkPauseTakeBack(wsId: string): Promise<void> {
     if (back.length === 0) return;
     const opener = back.some((w) => w.uuid === session.gateTurnUuid) && !session.turnHasOpener;
     requeue(session, back);
-    // The gate was armed for a message the CLI no longer holds: that turn will not start.
-    if (opener && !session.waiting.some((x) => x.handed)) releaseTurnGate(session);
+    if (!opener) return;
+    // The gate was armed for a message the CLI no longer holds: it goes to one it still holds, else no turn will start.
+    const other = session.waiting.find((x) => x.handed);
+    if (other) session.gateTurnUuid = other.uuid;
+    else releaseTurnGate(session);
   });
 }
 
@@ -1531,6 +1538,7 @@ function takeWaiting(session: Session): Promise<WaitingEntry[]> {
     carried.push(...session.waiting.filter((x) => !x.handed));
     for (const w of carried) {
       w.byHuman = session.humanTurns.has(w.uuid);
+      w.watched = deliveryWatchers.has(w.uuid);
       const qi = session.queue.findIndex((m) => m.uuid === w.uuid);
       if (qi >= 0) session.queue.splice(qi, 1);
       session.waiting.splice(session.waiting.indexOf(w), 1);
@@ -1546,6 +1554,7 @@ async function giveWaiting(session: Session, carried: WaitingEntry[]): Promise<v
   if (carried.length === 0) return;
   const turnRunning = session.turnGate !== null;
   for (const w of carried) {
+    if (w.watched && !deliveryWatchers.has(w.uuid)) continue; // #1216: its sender timed out during the restart and took the inbox path
     const uuid = randomUUID();
     moveDeliveryWatcher(w.uuid, uuid);
     w.uuid = uuid;
@@ -3440,9 +3449,6 @@ export async function sdkSend(
   return rewindId;
 }
 
-/** #1216: how long a message the CLI says it has already read may take to be named by a frame before it is reported read. */
-const READ_ANNOUNCE_TIMEOUT_MS = 30_000;
-
 /** How a delivery to a live structured session actually ended (issue #57 b). */
 export type SdkDeliveryOutcome = 'started' | 'dropped';
 
@@ -3528,8 +3534,9 @@ export async function sdkSendAwaitingStart(
       const session = sessions.get(wsId);
       const handed = session && waitingByUuid(session, current);
       if (handed?.handed) {
-        // The CLI holds it: take it back first. Refused = it has read it — wait for the frame that names it, never a second copy.
-        if (!(await sdkQueueRemove(wsId, handed.id))) return await Promise.race([outcome, new Promise<'started'>((res) => setTimeout(res, READ_ANNOUNCE_TIMEOUT_MS, 'started').unref?.())]);
+        // The CLI holds it: take it back first. Not given back = it has read it (or does not answer): wait for what happens to it —
+        // the frame that names it, or its session's end. Never « live » before the read, never a second copy.
+        if (!(await sdkQueueRemove(wsId, handed.id))) return await outcome;
       } else {
         deliveryWatchers.delete(current);
         dequeueUnstartedTurn(wsId, current);

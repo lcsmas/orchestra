@@ -342,7 +342,6 @@ export async function trapMember(deps: TrapDeps, db: BusDb, carrier: RunPauseInf
     delete activity.pauserCli;
   }
   let killed: unknown = null;
-  await takeBackUnread(deps, m); // #1216: before the interrupt — an interrupted CLI starts a turn for what is still waiting
   // 4. Interrupt — the model must stop issuing tool calls before the trees are killed. Skipped for the pauser, and for a HUMAN turn that began
   // during the trap (D9: a human prompt is allowed — never interrupted by the trap).
   // Bounded by "a human turn is in flight NOW" (round-3 F1c): a human turn that already ended shields nothing on a retry (no dep ⇒ unknown ⇒ shielded).
@@ -613,6 +612,8 @@ export async function runPauseTrap(deps: TrapDeps, carrier: RunPauseInfo): Promi
     warned.add(`${carrier.runId}@${carrier.pausedAt}:start`);
     log.info(`pause-trap: run ${carrier.runId} hard-paused at ${carrier.pausedAt} — trapping ${members.length} member(s)`);
   }
+  // #1216: every member's unread messages FIRST — a member waiting for its turn in this trap would read them meanwhile.
+  await Promise.all(members.map((m) => takeBackUnread(deps, m)));
   let n = 0;
   let failed = false;
   let aborted = false;

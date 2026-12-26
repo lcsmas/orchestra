@@ -180,6 +180,13 @@ test('#1216: the unread messages are taken back BEFORE the interrupt, for the pa
   rig.deps.takeBack = async (m) => void rig.calls.push(`takeBack:${m.wsId}`);
   await runPauseTrap(rig.deps, pauseW(rig));
   assert.deepEqual(rig.calls.filter((x) => /^(takeBack|interrupt):/.test(x)), ['takeBack:w1', 'interrupt:w1']);
+  const two = newRig(t);
+  member(two, 'w1', 'W');
+  member(two, 'w2', 'W');
+  two.deps.takeBack = async (m) => void two.calls.push(`takeBack:${m.wsId}`);
+  await runPauseTrap(two.deps, pauseW(two));
+  const first = two.calls.findIndex((x) => /^(snapshot|interrupt|activity):/.test(x));
+  assert.deepEqual(two.calls.slice(0, first).filter((x) => x.startsWith('takeBack:')).sort(), ['takeBack:w1', 'takeBack:w2'], 'every member before any other work');
   const failing = newRig(t);
   member(failing, 'w1', 'W');
   failing.deps.takeBack = async () => { throw new Error('boom'); };
