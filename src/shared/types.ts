@@ -1641,43 +1641,29 @@ export interface AgentUserMessageEvent extends AgentEventBase {
    *  'peer: <name>'. Locally-typed prompts omit it. Rendered as a small badge
    *  on the user bubble so a remotely-driven session reads coherently. */
   origin?: string;
-  /** True when this prompt was PARKED behind a turn already in flight rather
-   *  than started immediately — i.e. `sdkSend` pushed it onto a non-empty
-   *  `session.queue`, and `promptStream` won't yield it until the current
-   *  turn's `result` lands.
-   *
-   *  The echo is emitted synchronously on send either way, so without this flag
-   *  a queued prompt renders identically to one the agent is actively working
-   *  on — the exact confusion the queue tray exists to remove. Cleared by
-   *  {@link AgentQueueUpdateEvent} when the message is finally dispatched. */
-  queued?: boolean;
+  /** #1214: read inside a turn already running (it was waiting in the tray): the view appends it where it was read
+   *  and leaves the turn's clock alone. */
+  midTurn?: boolean;
 }
 
-/** The queue of prompts parked behind the in-flight turn changed — emitted
- *  whenever `session.queue` is mutated (a message dispatched, cancelled,
- *  edited, reordered, or merged). Carries the WHOLE queue rather than a delta:
+/** The messages sent and not yet read changed (one read, cancelled or edited).
+ *  Carries the WHOLE list rather than a delta:
  *  the queue is tiny (a handful of messages at most) and a full snapshot can't
  *  drift out of sync with main the way an ordered delta stream can under the
  *  RAF-batched event queue. */
 export interface AgentQueueUpdateEvent extends AgentEventBase {
   type: 'queue-update';
-  /** Every prompt still parked, in the order they will be delivered. Empty when
-   *  the queue drained. Identified by `rewindId` — the uuid minted in `sdkSend`
-   *  and already carried on the user-message echo, so the tray and the
-   *  transcript bubble refer to the same message without a parallel id space. */
+  /** Every message still waiting, in the order the agent will read them. A message leaves the list when a CLI frame
+   *  names its uuid; it then appears in the conversation. */
   queued: AgentQueuedPrompt[];
 }
 
-/** One prompt parked in `session.queue`, as surfaced to the renderer. */
+/** One message sent and not yet read, as surfaced to the renderer. */
 export interface AgentQueuedPrompt {
-  /** The minted `SDKUserMessage.uuid` — matches the user bubble's `rewindId`. */
+  /** The minted `SDKUserMessage.uuid`; a message taken back and sent again gets a new one. */
   id: string;
   /** Current text, which the user may have edited since queueing. */
   text: string;
-  /** When true this prompt is joined to the NEXT one, so the two are delivered
-   *  as a single turn (texts joined by a blank line) instead of two. Lets the
-   *  user fire off several thoughts and have the agent see them together. */
-  coalesceWithNext: boolean;
   /** Whether a person typed it (false = Orchestra or another agent). Absent from an older daemon. */
   typedByUser?: boolean;
 }
@@ -1947,11 +1933,6 @@ export interface RenderMessage {
   rewindId?: string;
   /** For a `user` message: see {@link AgentUserMessageEvent.sourceUuids}. */
   sourceUuids?: string[];
-  /** For a `user` message: still parked behind an in-flight turn, so the agent
-   *  has NOT seen it yet. Renders the bubble in its pending treatment instead
-   *  of as a sent prompt. Cleared when the queue update reports it dispatched.
-   *  See {@link AgentUserMessageEvent.queued}. */
-  queued?: boolean;
   /** True while a thinking block is open on this message. */
   thinking?: boolean;
   /** The reasoning summary of a thinking block; absent when the model sent none. */

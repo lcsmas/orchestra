@@ -320,8 +320,18 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     const i = owed.findIndex((d) => !d.prompt);
     if (i < 0) return;
     const [target] = owed.splice(i, 1);
-    pending.set(workspaceId, owed);
-    post(workspaceId, linkKey, ev, target, foreign ? null : ev.resultText);
+    // #1214: the later demandes this same turn read (their text is one of its inputs) are answered with it — one post per thread.
+    let left = foreign ? '' : ((target.text ? cutBlock(input, target.text) : null) ?? input);
+    const perThread = new Map<string, PendingSlackRequest>([[target.key ?? linkKey ?? '', target]]);
+    const also = owed.filter((d) => {
+      const after = !d.prompt && d.text ? cutBlock(left, d.text) : null;
+      if (after === null) return false;
+      left = after;
+      perThread.set(d.key ?? linkKey ?? '', d);
+      return true;
+    });
+    pending.set(workspaceId, owed.filter((d) => !also.includes(d)));
+    for (const d of perThread.values()) post(workspaceId, linkKey, ev, d, foreign ? null : ev.resultText);
   }
 
   function post(workspaceId: string, linkKey: string | undefined, ev: SlackTurnEnd, target: PendingSlackRequest, text: string | null): void {
@@ -454,7 +464,8 @@ export function createSlackRoutes(deps: SlackRoutesDeps): SlackRoutes {
     owe: (id, ts, key, prompt) => {
       // #1078: private turns exist (it listens, serves several threads, or #1081 this is a question thread) ⇒ the reply is bound to the demande's own turn.
       const bound = slackListeningsOf(id).length > 0 || linkedKeys(id).length > 1 || questionKeysOfWorkspace(id).includes(key);
-      pending.set(id, [...(pending.get(id) ?? []), { ts, at: now(), key, ...(bound && prompt ? { prompt } : {}) }]);
+      // #1214: an unbound one keeps its text too — a demande read in the same turn as another is answered by that turn.
+      pending.set(id, [...(pending.get(id) ?? []), { ts, at: now(), key, ...(prompt ? (bound ? { prompt } : { text: prompt }) : {}) }]);
     },
     unowe: (id, ts) => {
       const rest = (pending.get(id) ?? []).filter((x) => x.ts !== ts); // by ts: the table hands back copies

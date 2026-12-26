@@ -642,40 +642,37 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   Full mechanism, field captures, refuted hypotheses and the measurement
   provenance: `docs/research/issue-90-session-wedge.md`. Rig:
   `scripts/e2e-session-wedge.sh`.
-- **The queue tray — prompts parked behind an in-flight turn.** Sending while a
-  turn runs has ALWAYS queued (`sdkSend` pushes onto `session.queue`
-  unconditionally; `promptStream` gates the next yield on the previous turn's
-  `result`), but nothing rendered that queue, so a parked prompt was visually
-  indistinguishable from one the agent was working on. Now `sdkSend` computes
-  `parked = session.turnGate !== null || session.queue.length > 0` and stamps it
-  onto the echo (`AgentUserMessageEvent.queued`); the bubble renders dashed via
-  `data-queued="1"` (`MessageBubble.tsx`, `.av-message-user[data-queued='1']`).
-  The authoritative surface is `QueueTray.tsx`, docked INSIDE `.av-composer`
-  above the input (the transcript scrolls, so ghost bubbles there scroll out of
-  reach exactly when you want to cancel one — measured on the UI prototype).
-  One LINE per prompt: `digestQueuedPrompt` (`src/shared/queued-prompt-digest.ts`) strips the text written
-  for the agent (Slack wrapper, wake order, peer header) and names the source (Slack / Fleet / Agent /
-  Auto / You); a click opens the content, `Show full prompt` the exact text. Your own prompt opens in the
-  editor. The list is capped at 40vh. `Auto` = `AgentQueuedPrompt.typedByUser === false` (absent from an older
-  daemon). Prototype with the two losing layouts: branch `prototype/queue-tray`.
-  Every mutation goes through main and comes back as an `AgentQueueUpdateEvent`
-  carrying the WHOLE queue (a snapshot cannot drift the way an ordered delta
-  stream can under the RAF-batched queue); the fold reconciles bubbles against it
-  and clears `queued` on anything that drained. IPC: `agent:sdkQueue{Remove,Edit,
-  Move,Coalesce}` → `sdkQueue*` in `agent-sdk.ts`.
-  **Coalescing** — an entry marked `coalesceWithNext` (`session.coalesce`, a Set
-  keyed by minted uuid because the array is spliced/reordered) is absorbed into
-  the following one at drain time, so several thoughts arrive as ONE turn. The
-  tray's `turnCount()` and `promptStream`'s absorb loop are two encodings of that
-  rule and are cross-checked over all 62 merge patterns of length ≤5.
-  ⚠️ Two traps this closed: (a) a queued echo must NOT restart `turnStartedAt` /
-  zero `liveOutputChars`, or the footer reports the running turn as just begun and
-  the live token estimate loses its denominator (the fold returns early on
-  `event.queued`); (b) `interruptCancellingQueued` now clears Orchestra's OWN
-  `session.queue` too — `cancel_queued` reaches only what the CLI already holds,
-  so without this Escape would leave parked prompts to start fresh turns the
-  instant the abort landed. Cancelling/editing also rewrites `sdkPendingPrompts`,
-  or the crash-recovery replay would resurrect a prompt the user cancelled.
+- **In-flight messages (#1214) — a message sent to a working agent is read in the same turn.** `sdkSend` (`agent-sdk.ts`)
+  computes `waits` (a turn of ours or the CLI's is running, or messages are ahead) and then pushes a `WaitingEntry` to
+  `session.waiting` instead of emitting the `user-message`. `promptStream` yields the head of the queue with no turn running
+  (arming the gate, `openTurn`), and DURING a turn hands the CLI a person's message at once with `priority: 'next'`
+  (`handOver`; `origin === 'human'`, no peer, not an agent's CLI call, not `sdkSendAwaitingStart`). Agents' and host messages
+  still wait for the turn's end.
+  **Read** = a CLI frame names the uuid (`user_message_uuids`, `noteRead` → `showRead`; the folded messages are named by a
+  `system/status` frame before the reply): the entry leaves the tray and the `user-message` is emitted there, `midTurn` with no
+  `rewindId` (the fold does not restart the clock). `sdkQueueParts(wsId, id, parts)` marks a waiting message that joins several
+  (#1215's Ctrl+Enter): once read, one `midTurn` bubble per part and no Rewind. A turn's result with handed messages unread re-arms the gate for the turn
+  the CLI then starts (`openHandedTurn`); its first naming gives the opener its `rewindId` (the CLI records a batch under its
+  LAST member's uuid). Read sets the Pause's human turn and appends to `lastTurnInput` (Slack's reply rule).
+  **Edit / cancel** (`sdkQueueEdit` / `sdkQueueRemove`, both `Promise<boolean>`, `false` = already read): the CLI cannot edit
+  in place, so `takeBackOrder` cancels from the LAST handed message down to the target (`cancelAsyncMessage`, only after its
+  `command_lifecycle queued` — a cancel that overtakes the write answers false), then `requeue` hands them again under FRESH
+  uuids (the CLI silently drops a cancelled uuid). The tray id (`WaitingEntry.id`) stays; `uuid` is the CLI's. Merge and
+  reorder are gone (tray, IPC, CLI verbs). `sdkRestart` carries a person's unread messages to the new session
+  (`takeWaiting` / `giveWaiting`); `sdkStop` takes them back first so the dying CLI cannot run them. A PDF of a message read
+  mid-turn is dropped by the CLI (measured, 2.1.355): `namingPdfFiles` writes it to `.orchestra/attachments/` and names it.
+  Pure decisions: `src/shared/in-flight.ts`. Rigs: `pnpm run test:in-flight` (real CLI + fake API, one clause per behaviour,
+  8 mutant arms) and `test:in-flight-app` (built app, local only).
+- **The waiting tray** (`QueueTray.tsx`, docked INSIDE `.av-composer` above the input — the transcript scrolls). One LINE per
+  message: `digestQueuedPrompt` (`src/shared/queued-prompt-digest.ts`) strips the text written for the agent (Slack wrapper,
+  wake order, peer header) and names the source (Slack / Fleet / Agent / Auto / You); a click opens the content, `Show full
+  prompt` the exact text. Your own message opens in the editor. An edit or cancel that lost the race keeps the draft and says
+  so (`READ_EDIT_NOTICE` / `READ_CANCEL_NOTICE`). The list is capped at 40vh. `Auto` = `typedByUser === false`. Every change
+  comes back as an `AgentQueueUpdateEvent` carrying the WHOLE list (`id`, `text`, `typedByUser`). IPC:
+  `agent:sdkQueue{Remove,Edit,List}`. The phone shows the same list as trailing « En attente » lines.
+  ⚠️ `interruptCancellingQueued` (Escape) takes back what the CLI holds and clears Orchestra's own queue; dropped messages
+  are put in the conversation so their text is not lost. Cancelling / editing also rewrites `sdkPendingPrompts`, or the
+  crash-recovery replay would resurrect a message the user cancelled.
   ⚠️ **(c) A WIPED QUEUE MUST TELL THE SENDER (issue #57 fault b).** Peer
   messages reach a live session through this same queue
   (`dispatchMessageRequest` → `sdkDeliverConfirmed` → `sdkSend`), and the
@@ -686,8 +683,7 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   `sdkQueueRemove` (tray cancel) and `sdkStop`. Each now calls
   `settleQueuedAsDropped`, settling the entry's **delivery watcher**
   (`deliveryWatchers`, keyed by the turn's minted uuid) as `dropped`;
-  `promptStream` settles it `started` at the shift/yield — and also settles an
-  **absorbed coalesce entry** `started`, since its text does reach the model.
+  `promptStream` settles it `started` at the yield; a person's in-flight message settles when a frame names it (`showRead`).
   ⚠️ **The registrar is a PARAMETER (`sdkSend`'s `onTurnQueued`), never a module
   global.** It was first a module-level `pendingWatcherResolve`, written by
   `sdkSendAwaitingStart` and read in `sdkSend` **across `await ensureSession`**.

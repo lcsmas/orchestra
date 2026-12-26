@@ -135,7 +135,7 @@ const pending = () => (store.getWorkspace(WS)?.sdkPendingPrompts ?? []).map((p) 
 const toolRunning = () => (sdk.sdkPauseActivity(WS)?.openTools.length ?? 0) > 0;
 const state = () => ({
   turn: sdk.sdkRunningTurn(WS), gateHeld: sdk.sdkGateProbe(WS)?.gateHeld ?? null, human: sdk.sdkHumanTurnInFlight(WS),
-  view: view(), pending: pending(), pendingIds: (store.getWorkspace(WS)?.sdkPendingPrompts ?? []).map((p) => p.id), queued: sdk.sdkQueueList(WS).length, queuedHuman: sdk.sdkQueuedHumanPrompts(WS), turnEnds: turnEnds.length,
+  view: view(), pending: pending(), pendingIds: (store.getWorkspace(WS)?.sdkPendingPrompts ?? []).map((p) => p.id), queued: sdk.__unhandedCountForTests(WS), queuedHuman: sdk.sdkQueuedHumanPrompts(WS), turnEnds: turnEnds.length,
 });
 const midTurn = () => sdk.__setMidTurnPriorityForTests(() => 'next');
 const receipts = {};
@@ -144,7 +144,7 @@ const sendAwaiting = (tag, text, origin = 'auto', waitMs = timeoutMs) => {
   void sdk.sdkSendAwaitingStart(WS, `MARK-${tag} ${text}`, undefined, waitMs, origin).then((outcome) => (receipts[tag] = { outcome, at: Date.now() }));
 };
 /** Handed to the running turn: it has left Orchestra's own queue. */
-const handedOver = (n) => until(() => sdk.sdkQueueList(WS).length === 0 && pending().length >= n, 'the hand-over');
+const handedOver = (n) => until(() => sdk.__unhandedCountForTests(WS) === 0 && pending().length >= n, 'the hand-over');
 
 const out = { arm, receipts };
 try {
@@ -194,7 +194,7 @@ try {
     await until(() => requests().some((r) => JSON.stringify((r.messages ?? []).filter((m) => m.role === 'user').at(-1)).includes('[SYSTEM NOTIFICATION')), 'the turn the CLI starts by itself');
     onTurnEnd = (n) => { if (n === 2) out.atCliTurnEnd = { ...state(), cliTurn: sdk.sdkCliTurn(WS) }; };
     sendAwaiting('P2', 'SLOW 1500');
-    await until(() => sdk.sdkQueueList(WS).length === 0 && sdk.sdkGateProbe(WS)?.gateHeld === true, 'P2 handed over');
+    await until(() => sdk.__unhandedCountForTests(WS) === 0 && sdk.sdkGateProbe(WS)?.gateHeld === true, 'P2 handed over');
     out.held = state();
     await until(() => turnEnds.length >= 2, 'the CLI turn end');
     await sleep(500);

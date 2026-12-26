@@ -110,11 +110,11 @@ test('every channel the preload invokes maps to its member', () => {
 
 test('a follow-up call of an act already counted adds no emploi, unless it fails', async () => {
   const { usage, emplois } = rig();
-  usage.report([{ kind: 'follow-up', name: 'agentSdkQueueCoalesce' }, { kind: 'follow-up', name: 'saveAccountApiKey' }, { kind: 'follow-up', name: 'not-a-member' }]);
-  await usage.call('agentSdkQueueCoalesce', () => true);
-  await usage.call('agentSdkQueueCoalesce', () => true);
+  usage.report([{ kind: 'follow-up', name: 'agentSdkQueueEdit' }, { kind: 'follow-up', name: 'saveAccountApiKey' }, { kind: 'follow-up', name: 'not-a-member' }]);
+  await usage.call('agentSdkQueueEdit', () => true);
+  await usage.call('agentSdkQueueEdit', () => true);
   await assert.rejects(usage.call('saveAccountApiKey', () => Promise.reject(new Error('x'))));
-  assert.deepEqual(emplois, ['agentSdkQueueCoalesce:ok', 'saveAccountApiKey:refused']);
+  assert.deepEqual(emplois, ['agentSdkQueueEdit:ok', 'saveAccountApiKey:refused']);
 });
 
 test('a second removal of the same queued prompt is not a second abandon', async () => {

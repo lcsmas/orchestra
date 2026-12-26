@@ -33,12 +33,11 @@ test('index.ts starts the trap AFTER the bus liveness sweep, registers the turn-
   assert.ok(at(shut, 'stopPauseTrap();') < at(shut, 'closeBus();'), 'stopPauseTrap() before closeBus() (its sweep reads the bus handle)');
 });
 
-test('promptStream marks a HUMAN turn at its YIELD (per turn start, not per enqueue): a coalesced human prompt counts, the mark precedes the yield', () => {
+test('promptStream marks a HUMAN turn at its YIELD (per turn start, not per enqueue), and the mark precedes the yield', () => {
   const code = codeOf('src/main/agent-sdk.ts');
-  const ps = code.slice(at(code, 'const msg = session.queue.shift()!;'));
+  const ps = code.slice(at(code, 'let msg = session.queue.shift()!;'));
   const head = ps.slice(0, ps.indexOf('yield msg;'));
   assert.ok(head.includes('let humanTurn = !!msg.uuid && session.humanTurns.has(msg.uuid);'));
-  assert.ok(head.includes('if (nextMsg.uuid && session.humanTurns.has(nextMsg.uuid)) humanTurn = true;'), 'an absorbed human prompt makes the merged turn human');
   assert.ok(head.includes('if (humanTurn) markPauseHumanTurn(session.wsId);'));
   assert.ok(head.indexOf('if (humanTurn) markPauseHumanTurn') > head.indexOf('settleDelivery(msg.uuid, true);'), 'marked at the yield, after the turn is armed');
 });

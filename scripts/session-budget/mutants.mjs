@@ -11,6 +11,60 @@ const FAKE_MCP_SERVER = fileURLToPath(new URL('./fake-mcp-server.mjs', import.me
 
 /** name -> { file suffix, regex (global), replace } */
 export const MUTANTS = {
+  // #1214 (in-flight rig): each must turn exactly the clauses of `PROOF` in scripts/session-budget/in-flight.mjs RED.
+  // A message sent during a turn waits for the turn's result again (the pre-#1214 behaviour).
+  'if-hold-until-turn-end': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    const i = session\.holdHanding > 0 \|\| !readsMidTurn\(session\) \? -1 : /g,
+    replace: '    const i = true ? -1 : ',
+  },
+  // A message counts as read when handed to the CLI, not when a frame names it.
+  'if-read-at-send': {
+    file: '/src/main/agent-sdk.ts',
+    find: /      if \(w\) w\.handed = true;\n/g,
+    replace: '      if (w) w.handed = true;\n      if (w) emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));\n',
+  },
+  'if-no-take-back': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    answer = \(await withTimeout\(q\.cancelAsyncMessage\(id\), timeoutMs, 'cancelAsyncMessage'\)\) === true \? 'taken' : 'read';\n/g,
+    replace: "    answer = 'taken';\n",
+  },
+  // A re-sent message keeps its uuid: the CLI drops it.
+  'if-resend-same-uuid': {
+    file: '/src/main/agent-sdk.ts',
+    find: /    const old = w\.uuid;\n    const id = randomUUID\(\);\n/g,
+    replace: '    const old = w.uuid;\n    const id = old as ReturnType<typeof randomUUID>;\n',
+  },
+  // The handed text no longer starts with the slash: the CLI reads a command as text, mid-turn.
+  'if-slash-as-text': {
+    file: '/src/main/agent-sdk.ts',
+    find: /      return w \? namingPdfFiles\(session\.wsId, msg, w\.images\) : msg;\n/g,
+    replace: "      const out = w ? namingPdfFiles(session.wsId, msg, w.images) : msg;\n      if (typeof out.message.content === 'string' && out.message.content.startsWith('/')) out.message = { ...out.message, content: ' ' + out.message.content };\n      return out;\n",
+  },
+  // The gate is not kept for the turn the CLI opens for a message it has not read.
+  'if-no-prearm': {
+    file: '/src/main/agent-sdk.ts',
+    find: /        if \(carryUnreadMessages\(session, unread\)\) continue;\n/g,
+    replace: '',
+  },
+  // A mid-turn read restarts the elapsed clock the human sees.
+  'if-read-restarts-clock': {
+    file: '/src/main/agent-sdk.ts',
+    find: /opensTurn \? w\.uuid : undefined, !opensTurn, w\.peerOrigin\), /g,
+    replace: 'opensTurn ? w.uuid : undefined, false, w.peerOrigin), ',
+  },
+  // A restart no longer carries the unread messages over (the pending-prompt recovery has no pictures).
+  // Joined messages (#1215) show as one bubble again.
+  'if-no-parts': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  if \(w\.parts\) \{\n/g,
+    replace: '  if (false) {\n',
+  },
+  'if-no-carry': {
+    file: '/src/main/agent-sdk.ts',
+    find: /  const carried = live \? await takeWaiting\(live\) : \[\];\n/g,
+    replace: '  const carried: WaitingEntry[] = [];\n',
+  },
   // #818 (slack-question rig): each must turn the named clause of scripts/session-budget/slack-question.mjs RED.
   'slack-q-no-owner': {
     file: '/src/main/slack-question.ts',

@@ -2,7 +2,7 @@
 // All the logic is in acces-mobile-feed-core.ts (tested under node --test).
 
 import { onBroadcast } from './platform';
-import { sdkHistory, sdkLiveAnswerables } from './agent-sdk';
+import { sdkHistory, sdkLiveAnswerables, sdkQueueList } from './agent-sdk';
 import { store } from './store';
 import { scoped } from './logger';
 import { createMobileFeed } from './acces-mobile-feed-core';
@@ -14,6 +14,7 @@ const feed = createMobileFeed({
   onBroadcast,
   liveAsks: sdkLiveAnswerables,
   isRunning: (id) => store.getWorkspace(id)?.status === 'running',
+  liveWaiting: sdkQueueList,
   warn: (m, e) => log.warn(m, e),
 });
 

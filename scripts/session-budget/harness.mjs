@@ -186,6 +186,11 @@ export function runTurnClockArm(o) {
   return runContained(o, 'turn-clock-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"turnClock"');
 }
 
+/** The in-flight rig (`in-flight.mjs`, #1214): messages sent during a turn, read / cancelled / edited / restarted on the real session path. */
+export function runInFlightArm(o) {
+  return runContained(o, 'in-flight-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null, only: o.only ?? null }, '{"inFlight"');
+}
+
 /** The in-flight MEASUREMENT (`inflight-measure.mjs`, #1212): the real CLI's treatment of a message sent during a turn, one case per arm. */
 export function runInflightMeasureArm(o) {
   return runContained(o, 'inflight-measure-runner.mjs', o.arm, { arm: o.arm }, '{"inflight"');

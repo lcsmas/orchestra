@@ -174,16 +174,17 @@ test('a user turn with attachments reads on the phone with them counted (even wi
   ]);
 });
 
-test('rewind from the phone: a user line carries its rewind target (the on-disk uuid); a queued prompt and an id-less turn carry none', () => {
+test('rewind from the phone: a user line carries its rewind target (the on-disk uuid); a message read mid-turn, a waiting one and an id-less turn carry none', () => {
   const c = projectConversation('ws-1', folded(), 1);
   const u = c.lines[0];
   assert.equal(u.kind === 'user' && u.rewindId, '4c2d2bdc-c15c-44d0-bf26-87ff9b00ad7c', 'the history turn is a rewind target (envelope uuid)');
   const ev = (over: Record<string, unknown>) => ({ type: 'user-message', seq: 1, at: 1, text: 'x', ...over }) as unknown as AgentEvent;
   let s = foldEvent(emptySession('w'), ev({ seq: 1, text: 'sent', rewindId: 'r-sent' }));
-  s = foldEvent(s, ev({ seq: 2, text: 'parked', rewindId: 'r-parked', queued: true }));
+  s = foldEvent(s, ev({ seq: 2, text: 'read mid-turn', midTurn: true }));
   s = foldEvent(s, ev({ seq: 3, text: 'from a peer' }));
-  const lines = projectConversation('w', s, 1).lines.map((l) => (l.kind === 'user' ? [l.text, l.rewindId] : [l.kind]));
-  assert.deepEqual(lines, [['sent', 'r-sent'], ['parked', undefined], ['from a peer', undefined]]);
+  s = foldEvent(s, { type: 'queue-update', seq: 4, at: 4, queued: [{ id: 'w1', text: 'still waiting' }] } as unknown as AgentEvent);
+  const lines = projectConversation('w', s, 1).lines.map((l) => (l.kind === 'user' ? [l.text, l.rewindId, l.waiting] : [l.kind]));
+  assert.deepEqual(lines, [['sent', 'r-sent', undefined], ['read mid-turn', undefined, undefined], ['from a peer', undefined, undefined], ['still waiting', undefined, true]]);
   assert.ok(validRewindId('4c2d2bdc-c15c-44d0-bf26-87ff9b00ad7c') && validRewindId('r_1'));
   for (const bad of ['', 'a/b', '../x', 'a b', 'a'.repeat(101), 42, null, undefined]) assert.equal(validRewindId(bad), false, String(bad));
 });
