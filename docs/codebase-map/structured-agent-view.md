@@ -682,6 +682,22 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   (both arms) + `src/shared/delivery-status.test.ts`.
   **Escape hatch**: `Mod+Enter` interrupts and sends immediately (bound in
   `CmComposer` as `onModEnter` — NOT Shift+Enter, which inserts a newline).
+- **One turn, several messages (#1212, spec #1211).** `Session.gateTurnMessages`
+  (`src/shared/turn-messages.ts`) holds every message of the running turn;
+  `gateTurnUuid` stays the turn's identity (its first message — what the watchdog
+  and `sdkRunningTurn` compare). A queued entry carrying an SDK `priority` is
+  handed to the RUNNING turn by `nextForRunningTurn` (nothing sets one yet: #1214;
+  test seam `__setMidTurnPriorityForTests`). It is READ when a CLI frame names its
+  uuid (`markMessagesRead`: receipt `started`, turn clock re-stamped, so the
+  fanout loop reads "a turn took the order"). A `result` settles what it names;
+  an unread message keeps the gate held for the turn the CLI opens by itself
+  (`carryUnreadMessages`, which re-sends `session/attach` so the view reads
+  Working again after that `turn-end`). Any human message in the set makes it a human turn for
+  the Pause. Rig: `pnpm run test:turn-messages` (real CLI, fake API).
+  **Measured on CLI 2.1.355** (`scripts/session-budget/inflight-measure.mjs`):
+  killed with a message unread, the CLI loses it (the transcript has only its
+  `queue-operation enqueue` line, which is NOT a read); closed by stdin end it
+  reads it first; interrupted then closed, it opens a turn for it that is cut.
 - **The inbox tray — peer messages parked ON DISK while unreachable (issue #64).**
   When Orchestra cannot hand a peer message to a live session it parks it with
   `queueInbox` (`workspaces.ts`) as a delimited block appended to

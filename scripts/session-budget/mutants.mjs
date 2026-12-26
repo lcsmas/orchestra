@@ -15,14 +15,14 @@ export const MUTANTS = {
   // A message sent during a turn waits for the turn's result again (the pre-#1214 behaviour).
   'if-hold-until-turn-end': {
     file: '/src/main/agent-sdk.ts',
-    find: /    return session\.queue\.findIndex\(\(m\) => waitingByUuid\(session, m\.uuid\)\?\.atOnce === true\);\n/g,
-    replace: '    return -1;\n',
+    find: /    const i = session\.holdHanding > 0 \|\| !readsMidTurn\(session\) \? -1 : /g,
+    replace: '    const i = true ? -1 : ',
   },
   // A message counts as read when handed to the CLI, not when a frame names it.
   'if-read-at-send': {
     file: '/src/main/agent-sdk.ts',
-    find: /    w\.handed = true;\n    return \{ \.\.\.\(midTurn/g,
-    replace: '    w.handed = true;\n    emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));\n    return { ...(midTurn',
+    find: /      if \(w\) w\.handed = true;\n/g,
+    replace: '      if (w) w.handed = true;\n      if (w) emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, undefined, true, w.peerOrigin));\n',
   },
   'if-no-take-back': {
     file: '/src/main/agent-sdk.ts',
@@ -38,19 +38,20 @@ export const MUTANTS = {
   // The handed text no longer starts with the slash: the CLI reads a command as text, mid-turn.
   'if-slash-as-text': {
     file: '/src/main/agent-sdk.ts',
-    find: /    return \{ \.\.\.\(midTurn \? namingPdfFiles\(session\.wsId, msg, w\.images\) : msg\), priority: 'next' \};\n/g,
-    replace: "    const out = { ...(midTurn ? namingPdfFiles(session.wsId, msg, w.images) : msg), priority: 'next' as const };\n    if (typeof out.message.content === 'string' && out.message.content.startsWith('/')) out.message = { ...out.message, content: ' ' + out.message.content };\n    return out;\n",
+    find: /      return w \? namingPdfFiles\(session\.wsId, msg, w\.images\) : msg;\n/g,
+    replace: "      const out = w ? namingPdfFiles(session.wsId, msg, w.images) : msg;\n      if (typeof out.message.content === 'string' && out.message.content.startsWith('/')) out.message = { ...out.message, content: ' ' + out.message.content };\n      return out;\n",
   },
+  // The gate is not kept for the turn the CLI opens for a message it has not read.
   'if-no-prearm': {
     file: '/src/main/agent-sdk.ts',
-    find: /  if \(w && !session\.stopping && session\.turnGate === null\) openTurn\(session, w\.msg, true, false\);\n/g,
+    find: /        if \(carryUnreadMessages\(session, unread\)\) continue;\n/g,
     replace: '',
   },
-  // A mid-turn read restarts the turn's clock.
+  // A mid-turn read restarts the elapsed clock the human sees.
   'if-read-restarts-clock': {
     file: '/src/main/agent-sdk.ts',
-    find: /  emit\(session\.wsId, makeUserMessage\(session\.ctx, w\.text, w\.images, opensTurn \? w\.uuid : undefined, !opensTurn, w\.peerOrigin\)\);\n/g,
-    replace: '  emit(session.wsId, makeUserMessage(session.ctx, w.text, w.images, opensTurn ? w.uuid : undefined, !opensTurn, w.peerOrigin));\n  if (!opensTurn) session.turnStartedAt = Date.now();\n',
+    find: /opensTurn \? w\.uuid : undefined, !opensTurn, w\.peerOrigin\)\);\n/g,
+    replace: 'opensTurn ? w.uuid : undefined, false, w.peerOrigin));\n',
   },
   // A restart no longer carries the unread messages over (the pending-prompt recovery has no pictures).
   'if-no-carry': {

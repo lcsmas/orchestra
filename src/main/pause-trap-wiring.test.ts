@@ -33,15 +33,13 @@ test('index.ts starts the trap AFTER the bus liveness sweep, registers the turn-
   assert.ok(at(shut, 'stopPauseTrap();') < at(shut, 'closeBus();'), 'stopPauseTrap() before closeBus() (its sweep reads the bus handle)');
 });
 
-test('promptStream marks a HUMAN turn at its YIELD (per turn start, not per enqueue), and a human message read mid-turn marks it too (#1214)', () => {
+test('promptStream marks a HUMAN turn at its YIELD (per turn start, not per enqueue), and the mark precedes the yield', () => {
   const code = codeOf('src/main/agent-sdk.ts');
-  const ps = code.slice(at(code, 'const msg = session.queue.shift()!;'));
-  const head = ps.slice(0, ps.indexOf('yield handOver(session, msg,'));
-  assert.ok(head.includes('openTurn(session, msg, !!msg.uuid && session.humanTurns.has(msg.uuid),'), 'the turn is armed from the human tag, before the yield');
-  const open = code.slice(at(code, 'function openTurn('), code.indexOf('\n}\n', at(code, 'function openTurn(')));
-  assert.ok(open.includes('if (human) markPauseHumanTurn(session.wsId);'), 'armed human ⇒ marked');
-  const read = code.slice(at(code, 'function showRead('), code.indexOf('\n}\n', at(code, 'function showRead(')));
-  assert.ok(read.includes('session.gateTurnHuman = true;') && read.includes('markPauseHumanTurn(session.wsId);'), 'a human message read into a running turn makes it human');
+  const ps = code.slice(at(code, 'let msg = session.queue.shift()!;'));
+  const head = ps.slice(0, ps.indexOf('yield msg;'));
+  assert.ok(head.includes('let humanTurn = !!msg.uuid && session.humanTurns.has(msg.uuid);'));
+  assert.ok(head.includes('if (humanTurn) markPauseHumanTurn(session.wsId);'));
+  assert.ok(head.indexOf('if (humanTurn) markPauseHumanTurn') > head.indexOf('settleDelivery(msg.uuid, true);'), 'marked at the yield, after the turn is armed');
 });
 
 test('agent-sdk consume(): a CLI-started turn (no app turn in flight) notifies the observer BEFORE the event is emitted, once per turn, reset at `result`', () => {
@@ -96,7 +94,7 @@ test('the host observer stands down for anything without a live structured sessi
 
 test('round-2 F3: the session carries a dedicated gateTurnHuman flag (humanTurns is pruned at emitQueueUpdate BEFORE the gate opens) set with the gate and cleared at BOTH release sites; the host wires it', () => {
   const sdk = codeOf('src/main/agent-sdk.ts');
-  assert.ok(sdk.includes('session.gateTurnHuman = human;'), 'set at the gate arm from the human tag');
+  assert.ok(sdk.includes('session.gateTurnHuman = humanTurn;'), 'set at the gate arm from the computed humanTurn');
   assert.equal((sdk.match(/session\.gateTurnHuman = false;/g) ?? []).length, 2, 'cleared in releaseTurnGate AND the stranded-gate force release');
   assert.equal((sdk.match(/if \(session\.gateTurnHuman\) markPauseHumanTurnEnd\(session\.wsId\);[^\n]*\n\s*session\.gateTurnHuman = false;/g) ?? []).length, 2, 'the human window is CLOSED at both releases, BEFORE the flag is cleared (round-3 F3i; swapped = a dead call)');
   assert.ok(sdk.includes('export function sdkHumanTurnInFlight('));

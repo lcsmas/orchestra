@@ -38,7 +38,7 @@ test('the host vouches by session key, reads the run row (open run required) and
 test('agent-sdk announces every ended turn through the seam, after the gate is released', () => {
   const sdk = read('agent-sdk.ts');
   assert.ok(live(sdk, "import { notifyTurnEnd } from './handoff-seam.ts';"));
-  const at = sdk.indexOf('notifyTurnEnd({ wsId: session.wsId, sessionId: session.persistedSessionId, queueLen: unrunEntries(session).length });');
+  const at = sdk.indexOf('notifyTurnEnd({ wsId: session.wsId, sessionId: session.persistedSessionId, queueLen: session.queue.length });');
   assert.ok(at > 0, 'the seam call is in the result branch');
   assert.ok(sdk.lastIndexOf('releaseTurnGate(session);', at) > sdk.lastIndexOf("msg.type === 'result'", at), 'after the gate is released, inside the result branch');
   assert.ok(at < sdk.indexOf("} else if (msg.type === 'conversation_reset')", at), 'and before the branch ends');

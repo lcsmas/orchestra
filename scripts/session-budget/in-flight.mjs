@@ -28,8 +28,9 @@ export const CLAUSES = {
   'attachments': ['image', (r) => r.waiting && r.sameTurn && r.kinds.includes('image') && r.pdfGiven && r.shown === 2],
   // 8: with a question pending the message stays waiting, and is read after the answer.
   'question': ['question', (r) => r.whilePending.tray.includes('Q-STEER meanwhile') && !r.whilePending.inConversation && r.whilePending.turns === 0 && r.answered && r.readAfter],
-  // 9: one turn answering several messages keeps its start stamp, and ends once; a message that opens the next turn keeps it « working ».
-  'clock-same-turn': ['steer', (r) => r.clock.after.startedAt === r.clock.started && r.clock.after.endedAt > r.clock.started && r.clock.running === null && r.clock.foldRunning === false],
+  // 9: one turn answering several messages keeps its elapsed clock and ends once (the session's own stamp moves to the read,
+  // #1212, for the fanout loop); a message that opens the next turn keeps it « working ».
+  'clock-same-turn': ['steer', (r) => r.elapsedFrom && r.clock.after.startedAt >= r.clock.started && r.clock.after.endedAt >= r.clock.after.startedAt && r.clock.running === null && r.clock.foldRunning === false],
   'clock-next-turn': ['text', (r) => typeof r.between.running === 'string' && r.between.clock.startedAt >= r.between.clock.endedAt && r.runningWhileSecond && r.after === null],
   // 10: a restart with an unread message delivers it exactly once, with its picture.
   'restart': ['restart', (r) => r.before.tray.length === 1 && r.before.sent === 0 && r.once && r.image && r.pendingLeft === 0],
@@ -56,7 +57,7 @@ export const PROOF = {
   'if-resend-same-uuid': ['edit'],
   'if-slash-as-text': ['slash'],
   'if-no-prearm': ['next-turn', 'clock-next-turn'],
-  'if-read-restarts-clock': ['clock-same-turn'],
+  'if-read-restarts-clock': ['read-on-name', 'clock-same-turn'],
   'if-no-carry': ['restart'],
 };
 

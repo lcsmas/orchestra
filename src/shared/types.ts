@@ -1217,7 +1217,8 @@ export interface AgentSessionClearEvent extends AgentEventBase {
  *  measures from the attach, the best information available). */
 export interface AgentSessionAttachEvent extends AgentEventBase {
   type: 'session/attach';
-  /** True when the keeper reports a turn mid-flight (activity seen, no result
+  /** Also sent when the host holds a turn the CLI opens by itself for a message the last one did not read (#1212).
+   *  True when the keeper reports a turn mid-flight (activity seen, no result
    *  yet). False attaches are informational only — the fold ignores them. */
   turnInFlight: boolean;
 }

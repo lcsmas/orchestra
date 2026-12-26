@@ -143,6 +143,9 @@ const scenarios = {
     const lastText = flat(lastUser(req?.messages));
     const seq = evs(ws).map((e) => (e.type === 'user-message' ? `user:${e.text.split(' ')[0]}` : e.type === 'tool-use' ? 'tool' : e.type === 'turn-end' ? 'end' : e.type === 'text-delta' || (e.type === 'block-start' && e.kind === 'text') ? 'reply' : null)).filter(Boolean);
     const state = foldEvents(emptySession(ws), evs(ws));
+    // the elapsed clock the human sees: the fold's, just before the turn ends
+    const open = foldEvents(emptySession(ws), evs(ws).filter((e) => e.type !== 'turn-end'));
+    const elapsedFrom = open.turnStartedAt === of(ws, 'user-message')[0]?.at;
     const readA = userEvent(ws, 'STEER-A stop that');
     return {
       sameTurn: lastText.indexOf('STEER-A') >= 0 && lastText.indexOf('STEER-A') < lastText.indexOf('B-SECOND') && of(ws, 'turn-end').length === 1,
@@ -151,6 +154,7 @@ const scenarios = {
       readLater: !!readA && readA.midTurn === true && readA.rewindId === undefined,
       order: seq.indexOf('tool') < seq.indexOf('user:STEER-A') && seq.indexOf('user:STEER-A') < seq.lastIndexOf('reply') && seq.indexOf('user:STEER-A') < seq.indexOf('user:B-SECOND'),
       trayEmpty: tray(ws).length === 0,
+      elapsedFrom,
       clock: { started: clock0?.startedAt ?? null, after: sdk.sdkTurnClock(ws), running: sdk.sdkRunningTurn(ws), foldRunning: state.running, turnStart: state.lastTurn?.type },
       seq,
     };

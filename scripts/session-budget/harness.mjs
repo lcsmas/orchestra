@@ -186,6 +186,16 @@ export function runInFlightArm(o) {
   return runContained(o, 'in-flight-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null, only: o.only ?? null }, '{"inFlight"');
 }
 
+/** The in-flight MEASUREMENT (`inflight-measure.mjs`, #1212): the real CLI's treatment of a message sent during a turn, one case per arm. */
+export function runInflightArm(o) {
+  return runContained(o, 'inflight-measure-runner.mjs', o.arm, { arm: o.arm }, '{"inflight"');
+}
+
+/** The several-messages rig (`turn-messages.mjs`, #1212): a turn that answers several messages, over the real session path (and, for the Pause arms, the real trap). */
+export function runTurnMessagesArm(o) {
+  return runContained(o, 'turn-messages-runner.mjs', o.arm, { arm: o.arm }, '{"turnMessages"');
+}
+
 /** The Bloc HTML rig (`bloc-html.mjs`, #418): the instruction in the context the real CLI sends the fake API, per switch / session scenario. */
 export function runBlocHtmlArm(o) {
   return runContained(o, 'bloc-html-runner.mjs', o.arm, { arm: o.arm, mutant: o.mutant ?? null }, '{"bloc"');
