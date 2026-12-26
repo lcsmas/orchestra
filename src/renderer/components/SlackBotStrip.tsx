@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { SlackBotSettingsView } from '../../shared/slack-bot';
 import { slackStripCopy } from '../../shared/slack-state';
-import { alsoPrivateText, countText, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText } from '../../shared/slack-ecoute-view';
+import { alsoPrivateText, countText, NO_DIRECT_MESSAGES_TEXT, placeText, sinceText, whoText } from '../../shared/slack-listening-view';
 import { spaceLabel } from '../../shared/space-name';
 import { useStore } from '../store';
 import { SlackLogo } from './SlackLogo';
-import { StopEcoute, useNow } from './SlackEcoutes';
+import { StopSlackListening, useNow } from './SlackListenings';
 
 const POLL_MS = 5000;
 
@@ -87,7 +87,7 @@ export function SlackBotStrip({ onOpen }: { onOpen: () => void }) {
                     <div className="se-l1">{name}</div>
                     <div className="se-l2">{detail}</div>
                   </div>
-                  <StopEcoute ecoute={e} />
+                  <StopSlackListening ecoute={e} />
                 </div>
               );
             })}

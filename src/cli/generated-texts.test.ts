@@ -16,7 +16,7 @@ import { isRenamedVerb } from '../shared/cli-verb-routes.ts';
 import { WAKE_ACK_LINE, WAKE_ORDER_HEADER, buildWakeOrder, isWakeOrder, wakeOrderRuns } from '../shared/bus-wake.ts';
 import { busWakeCommands } from '../shared/bus-rows.ts';
 import { composeBusFrame, composeDroppedNotice, composeNudge, composeOpeningTurn } from '../shared/handoff.ts';
-import { renderLotMarkdown, unknownRunReadRefusalMessage, unknownRunRefusalMessage } from './bus-verbs.ts';
+import { renderBatchMarkdown, unknownRunReadRefusalMessage, unknownRunRefusalMessage } from './bus-verbs.ts';
 import { messageChannelRefusal } from '../shared/message-channel-gate.ts';
 import { releaseFailureBody, releaseTimeoutBody } from '../shared/admission.ts';
 import { restartTriggerLabel } from '../shared/restart-notice.ts';
@@ -41,12 +41,12 @@ const oldCallsIn = (text: string): string[] => commandsIn(text).filter((c) => is
 test('965.1 every generated text that tells an agent to run a command names the new grammar form', () => {
   const lot = {
     lot: 7, replay: false, count: 1, newCount: 1, run: 'run-1', reader: 'w1', messages: [{ sequence: 3, kind: 'dispatch', sender: 'ops', recipient: 'w1', thread_id: null, new: true, body: 'B', created_at: 1 }], gates: [],
-  } as unknown as Parameters<typeof renderLotMarkdown>[0];
+  } as unknown as Parameters<typeof renderBatchMarkdown>[0];
   const texts: Record<string, string> = {
     'wake order': buildWakeOrder(['run-b', 'run-a'], { newCount: 2, unackedCount: 3, oldestAt: 1_000 }),
     'wake ack line': WAKE_ACK_LINE,
     'bus row commands': busWakeCommands({ text: buildWakeOrder(['run-a']) } as never).join('\n'),
-    'check markdown footer': renderLotMarkdown(lot),
+    'check markdown footer': renderBatchMarkdown(lot),
     'handoff bus frame': composeBusFrame({ runId: 'run-1', pendingRunIds: ['run-2', 'run-1'] }),
     'handoff nudge': composeNudge(40, 30),
     'handoff dropped': composeDroppedNotice('busy'),

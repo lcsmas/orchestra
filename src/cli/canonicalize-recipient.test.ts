@@ -75,7 +75,7 @@ test('#221 offline: each candidate carries its wave run (its own run if it owns 
   const runOf = Object.fromEntries(offlineHandleCandidates().map((c) => [c.id, c.runId]));
   assert.deepEqual(runOf, {
     [ORCH]: ORCH,
-    [MEMBER]: ORCH, // a member anchors on its orchestrator
+    [MEMBER]: ORCH, // a member anchors on its coordinator
     [PLAIN_PARENT]: PLAIN_PARENT,
     [PLAIN_CHILD]: PLAIN_PARENT, // #434: a plain parent IS the run of its child (the direct parent's run)
   });

@@ -52,7 +52,7 @@ async function startDaemon(opts: { openBus: boolean; parked?: () => Array<{ ch: 
       `export { registerBusPaneIpc } from ${src('bus-pane.ts')};`,
       `export { registerPauseUiIpc } from ${src('pause-ui-host.ts')};`,
       `export { registerMemoryBannerIpc } from ${src('memory-banner-host.ts')};`,
-      `export { registerVagueMarksIpc } from ${src('vague-endormie-host.ts')};`,
+      `export { registerWaveMarksIpc } from ${src('asleep-wave-host.ts')};`,
       `export { registerAppUpdateIpc } from ${src('app-update-host.ts')};`,
       `export { registerClaudeCodeUpdateIpc } from ${src('claude-code-update-host.ts')};`,
       `export { registerWatchersIpc } from ${src('watchers-host.ts')};`,
@@ -107,7 +107,7 @@ async function startDaemon(opts: { openBus: boolean; parked?: () => Array<{ ch: 
   m.registerBusPaneIpc();
   m.registerPauseUiIpc();
   m.registerMemoryBannerIpc();
-  m.registerVagueMarksIpc();
+  m.registerWaveMarksIpc();
   m.registerAppUpdateIpc();
   m.registerClaudeCodeUpdateIpc();
   m.registerWatchersIpc();

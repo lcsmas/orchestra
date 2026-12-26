@@ -159,10 +159,10 @@ export interface MobileWorkspaceRow {
   id: string;
   /** The desktop name, unchanged (`<repo> · <branch>`). */
   name: string;
-  /** #372: what the phone shows as the title — `name` without its `<repo basename> · ` / `scratch · ` / `orchestrator · ` prefix. */
+  /** #372: what the phone shows as the title — `name` without its `<repo basename> · ` / `scratch · ` / `coordinator · ` prefix. */
   displayName: string;
   branch: string;
-  /** Sidebar-style group: the repo's name, else "Orchestrators". */
+  /** Sidebar-style group: the repo's name, else "Scratch". */
   group: string;
   /** Account label, or "default" for the default login. */
   account: string;
@@ -220,15 +220,15 @@ export function attentionRank(row: Pick<MobileWorkspaceRow, 'status' | 'unread'>
   return 2;
 }
 
-const ORCHESTRATORS_GROUP = 'Orchestrators';
+const SCRATCH_GROUP = 'Scratch';
 
-/** #372: the phone row's title. The desktop name is `<repo basename> · <branch>`, `scratch · <label>` or `orchestrator · <label>`
+/** #372: the phone row's title. The desktop name is `<repo basename> · <branch>` or `scratch · <label>`
  *  (`workspace-name.ts`); the row already sits under its repo's section, so the prefix is noise on a phone. One LEADING prefix is
  *  cut — the repo's FIRST, so a repo whose name contains « · » loses all of it. A name without the prefix (renamed by hand), or
  *  one the cut would leave empty, is shown whole. */
 export function mobileDisplayName(ws: Pick<Workspace, 'name' | 'repoPath'>): string {
   const base = ws.repoPath ? ws.repoPath.replace(/\/+$/, '').split('/').pop() : '';
-  for (const prefix of [...(base ? [`${base} · `] : []), 'scratch · ', 'orchestrator · ']) {
+  for (const prefix of [...(base ? [`${base} · `] : []), 'scratch · ']) {
     if (ws.name.startsWith(prefix) && ws.name.length > prefix.length) return ws.name.slice(prefix.length);
   }
   return ws.name;
@@ -281,7 +281,7 @@ export function projectMobileWorkspaces(
       name: ws.name,
       displayName: ws.spaceName || mobileDisplayName(ws),
       branch: ws.branch,
-      group: repo?.name ?? ORCHESTRATORS_GROUP,
+      group: repo?.name ?? SCRATCH_GROUP,
       account: accountId ? (labelOf.get(accountId) ?? accountId) : 'default',
       status: ws.status,
       unread: ws.autoUnread === true,

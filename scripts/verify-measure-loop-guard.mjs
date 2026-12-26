@@ -3,7 +3,7 @@
 //
 // Observed (0.5.179, from the log the new ErrorBoundary wrote):
 //   [renderer] [react] render failed: Minified React error #185
-//     at onHeight (index-*.js:237:11464)     <- StructuredView's row callback
+//     at onHeight (index-*.js:237:11464)     <- AgentView's row callback
 //     at M6       (index-*.js:237:11684)     <- MeasuredRow
 // #185 is "Maximum update depth exceeded" — setState recursing ~50 deep.
 //
@@ -21,9 +21,9 @@
 // Run: node scripts/verify-measure-loop-guard.mjs
 
 const REACT_MAX_UPDATE_DEPTH = 50; // React throws #185 at ~this many nested updates
-const MAX_SYNC_MEASURE_PASSES = 12; // must match StructuredView.tsx
+const MAX_SYNC_MEASURE_PASSES = 12; // must match AgentView.tsx
 
-/** One synchronous measure->render chain, as StructuredView performs it.
+/** One synchronous measure->render chain, as AgentView performs it.
  *  Returns how deep the chain went and whether React would have thrown #185. */
 function runMeasureChain({ guardEnabled, oscillate }) {
   const heights = new Map();

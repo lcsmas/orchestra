@@ -6,7 +6,7 @@
  *   2. agent-view-structure.css  (A2) — layout / DOM scaffolding
  *   3. agent-view-theme.css      (this) — tokens + visual language, supersedes
  *
- * Keyed on the REAL `av-*` classes the components stamp (StructuredView +
+ * Keyed on the REAL `av-*` classes the components stamp (AgentView +
  * components/agent/*.tsx). It EXTENDS Orchestra's visual language (styles.css:
  * glass chrome, hairline borders, --accent #6ea8ff, 140ms --ease hovers,
  * Inter / JetBrains Mono) rather than introducing a competing look.

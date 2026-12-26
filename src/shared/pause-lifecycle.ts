@@ -23,7 +23,7 @@ export interface CarrierPauseColumns {
   escalatedAt: number | null;
   /** `pause_trap_at` (#252). */
   trapAt: number | null;
-  /** Set by {@link RepriseEntry} — the run is resuming. Cleared (with every other pause column) when every member is released. */
+  /** Set by {@link ResumeEntry} — the run is resuming. Cleared (with every other pause column) when every member is released. */
   resumeStartedAt: number | null;
 }
 
@@ -116,8 +116,8 @@ export interface PauseAutoReason {
   resetsAtMs?: number;
 }
 
-/** The outcome of {@link RepriseEntry}. */
-export type RepriseOutcome =
+/** The outcome of {@link ResumeEntry}. */
+export type ResumeOutcome =
   | 'resuming' // resume_started_at set, coordinators released + sent their `reprise` row
   | 'already-resuming'
   | 'not-paused'
@@ -125,19 +125,19 @@ export type RepriseOutcome =
   | 'refused'; // CLI caller without the hold authority (host callers are never refused)
 
 /**
- * THE resume entry point (#255 implements it in src/main/bus-pause.ts as `beginReprise`; #256 calls it with
+ * THE resume entry point (#255 implements it in src/main/bus-pause.ts as `beginResume`; #256 calls it with
  * `{ host: true, reason: 'usage_limit' }`; `orchestra run resume` calls it with the caller's handle).
  * Bus-only (store-less, like `run pause`): coordinators come from `runs.coordinator` over `runSubtreeIds`.
  */
-export type RepriseEntry = (
+export type ResumeEntry = (
   db: unknown,
   carrierRunId: string,
   actor: string | null,
   opts?: { host?: boolean; human?: boolean; reason?: 'manual' | 'usage_limit' | 'memory' },
-) => RepriseOutcome;
+) => ResumeOutcome;
 
 /** What a Consigne de reprise carries — derived ONLY from the member's Bilan de pause row (+ its pause_members row). */
-export interface ConsigneDeReprise {
+export interface ResumeBrief {
   runId: string;
   wsId: string;
   pausedAt: number;

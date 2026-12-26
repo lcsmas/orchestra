@@ -1,11 +1,11 @@
 // Barrel for the structured agent view's components. Two groups:
 //   • A3 — presentational components (markdown bubbles, tool cards, diffs,
-//     thinking spinner). StructuredView imports `AgentMessage` (the
+//     thinking spinner). AgentView imports `AgentMessage` (the
 //     per-RenderMessage router); the rest are exported for direct use / A5.
 //   • A4 — interaction surfaces (permission dialog, AskUserQuestion UI,
-//     model/permission-mode controls, turn footer). StructuredView mounts these
+//     model/permission-mode controls, turn footer). AgentView mounts these
 //     from the PermissionSlot / SessionControls slots.
-// Importing everything from this single barrel keeps the StructuredView wiring
+// Importing everything from this single barrel keeps the AgentView wiring
 // a stable entry point.
 
 // ── A3: presentational ───────────────────────────────────────────────────────

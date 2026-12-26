@@ -117,7 +117,7 @@ delivery.registerSdkDelivery({
 const now0 = Date.now();
 const mk = (id, extra = {}) => ({ id, name: id, branch: id, kind: 'scratch', repoPath: '', worktreePath: tmpHome, status: 'idle', createdAt: now0 - 60_000, hasInput: true, sdkSessionId: `sess-${id}`, ...extra });
 const LIVE_SW = { ...DEFAULT_BUS_SWITCHES, wake: true, askGate: true, liveness: true, capability: true };
-await store.upsertWorkspace(mk('LEAD', { kind: 'orchestrator' }));
+await store.upsertWorkspace(mk('LEAD', { kind: 'scratch', delegates: true }));
 await store.upsertWorkspace(mk('OPS', { parentId: 'LEAD', ownsRun: true }));
 await store.upsertWorkspace(mk('W1', { parentId: 'OPS' }));
 await store.upsertWorkspace(mk('W2', { parentId: 'OPS' }));
@@ -229,7 +229,7 @@ await arm('c4_delivery_off_row', async () => {
   // a PRE-UPDATE run row: frozen with delivery OFF (the removed key), written raw exactly as the old build left it — no migration runs
   busRuns.startRun(db, { id: 'OFFC', kind: 'mission', coordinator: 'OFFC' }, { ...DEFAULT_BUS_SWITCHES, liveness: true });
   db.prepare('UPDATE run_flags SET flags = ? WHERE run_id = ?').run(JSON.stringify({ delivery: false, wake: false, askGate: false, liveness: true, fencing: false, capability: false, receipts: false }), 'OFFC');
-  await store.upsertWorkspace(mk('OFFC', { kind: 'orchestrator' }));
+  await store.upsertWorkspace(mk('OFFC', { kind: 'scratch', delegates: true }));
   await store.upsertWorkspace(mk('OFFM', { parentId: 'OFFC' }));
   RUN_OF.OFFC = 'OFFC'; RUN_OF.OFFM = 'OFFC';
   const raw = db.prepare('SELECT flags FROM run_flags WHERE run_id = ?').get('OFFC').flags;

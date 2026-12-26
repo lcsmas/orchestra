@@ -8,13 +8,13 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes } from '../main/slack-routes.ts';
-import { configureFilLie, recordFilLie } from '../main/slack-fil-lie.ts';
+import { configureLinkedThread, recordLinkedThread } from '../main/slack-linked-thread.ts';
 import { configureSlackHeld, continuedWaitThread, noteWaitAnsweredInSlack } from '../main/slack-held.ts';
 import { createSlackWaits, type SlackWaitPorts } from '../main/slack-wait.ts';
-import { configureSlackEcoutes } from '../main/slack-ecoute.ts';
+import { configureSlackListenings } from '../main/slack-listening.ts';
 import { startFakeSlack } from './fake-slack.ts';
 import { parseSlackHeldChoice, type SentWait } from '../shared/slack-held.ts';
-import { slackThreadPrompt } from '../main/slack-demande.ts';
+import { slackThreadPrompt } from '../main/slack-request.ts';
 import type { SlackBotHealth } from '../shared/slack-bot.ts';
 
 const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-held-home-'));
@@ -33,11 +33,11 @@ const WAITS: SentWait[] = [
 
 async function harness() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-held-'));
-  configureFilLie(path.join(dir, 'fil-lie.json'));
-  configureSlackEcoutes(path.join(dir, 'ecoutes.json'));
+  configureLinkedThread(path.join(dir, 'fil-lie.json'));
+  configureSlackListenings(path.join(dir, 'ecoutes.json'));
   const heldFile = path.join(dir, 'held.json');
   configureSlackHeld(heldFile);
-  for (const w of WAITS) recordFilLie(w.key, w.workspaceId);
+  for (const w of WAITS) recordLinkedThread(w.key, w.workspaceId);
   const fake = await startFakeSlack(TOKENS);
   fake.setIms([{ id: DM, user: OWNER }]);
   const world = { waits: [] as SentWait[], spawns: [] as string[], sends: [] as { id: string; text: string }[], states: new Map<string, 'live' | 'archived' | 'gone'>(WAITS.map((w) => [w.workspaceId, 'live'])), failSend: false };
@@ -90,7 +90,7 @@ async function harness() {
       child.stdin!.end();
       child.kill('SIGTERM');
       await fake.close();
-      configureFilLie(null);
+      configureLinkedThread(null);
       configureSlackHeld(null);
       fs.rmSync(dir, { recursive: true, force: true });
     },
@@ -100,11 +100,11 @@ const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 500));
 
 test('a sent wait counts whatever its kind, and any kind answered in Orchestra forgets the continued thread (#1139)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-held-kind-'));
-  configureFilLie(path.join(dir, 'fil-lie.json'));
+  configureLinkedThread(path.join(dir, 'fil-lie.json'));
   configureSlackHeld(path.join(dir, 'held.json'));
   try {
     const gate = { id: 'g1', workspaceId: 'ws-alpha', kind: 'gate' as const, line: 'Trancher', sure: true, openedAt: 5 };
-    recordFilLie(WAITS[0].key, 'ws-alpha', { wait: { id: 'g1', openedAt: 5, text: 't', line: 'Trancher' } });
+    recordLinkedThread(WAITS[0].key, 'ws-alpha', { wait: { id: 'g1', openedAt: 5, text: 't', line: 'Trancher' } });
     const waits = createSlackWaits({ waits: () => [gate], workspace: () => ({ name: 'Export comptable', repo: undefined, startedFromSlack: false }), answeredInSlack: () => false } as unknown as SlackWaitPorts);
     assert.deepEqual(waits.sent().map((w) => [w.waitId, w.key]), [['g1', WAITS[0].key]]);
     for (const kind of ['gate', 'permission', 'formal-question'] as const) {
@@ -113,7 +113,7 @@ test('a sent wait counts whatever its kind, and any kind answered in Orchestra f
       assert.equal(continuedWaitThread('ws-alpha'), undefined, kind);
     }
   } finally {
-    configureFilLie(null);
+    configureLinkedThread(null);
     configureSlackHeld(null);
     fs.rmSync(dir, { recursive: true, force: true });
   }

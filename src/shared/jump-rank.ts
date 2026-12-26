@@ -39,7 +39,7 @@ export interface JumpTarget {
   id: string;
   /** Branch / display name — the primary match field. */
   branch: string;
-  /** Repo basename ('scratch'/'orchestrator' for non-git) — secondary field. */
+  /** Repo basename ('scratch' for non-git) — secondary field. */
   repoLabel: string;
   createdAt: number;
 }

@@ -13,8 +13,8 @@
 //   `old` is REQUIRED (it is what tells a lost former name from a never-renamed workspace when a run is repeated): a row without it refuses the run; a row whose workspace was PARENT-named differently since
 //   is rejected as stale (a legacy child that renamed ITSELF is not). `new` must pass naming-policy.checkSpawnName.
 // INPUTS (all READ-ONLY): the app's store.json (the CLI's own path rule — ORCHESTRA_HOME/userData/orchestra/store.json, see appStoreFile), `git ls-remote --heads` of EVERY remote +
-//   `git for-each-ref refs/heads` of each table workspace's repo, and the RUNNING VAGUES derived from the store with the app's own liveness rule (activeVagueMemberIds:
-//   a live OPS with a live member below it — runs.closed_at only mirrors archive/delete (#437), so the bus adds nothing and is never opened; a top-level orchestrator is a mission: its workers are not held).
+//   `git for-each-ref refs/heads` of each table workspace's repo, and the RUNNING VAGUES derived from the store with the app's own liveness rule (activeWaveMemberIds:
+//   a live OPS with a live member below it — runs.closed_at only mirrors archive/delete (#437), so the bus adds nothing and is never opened; a top-level coordinator is a mission: its workers are not held).
 // PREFLIGHT: the RUNNING app must be at least as new as this checkout (a release installed but the app not restarted renames WITHOUT pinning or recording the former name). Read-only: the startup
 //   banner in <home>/logs/orchestra.log, of a live process. Older refuses (rc 2) always; unknown (the log rotates at 5 MB) or dead refuses unless --assume-app-current. The plan also skips what it cannot know: a
 //   worktree whose live HEAD differs from the store (or is unreadable / not a worktree we can see), and a branch another live workspace has as its baseBranch (renaming it would dangle that workspace's Diff).
@@ -93,7 +93,7 @@ if (apply && isLiveHome && !liveTarget) {
   die(`ORCHESTRA_HOME is unset: --apply would act on the LIVE default app (home ${home}, socket pointer ${path.join(home, 'sock')}; its store is the XDG one). Set ORCHESTRA_HOME to a scratch home, or pass --live to confirm that the live fleet is the target.`);
 }
 
-const { planMigration, renderPlan, activeVagueMemberIds, vagueHolders } = await import(pathToFileURL(path.join(REPO, 'src/shared/naming-migration.ts')).href);
+const { planMigration, renderPlan, activeWaveMemberIds, waveHolders } = await import(pathToFileURL(path.join(REPO, 'src/shared/naming-migration.ts')).href);
 const { appStoreFile } = await import(pathToFileURL(path.join(REPO, 'src/cli/index.ts')).href);
 const { isScratchLike } = await import(pathToFileURL(path.join(REPO, 'src/shared/types.ts')).href);
 
@@ -176,9 +176,9 @@ const resolveClosed = (arg) => {
 };
 const closed = closedIds.map(resolveClosed);
 const plannerWorkspaces = workspaces.map((w) => (typeof w.repoPath === 'string' && w.repoPath ? { ...w, repoPath: realPath(w.repoPath) } : w)); // the same repo under two spellings is ONE repo
-const runningAnchors = new Set([...vagueHolders(workspaces).values()].flat());
-const holders = vagueHolders(workspaces, new Set(closed));
-const plan = planMigration({ workspaces: plannerWorkspaces, remoteBranches, localBranches, activeVagueMembers: new Set(holders.keys()), vagueHolders: holders, table, liveHeads });
+const runningAnchors = new Set([...waveHolders(workspaces).values()].flat());
+const holders = waveHolders(workspaces, new Set(closed));
+const plan = planMigration({ workspaces: plannerWorkspaces, remoteBranches, localBranches, activeWaveMembers: new Set(holders.keys()), waveHolders: holders, table, liveHeads });
 out(`# naming migration — ${apply ? 'APPLY' : 'DRY RUN'} — store=${storeFile} table=${tableFile}`);
 const pointerFile = path.join(home, 'sock');
 let pointerTarget = '(missing)';

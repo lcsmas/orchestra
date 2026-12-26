@@ -25,17 +25,20 @@ const PRE_SPLIT: Record<string, Where> = {
   startDockerHold: 'host', startEventsSpool: 'host', startUsagePolling: 'host', startAccountUsagePolling: 'host', startPromptQueueFlusher: 'host',
   startInboxWatcher: 'host', startHumanGatesWatcher: 'host', startPauseUiWatcher: 'host', startSessionWatchdog: 'host', startResourceMonitor: 'host',
   startDockerSweep: 'host', startSandboxAutoBackup: 'host', startBusWake: 'host', startBusLiveness: 'host', startTurnErrorRetry: 'host',
-  startRelanceHost: 'host', startVagueEndormieHost: 'host', startMemoryNotices: 'host', startPauseTrap: 'host', startMemoryPause: 'host',
+  startNudgeHost: 'host', startAsleepWaveHost: 'host', startMemoryNotices: 'host', startPauseTrap: 'host', startMemoryPause: 'host',
   startMemoryAlert: 'host', startMemoryBanner: 'host', startAppUpdate: 'host', startClaudeCodeUpdate: 'host', startHibernationSweeper: 'host',
   startLoopScan: 'host', installAgentCliShim: 'host', installAgentGuiLaunchShims: 'host', installKeeper: 'host', installCliShim: 'host',
   // frontend — needs a window, a renderer or `ipcMain` (the host channels among them move onto the attach transport in #457)
   initBrowserPanels: 'frontend', initBrowserProfiles: 'frontend', initVoice: 'frontend', initBrowserCliHost: 'frontend',
   registerBusPaneIpc: 'frontend', registerStaleRunSource: 'frontend', registerPauseUiIpc: 'frontend', registerMemoryBannerIpc: 'frontend',
-  registerVagueMarksIpc: 'frontend', registerAppUpdateIpc: 'frontend', registerClaudeCodeUpdateIpc: 'frontend', registerWatchersIpc: 'frontend',
+  registerWaveMarksIpc: 'frontend', registerAppUpdateIpc: 'frontend', registerClaudeCodeUpdateIpc: 'frontend', registerWatchersIpc: 'frontend',
   registerBlocNavigationIpc: 'frontend', installBlocNavigationGate: 'frontend',
   // both-guarded — the platform seam (its window accessor reads null with no window: every window call is a no-op) and the logger
   initPlatform: 'both-guarded', initLogger: 'both-guarded',
 };
+
+/** Calls renamed since the split (ADR 0020). */
+const RENAMED: Record<string, string> = { startRelanceHost: 'startNudgeHost', startVagueEndormieHost: 'startAsleepWaveHost', registerVagueMarksIpc: 'registerWaveMarksIpc' };
 
 const CALL = /\b((?:start|init|register|install)[A-Z][A-Za-z0-9]*)\s*\(/g;
 const callsOf = (src: string): string[] => [...src.matchAll(CALL)].map((m) => m[1]).filter((n) => !/^(?:installed|installAs)/.test(n));
@@ -45,7 +48,7 @@ test('1. every start*/init*/register*/install* call of the pre-split index.ts is
   const pre = callsOf(
     // the pre-split file, from git (master 84f1960e) when available; the frozen table is the contract either way
     fs.existsSync(path.join(ROOT, '.git')) ? tryGit('84f1960e', 'src/main/index.ts') : '',
-  );
+  ).map((n) => RENAMED[n] ?? n);
   if (pre.length) {
     for (const n of new Set(pre)) assert.ok(n in PRE_SPLIT || n === 'startHostServices', `pre-split call ${n}() is not classified`);
     for (const n of Object.keys(PRE_SPLIT)) assert.ok(pre.includes(n), `${n} is classified but was not in the pre-split file (table drift)`);
@@ -72,7 +75,7 @@ test('1. each call lives where its class says: host → host-services.ts only, f
 });
 
 test('1. a start*/init*/register*/install* call added later, in neither file\'s table, fails (no silent window-path start)', () => {
-  const known = new Set([...Object.keys(PRE_SPLIT), 'startHostServices', 'startWorkspaceCleanup', 'startRepoSync', 'acquireClientLock', 'startHostdAttachServer', 'installForwarders', 'startHostSidecars', 'startDaemonBeforeHosting', 'startFeatureMechanisms', 'installWindowUsage', 'startCongeSweeper', 'startCongeAuto', 'startWaitJudgeHost', 'startProductionHumanWaitSources', 'startWaitFigures', 'startChromeSync', 'initChromeSyncSettings', 'registerWindowCommands', 'initWindowActions']); // #1187: frontend inits (the window verbs) // #1162: a frontend init // #1161: the synchro Chrome, a FRONTEND start (the partition it writes is the app's) // #1137: the judge's figures, a host start // #1135: the turn-end judge, a host start // #350/#351: the Congé sweeps, host starts // #461: the app role, before the lock, starts the daemon's systemd UNIT (no host service in this process) // #457: the daemon's attach server + the client's forwarders
+  const known = new Set([...Object.keys(PRE_SPLIT), 'startHostServices', 'startWorkspaceCleanup', 'startRepoSync', 'acquireClientLock', 'startHostdAttachServer', 'installForwarders', 'startHostSidecars', 'startDaemonBeforeHosting', 'startFeatureMechanisms', 'installWindowUsage', 'startWorkerReleaseSweeper', 'startWorkerReleaseAuto', 'startWaitJudgeHost', 'startProductionHumanWaitSources', 'startWaitFigures', 'startChromeSync', 'initChromeSyncSettings', 'registerWindowCommands', 'initWindowActions']); // #1187: frontend inits (the window verbs) // #1162: a frontend init // #1161: the synchro Chrome, a FRONTEND start (the partition it writes is the app's) // #1137: the judge's figures, a host start // #1135: the turn-end judge, a host start // #350/#351: the Congé sweeps, host starts // #461: the app role, before the lock, starts the daemon's systemd UNIT (no host service in this process) // #457: the daemon's attach server + the client's forwarders
   const own = new Set([...declared(INDEX), ...declared(HOST)]);
   for (const [file, src] of [['index.ts', INDEX], ['host-services.ts', HOST]] as const) {
     for (const n of new Set(callsOf(src))) {

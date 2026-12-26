@@ -183,9 +183,9 @@ const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', env: 
 const WT = Object.fromEntries(Object.entries(ID).map(([k]) => [k, path.join(base, `wt-${k}`)]));
 for (const dir of Object.values(WT)) { fs.mkdirSync(dir, { recursive: true }); git(dir, 'init', '-q', '-b', 'main'); fs.writeFileSync(path.join(dir, 'a.txt'), 'base\n'); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'init'); }
 const mk = (k, extra) => store.upsertWorkspace({ id: ID[k], name: ID[k], kind: 'scratch', repoPath: '', baseBranch: '', branch: ID[k], worktreePath: WT[k], status: 'idle', createdAt: Date.now(), hasInput: true, ...extra });
-await mk('lead', { kind: 'orchestrator' });
-await mk('ops', { kind: 'orchestrator', parentId: ID.lead });
-await mk('other', { kind: 'orchestrator', parentId: ID.lead });
+await mk('lead', { kind: 'scratch', delegates: true });
+await mk('ops', { kind: 'scratch', delegates: true, parentId: ID.lead });
+await mk('other', { kind: 'scratch', delegates: true, parentId: ID.lead });
 await mk('a', { parentId: ID.ops, lastTask: 'rig task of a' });
 await mk('b', { parentId: ID.other, lastTask: 'rig task of b' });
 for (let i = 0; i < 100 && !(readSafe(STORE_FILE) ?? '').includes(`"${ID.b}"`); i++) await sleep(50);
@@ -351,7 +351,7 @@ try {
     // ── what the member and the page are told ──
     const rows = statusRows(ID.a);
     check('owner_told_once_per_pass: the owning member got ONE bus status per pass that stopped something (3), naming how many and the profile prefix; nobody else got any', rows.length === 3 && rows.every((r) => /stopped 1 orphaned headless browser\(s\)/.test(r.body) && r.body.includes(path.join(AGENT, ID.a) + '/')) && statusRows(ID.b).length === 0 && statusRows(ID.lead).length === 0, `${rows.length} rows: ${rows.map((r) => r.body.slice(0, 60)).join(' | ')}`);
-    const view = monitor.getBrowserReliquatView?.();
+    const view = monitor.getBrowserLeftoverView?.();
     check('counter_counts_each_stop: the Resources counter reads 3 for this workspace (pipe, idle port, ex-client port) and nothing for the others', view?.byWorkspace?.[ID.a]?.stopped === 3 && view.total === 3, JSON.stringify(view));
     check('the profile directories are left in place (stopped, never deleted)', profilesExist(pPipe, pIdle, pClient, pAlive, pOut, pGhost));
     detail = '7 real Chromium; stopped 3 (pipe now, idle port + ex-client port after N), kept 4';

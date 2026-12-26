@@ -73,7 +73,7 @@ CREATE UNIQUE INDEX idx_deliveries_outstanding
 At most **one outstanding lot per (run, reader)**. `check()` (`:312`) replays an
 outstanding lot's `from_seq`..`to_seq` byte-identical (spike arm 2) **and, since #774,
 shows every message that arrived after it in the same view**, extending the lot's
-`to_seq` to the last one shown (`BusLot.freshAbove` = what it had shown before: a
+`to_seq` to the last one shown (`BusBatch.freshAbove` = what it had shown before: a
 message above it is `new`, at or below it `replay` — `check` prints `new` per message
 + `newCount`, the markdown names `NEW`). So a replayed lot alone is never the whole
 answer, and `ack <lot>` closes **exactly what `check` showed**: a message that arrives
@@ -419,7 +419,7 @@ lot and there was none, so the fresh one is handed over unacked.
 
 `check`'s stdout is JSON by default (`CheckOutput`, `bus-verbs.ts:184`) because
 the réveil (#117) orders an agent to run `orchestra bus check` and parse it;
-`--markdown` opts into the human render (`renderLotMarkdown` `:229`).
+`--markdown` opts into the human render (`renderBatchMarkdown` `:229`).
 
 ## `ask` writes and exits
 
@@ -510,7 +510,7 @@ frozen with a `delivery` key keeps it in the JSON but every reader ignores it, s
 | `src/main/bus-runs.ts` | Run rows + their frozen flags; `busSwitch()` |
 | `src/main/bus-settings.ts` | The LIVE switches (store-backed) — deliberately a different module from the frozen read |
 | `src/shared/run-position.ts` | #432/#434 — the ONE module deciding run membership + coordination: `coordinates` (owns a run) / `runIdOf` (own run, else the DIRECT parent's) / `parentRunOf` (+ `coordinatorOf`, `memberRunOf`, `coordinatorRoleOf`, `isCoordinatorKind`, `isPlainOwnAnchor`, `COORDINATOR_HOOK_GATE`); guarded by `scripts/check-run-position-single-reader.mjs` |
-| `src/main/wave-run-id.ts` | thin delegates of run-position under their old names (`nearestOrchestratorId`, `nodeOrchestrates`, `parentOrchestratorId`, `parentRunTarget`) + `walkToRootId` (retained, not the run anchor) |
+| `src/main/wave-run-id.ts` | thin delegates of run-position under their old names (`nearestCoordinatorId`, `nodeOrchestrates`, `parentCoordinatorId`, `parentRunTarget`) + `walkToRootId` (retained, not the run anchor) |
 | `src/main/bus-pane.ts` | The read-only IPC and the snapshot assembly |
 | `src/renderer/components/BusPane.tsx` | The pane, incl. the bus-unavailable state |
 | `src/renderer/components/BusSwitchSettings.tsx` | Flipping the live switches (a WRITE, deliberately not a pane channel) |
@@ -611,14 +611,14 @@ half wake=off" split the freeze exists to prevent. `runId` is the workspace's
 run ANCHOR = **since #434 the run it OWNS, else its DIRECT parent's** (the "nearest orchestrator" walk below is the pre-#434 rule, kept
 for its history; a plain parent owns a vague from its first spawn — see workspaces.md "#434"). It was (LEAD ruling D1, ledger #135 — this
 OVERTURNED the earlier tree-root model of #118 N2): `resolveWaveRunId(ws)` calls
-`runIdOf(ws, store.getWorkspace)` (`src/shared/run-position.ts`, #432; the old `nearestOrchestratorId` delegates to it), which returns `ws` if it
+`runIdOf(ws, store.getWorkspace)` (`src/shared/run-position.ts`, #432; the old `nearestCoordinatorId` delegates to it), which returns `ws` if it
 `coordinates` else the first coordinating ancestor (an OPS is a promoted
 worktree carrying the flag — NOT `kind==='orchestrator'` alone), else `ws` (a
 plain standalone spawn is its own run). The pure walk lives in
 `src/main/wave-run-id.ts` (store-free, unit-tested: member→OPS not LEAD, a
 capability-flag promoted worktree is the anchor, standalone→self, broken link,
 cycle). `walkToRootId` is retained there for any tree-root caller but is NOT the
-run anchor. `parentOrchestratorId` gives the nested `parent_run_id`. **#134 now
+run anchor. `parentCoordinatorId` gives the nested `parent_run_id`. **#134 now
 CREATES the run row here-adjacent** (see the #134 section).
 
 **#433 — a row-less workspace prints no notice; the "anchors no run (standalone)" line is gone** (it was #182's). Every
@@ -848,7 +848,7 @@ issues ONE coalesced order. Each axis records its own mark, and the inactive axi
 mark is **carried forward** so a lot re-arm never resets the gate mark (or gates
 would spuriously re-fire).
 
-- **LOT axis** — `lotAxisReArmed` (`:253`): re-arms when the reader's cursor **in
+- **LOT axis** — `batchAxisReArmed` (`:253`): re-arms when the reader's cursor **in
   the woken run** reaches `wokeLotSeq` (it obeyed the order). PER-RUN: `wokeLotSeq`
   is a global seq recorded against `wokeRunId`, cursors are per-run, so it is only
   comparable to the cursor of that same run. `readPendingReaders` supplies
@@ -859,7 +859,7 @@ would spuriously re-fire).
   no longer in the reader's related set (a TOPOLOGY change — a related mail-run
   reparented/deleted, or a reparent around a restart; NOT a bare `orchestra agent restart`,
   which re-resolves `resolveWaveRunId` to the same run), `cursorByRun` has NO key for
-  it, so `lotAxisReArmed` RE-ARMS (returns true) instead of reading the absent cursor
+  it, so `batchAxisReArmed` RE-ARMS (returns true) instead of reading the absent cursor
   as 0 — a stale high-water pointing at a run the reader left is not "not yet acked".
 - **GATE axis** — `gateAxisReArmed` (`:281`): re-arms when the max OPEN gate id
   (`gateThroughSeq`) EXCEEDS `wokeGateSeq` — a genuinely new gate opened. NEVER the
@@ -888,7 +888,7 @@ dedup.
 
 (4) The #159 ORPHAN starvation: when a TOPOLOGY change (a related mail-run
 reparented/deleted, or a reparent around a restart) drops the ledger's `wokeRunId`
-out of `getRelatedRunIds`, `cursorByRun` has no key for it; pre-fix `lotAxisReArmed`
+out of `getRelatedRunIds`, `cursorByRun` has no key for it; pre-fix `batchAxisReArmed`
 read the absent key as cursor 0 → `0 >= wokeLotSeq` false → `already-woken` (the ONE
 silent skip) every sweep, ~19 min (F-C5-3) / ~8 min (F-C6), until an OLD-CHANNEL turn
 advanced a cursor in a live run.
@@ -912,9 +912,9 @@ OPS run `0d4e3866` read generation 1 post-restart, the mail's mission run
 `0524718f` still 0). So `coordinatorRestarted(pending, prev)`
 (`src/shared/bus-wake.ts`): the reader's ANCHOR-run generation
 (`ReaderPendingState.readerRunGeneration`, read for the roster `runId` =
-`resolveWaveRunId(ws)` = nearest orchestrator, NOT the mail run) strictly exceeding
+`resolveWaveRunId(ws)` = nearest coordinator, NOT the mail run) strictly exceeding
 the entry's recorded `WakeLedgerEntry.wokeGeneration` re-arms BOTH axes (OR'd into
-`lotActive`/`gateActive`). Fires exactly once: the fire records the current
+`batchActive`/`gateActive`). Fires exactly once: the fire records the current
 generation, so `current > recorded` is false next sweep and the ordinary
 cursor/gate dedup resumes. Both `undefined` (unknown generation / down bus / legacy
 entry) → NO re-arm (coexistence-safe: dedup as before). **Blast radius (F1):** the
@@ -944,12 +944,12 @@ FIRE dedup — only a delivered `fire` writes it, mark-before-await #112) and
 `countLedger` (the COUNT dedup — only a switch-OFF `count` writes it). `decideWake`
 takes BOTH prior entries (`previousFire`, `previousCount`) and each axis dedups
 against the ledger it would WRITE this sweep: the FIRE ledger when its switch is ON,
-the COUNT ledger when OFF (`lotPrev`/`gatePrev`, selected per axis because the two
+the COUNT ledger when OFF (`batchPrev`/`gatePrev`, selected per axis because the two
 switches flip independently).
 
 **Why (canary-4 F-C4-1, ledger #152).** Pre-fix `ledger.set(...)` ran BEFORE the
 `action.kind === 'count'` branch, so a counted (never-delivered) would-have-woken
-recorded `wokeLotSeq` exactly like a real fire. But `lotAxisReArmed` re-arms only
+recorded `wokeLotSeq` exactly like a real fire. But `batchAxisReArmed` re-arms only
 when the reader's cursor reaches `wokeLotSeq`, and a **counted reader was never
 woken → never acked → its cursor never reaches the mark**. So after a mid-process
 OFF→ON flip every ON-sweep skipped it `already-woken` — the C5 eternal-sleep shape
@@ -1379,7 +1379,7 @@ a no-op it cannot silence, and the ask clears by ANSWER — that was the permane
 covers every re-fire case: an ordinary un-acked lot (#183 D5), a NEVER-acked ask
 (the ask row is itself un-acked → no pre-#183 silent latch), and a co-pending
 un-acked lot behind an already-obeyed newer ask (no cross-run starvation, review-185
-— `lotAxisReArmed` also short-circuits to false under `reWakeUntilAnswered`, so the
+— `batchAxisReArmed` also short-circuits to false under `reWakeUntilAnswered`, so the
 bound is that lot's only backstop). The obeyed-ask reader still re-arms on its own
 `cursorAtWake` advance (#119) when it acks new mail, and clears on answer.
 
@@ -1586,7 +1586,7 @@ F1–F5 are folded in below:
   skips it FIRST (after no-task / no-coordinator), hung calls included. **Unknown ⇒
   not held**: a run with no row, a NULL column, or an unreadable read (try/catch,
   logged) can only over-escalate. A run's OPS is keyed on its OWN run (an
-  orchestrator is its own anchor), so holding run X silences X's workers AND X's
+  coordinator is its own anchor), so holding run X silences X's workers AND X's
   OPS→LEAD escalation.
 - **One escalation per silence (F2):** the sweep's ledger-prune probe
   (`decideEscalation({...state, held:false, fleetActive:false}, …)`) ignores both
@@ -1704,7 +1704,7 @@ module that consumes the seams below.
 - **The one gate helper — `pauseRefusal(ws, origin)`** (`src/main/pause-gate.ts`, the twin of `sandboxPausedMessage`; decision
   `pauseRefusalWith` `src/main/bus-pause.ts`, pure half `src/shared/bus-pause.ts`). Resolves the pause **at gate time through the LIVE
   workspace tree** (`pausedCarrierForWorkspace`): the workspace and every ancestor along the store's `parentId` chain are each checked as a
-  possible carrier (run id == its orchestrator's — or a run-anchoring plain parent's — workspace id), never `$ORCHESTRA_RUN_ID`. `runs.parent_run_id`
+  possible carrier (run id == its coordinator's — or a run-anchoring plain parent's — workspace id), never `$ORCHESTRA_RUN_ID`. `runs.parent_run_id`
   is written by `startRun` (`INSERT OR IGNORE`) and, since #439, RE-POINTED by `repointRun` on an attach/detach of the run's coordinator (`kind` follows: mission/vague), so it is consulted ONLY as a fallback when the chain
   reaches a workspace that is gone from the store (review D1a F2). Returns `run en pause — orchestra run resume --run <carrier>` or null.
   `origin: 'human'` is **never refused and never even reads the bus**. Unknown ⇒ not paused (no row, unreadable read — logged). **Fail-open when the
@@ -1733,9 +1733,9 @@ module that consumes the seams below.
   (`bus-liveness.ts`: `held: heldRuns.has(m.runId) || m.paused === true`). A roster built without the seam never silences by pause; an unreadable pause read
   silences nothing.
 - **Lift behaviour**: since wave E (#255) `run resume` STARTS A STRUCTURED REPRISE instead of a plain lift — see `docs/codebase-map/pause-trap.md` §Reprise
-  (`beginReprise`, `src/main/pause-reprise.ts`): only the coordinators are released (a `reprise` bus row each = the Bilan of their wave); every worker stays blocked until
+  (`beginResume`, `src/main/pause-resume.ts`): only the coordinators are released (a `reprise` bus row each = the Bilan of their wave); every worker stays blocked until
   its coordinator runs `orchestra run release`; the pause columns clear when the whole `pause_members` roster is released. The PLAIN lift (`setRunPause(…, false)`, which clears
-  EVERY pause column via `clearPauseColumns`) remains for a stale pause column on a run whose frozen `pause` switch is OFF and for verb deps without `beginReprise`.
+  EVERY pause column via `clearPauseColumns`) remains for a stale pause column on a run whose frozen `pause` switch is OFF and for verb deps without `beginResume`.
 - **Human-turn seam for D1b**: `setPauseHumanTurnObserver` / `notePauseHumanTurn` (`src/main/pause-gate.ts`) — `sdkSend` notes every HUMAN-origin send once, so the trap's turn-start observer can tell a fresh human turn from an automatic one.
 - **Seams for D1b** (`src/main/bus-pause.ts`): `runsOwingPauseTrap(db)` (carriers with `pause_trap_at` NULL), `runSubtreeIds(db, carrier)`
   (the pause's member runs by `parent_run_id` — re-pointed on attach/detach since #439, but still resolve members through the live tree / `pausedCarrierForWorkspace`), `activePauseFor` (run-row walk), `pausedCarrierForWorkspace` (live tree), `getRunPause`. A lift clears `pause_trap_at` so the next pause owes a fresh trap.
@@ -1744,7 +1744,7 @@ module that consumes the seams below.
 - **Not done here** (by design): usage-limit auto (#256), canary (#258) — the UI (#257) is in `docs/codebase-map/pause-trap.md` §UI. `orchestra bus status` prints a `pause:` line (phase + "N/M en pause — manquent : …") only while a pause governs the run (#254; the older reply shape is unchanged when not paused). The Pause douce (#254) and the structured Reprise (#255) are in `docs/codebase-map/pause-trap.md`; while a Reprise is open `/busStatus` also carries `reprise` ("N/M repris — manquent : …" + who is still BLOCKED, #255).
 
 Gates: `src/shared/bus-pause.test.ts`, `src/main/bus-pause.test.ts` (schema v8→v9, writer matrix, propagation, switch OFF inert, gate
-decision), `src/main/bus-pause-liveness.test.ts` (row 15, the shipped roster + real sweep, incl. an orchestrator re-parented after creation), `src/cli/run-pause.test.ts` (built CLI, app down),
+decision), `src/main/bus-pause-liveness.test.ts` (row 15, the shipped roster + real sweep, incl. a coordinator re-parented after creation), `src/cli/run-pause.test.ts` (built CLI, app down),
 `src/main/pause-gates.test.ts` + `scripts/e2e-pause-gates.mjs` (24 arms incl. `hang_selftest`, scratch `ORCHESTRA_HOME`/`HOME`/`CLAUDE_CONFIG_DIR`; an arm that hangs prints `ok:false` JSON + exit 1 at `PAUSE_RIG_DEADLINE_MS`, default 75 s — never a silent exit 13),
 `src/main/pause-gates-wiring.test.ts` (Electron-bound sites, HUMAN enumeration, docs).
 
@@ -1822,7 +1822,7 @@ would-have-fenced event is recorded, so the OFF state is observable. Ships OFF.
 | `src/shared/bus-switches.ts` | The `fencing` mechanism added to the enum/labels/wire map. |
 | `src/cli/bus-verbs.ts` + `src/cli/index.ts` | `fenced(ctx, verb, write)` runs the send/ack/gate-resolve write (and, #204, `run hold|resume`) THROUGH `fencedWrite` (one IMMEDIATE tx, F1); `--generation` / `$ORCHESTRA_COORDINATOR_GENERATION`; `busSwitch(db,runId,'fencing')` read at the boundary. |
 | `src/renderer/components/BusPane.tsx` | `data-run-generation` per run. |
-| `src/main/bus-run-anchor.ts` | **#166 PRODUCER GATE** `shouldBumpCoordinatorGeneration(anchor, runRowExists)` — pure: bump IFF `anchorIsOrchestrator && wsId===anchorId && runRowExists` (excludes members = never fence the live anchor; excludes first-start = stays gen 0). |
+| `src/main/bus-run-anchor.ts` | **#166 PRODUCER GATE** `shouldBumpCoordinatorGeneration(anchor, runRowExists)` — pure: bump IFF `anchorCoordinates && wsId===anchorId && runRowExists` (excludes members = never fence the live anchor; excludes first-start = stays gen 0). |
 | `src/main/workspaces.ts` | **#166 PRODUCER** `maybeBumpCoordinatorOnReplacement(ws)` (gate → `bumpCoordinatorGeneration`, best-effort D1); the agent-PTY launcher's replacement bump + env plumbing was deleted with it (#233); `buildSdkEnv` plumbs `ORCHESTRA_COORDINATOR_GENERATION` (gen>0 only). The `markPtyRestartPending`/`consumePtyRestartPending` pending-replacement flag and the branch-switch agent `pty:restart` are gone (#232). |
 | `src/main/agent-sdk.ts` | **#166** `buildSdkEnv` plumbs `ORCHESTRA_COORDINATOR_GENERATION` (parity); `sdkRestart` bumps on both branches, non-fresh AFTER the mid-turn guard (a refused restart never bumps). |
 | `src/main/restart-workspace.ts` + `src/main/api-handlers.ts` | **#166** the SDK restart (`sdkRestart` → `maybeBumpCoordinatorOnReplacement`) is the only coordinator-replacement bump since #232; the PTY restart effect and the toolbar live-PTY restart that marked/consumed a pending flag are gone. |
@@ -2420,35 +2420,35 @@ the freeze was vacuous.
 - `setWakeRoster` hardcoded `runId:'default'`; `setWakeSwitchReader` /
   `setAskGateSwitchReader` were never wired → `() => false` for every run.
 
-## The anchor is the NEAREST ORCHESTRATOR (D1 — NOT the tree root)
+## The anchor is the NEAREST COORDINATOR (D1 — NOT the tree root)
 
 > **#440 note:** "promoted" / "the capability flag" in this section and the paragraph above are HISTORICAL (#134 era). Since #434/#440 an OPS is a workspace with a parent that owns a run (`ownsRun`, set at its first spawn) — there is no promote verb and no flag; `orchestra workspace whoami` prints the role by position.
 
-The topology is LEAD (long-lived orchestrator) → OPS (promoted worktree, one per
+The topology is LEAD (long-lived coordinator) → OPS (promoted worktree, one per
 wave) → members. If the anchor were the tree root, every wave would freeze on the
 LEAD's lifetime run — no per-wave flip. So `resolveWaveRunId(ws)` =
 `runIdOf(ws, store.getWorkspace)` (`src/shared/run-position.ts`, pure, #432; `wave-run-id.ts` delegates):
 `ws` if it `coordinates` (kind `'orchestrator'` OR the capability flag — an OPS
 is a *promoted worktree*, so NEVER key on kind alone), else the first
 coordinating ancestor, else `ws` (a plain standalone spawn is its own run).
-`parentOrchestratorId` gives the OPS's `parent_run_id` = the LEAD's run → **nested
+`parentCoordinatorId` gives the OPS's `parent_run_id` = the LEAD's run → **nested
 LEAD→OPS = two run rows.** `walkToRootId` is retained for tree-root callers but is
 NOT the run anchor.
 
 **#221 — a run-less PLAIN parent gets a mission run when it spawns a child** (written "promotes" before #440 — historic wording; a promote is now a first spawn / an attach). A
-hand-made LEAD that was never promoted has no orchestrator and no run, so its promoted
+hand-made LEAD that was never promoted has no coordinator and no run, so its promoted
 OPS used to become a ROOT mission (LEAD→OPS mail refused by #155 — the LEAD's run has no
 row; OPS→LEAD landed in a run the LEAD is never woken for). `parentRunOf`
 (`run-position.ts`; `parentRunTarget` in `wave-run-id.ts` delegates) now resolves the child's `parent_run_id` as: first ancestor that is an
-orchestrator **or already anchors a run row** (`parentOrchestratorId(ws, lookup,
+coordinator **or already anchors a run row** (`parentCoordinatorId(ws, lookup,
 anchorsRun)`), else the DIRECT parent when it resolves (`implicit`). `computeAnchorInfo`
 (`bus-run-anchor.ts`, pure — `resolveAnchorInfo` in `workspaces.ts` delegates with the
 store lookup + `runAnchorProbe`) carries that as `parentRunId` + `parentRunImplicit`, and
 `maybeStartRunAtAnchor` starts the parent's MISSION row (coordinator = the parent, live
 switches frozen) BEFORE the child's row (a parent-start failure aborts before the child →
-no dangling pointer). The parent is NOT an orchestrator: its record, `canOrchestrate`,
+no dangling pointer). The parent is NOT a coordinator: its record, `canOrchestrate`,
 sentinel and `resolveWaveRunId` (= itself) are untouched. Idempotent (`startRun` is
-INSERT-OR-IGNORE; a 2nd child reaches the row via the run-anchoring walk); an orchestrator
+INSERT-OR-IGNORE; a 2nd child reaches the row via the run-anchoring walk); a coordinator
 parent, a run-anchoring parent, a plain member of an OPS, a top-level or dangling-parent
 promote are unchanged. No schema change. Existing root-mission OPS rows are NOT migrated.
 
@@ -2469,13 +2469,13 @@ it from `store.json` when the app is down) and `send` / `ask --to` / `gate open 
 canonicalize the handle and pass `toRunId` → `assertRecipientReachable` treats a row-less
 recipient with `toRunId === to` (own anchor, nobody's member) like an anchored one:
 unreachable → loud refusal naming `orchestra bus message`. A member (`toRunId ≠ to`), a legacy
-orchestrator a child run points at, `--to human`, and an older app (no `runId`) are not
+coordinator a child run points at, `--to human`, and an older app (no `runId`) are not
 judged. Each verb names ITSELF in its unknown/ambiguous-handle refusal
 (`resolveHandle(raw, candidates, verb)`). **Sandbox:** the in-container hook socket forwards
 no `/resolveHandle` and there is no store, so `send`, `ask --to` and `gate open --to` all
 refuse "matches no workspace" (MEASURED on master: only `send` did — `ask`/`gate open` parked
 a row in the in-container bus nobody reads); `--to human` still works. ACCEPTED GAPS (first review round): a
-plain P with a #221 row re-parented under an orchestrator collapses into that run (its OPS
+plain P with a #221 row re-parented under a coordinator collapses into that run (its OPS
 children leave the related set); a demoted ex-orchestrator intermediate with a stale row
 wins the walk (and its P4 gate opens); the field root-mission OPS row is not repaired
 (a live-bus write is the LEAD's call).
@@ -2483,17 +2483,17 @@ wins the walk (and its P4 gate opens); the field root-mission OPS row is not rep
 ## Where the run starts — `maybeStartRunAtAnchor` (`src/main/bus-run-anchor.ts`)
 
 `startBusRunAndWriteNotice` (the workspace-creation / promote chokepoints in `workspaces.ts`; the agent-PTY launcher that
-once also called it was deleted, #233) resolves `resolveAnchorInfo(ws)` = `{ anchorId, anchorIsOrchestrator,
+once also called it was deleted, #233) resolves `resolveAnchorInfo(ws)` = `{ anchorId, anchorCoordinates,
 parentRunId }` ONCE and calls `maybeStartRunAtAnchor(deps, anchor)`:
 
-- **Fires when a workspace BECOMES an orchestrator** (spawn-as-orchestrator: the
+- **Fires when a workspace BECOMES a coordinator** (spawn-as-orchestrator: the
   anchor is itself) AND **lazily** when a MEMBER launches under a pre-existing
-  orchestrator whose row is missing (a LEAD/OPS promoted before this shipped). **#433:** a
+  coordinator whose row is missing (a LEAD/OPS promoted before this shipped). **#433:** a
   TOP-LEVEL workspace (no resolvable parent — `isParentless`: none set, or a dangling link) also owns a run from
-  birth: `AnchorInfo.anchorOwnsRun = anchorIsOrchestrator || (anchorId===ws.id && isParentless)` is the gate
+  birth: `AnchorInfo.anchorOwnsRun = anchorCoordinates || (anchorId===ws.id && isParentless)` is the gate
   `maybeStartRunAtAnchor` checks (a MISSION row, coordinator = itself, switches frozen from the live set). A plain
   workspace WITH a parent still gets NO row (its run is #434). `shouldBumpCoordinatorGeneration` is unchanged
-  (keys on `anchorIsOrchestrator`).
+  (keys on `anchorCoordinates`).
 - **App-start migration (#433).** `startRunsForParentless(deps, nodes, lookup)` (`bus-run-anchor.ts`, pure) starts the
   mission of every parentless node without a row — it never touches a session or the store, and never re-freezes
   (a parentless anchor has `parentRunId` null). `startRunsForParentlessWorkspaces()` (`workspaces.ts`) feeds it the live
@@ -2509,7 +2509,7 @@ parentRunId }` ONCE and calls `maybeStartRunAtAnchor(deps, anchor)`:
 - ~~`/promote` also called it via `startRunForPromoted`~~ — removed with promote/demote (#440): an OPS's own row is created at its agent's FIRST SPAWN (`ensureParentOwnsRun` → `maybeStartRunAtAnchor`, #434), not at a role switch.
 - **Idempotent, freeze-once (F1):** `startRun` is INSERT-OR-IGNORE on the `runs`
   row existence; a `getRun` short-circuit skips the INSERT when the row exists.
-- **`kind`** = `'mission'` for a top-level orchestrator (parentRunId null),
+- **`kind`** = `'mission'` for a top-level coordinator (parentRunId null),
   `'vague'` for a nested one — the discriminator `refreezeRun` gates on.
 - **D1b mission re-freeze:** when a NEW nested (OPS) run is created,
   `refreezeRun(db, parentRunId, live, WAVE_REFREEZE_KEEPS_FROZEN)` UPDATEs the parent **mission** row's flags
@@ -2552,9 +2552,9 @@ Tests: `src/main/bus-run-close.test.ts` (built CLI vs real bus + store.json; rea
 ## The FLAT-mission gap and the admin refreeze (`orchestra run refreeze`, #156)
 
 D1b re-freezes a mission ONLY at a wave boundary — a NEW nested (OPS) run created
-under it. A **FLAT orchestrator** (plain children only, never a promoted sub-OPS)
+under it. A **FLAT coordinator** (plain children only, never a promoted sub-OPS)
 crosses that boundary NEVER, so its mission stays frozen at its first anchor
-forever and can never pick up a later switch flip (live: the bloc2 orchestrator
+forever and can never pick up a later switch flip (live: the bloc2 coordinator
 `36773f53` froze all-OFF and could not adopt promoted delivery+wake). #156 adds the
 explicit operator path:
 
@@ -2655,8 +2655,8 @@ an own-run-retrieval must-FAIL that shows the permanent loop as RED.
 
 ## Gates
 
-- `src/main/wave-run-id.test.ts` — `nearestOrchestratorId` (member→OPS not LEAD;
-  capability-flag anchor; standalone→self; broken link; cycle) + `parentOrchestratorId`
+- `src/main/wave-run-id.test.ts` — `nearestCoordinatorId` (member→OPS not LEAD;
+  capability-flag anchor; standalone→self; broken link; cycle) + `parentCoordinatorId`
   (OPS→LEAD; LEAD→null; skip-plain-wrapper). A tree-root mutant reddens 4 arms.
 - `src/main/bus-run-anchor.test.ts` — G3 row-created-at-anchor (+ must-FAIL noop
   `startRun` → ABSENT), G5 member anchors on OPS + lazy-creates it (+ nearest≠tree-root
@@ -2676,7 +2676,7 @@ an own-run-retrieval must-FAIL that shows the permanent loop as RED.
   `maybeStartRunAtAnchor` + `startRun` on a real bus, plus the BUILT CLI `send`/`check`
   and the real `sweepBusWake` in an isolated `ORCHESTRA_HOME`: promote under a run-less
   parent → mission+vague; run-anchoring ancestor above a plain intermediate; unchanged
-  arms (orchestrator/run-anchoring/member/top-level/dangling); idempotence; D1 (down bus,
+  arms (coordinator/run-anchoring/member/top-level/dangling); idempotence; D1 (down bus,
   throwing start/read); LEAD↔OPS mail+wake in BOTH directions with the OLD topology
   (master primitives) as the failing control. (the #171/#221 promote-refresh rig drove the removed promote verb; retired by #440.)
 - `src/main/wave-run-anchor-wiring.test.ts` — source guards for the un-importable
@@ -2692,8 +2692,8 @@ an own-run-retrieval must-FAIL that shows the permanent loop as RED.
 - **G9** packaged boot + spawn-notice under real Electron — owned by VERIFY-F.
 
 `workspaces.ts` is un-importable under `node --test` (its `./platform`
-dir-import), so the seam decision is pure exports (`nearestOrchestratorId` /
-`parentOrchestratorId`, wave-run-id.ts) and the effect is a platform-free function
+dir-import), so the seam decision is pure exports (`nearestCoordinatorId` /
+`parentCoordinatorId`, wave-run-id.ts) and the effect is a platform-free function
 (`maybeStartRunAtAnchor`) the integration test drives for real — never a
 re-implementation.
 
@@ -2920,55 +2920,55 @@ must-FAIL mutants, `--selftest` = every judge clause reddens, `--repo <tree>` = 
 
 **What.** A **Relance** is ONE host-triggered session turn that CARRIES ITS REASON (term in `GLOSSARY.md`): unlike a Réveil (`orchestra bus check …`, no content) it says why; unlike an Avis de tâche it comes from the host, not the CLI.
 #427 is trigger 1 — a fleet member that is **idle with a dispatched, unfinished task** gets a turn when one of its **Reliquats ends** (the 2026-11-10 incident: a detached test chain finished, nothing woke the agent). The primitive
-(`buildRelance` / `isRelance`) is what #428 (the asleep vague, below) reuses; nothing of #429 (human step) is here.
+(`buildNudge` / `isNudge`) is what #428 (the asleep vague, below) reuses; nothing of #429 (human step) is here.
 
 | Piece | Where |
 |---|---|
-| Pure: ends, grouping, eligibility, wording | `src/shared/relance.ts` — `observeReliquats` (fold a census into a `RelanceTrack`: an **end = a Reliquat TREE ROOT, seen ≥ `RELANCE_MIN_AGE_MS` (20 s — the age follows the PROCESS, so a server whose launcher exited keeps its age), gone from the census** — a chain's own children and a browser's renderers are never an event, and neither are the orphans of a session that was just stopped (its MCP servers / tool children read `reliquat` for a few seconds, then die: without the age they would be « ends » that wake a member out of the Veille that stopped it); an unreadable census (`'unknown'`) changes nothing; the first census is a baseline; what the host stopped is skipped), `decideRelance` (only what is PERMANENT drops the ends: no coordinator · no task · released; everything transient WAITS and keeps them: `active`, a Pause (the Reprise resumes the member — its script still ended), not wakeable yet, the 15 s `RELANCE_GROUP_MS` window; NO acknowledgement by activity — a turn's own last event is always later than an end inside it, so a member that kept working while its script ended and then ended its turn « waiting for the rig » is still told; pending ends bounded to 50), `buildRelance(reason, body)` (header `[orchestra] Relance — …`), `buildReliquatsEndedRelance` (what ended + when, what **still runs**, control chars stripped, ≤ 10 per list) |
-| Sweep (effectful, everything injected) | `src/main/relance.ts` — `sweepRelance(deps)` every `RELANCE_SWEEP_MS` (5 s): per member `census → observeReliquats → decideRelance → deliver`; ends are marked consumed BEFORE the await and put back when the delivery is `failed` (retried after `RELANCE_RETRY_MS` 30 s) or `held` (retried at once; Admission re-enters `sweepRelanceNow`, which WAITS for a pass in flight instead of being dropped); per-member floor `RELANCE_MIN_GAP_MS` (2 min) between two Relances (ends in between are kept and grouped into the next); the member is re-judged on FRESH state (`deps.member`) right before its delivery; one member's delivery waits at most `RELANCE_DELIVER_WAIT_MS` (20 s) — a start that hangs does not stall the others, the member is skipped until it lands and its late result is applied; `relanceCounters()` · `startRelance` / `stopRelance` (not started ⇒ no member ever gets a turn — the control arm) |
-| Census | `src/main/relance-census.ts` `censusReliquatsOf(wsId)` — the member's `memberScopes` listing, role `reliquat`, filtered by `judgeReliquat` (the Pause's own verdict: a spared / protected process is never an event); a scope that cannot be read, an own keeper listed as a Reliquat, a process that cannot be proven ⇒ `'unknown'` (never « gone »); no scope ⇒ `[]`. Needs **memory_cap** scopes: a member without a tracked scope has nothing to follow |
-| Host stops are not ends | `src/main/relance-stopped.ts` + `pause-reliquats.ts` `killReliquats`: `noteHostStopped(plan.targets)` at the write-ahead point, before the first signal — the Veille's stop, the Pause dure and the explicit scope stop all go through it; `browser-reliquats.ts` `browserPass` registers its group before the SIGTERM (the monitor's 60 s tick, a Pause, a Veille). NOT registered: the memory cap's tool-process kills (done inside the keeper; the member is told by its memory notice, and the Relance may add one turn), and tell the member their own way (inbox notice / Bilan); a Relance on top would start the member the Veille just stopped |
-| Roster (testable) | `src/main/relance-roster.ts` — `relanceMembers` / `relanceMember` (one, fresh) over injected deps, `relanceEnabled(env)` (kill switch): the facts the exclusions read are asserted in `relance-roster.test.ts`, not pinned by source |
-| Production wiring | `src/main/relance-host.ts` — roster deps from the store (`hasCoordinator`, `hasTask: !!ws.lastTask`, `released` = `readReleasedReaders`, `paused` = `pauseRefusal(ws,'auto')`, `wakeable` = `wakeRosterEntry`, `active` = running / waiting / a prompt queued, `lastActivityAt` = `idleClockOf`); delivery = `wakeHeldForMemory(…, {site:'relance'})` (Admission: a start under low memory is HELD, not failed) then `sdkStartAndDeliver` — **the Réveil's path, so a member in Veille is lazy-started and its conversation resumed**; `index.ts` starts it after `startBusLiveness()` and stops it before `closeBus()`; `ORCHESTRA_RELANCE=0` = never started |
+| Pure: ends, grouping, eligibility, wording | `src/shared/nudge.ts` — `observeLeftovers` (fold a census into a `NudgeTrack`: an **end = a Reliquat TREE ROOT, seen ≥ `NUDGE_MIN_AGE_MS` (20 s — the age follows the PROCESS, so a server whose launcher exited keeps its age), gone from the census** — a chain's own children and a browser's renderers are never an event, and neither are the orphans of a session that was just stopped (its MCP servers / tool children read `reliquat` for a few seconds, then die: without the age they would be « ends » that wake a member out of the Veille that stopped it); an unreadable census (`'unknown'`) changes nothing; the first census is a baseline; what the host stopped is skipped), `decideNudge` (only what is PERMANENT drops the ends: no coordinator · no task · released; everything transient WAITS and keeps them: `active`, a Pause (the Reprise resumes the member — its script still ended), not wakeable yet, the 15 s `NUDGE_GROUP_MS` window; NO acknowledgement by activity — a turn's own last event is always later than an end inside it, so a member that kept working while its script ended and then ended its turn « waiting for the rig » is still told; pending ends bounded to 50), `buildNudge(reason, body)` (header `[orchestra] Relance — …`), `buildLeftoversEndedNudge` (what ended + when, what **still runs**, control chars stripped, ≤ 10 per list) |
+| Sweep (effectful, everything injected) | `src/main/nudge.ts` — `sweepNudge(deps)` every `NUDGE_SWEEP_MS` (5 s): per member `census → observeLeftovers → decideNudge → deliver`; ends are marked consumed BEFORE the await and put back when the delivery is `failed` (retried after `NUDGE_RETRY_MS` 30 s) or `held` (retried at once; Admission re-enters `sweepNudgeNow`, which WAITS for a pass in flight instead of being dropped); per-member floor `NUDGE_MIN_GAP_MS` (2 min) between two Relances (ends in between are kept and grouped into the next); the member is re-judged on FRESH state (`deps.member`) right before its delivery; one member's delivery waits at most `NUDGE_DELIVER_WAIT_MS` (20 s) — a start that hangs does not stall the others, the member is skipped until it lands and its late result is applied; `nudgeCounters()` · `startNudge` / `stopNudge` (not started ⇒ no member ever gets a turn — the control arm) |
+| Census | `src/main/nudge-census.ts` `censusLeftoversOf(wsId)` — the member's `memberScopes` listing, role `reliquat`, filtered by `judgeLeftover` (the Pause's own verdict: a spared / protected process is never an event); a scope that cannot be read, an own keeper listed as a Reliquat, a process that cannot be proven ⇒ `'unknown'` (never « gone »); no scope ⇒ `[]`. Needs **memory_cap** scopes: a member without a tracked scope has nothing to follow |
+| Host stops are not ends | `src/main/nudge-stopped.ts` + `pause-leftovers.ts` `killLeftovers`: `noteHostStopped(plan.targets)` at the write-ahead point, before the first signal — the Veille's stop, the Pause dure and the explicit scope stop all go through it; `browser-leftovers.ts` `browserPass` registers its group before the SIGTERM (the monitor's 60 s tick, a Pause, a Veille). NOT registered: the memory cap's tool-process kills (done inside the keeper; the member is told by its memory notice, and the Relance may add one turn), and tell the member their own way (inbox notice / Bilan); a Relance on top would start the member the Veille just stopped |
+| Roster (testable) | `src/main/nudge-roster.ts` — `nudgeMembers` / `nudgeMember` (one, fresh) over injected deps, `nudgeEnabled(env)` (kill switch): the facts the exclusions read are asserted in `nudge-roster.test.ts`, not pinned by source |
+| Production wiring | `src/main/nudge-host.ts` — roster deps from the store (`hasCoordinator`, `hasTask: !!ws.lastTask`, `released` = `readReleasedReaders`, `paused` = `pauseRefusal(ws,'auto')`, `wakeable` = `wakeRosterEntry`, `active` = running / waiting / a prompt queued, `lastActivityAt` = `idleClockOf`); delivery = `wakeHeldForMemory(…, {site:'relance'})` (Admission: a start under low memory is HELD, not failed) then `sdkStartAndDeliver` — **the Réveil's path, so a member in Veille is lazy-started and its conversation resumed**; `index.ts` starts it after `startBusLiveness()` and stops it before `closeBus()`; `ORCHESTRA_RELANCE=0` = never started |
 
 **Decisions / traps.** No bus switch (it ships ON; `ORCHESTRA_RELANCE=0` is the kill switch). The state is in memory: a script that ended while the app was closed leaves no baseline to diff — it is NOT announced. Only the first of a group
 carries the window (ends within 15 s of the first are ONE turn; a later end is the next Relance). Ends seen while the member is active are kept and announced once it is idle (the text says « if you already dealt with this, there is nothing to do: end your turn without messaging anyone »): a member that handled the end itself costs one extra turn, a member that never saw it is not left asleep. A paused run / a member not wakeable yet KEEPS the ends (bounded to 50) and is told once it can be; `chrome_crashpad_handler` helpers are their own roots (ppid 1) and are listed beside a rig browser (noise, accepted). A script that lives < ~20 s from its first sighting is invisible (min age).
 
-**Gates.** `src/shared/relance.test.ts` (31: observation, min age, grouping, one must-FAIL arm per exclusion, text, bounded pending) · `src/main/relance.test.ts` (26: the sweep over fakes — a turn delivered or not; a hung delivery; the Admission re-entry) · `src/main/relance-census.test.ts` (10: fake cgroup tree + REAL orphans, incl. the Veille's real stop registered, unreadable / refused / own-keeper ⇒ unknown) ·
-`src/main/relance-roster.test.ts` (7: released / coordinator / task / paused / wakeable / active facts, kill switch) · `src/main/relance-wiring.test.ts` (source pins) · `scripts/relance-mutants.mjs` (42 in-place one-clause mutants of the pure, sweep, roster, host, census, `killReliquats` and `browserPass` clauses — all killed, unmutated tree green first, byte-exact restore check) · **the real-session rig `scripts/session-budget/relance.mjs`** (`pnpm run test:relance`, see `session-budget.md`): the production Relance over the real `sdkSend` → keeper → real `claude` + real Bash tool launching `setsid` scripts, against the fake API; arms basic / survivor / group / veille (Veille: session stopped while the script lives → the Relance resumes it) / solo (no coordinator ⇒ none) and the CONTROL (mechanism never started ⇒ nobody gets a turn).
+**Gates.** `src/shared/nudge.test.ts` (31: observation, min age, grouping, one must-FAIL arm per exclusion, text, bounded pending) · `src/main/nudge.test.ts` (26: the sweep over fakes — a turn delivered or not; a hung delivery; the Admission re-entry) · `src/main/nudge-census.test.ts` (10: fake cgroup tree + REAL orphans, incl. the Veille's real stop registered, unreadable / refused / own-keeper ⇒ unknown) ·
+`src/main/nudge-roster.test.ts` (7: released / coordinator / task / paused / wakeable / active facts, kill switch) · `src/main/nudge-wiring.test.ts` (source pins) · `scripts/relance-mutants.mjs` (42 in-place one-clause mutants of the pure, sweep, roster, host, census, `killLeftovers` and `browserPass` clauses — all killed, unmutated tree green first, byte-exact restore check) · **the real-session rig `scripts/session-budget/relance.mjs`** (`pnpm run test:relance`, see `session-budget.md`): the production Relance over the real `sdkSend` → keeper → real `claude` + real Bash tool launching `setsid` scripts, against the fake API; arms basic / survivor / group / veille (Veille: session stopped while the script lives → the Relance resumes it) / solo (no coordinator ⇒ none) and the CONTROL (mechanism never started ⇒ nobody gets a turn).
 Not covered: a real systemd scope (the rig feeds a fake cgroup tree from a real `/proc` session scan), `released` / `paused` / `active` on the real path (pure + sweep tests only), the packaged app.
 
 ### Vague endormie — the coordinator is nudged (#428, spec #426)
 
-**What.** A **vague** (a run: its coordinator + the workspaces of `resolveWaveRunId`) is **asleep** when it still has unfinished dispatched tasks while NOTHING can wake anyone in it — nobody active, nobody waiting for an answer, nothing alive of theirs (a detached process in a kernel scope OR a background task their CLI session tracks), no Pause — for 10 minutes (`VAGUE_QUIET_MS`). Something alive protects it for at most one hour WITHOUT ANY AGENT ACTIVITY (`VAGUE_PROCESS_BOUND_MS`, a constant); past it the vague is declared asleep and the Relance names it. The COORDINATOR (the run's anchor) then gets ONE **Relance** per asleep EPISODE (the #427 primitive `buildRelance`, delivered by the SAME `deliverRelance`: Admission, then `sdkStartAndDeliver` — a coordinator in Veille is lazy-started). **A coordinator WITHOUT a (live) parent never gets it** (a LEAD, a promoted top-level workspace: its conversation is the human's — spec #426 US12, ruled by the maintainer): the vague is still DECLARED, the episode recorded and shown in bus-status (`nudge: 'no-parent'`) so #429 can tell the human (below, « The human step »).
+**What.** A **vague** (a run: its coordinator + the workspaces of `resolveWaveRunId`) is **asleep** when it still has unfinished dispatched tasks while NOTHING can wake anyone in it — nobody active, nobody waiting for an answer, nothing alive of theirs (a detached process in a kernel scope OR a background task their CLI session tracks), no Pause — for 10 minutes (`WAVE_QUIET_MS`). Something alive protects it for at most one hour WITHOUT ANY AGENT ACTIVITY (`WAVE_PROCESS_BOUND_MS`, a constant); past it the vague is declared asleep and the Relance names it. The COORDINATOR (the run's anchor) then gets ONE **Relance** per asleep EPISODE (the #427 primitive `buildNudge`, delivered by the SAME `deliverNudge`: Admission, then `sdkStartAndDeliver` — a coordinator in Veille is lazy-started). **A coordinator WITHOUT a (live) parent never gets it** (a LEAD, a promoted top-level workspace: its conversation is the human's — spec #426 US12, ruled by the maintainer): the vague is still DECLARED, the episode recorded and shown in bus-status (`nudge: 'no-parent'`) so #429 can tell the human (below, « The human step »).
 
 | Piece | Where |
 |---|---|
-| Pure: the definition, the episode, the text | `src/shared/vague-endormie.ts` — `stepVague(prev, facts, census, now, bounds)` folds one look into `{state, verdict}`: `blockerOf` (cheap clauses in fixed order: no unfinished task · Pause · run on HOLD · a participant — coordinator included — active · waiting (app `waiting` status OR the bus opener of an unanswered ask/gate) · a start held for memory); then **dormant** (`!everSeen`: no participant EVER observed active — `VagueState.everSeen`, persisted — an old wave left unarchived must not re-nudge its coordinator at every launch; a vague seen on an earlier watch is judged even after a restart, a first sight after an upgrade seeds nothing); only a candidate reads the census. Live things (the TREE ROOTS of every participant's Reliquats; an unreadable scope = a process of unknown identity, never « none »; a participant's `backgroundTask` = `sdkHasBackgroundTasks`, a task the census cannot see and whose end the CLI turns into a wake): protected while `now < quietSince + processMs` (the hour counts from the LAST AGENT ACTIVITY of anyone), asleep AT the lapse (`since` = the lapse) — unless a NON-process blocker (a Pause just lifted, a member working) held it meanwhile: `blockedAt + quietMs` is then the earliest declaration; nothing alive: asleep once `max(quietSince, protectedAt) + quietMs` has passed — `protectedAt` gives a process that just ENDED its full delay (its owner's own Relance, #427, is on the way). **Episode**: `declared` once, then `nudge: owed → done` (a Relance that WAS sent stays `done` whatever happens to the coordinator's parent afterwards; `no-parent`: it has no live parent — a LEAD, a promoted top-level workspace, **or an OPS whose parent was archived / deleted** (same rule as the liveness roster); `not-wakeable`: cannot be started now, no attempt); it ENDS when the tasks are finished, the run is paused / on hold, or a MEMBER (never the coordinator — its own Relance turn would re-arm the nag) RESUMES: active / waiting / holds a start / **a turn STARTED after `declaredAt` (`Workspace.lastTurnStartAt`, persisted with the workspace)** — never the idle clock, which a click on a pane moves; the next sleep is a NEW episode after a fresh delay. `buildVagueAsleepRelance` (what remains with each task, since when, every member's last activity, what is still alive — processes, background tasks —, what to do; control chars stripped, ≤ 10 per list), `formatAsleepVaguesLines` / `AsleepVagueView` (bus-status; `relance`: sent / owed / no-parent / not-wakeable) |
-| Roster (testable) | `src/main/vague-roster.ts` — `vagueFacts(deps)` / `vagueFactsOf(deps, runId)` (one vague, fresh): groups non-archived workspaces by run (a workspace that is its own run is not a member), needs a LIVE coordinator and ≥ 1 member with `lastTask`; `unfinished` = `lastTask` and not (`worker_done` and not re-tasked: `readReleasedReaders`); `active` = running or a queued prompt; `waiting` = status `waiting` or `readWaitingReaders`; `heldStart` = `livenessSilencedByAdmission` (injected by `index.ts` — `admission-wiring.test.ts` enumerates the importers of Admission); `seenThisRun` = `idle-clock.ts` `seenThisRun` (the raw activity map is read only by `idle-clock.ts`, pinned by `bus-liveness-roster.test.ts`); `lastTurnStartAt` from the workspace; `backgroundTask` = `sdkHasBackgroundTasks`; `paused` = ANY participant `pauseRefusal`; `runHeld` = `heldRunIds`; `coordinatorHasParent` = the coordinator's parent resolves to a LIVE workspace (a dangling / archived parent is nobody — the three shapes of the review: LEAD→workers, promoted top-level→workers, mixed LEAD→OPS + LEAD→direct workers, are all parentless); `coordinatorWakeable` = `wakeRosterEntry(ws).wakeable`. A bus read that fails THROWS (no verdict: a guess would hide a stalled vague or nudge a finished one). Asserted in `vague-roster.test.ts` |
-| Sweep (effectful, everything injected) | `src/main/vague-endormie.ts` — `sweepVagues(deps)` every `VAGUE_SWEEP_MS` (30 s): per vague `stepVague` → on the first pass of an episode the coordinator is judged on FRESH facts (`deps.vague`: a turn it started meanwhile, an unwakeable or parentless coordinator holds the Relance back) and told; `nudgedAt` is marked AND persisted BEFORE the await (at most once across a crash) and cleared when the delivery is `failed` (back-off `RELANCE_RETRY_MS` doubling, **NO terminal state**: doubling back-off capped at `VAGUE_MAX_BACKOFF_MS` (10 min) for as long as it fails — a short outage must not silence the alarm — and a coordinator that becomes wakeable again is retried at once) or `held` (Admission re-enters `sweepVaguesNow`; own Admission site `relance-vague`); one delivery waits ≤ 20 s (a hung start freezes that run only, no duplicate while it hangs); `asleepVagues()` = the open episodes (bus-status); `bounds()` read per pass (#429 turns the quiet delay into a setting); `vagueCounters()`; **`deps.persist`: per run `{everSeen, quietHint, episode{since, declaredAt, nudgedAt}}`, loaded on the first pass (a corrupt file = start from nothing, a malformed record ignored), saved when it changes; `deps.rosterTrusted` (production: `store.loadedFromDisk`, the gate of every destructive pass of the app): an untrusted roster (store.json absent / corrupt ⇒ empty fallback) judges nobody and neither prunes nor saves** |
-| Persistence | `src/main/vague-endormie-store.ts` — `createVagueFileStore(file)`: `<ORCHESTRA_HOME>/vague-endormie.json`, tmp + rename; missing file = nothing known. After a restart: an episode already nudged is NOT nudged again (even if a pane was clicked); a vague that fell asleep before / during the downtime IS declared (its `everSeen`) once the launch has settled for one delay (`notBefore`, in memory) and told once, with its TRUE « since » (`quietHint`, persisted while it is quiet: after a restart every idle clock reads the launch, a participant never observed this run is read at the hint); a wave nobody ever touched is not recorded and never nudged |
-| Production wiring | `src/main/vague-endormie-host.ts` — roster deps from the store + bus, census = `censusReliquatsOf`, delivery = `relance-host.ts` `deliverRelance(…, 'relance-vague', …)`; `index.ts` starts it after `startRelanceHost()` (passing Admission's held-start predicate) and stops it before `closeBus()`; `ORCHESTRA_RELANCE=0` (the Relance family's kill switch) = never started |
-| `orchestra bus status` | `hooks-server.ts` `/busStatus` returns `asleepVagues`; `src/cli/index.ts` prints `vague endormie: <coordinator> (this run) — asleep since <iso>Z (<n> ago), N unfinished tasks (names); coordinator relanced at HH:MM:SS UTC` (or `NOT told yet (Relance owed)` / `has no parent (human-facing): no Relance sent` / `cannot be started now` / `gave up`); no line for a healthy fleet or an older app |
+| Pure: the definition, the episode, the text | `src/shared/asleep-wave.ts` — `stepWave(prev, facts, census, now, bounds)` folds one look into `{state, verdict}`: `blockerOf` (cheap clauses in fixed order: no unfinished task · Pause · run on HOLD · a participant — coordinator included — active · waiting (app `waiting` status OR the bus opener of an unanswered ask/gate) · a start held for memory); then **dormant** (`!everSeen`: no participant EVER observed active — `WaveState.everSeen`, persisted — an old wave left unarchived must not re-nudge its coordinator at every launch; a vague seen on an earlier watch is judged even after a restart, a first sight after an upgrade seeds nothing); only a candidate reads the census. Live things (the TREE ROOTS of every participant's Reliquats; an unreadable scope = a process of unknown identity, never « none »; a participant's `backgroundTask` = `sdkHasBackgroundTasks`, a task the census cannot see and whose end the CLI turns into a wake): protected while `now < quietSince + processMs` (the hour counts from the LAST AGENT ACTIVITY of anyone), asleep AT the lapse (`since` = the lapse) — unless a NON-process blocker (a Pause just lifted, a member working) held it meanwhile: `blockedAt + quietMs` is then the earliest declaration; nothing alive: asleep once `max(quietSince, protectedAt) + quietMs` has passed — `protectedAt` gives a process that just ENDED its full delay (its owner's own Relance, #427, is on the way). **Episode**: `declared` once, then `nudge: owed → done` (a Relance that WAS sent stays `done` whatever happens to the coordinator's parent afterwards; `no-parent`: it has no live parent — a LEAD, a promoted top-level workspace, **or an OPS whose parent was archived / deleted** (same rule as the liveness roster); `not-wakeable`: cannot be started now, no attempt); it ENDS when the tasks are finished, the run is paused / on hold, or a MEMBER (never the coordinator — its own Relance turn would re-arm the nag) RESUMES: active / waiting / holds a start / **a turn STARTED after `declaredAt` (`Workspace.lastTurnStartAt`, persisted with the workspace)** — never the idle clock, which a click on a pane moves; the next sleep is a NEW episode after a fresh delay. `buildWaveAsleepNudge` (what remains with each task, since when, every member's last activity, what is still alive — processes, background tasks —, what to do; control chars stripped, ≤ 10 per list), `formatAsleepWavesLines` / `AsleepWaveView` (bus-status; `relance`: sent / owed / no-parent / not-wakeable) |
+| Roster (testable) | `src/main/wave-roster.ts` — `waveFacts(deps)` / `waveFactsOf(deps, runId)` (one vague, fresh): groups non-archived workspaces by run (a workspace that is its own run is not a member), needs a LIVE coordinator and ≥ 1 member with `lastTask`; `unfinished` = `lastTask` and not (`worker_done` and not re-tasked: `readReleasedReaders`); `active` = running or a queued prompt; `waiting` = status `waiting` or `readWaitingReaders`; `heldStart` = `livenessSilencedByAdmission` (injected by `index.ts` — `admission-wiring.test.ts` enumerates the importers of Admission); `seenThisRun` = `idle-clock.ts` `seenThisRun` (the raw activity map is read only by `idle-clock.ts`, pinned by `bus-liveness-roster.test.ts`); `lastTurnStartAt` from the workspace; `backgroundTask` = `sdkHasBackgroundTasks`; `paused` = ANY participant `pauseRefusal`; `runHeld` = `heldRunIds`; `coordinatorHasParent` = the coordinator's parent resolves to a LIVE workspace (a dangling / archived parent is nobody — the three shapes of the review: LEAD→workers, promoted top-level→workers, mixed LEAD→OPS + LEAD→direct workers, are all parentless); `coordinatorWakeable` = `wakeRosterEntry(ws).wakeable`. A bus read that fails THROWS (no verdict: a guess would hide a stalled vague or nudge a finished one). Asserted in `wave-roster.test.ts` |
+| Sweep (effectful, everything injected) | `src/main/asleep-wave.ts` — `sweepWaves(deps)` every `WAVE_SWEEP_MS` (30 s): per vague `stepWave` → on the first pass of an episode the coordinator is judged on FRESH facts (`deps.vague`: a turn it started meanwhile, an unwakeable or parentless coordinator holds the Relance back) and told; `nudgedAt` is marked AND persisted BEFORE the await (at most once across a crash) and cleared when the delivery is `failed` (back-off `NUDGE_RETRY_MS` doubling, **NO terminal state**: doubling back-off capped at `WAVE_MAX_BACKOFF_MS` (10 min) for as long as it fails — a short outage must not silence the alarm — and a coordinator that becomes wakeable again is retried at once) or `held` (Admission re-enters `sweepWavesNow`; own Admission site `relance-vague`); one delivery waits ≤ 20 s (a hung start freezes that run only, no duplicate while it hangs); `asleepWaves()` = the open episodes (bus-status); `bounds()` read per pass (#429 turns the quiet delay into a setting); `waveCounters()`; **`deps.persist`: per run `{everSeen, quietHint, episode{since, declaredAt, nudgedAt}}`, loaded on the first pass (a corrupt file = start from nothing, a malformed record ignored), saved when it changes; `deps.rosterTrusted` (production: `store.loadedFromDisk`, the gate of every destructive pass of the app): an untrusted roster (store.json absent / corrupt ⇒ empty fallback) judges nobody and neither prunes nor saves** |
+| Persistence | `src/main/asleep-wave-store.ts` — `createWaveFileStore(file)`: `<ORCHESTRA_HOME>/vague-endormie.json`, tmp + rename; missing file = nothing known. After a restart: an episode already nudged is NOT nudged again (even if a pane was clicked); a vague that fell asleep before / during the downtime IS declared (its `everSeen`) once the launch has settled for one delay (`notBefore`, in memory) and told once, with its TRUE « since » (`quietHint`, persisted while it is quiet: after a restart every idle clock reads the launch, a participant never observed this run is read at the hint); a wave nobody ever touched is not recorded and never nudged |
+| Production wiring | `src/main/asleep-wave-host.ts` — roster deps from the store + bus, census = `censusLeftoversOf`, delivery = `nudge-host.ts` `deliverNudge(…, 'relance-vague', …)`; `index.ts` starts it after `startNudgeHost()` (passing Admission's held-start predicate) and stops it before `closeBus()`; `ORCHESTRA_RELANCE=0` (the Relance family's kill switch) = never started |
+| `orchestra bus status` | `hooks-server.ts` `/busStatus` returns `asleepWaves`; `src/cli/index.ts` prints `vague endormie: <coordinator> (this run) — asleep since <iso>Z (<n> ago), N unfinished tasks (names); coordinator relanced at HH:MM:SS UTC` (or `NOT told yet (Relance owed)` / `has no parent (human-facing): no Relance sent` / `cannot be started now` / `gave up`); no line for a healthy fleet or an older app |
 
 **Decisions / traps.** A run on HOLD (`orchestra run hold`) is never asleep (deliberately parked), like a paused one. Archived workspaces are out. The delay runs from the last activity of ANYONE incl. the coordinator; an active coordinator also blocks. Hand-made workspaces under the coordinator (no `lastTask`) count as participants (their activity protects) but never as unfinished. A process that ends restarts the full 10-minute delay (so the member's own Relance, #427, wins the race). The resume signal is a real turn start, never the idle clock: `setActiveWorkspace` stamps activity on a click. Known limits (accepted): a participant waiting on an ask / gate protects without bound (the spec's wording); a member without a kernel scope (`memory_cap` off) has no census, so its detached process cannot protect (a CLI-tracked background task still does); an unreadable scope protects for one hour at most; a `ScheduleWakeup` armed in a member is invisible to the host (worst case one harmless Relance); a TOP-LEVEL coordinator is never Admission-held and never relanced anyway; a vague already asleep at the FIRST launch after the upgrade is not declared until something of it stirs; a crash between « marked » and « delivered » loses that one Relance (at most once).
 
-**Gates.** `src/shared/vague-endormie.test.ts` (the 2026-11-10 replay at 9 / 10 min, one must-FAIL arm per clause, the process hour, the Pause-lifted floor, the episode incl. click ≠ resume, background task, dormant / everSeen, human / unwakeable coordinator) · `src/main/vague-endormie.test.ts` (the sweep observed as a turn to the coordinator or not; failed / held / hung deliveries; bounded retries; parentless / unwakeable; four RESTART arms over a shared store; corrupt store) · `src/main/vague-roster.test.ts` (every fact asserted on the real mapping, the three coordinator shapes) · `src/main/vague-endormie-store.test.ts` · `src/main/vague-endormie-wiring.test.ts` (source pins) · `src/cli/bus-status-asleep-vague.test.ts` (the built CLI against a stub socket) · `scripts/vague-mutants.mjs` (in-place one-clause mutants of the pure, sweep, persistence, store, roster and host clauses — all killed, unmutated tree green first, byte-exact restore check) · **the real-session rig `scripts/session-budget/vague-endormie.mjs`** (`pnpm run test:vague`, see `session-budget.md`): seven vagues over the real `sdkSend` → keeper → real `claude` vs the fake API + a REAL bus file; clauses `asleep` / `episode` / `delay` (measured at the delivery) / `restart` / `active` / `process` / `background` (`run_in_background`) / `human` (parentless coordinator) / `finished` / `untasked`, the CONTROL (mechanism never started ⇒ no coordinator gets a turn) and eight load-time rig mutants.
+**Gates.** `src/shared/asleep-wave.test.ts` (the 2026-11-10 replay at 9 / 10 min, one must-FAIL arm per clause, the process hour, the Pause-lifted floor, the episode incl. click ≠ resume, background task, dormant / everSeen, human / unwakeable coordinator) · `src/main/asleep-wave.test.ts` (the sweep observed as a turn to the coordinator or not; failed / held / hung deliveries; bounded retries; parentless / unwakeable; four RESTART arms over a shared store; corrupt store) · `src/main/wave-roster.test.ts` (every fact asserted on the real mapping, the three coordinator shapes) · `src/main/asleep-wave-store.test.ts` · `src/main/asleep-wave-wiring.test.ts` (source pins) · `src/cli/bus-status-asleep-wave.test.ts` (the built CLI against a stub socket) · `scripts/vague-mutants.mjs` (in-place one-clause mutants of the pure, sweep, persistence, store, roster and host clauses — all killed, unmutated tree green first, byte-exact restore check) · **the real-session rig `scripts/session-budget/vague-endormie.mjs`** (`pnpm run test:vague`, see `session-budget.md`): seven vagues over the real `sdkSend` → keeper → real `claude` vs the fake API + a REAL bus file; clauses `asleep` / `episode` / `delay` (measured at the delivery) / `restart` / `active` / `process` / `background` (`run_in_background`) / `human` (parentless coordinator) / `finished` / `untasked`, the CONTROL (mechanism never started ⇒ no coordinator gets a turn) and eight load-time rig mutants.
 Not covered: a real systemd scope (fake cgroup tree), the packaged app, Pause / hold / held-start / bus-waiting on the real path (roster + pure + sweep tests only).
 
 #### The human step — notification + the mark on the coordinator's row (#429, spec #426)
 
-**What.** An asleep EPISODE (above) whose human step is **due** tells the human OUTSIDE any conversation: ONE desktop notification (`platform.notify`, click focuses the coordinator) and a persistent MARK on the coordinator's own sidebar row — « ☾ endormie » pill, sub-line « depuis HH:MM · N tâche(s) en attente » (the reader's local time, the unfinished count), a **Relancer** button, the vague's other rows dimmed (prototype variant A, branch `prototype/vague-endormie`; UI side in `renderer-ipc-ui.md` § Sidebar). **Due** (`shared/vague-human.ts` `humanStepDue`): `humanMs` (15 min) after the coordinator's Relance (`nudgedAt`); a coordinator **WITHOUT a parent** never gets the Relance, so its step starts AT THE DECLARATION; a Relance that cannot go out (owed / failing / coordinator not wakeable) leaves the vague just as asleep, so then the delay runs from the declaration. Once told (`humanAt`) it stays due: lengthening the delay later does not take a mark down. The mark ends with the episode (a MEMBER's turn started — never a click). **Nothing is ever sent to the LEAD's conversation**: the step has no send path, and the manual Relancer refuses a coordinator without a parent BEFORE any delivery (`'no-parent'`; the button is not even drawn there).
+**What.** An asleep EPISODE (above) whose human step is **due** tells the human OUTSIDE any conversation: ONE desktop notification (`platform.notify`, click focuses the coordinator) and a persistent MARK on the coordinator's own sidebar row — « ☾ endormie » pill, sub-line « depuis HH:MM · N tâche(s) en attente » (the reader's local time, the unfinished count), a **Relancer** button, the vague's other rows dimmed (prototype variant A, branch `prototype/vague-endormie`; UI side in `renderer-ipc-ui.md` § Sidebar). **Due** (`shared/wave-human.ts` `humanStepDue`): `humanMs` (15 min) after the coordinator's Relance (`nudgedAt`); a coordinator **WITHOUT a parent** never gets the Relance, so its step starts AT THE DECLARATION; a Relance that cannot go out (owed / failing / coordinator not wakeable) leaves the vague just as asleep, so then the delay runs from the declaration. Once told (`humanAt`) it stays due: lengthening the delay later does not take a mark down. The mark ends with the episode (a MEMBER's turn started — never a click). **Nothing is ever sent to the LEAD's conversation**: the step has no send path, and the manual Relancer refuses a coordinator without a parent BEFORE any delivery (`'no-parent'`; the button is not even drawn there).
 
 | Piece | Where |
 |---|---|
-| Pure: delays, due, wire shape, words | `src/shared/vague-human.ts` — `VagueDelays` (`asleepMin` 10 / `humanMin` 15, whole minutes 1…1440, `normalizeVagueDelays` per field, `vagueDelaysError` for the write), `humanStepDue`, `VagueMark` / `VagueMarks` (`rev`-stamped snapshot; `newerVagueMarks`), `markOfCoordinator` / `vagueDimClass`, `localHHMM`, `markSubLine`, `notificationOf` (French, like the prototype) |
-| Sweep | `src/main/vague-endormie.ts` — `humanStep(deps, runId, nudge, now, humanMs)` runs on every pass for every open episode (even a FROZEN vague whose delivery hangs): due ⇒ `humanAt` set and **persisted BEFORE** `deps.notifyHuman` (at most once across a crash; a throwing toast keeps the mark), `counters.humanTold`; `asleepMarks()` = the open episodes with `humanAt` (`canRelance` = relance `sent` / `owed`); `publishMarks` calls `deps.onMarks` only when the set CHANGES; `relanceVagueNow(deps, runId)` = the Relancer (fresh facts, same text/delivery as the automatic Relance, answers `sent` · `held` · `pending` (start not landed within the 20 s wait — the late result still settles an owed Relance) · `failed` · `no-parent` · `not-wakeable` · `not-asleep`; the episode and the mark stay, only a resume ends them). `bounds()` now also carries `humanMs`; `VagueEpisode.humanAt` is persisted in `vague-endormie.json` (a restart neither re-notifies nor loses the mark: due-while-closed ⇒ notified ONCE at the first pass) |
-| Settings | `src/main/vague-delays-setting.ts` — `getVagueDelays()` / `setVagueDelays()` over `store.vagueDelays` (raw in store.json, absent ⇒ 10 / 15); IPC `settings:vagueDelays` / `settings:setVagueDelays` (generic served table); a write validates first, persists, then asks the sweep for a pass (`setVagueDelaysChangedHook` → `sweepVaguesNow`) — read per pass, **no restart** |
-| Host + IPC | `src/main/vague-endormie-host.ts` — `bounds: delaysToMs(getVagueDelays())`, `notifyHuman` → `platform.notify({ kind: 'needsInput' })`, `onMarks` → `platform.broadcast('vague:update', {rev, marks})`; `registerVagueMarksIpc()` (once at module scope in `index.ts`): pull `vague:marks`, write `vague:relance(runId)` — both outside the served table (`api-handlers.ts` omit list, kept BEFORE `'memoryBanner'` — a wiring test anchors on it) |
-| Renderer | store slice `vagueMarks` (boot pull + `vague:update` push, later `rev` wins); `components/VagueMark.tsx` (`VagueRowBadge`, `VagueRowNote`), `components/VagueEndormieSettings.tsx` (⚙ Settings, group Fleet; two minute fields, inline refusal), `vague-endormie.css` |
+| Pure: delays, due, wire shape, words | `src/shared/wave-human.ts` — `WaveDelays` (`asleepMin` 10 / `humanMin` 15, whole minutes 1…1440, `normalizeWaveDelays` per field, `waveDelaysError` for the write), `humanStepDue`, `WaveMark` / `WaveMarks` (`rev`-stamped snapshot; `newerWaveMarks`), `markOfCoordinator` / `waveDimClass`, `localHHMM`, `markSubLine`, `notificationOf` (French, like the prototype) |
+| Sweep | `src/main/asleep-wave.ts` — `humanStep(deps, runId, nudge, now, humanMs)` runs on every pass for every open episode (even a FROZEN vague whose delivery hangs): due ⇒ `humanAt` set and **persisted BEFORE** `deps.notifyHuman` (at most once across a crash; a throwing toast keeps the mark), `counters.humanTold`; `asleepMarks()` = the open episodes with `humanAt` (`canRelance` = relance `sent` / `owed`); `publishMarks` calls `deps.onMarks` only when the set CHANGES; `nudgeWaveNow(deps, runId)` = the Relancer (fresh facts, same text/delivery as the automatic Relance, answers `sent` · `held` · `pending` (start not landed within the 20 s wait — the late result still settles an owed Relance) · `failed` · `no-parent` · `not-wakeable` · `not-asleep`; the episode and the mark stay, only a resume ends them). `bounds()` now also carries `humanMs`; `WaveEpisode.humanAt` is persisted in `vague-endormie.json` (a restart neither re-notifies nor loses the mark: due-while-closed ⇒ notified ONCE at the first pass) |
+| Settings | `src/main/wave-delays-setting.ts` — `getWaveDelays()` / `setVagueDelays()` over `store.vagueDelays` (raw in store.json, absent ⇒ 10 / 15); IPC `settings:vagueDelays` / `settings:setVagueDelays` (generic served table); a write validates first, persists, then asks the sweep for a pass (`setWaveDelaysChangedHook` → `sweepWavesNow`) — read per pass, **no restart** |
+| Host + IPC | `src/main/asleep-wave-host.ts` — `bounds: delaysToMs(getWaveDelays())`, `notifyHuman` → `platform.notify({ kind: 'needsInput' })`, `onMarks` → `platform.broadcast('vague:update', {rev, marks})`; `registerWaveMarksIpc()` (once at module scope in `index.ts`): pull `vague:marks`, write `vague:relance(runId)` — both outside the served table (`api-handlers.ts` omit list, kept BEFORE `'memoryBanner'` — a wiring test anchors on it) |
+| Renderer | store slice `vagueMarks` (boot pull + `vague:update` push, later `rev` wins); `components/WaveMark.tsx` (`WaveRowBadge`, `WaveRowNote`), `components/AsleepWaveSettings.tsx` (⚙ Settings, group Fleet; two minute fields, inline refusal), `asleep-wave.css` |
 
-**Gates.** `src/shared/vague-human.test.ts` (12: due per clause incl. the parentless / owed / sticky arms, the settings normaliser + validator, dim / mark-of-coordinator, `rev`, words in a non-UTC zone) · `src/main/vague-endormie.test.ts` (human step over fakes: 15 min after the Relance not before, one notification in 17 h, ends on a member's resume, a click does not end it, parentless at the declaration, owed / unwakeable, both delays live, restart ×2, persisted before the toast, hung delivery, Relancer ×5) · `src/main/vague-endormie-wiring.test.ts` (host / IPC / preload / store / Sidebar / no send path) · `scripts/vague-mutants.mjs` (+45 `hs-*` one-clause mutants) · **the built-app rig `scripts/e2e-vague-human.sh`** (`pnpm run test:vague-human`; L1 organic with the real Settings dialog + sweep, L2 restart + real resumes, L3m must-FAIL copy; screenshots + a yellow-pixel probe).
+**Gates.** `src/shared/wave-human.test.ts` (12: due per clause incl. the parentless / owed / sticky arms, the settings normaliser + validator, dim / mark-of-coordinator, `rev`, words in a non-UTC zone) · `src/main/asleep-wave.test.ts` (human step over fakes: 15 min after the Relance not before, one notification in 17 h, ends on a member's resume, a click does not end it, parentless at the declaration, owed / unwakeable, both delays live, restart ×2, persisted before the toast, hung delivery, Relancer ×5) · `src/main/asleep-wave-wiring.test.ts` (host / IPC / preload / store / Sidebar / no send path) · `scripts/vague-mutants.mjs` (+45 `hs-*` one-clause mutants) · **the built-app rig `scripts/e2e-vague-human.sh`** (`pnpm run test:vague-human`; L1 organic with the real Settings dialog + sweep, L2 restart + real resumes, L3m must-FAIL copy; screenshots + a yellow-pixel probe).
 Not covered: the OS toast itself (the rig's private bus has no notification daemon: the log line written just before `platform.notify` and `humanAt` on disk are the evidence), the phone (out of scope), a coordinator-less vague ("workspaces the human drives directly").
 
 # Mail between agents with no common ancestry (#436, spec #431 stories 24-26, ADR 0012)

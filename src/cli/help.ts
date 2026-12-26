@@ -428,14 +428,14 @@ effect. Read-only.`,
        orchestra run status [--run <id>] [--json]
 
   refreeze  Re-freeze a MISSION run's bus switches to the current live switches.
-            For a FLAT orchestrator whose mission never picks up a switch flip.
+            For a FLAT coordinator whose mission never picks up a switch flip.
             Refused on a non-mission run, or while any child is live mid-turn.
             Never creates a run row.
             --only docker_relay|memory_cap: re-freeze ONE switch on a paused run, mission or
             vague (a vague frozen before that switch existed). Only switches read
             at session start are allowed; every other switch stays as frozen.
   hold      Put the run on HOLD: liveness stops escalating every member of it
-            (workers AND its orchestrator). Durable in the bus, so it survives
+            (workers AND its coordinator). Durable in the bus, so it survives
             an app relaunch and works while the app is down. Idempotent.
             Only the run's coordinator or a coordinator of an ANCESTOR run may
             hold/resume it (caller = --as, else $ORCHESTRA_WS_ID); anyone else
@@ -552,20 +552,20 @@ Pop a workspace back out to its own sidebar section. --no-restart: as for
   {
     name: 'set-repo',
     group: 'Structure',
-    summary: "Group an orchestrator under a repo's sidebar section (display only)",
+    summary: "Group a scratch session that delegates under a repo's sidebar section (display only)",
     detail: `usage: orchestra workspace set-repo <id> [<path>]
 
-Group an ORCHESTRATOR (with its children) under a repo's sidebar section;
+Group a scratch session that delegates (with its children) under a repo's sidebar section;
 omit the path to clear. Display only — grants no repo/branch/diff and is never
 inherited by spawn. To give it a real checkout, see 'adopt-repo'.`,
   },
   {
     name: 'adopt-repo',
     group: 'Structure',
-    summary: 'Give a repo-less orchestrator a real checkout of a repo',
+    summary: 'Give a scratch session that delegates a real checkout of a repo',
     detail: `usage: orchestra workspace adopt-repo <id> <repoPath> [--base <branch>] [--no-restart]
 
-Give a repo-LESS orchestrator a real worktree of <repoPath>, so its agent can
+Give a scratch session that delegates a real worktree of <repoPath>, so its agent can
 read the repo's docs/scripts and git-tracked project skills. Unlike 'set-repo'
 this creates a worktree. The previous scratch dir is left in place.
   --base <branch>   base branch for the new worktree

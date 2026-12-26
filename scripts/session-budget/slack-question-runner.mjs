@@ -105,7 +105,7 @@ await store.upsertWorkspace({
 /** FAKE SLACK: everything the bot would post in the thread. */
 const thread = [];
 bridge = createSlackQuestionBridge({
-  filLieKeyOf: (wsId) => (wsId === WS_ID ? KEY : undefined),
+  linkedThreadKeyOf: (wsId) => (wsId === WS_ID ? KEY : undefined),
   postInThread: async (key, text) => void thread.push({ key, text }),
   ownerAllows: (op) => op.user === OWNER,
   answer: (wsId, requestId, answers) => sdk.sdkAnswerAskUserQuestion(wsId, requestId, answers),

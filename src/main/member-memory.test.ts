@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ESCAPED_TTL_MS, __resetMemberMemoryForTests, memoizeEscaped, realMemberMemoryDeps, sampleMemberMemory, type MemberMemoryDeps } from './member-memory.ts';
 import { countMemberScopes, listScopeProcs, memberScopes, readScopeMemory, realScopeEnv, scopeSupport } from './memory-scope.ts';
-import { formatReliquatsLine } from '../shared/member-memory.ts';
+import { formatLeftoversLine } from '../shared/member-memory.ts';
 import { groupSessionsByWorkspace, type SessionResourceStat } from '../shared/resources.ts';
 import type { MemberScope } from './memory-scope.ts';
 
@@ -72,7 +72,7 @@ test('P3 no scope anywhere / unsupported host → nothing tracked, every live me
   const { deps } = host({ support: () => ({ ok: false, reason: 'platform darwin has no cgroups' }) });
   const r = sampleMemberMemory(deps);
   assert.deepEqual([r.tracked.length, r.untracked, r.unsupported], [0, ['ws-a', 'ws-b', 'ws-c'], 'platform darwin has no cgroups']);
-  assert.equal(formatReliquatsLine(r, (id) => id), 'reliquats: Reliquats not tracked — platform darwin has no cgroups');
+  assert.equal(formatLeftoversLine(r, (id) => id), 'reliquats: Reliquats not tracked — platform darwin has no cgroups');
   const sess: SessionResourceStat = { ptyId: 'ws-a:sdk', workspaceId: 'ws-a', kind: 'sdk', remote: false, cpuPct: 1, memBytes: 640 * MB, procCount: 4, processes: [] };
   const row = groupSessionsByWorkspace([sess], null, r).rows[0];
   assert.equal(row.memBytes, 640 * MB);
@@ -154,7 +154,7 @@ test('P8b the non-Linux fallback THROUGH H1\'s real code: on a darwin env FI-1 a
   };
   const r = sampleMemberMemory(deps);
   assert.deepEqual([r.tracked.length, r.untracked, r.unsupported, r.strayScopes], [0, ['ws-a'], 'not linux (darwin)', null]);
-  assert.equal(formatReliquatsLine(r, (id) => id), 'reliquats: Reliquats not tracked — not linux (darwin)');
+  assert.equal(formatLeftoversLine(r, (id) => id), 'reliquats: Reliquats not tracked — not linux (darwin)');
 });
 
 test('P9 a scope of a workspace we never asked about is counted as STRAY (never read); scopes we read are not stray; an uncountable host reports null', () => {

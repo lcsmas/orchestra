@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { openBus, type BusDb } from './bus.ts';
 import { startRun } from './bus-runs.ts';
-import { setRunPause, getRunPause, beginReprise } from './bus-pause.ts';
-import { bilanForMember, updateBilanContainers } from './bus-pause-records.ts';
+import { setRunPause, getRunPause, beginResume } from './bus-pause.ts';
+import { pauseRecordForMember, updatePauseRecordContainers } from './bus-pause-records.ts';
 import { DEFAULT_BUS_SWITCHES } from '../shared/bus-switches.ts';
 import { __resetPauseTrapForTests, runPauseTrap, sweepPauseTrap, trapMember, type TrapDeps, type TrapMember } from './pause-trap.ts';
 import { FakeDocker } from './fake-docker.ts';
@@ -76,7 +76,7 @@ test('a Pause dure STOPS the member\'s attributed container AFTER the tool-tree 
   assert.equal(out, 'complete');
   assert.ok(rig.calls.indexOf('killTrees') >= 0 && rig.calls.indexOf('killTrees') < rig.calls.indexOf('stopContainer'), `order: tool-tree kill THEN docker stop — ${rig.calls.join(' > ')}`);
   assert.equal(rig.docker.running('db'), false);
-  const row = bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!;
   assert.equal(row.killed !== null, true, 'the trap is stamped complete for the member');
   assert.deepEqual(row.activity!.containers!.stopped.map((x) => ({ id: x.id, name: x.name, image: x.image, run: x.run, outcome: x.outcome })), [{ id: 'db', name: 'g-db', image: 'mysql:8', run: 'W', outcome: 'stopped' }]);
   assert.equal(rig.docker.containers.length, 1, 'never removed');
@@ -100,7 +100,7 @@ test('Docker UNAVAILABLE never blocks the trap or keeps it incomplete: the membe
   rig.docker.down = true;
   const c = pause(rig);
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'complete');
-  const row = bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!;
   assert.match(row.activity!.containers!.error ?? '', /^list:/);
   assert.notEqual(row.killed, null);
 });
@@ -111,7 +111,7 @@ test('a container whose stop FAILS is recorded failed and the trap still complet
   rig.docker.failStop.add('web');
   const c = pause(rig);
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'complete');
-  const st = bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.stopped;
+  const st = pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.stopped;
   assert.deepEqual(st.map((x) => [x.id, x.outcome]).sort(), [['db', 'stopped'], ['web', 'failed']]);
 });
 
@@ -121,7 +121,7 @@ test('`docker run --rm` is NOT stopped (a stop would delete it) — skipped-auto
   const c = pause(rig);
   await trapMember(rig.deps, rig.db, c, rig.roster[0]);
   assert.equal(rig.docker.running('rm'), true);
-  const st = bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.stopped;
+  const st = pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.stopped;
   assert.equal(st.find((x) => x.id === 'rm')!.outcome, 'skipped-autoremove');
 });
 
@@ -133,11 +133,11 @@ test('a remote/sandbox member is never given a docker step; a member with NO att
   await trapMember(rig.deps, rig.db, c, rig.roster[0]);
   assert.deepEqual(rig.docker.calls, [], 'remote member: no docker call');
   await trapMember(rig.deps, rig.db, c, rig.roster[1]);
-  assert.equal(bilanForMember(rig.db, 'W', 'plain', c.pausedAt)!.activity!.containers?.stopped.length ?? 0, 0);
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'plain', c.pausedAt)!.activity!.containers?.stopped.length ?? 0, 0);
   const off = newRig(null); // no containers dep at all
   const c2 = pause(off);
   assert.equal(await trapMember(off.deps, off.db, c2, off.roster[0]), 'complete');
-  assert.equal(bilanForMember(off.db, 'W', 'm1', c2.pausedAt)!.activity!.containers, undefined);
+  assert.equal(pauseRecordForMember(off.db, 'W', 'm1', c2.pausedAt)!.activity!.containers, undefined);
 });
 
 test('a trap RETRY (member incomplete: CLI unproven) merges BY ID — the first attempt\'s stop is kept and the container is never stopped twice; the stop happens even while the trap is incomplete', async () => {
@@ -151,7 +151,7 @@ test('a trap RETRY (member incomplete: CLI unproven) merges BY ID — the first 
   const stopsBefore = rig.docker.calls.filter((x) => x.startsWith('stop ')).length;
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'complete');
   assert.equal(rig.docker.calls.filter((x) => x.startsWith('stop ')).length, stopsBefore, 'not stopped again');
-  const st = bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.stopped;
+  const st = pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.stopped;
   assert.deepEqual(st.map((x) => [x.id, x.outcome]), [['db', 'stopped']]);
 });
 
@@ -163,9 +163,9 @@ test('#1-fu a container someone else stopped between the list and our stop leave
     if (id === 'users-own') rig.docker.containers.find((x) => x.id === 'users-own')!.running = false; // the human stops it first: 'already-stopped' → not ours
   };
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'complete');
-  const row = bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!;
+  const row = pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!;
   assert.deepEqual(row.stopped.map((x) => [x.id, x.outcome]), [['mine', 'stopped']], 'the DB row holds no stale `stopping` entry for the human\'s container');
-  assert.equal(beginReprise(rig.db, 'W', 'ops-w', { host: true }), 'resuming');
+  assert.equal(beginResume(rig.db, 'W', 'ops-w', { host: true }), 'resuming');
   await restartOwedContainers({ getBus: () => rig.db, api: rig.docker, now: () => 1 });
   assert.deepEqual(rig.docker.calls.filter((x) => x.startsWith('start ')), ['start mine'], 'exactly what the Pause stopped');
   assert.equal(rig.docker.running('users-own'), false, 'the human\'s own container is never started by the Reprise');
@@ -176,14 +176,14 @@ test('LIFT MID-TRAP: a Reprise that begins while containers are being stopped to
   const rig = newRig(new FakeDocker([labelled('m1', 'db'), labelled('m1', 'web')]));
   const c = pause(rig);
   rig.docker.beforeStop = (id) => {
-    if (id === 'db') assert.equal(beginReprise(rig.db, 'W', 'ops-w', { host: true }), 'resuming'); // the Reprise lands while db is being stopped
+    if (id === 'db') assert.equal(beginResume(rig.db, 'W', 'ops-w', { host: true }), 'resuming'); // the Reprise lands while db is being stopped
   };
   const out = await trapMember(rig.deps, rig.db, c, rig.roster[0]);
   assert.equal(out, 'lifted');
   assert.ok(!rig.docker.calls.some((x) => x.startsWith('stop web')), 'no further container after the lift');
   assert.equal(rig.docker.running('web'), true);
   assert.equal(rig.docker.running('db'), true, 'the one this attempt stopped was restarted by the trap itself');
-  const row = bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!;
+  const row = pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!;
   assert.deepEqual(row.activity!.containers!.restarted?.map((x) => [x.id, x.outcome]), [['db', 'started']]);
 });
 
@@ -207,7 +207,7 @@ test('Docker ABSENT (not installed / not started): no error, no `containers` key
   rig.docker.absent = true;
   const c = pause(rig);
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'complete');
-  assert.equal(bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers, undefined);
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers, undefined);
 });
 
 test('a LATER attempt that succeeds does not inherit the earlier attempt\'s "Docker down" error', async () => {
@@ -217,11 +217,11 @@ test('a LATER attempt that succeeds does not inherit the earlier attempt\'s "Doc
   rig.docker.down = true;
   const c = pause(rig);
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'incomplete');
-  assert.match(bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.error ?? '', /^list:/);
+  assert.match(pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.error ?? '', /^list:/);
   rig.docker.down = false;
   rig.cliResult = { cli: { pid: 100, startTicks: 1000 }, keeperPid: 90 };
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'complete');
-  const cont = bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!;
+  const cont = pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!;
   assert.equal(cont.error, undefined, 'the stale error is gone');
   assert.deepEqual(cont.stopped.map((x) => x.id), ['db']);
 });
@@ -232,11 +232,11 @@ test('a lift mid-stop never overwrites what a concurrent writer (the Reprise\'s 
   const c = pause(rig);
   rig.docker.beforeStop = (id) => {
     if (id !== 'db') return;
-    beginReprise(rig.db, 'W', 'ops-w', { host: true });
-    updateBilanContainers(rig.db, 'W', 'm1', c.pausedAt, (cur) => ({ stopped: cur?.stopped ?? [], restarted: [{ id: 'recorded-by-reprise', outcome: 'started', atMs: 9 }] }));
+    beginResume(rig.db, 'W', 'ops-w', { host: true });
+    updatePauseRecordContainers(rig.db, 'W', 'm1', c.pausedAt, (cur) => ({ stopped: cur?.stopped ?? [], restarted: [{ id: 'recorded-by-reprise', outcome: 'started', atMs: 9 }] }));
   };
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'lifted');
-  const ids = bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.restarted!.map((x) => x.id).sort();
+  const ids = pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.restarted!.map((x) => x.id).sort();
   assert.deepEqual(ids, ['db', 'recorded-by-reprise']);
 });
 
@@ -247,7 +247,7 @@ test('the SWEEP does the container step before it releases anyone: one sweepPaus
   await trapMember(rig.deps, rig.db, c, rig.roster[0]);
   assert.equal(rig.docker.running('db'), false);
   rig.db.prepare('UPDATE runs SET pause_trap_at = ? WHERE id = ?').run(c.pausedAt + 1, 'W'); // the trap is done: the Reprise's roster is complete
-  assert.equal(beginReprise(rig.db, 'W', 'ops-w'), 'resuming');
+  assert.equal(beginResume(rig.db, 'W', 'ops-w'), 'resuming');
   const repriseRows = (): number => (rig.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE kind = 'reprise'").get() as { n: number }).n;
   assert.equal(repriseRows(), 0, 'parked: nobody released by the begin');
   let rowsAtStart = -1;
@@ -285,21 +285,21 @@ test('a LATER attempt that finds NOTHING to stop still clears an earlier attempt
   rig.docker.down = true;
   const c = pause(rig);
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'incomplete');
-  assert.match(bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.error ?? '', /^list:/);
+  assert.match(pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!.error ?? '', /^list:/);
   rig.docker.down = false;
   rig.docker.remove('db'); // nothing attributed is running any more
   rig.cliResult = { cli: { pid: 100, startTicks: 1000 }, keeperPid: 90 };
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'complete');
-  assert.equal(bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers, undefined, 'the stale error is gone and the row is as before #292');
+  assert.equal(pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers, undefined, 'the stale error is gone and the row is as before #292');
 });
 
 test('whatever a concurrent writer recorded on the row DURING the stop step survives the trap\'s final whole-activity write', async () => {
   __resetPauseTrapForTests();
   const rig = newRig(new FakeDocker([labelled('m1', 'db')]));
   const c = pause(rig);
-  rig.docker.beforeStop = () => updateBilanContainers(rig.db, 'W', 'm1', c.pausedAt, (cur) => ({ stopped: cur?.stopped ?? [], restarted: [{ id: 'concurrent', outcome: 'started', atMs: 9 }] }));
+  rig.docker.beforeStop = () => updatePauseRecordContainers(rig.db, 'W', 'm1', c.pausedAt, (cur) => ({ stopped: cur?.stopped ?? [], restarted: [{ id: 'concurrent', outcome: 'started', atMs: 9 }] }));
   assert.equal(await trapMember(rig.deps, rig.db, c, rig.roster[0]), 'complete');
-  const cont = bilanForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!;
+  const cont = pauseRecordForMember(rig.db, 'W', 'm1', c.pausedAt)!.activity!.containers!;
   assert.deepEqual(cont.restarted?.map((x) => x.id), ['concurrent']);
   assert.deepEqual(cont.stopped.map((x) => x.id), ['db']);
 });

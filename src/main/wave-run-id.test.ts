@@ -11,8 +11,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   walkToRootId,
-  nearestOrchestratorId,
-  parentOrchestratorId,
+  nearestCoordinatorId,
+  parentCoordinatorId,
   type WaveNode,
 } from './wave-run-id.ts';
 
@@ -65,87 +65,87 @@ test('N2 cycle guard — a malformed parentId cycle terminates, never loops', ()
   assert.ok(got === 'a' || got === 'b', `cycle must terminate at a or b, got ${got}`);
 });
 
-// ─── #134 D1 — the run anchor is the NEAREST ORCHESTRATOR, not the tree root ──
+// ─── #134 D1 — the run anchor is the NEAREST COORDINATOR, not the tree root ──
 //
-// Topology under test: LEAD (orchestrator kind) → OPS (promoted worktree,
+// Topology under test: LEAD (coordinator kind) → OPS (promoted worktree,
 // canOrchestrate flag) → IMPL (plain member). The OPS is its OWN run (nested
 // under the LEAD); the member obeys the OPS's run. The tree-root model (a
 // walkToRootId mutant) would put the member on the LEAD's run — the exact defect
 // ruling D1 forbids, and the arm each of these must redden on that mutant.
 
-const LEAD: WaveNode = { id: 'lead', kind: 'orchestrator' };
+const LEAD: WaveNode = { id: 'lead', kind: 'scratch', delegates: true };
 const OPS: WaveNode = { id: 'ops', parentId: 'lead', kind: 'worktree', ownsRun: true };
 const IMPL: WaveNode = { id: 'impl', parentId: 'ops', kind: 'worktree' };
 const WAVE = lookupOf([LEAD, OPS, IMPL]);
 
-test('#134 D1 — a member resolves to its NEAREST orchestrator (the OPS), NOT the LEAD root', () => {
+test('#134 D1 — a member resolves to its NEAREST coordinator (the OPS), NOT the LEAD root', () => {
   // The load-bearing D1 assertion: IMPL's run is the OPS, not the LEAD. A
   // walkToRootId mutant returns 'lead' here and this reddens.
-  assert.equal(nearestOrchestratorId(IMPL, WAVE), 'ops', 'member runs on its OPS, not the LEAD');
-  assert.notEqual(nearestOrchestratorId(IMPL, WAVE), 'lead', 'the tree-root model is WRONG (D1)');
+  assert.equal(nearestCoordinatorId(IMPL, WAVE), 'ops', 'member runs on its OPS, not the LEAD');
+  assert.notEqual(nearestCoordinatorId(IMPL, WAVE), 'lead', 'the tree-root model is WRONG (D1)');
 });
 
-test('#134 D1 — an orchestrator (OPS or LEAD) is its OWN run', () => {
-  assert.equal(nearestOrchestratorId(OPS, WAVE), 'ops', 'the OPS is its own run');
-  assert.equal(nearestOrchestratorId(LEAD, WAVE), 'lead', 'the LEAD is its own run');
+test('#134 D1 — a coordinator (OPS or LEAD) is its OWN run', () => {
+  assert.equal(nearestCoordinatorId(OPS, WAVE), 'ops', 'the OPS is its own run');
+  assert.equal(nearestCoordinatorId(LEAD, WAVE), 'lead', 'the LEAD is its own run');
 });
 
 test('#134 D1 — canOrchestrate is the CAPABILITY flag, not the kind alone (a promoted worktree)', () => {
-  // The OPS has kind==='worktree' — keying on kind==='orchestrator' alone would
+  // The OPS has kind==='worktree' — keying on `delegates` alone would
   // walk PAST it to the LEAD. The capability flag is what makes it the anchor.
-  const kindOnlyWrong = OPS.kind === 'orchestrator';
-  assert.equal(kindOnlyWrong, false, 'the OPS is NOT kind orchestrator — it is a promoted worktree');
-  assert.equal(nearestOrchestratorId(IMPL, WAVE), 'ops', 'yet the member still anchors on it (via the flag)');
+  const kindOnlyWrong = (OPS as { delegates?: boolean }).delegates === true;
+  assert.equal(kindOnlyWrong, false, 'the OPS is NOT kind coordinator — it is a promoted worktree');
+  assert.equal(nearestCoordinatorId(IMPL, WAVE), 'ops', 'yet the member still anchors on it (via the flag)');
 });
 
-test('#134 D1 — a plain standalone workspace (no orchestrator above) is its own run', () => {
+test('#134 D1 — a plain standalone workspace (no coordinator above) is its own run', () => {
   const solo: WaveNode = { id: 'solo', kind: 'worktree' };
-  assert.equal(nearestOrchestratorId(solo, lookupOf([solo])), 'solo');
-  // A plain chain with NO orchestrator anywhere: each is its own run, never an
+  assert.equal(nearestCoordinatorId(solo, lookupOf([solo])), 'solo');
+  // A plain chain with NO coordinator anywhere: each is its own run, never an
   // arbitrary ancestor.
   // #434: a plain member is in its DIRECT parent's run (the parent owns one by having spawned it).
   const a: WaveNode = { id: 'a', kind: 'worktree' };
   const b: WaveNode = { id: 'b', parentId: 'a', kind: 'worktree' };
-  assert.equal(nearestOrchestratorId(b, lookupOf([a, b])), 'a', 'a plain member is a member of its direct parent\'s run');
+  assert.equal(nearestCoordinatorId(b, lookupOf([a, b])), 'a', 'a plain member is a member of its direct parent\'s run');
 });
 
 test('#134 D1 — a broken parent link stops the walk and returns self (never throws)', () => {
   const orphanMember: WaveNode = { id: 'm', parentId: 'gone', kind: 'worktree' };
-  assert.equal(nearestOrchestratorId(orphanMember, lookupOf([orphanMember])), 'm');
+  assert.equal(nearestCoordinatorId(orphanMember, lookupOf([orphanMember])), 'm');
 });
 
 test('#134 D1 — a cycle terminates (never loops)', () => {
   const x: WaveNode = { id: 'x', parentId: 'y', kind: 'worktree' };
   const y: WaveNode = { id: 'y', parentId: 'x', kind: 'worktree' };
-  const got = nearestOrchestratorId(x, lookupOf([x, y]));
+  const got = nearestCoordinatorId(x, lookupOf([x, y]));
   assert.ok(got === 'x' || got === 'y', `must terminate, got ${got}`);
 });
 
-// ─── parentOrchestratorId — the parent_run_id nested pointer ─────────────────
+// ─── parentCoordinatorId — the parent_run_id nested pointer ─────────────────
 
 test('#134 D1 — the OPS parent_run_id points at the LEAD run (nested runs)', () => {
-  assert.equal(parentOrchestratorId(OPS, WAVE), 'lead', 'OPS nests under the LEAD');
+  assert.equal(parentCoordinatorId(OPS, WAVE), 'lead', 'OPS nests under the LEAD');
 });
 
-test('#134 D1 — a top-level orchestrator (LEAD) has NULL parent_run_id', () => {
-  assert.equal(parentOrchestratorId(LEAD, WAVE), null);
+test('#134 D1 — a top-level coordinator (LEAD) has NULL parent_run_id', () => {
+  assert.equal(parentCoordinatorId(LEAD, WAVE), null);
 });
 
-test('#434 — parentOrchestratorId is the DIRECT parent (no walk past a plain ancestor); a plain parent that owns no row yet is implicit', () => {
+test('#434 — parentCoordinatorId is the DIRECT parent (no walk past a plain ancestor); a plain parent that owns no row yet is implicit', () => {
   // SUB under a plain wrapper W under the LEAD: SUB is a member of W's run (its direct parent), not the LEAD's.
   const W: WaveNode = { id: 'w', parentId: 'lead', kind: 'worktree', ownsRun: true };
   const SUB: WaveNode = { id: 'sub', parentId: 'w', kind: 'worktree', ownsRun: true };
   const lk = lookupOf([LEAD, W, SUB]);
-  assert.equal(parentOrchestratorId(SUB, lk), 'w', 'the direct parent owns a run, so it is the parent run');
-  assert.equal(nearestOrchestratorId(SUB, lk), 'sub');
+  assert.equal(parentCoordinatorId(SUB, lk), 'w', 'the direct parent owns a run, so it is the parent run');
+  assert.equal(nearestCoordinatorId(SUB, lk), 'sub');
   const plainW: WaveNode = { id: 'w', parentId: 'lead', kind: 'worktree' };
-  assert.equal(parentOrchestratorId(SUB, lookupOf([LEAD, plainW, SUB])), null, 'a legacy plain parent with no row: nobody to point at (the caller starts its row, implicit)');
+  assert.equal(parentCoordinatorId(SUB, lookupOf([LEAD, plainW, SUB])), null, 'a legacy plain parent with no row: nobody to point at (the caller starts its row, implicit)');
 });
 
-test('#134 D1 — parentOrchestratorId starts ABOVE self (an orchestrator does not nest under itself)', () => {
+test('#134 D1 — parentCoordinatorId starts ABOVE self (a coordinator does not nest under itself)', () => {
   // OPS.parentId='lead'; the walk must not return 'ops' even though OPS
-  // canOrchestrate — the parent pointer is the orchestrator ABOVE it.
-  assert.equal(parentOrchestratorId(OPS, WAVE), 'lead');
+  // canOrchestrate — the parent pointer is the coordinator ABOVE it.
+  assert.equal(parentCoordinatorId(OPS, WAVE), 'lead');
 });
 
 // ─── the retained tree-root walk (walkToRootId) — unchanged behaviour ────────

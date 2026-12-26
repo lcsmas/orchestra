@@ -27,7 +27,7 @@ If you've seen [Conductor](https://conductor.build) on macOS, Orchestra is that 
 ### The core loop
 - **Isolated worktrees** — each workspace is a real `git worktree` (own directory, own `HEAD`, shared `.git`); agents never clobber each other
 - **Scratch sessions** — throwaway agents with no repo and no git, one click, zero setup
-- **Orchestrators** — coordinator agents that delegate instead of coding; the children they spawn nest beneath them in the sidebar, and a guard hook blocks them from editing children's files
+- **Scratch sessions that delegate** — agents that hand out work instead of coding; the children they spawn nest beneath them in the sidebar, and a guard hook blocks them from editing children's files
 - **Self-naming branches** — the agent renames its branch once it understands the task
 - **Per-repo setup / run / archive scripts** and **one-step archive** (worktree + branch removed together)
 - **Resume on restart** — agents that were running when Orchestra quit come back live, resuming their conversation

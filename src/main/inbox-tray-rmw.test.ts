@@ -238,7 +238,7 @@ test('TRAY RE-DERIVE GUARD (#91): the composer re-reads the inbox FILE on focus 
   // every turn start, independent of the watcher. Assert that wiring is present
   // in the real source (comments stripped so design prose can't satisfy it).
   const src = fs
-    .readFileSync(new URL('../renderer/components/StructuredView.tsx', import.meta.url), 'utf8')
+    .readFileSync(new URL('../renderer/components/AgentView.tsx', import.meta.url), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^[ \t]*\/\/.*$/gm, '');
 

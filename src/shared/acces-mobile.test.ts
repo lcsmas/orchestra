@@ -70,12 +70,12 @@ test('list: every account, archived dropped, en attente then non lu first', () =
     repos,
     accounts,
   );
-  assert.deepEqual(rows.map((r) => r.id), ['c', 'b', 'a', 'e', 'f'], 'attention, then group (orchestra < Orchestrators), then name');
+  assert.deepEqual(rows.map((r) => r.id), ['c', 'b', 'a', 'e', 'f'], 'attention, then group (orchestra < Coordinators), then name');
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   assert.equal(by.c.account, 'perso', 'pinned account wins over the repo account');
   assert.equal(by.a.account, 'mc', 'unpinned ⇒ the repo account');
   assert.equal(by.b.unread, true);
-  assert.equal(by.e.group, 'Orchestrators');
+  assert.equal(by.e.group, 'Scratch');
   assert.equal(by.f.account, 'default', 'dangling pin ⇒ default login');
   assert.equal(by.a.group, 'orchestra');
 });
@@ -83,7 +83,7 @@ test('list: every account, archived dropped, en attente then non lu first', () =
 test('a fleet worker carries its coordinator (parentId) only when that parent is listed', () => {
   const rows = projectMobileWorkspaces(
     [
-      ws({ id: 'coord', name: 'coord', repoPath: '', kind: 'orchestrator' }),
+      ws({ id: 'coord', name: 'coord', repoPath: '', kind: 'scratch', delegates: true }),
       ws({ id: 'w1', name: 'w1', parentId: 'coord' }),
       ws({ id: 'w2', name: 'w2', parentId: 'gone' }),
       ws({ id: 'w3', name: 'w3', parentId: 'arch' }),
@@ -120,13 +120,13 @@ test('pairingTokenFrom: a pairing URL or a bare token, nothing else; the toStrin
   }
 });
 
-test('displayName (#372): the desktop name without its `<repo basename> · ` / `scratch · ` / `orchestrator · ` prefix; the desktop `name` untouched', () => {
+test('displayName (#372): the desktop name without its `<repo basename> · ` / `scratch · ` / `scratch · ` prefix; the desktop `name` untouched', () => {
   const dn = (over: Partial<Workspace>) => mobileDisplayName(ws(over));
   assert.equal(dn({ name: 'orchestra · fix-foo', repoPath: '/r/orchestra' }), 'fix-foo', 'repo prefix');
   assert.equal(dn({ name: 'orchestra · fix-foo', repoPath: '/r/orchestra/' }), 'fix-foo', 'a trailing slash on the repo path');
   assert.equal(dn({ name: 'scratch · idea', repoPath: '', kind: 'scratch' }), 'idea', 'scratch prefix');
-  assert.equal(dn({ name: 'orchestrator · vague-i', repoPath: '', kind: 'orchestrator' }), 'vague-i', 'orchestrator prefix');
-  assert.equal(dn({ name: 'orchestrator · vague-i', repoPath: '/r/orchestra', kind: 'orchestrator' }), 'vague-i', 'an orchestrator that owns a repo keeps the orchestrator prefix, not the repo one');
+  assert.equal(dn({ name: 'scratch · vague-i', repoPath: '', kind: 'scratch', delegates: true }), 'vague-i', 'orchestrator prefix');
+  assert.equal(dn({ name: 'scratch · vague-i', repoPath: '/r/orchestra', kind: 'scratch', delegates: true }), 'vague-i', 'a coordinator that owns a repo keeps the coordinator prefix, not the repo one');
   assert.equal(dn({ name: 'renamed by hand', repoPath: '/r/orchestra' }), 'renamed by hand', 'no prefix ⇒ shown whole');
   assert.equal(dn({ name: 'perso · fix-foo', repoPath: '/r/orchestra' }), 'perso · fix-foo', "another repo's prefix is not ours to cut");
   assert.equal(dn({ name: 'see orchestra · fix-foo', repoPath: '/r/orchestra' }), 'see orchestra · fix-foo', 'only a LEADING prefix');
@@ -143,7 +143,7 @@ test('list: every row carries displayName; `name` stays the desktop one', () => 
   const rows = projectMobileWorkspaces(
     [
       ws({ id: 'a', name: 'orchestra · fix-foo', branch: 'fix-foo' }),
-      ws({ id: 'b', name: 'orchestrator · vague-i', repoPath: '', kind: 'orchestrator' }),
+      ws({ id: 'b', name: 'scratch · vague-i', repoPath: '', kind: 'scratch', delegates: true }),
       ws({ id: 'c', name: 'perso · q', repoPath: '/r/perso' }),
       ws({ id: 'd', name: 'hand-made', repoPath: '/r/perso' }),
     ],
@@ -153,7 +153,7 @@ test('list: every row carries displayName; `name` stays the desktop one', () => 
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   assert.deepEqual(rows.map((r) => [r.id, r.name, r.displayName]).sort(), [
     ['a', 'orchestra · fix-foo', 'fix-foo'],
-    ['b', 'orchestrator · vague-i', 'vague-i'],
+    ['b', 'scratch · vague-i', 'vague-i'],
     ['c', 'perso · q', 'q'],
     ['d', 'hand-made', 'hand-made'],
   ]);
@@ -172,7 +172,7 @@ test('list (#372): inside a section rows are ordered by the title the phone SHOW
 test('parentId (#373): the nearest LISTED ancestor — archived / unlisted parents are walked through; none listed ⇒ a root', () => {
   const rows = projectMobileWorkspaces(
     [
-      ws({ id: 'root', name: 'root', repoPath: '', kind: 'orchestrator' }),
+      ws({ id: 'root', name: 'root', repoPath: '', kind: 'scratch', delegates: true }),
       ws({ id: 'sub', name: 'sub', parentId: 'root' }),
       ws({ id: 'leaf', name: 'leaf', parentId: 'sub' }),
       // an archived middle parent: leaf2 hangs under the grandparent
@@ -233,7 +233,7 @@ const counted = (over: Partial<Workspace>, onRead: () => void): Workspace => {
 test('parentId (#373): a long archived chain under many listed rows is walked ONCE — each row\'s parent is read a bounded number of times (a count, not a clock)', () => {
   const N = 600;
   let reads = 0;
-  const list: Workspace[] = [counted({ id: 'top', name: 'top', repoPath: '', kind: 'orchestrator' }, () => { reads++; })];
+  const list: Workspace[] = [counted({ id: 'top', name: 'top', repoPath: '', kind: 'scratch', delegates: true }, () => { reads++; })];
   for (let i = 0; i < N; i++) list.push(counted({ id: `arch${i}`, name: `arch${i}`, archived: true, parentId: i === 0 ? 'top' : `arch${i - 1}` }, () => { reads++; }));
   for (let i = 0; i < N; i++) list.push(counted({ id: `leaf${i}`, name: `leaf${i}`, parentId: `arch${N - 1}` }, () => { reads++; }));
   const rows = projectMobileWorkspaces(list, repos, accounts);

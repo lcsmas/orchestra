@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { digestQueuedPrompt } from './queued-prompt-digest.ts';
-import { buildDemandePrompt } from './slack-thread-prompt.ts';
+import { buildSlackRequestPrompt } from './slack-thread-prompt.ts';
 import { buildWakeOrder } from './bus-wake.ts';
 import { formatPeerMessage } from './peer-messages.ts';
 
 const ts = (n: number) => `${1798016582 + n}.000100`;
 const slack = (messages: { ts: string; user: string; text: string; shared?: string }[], request = 'ship it') =>
-  buildDemandePrompt({ request, requestTs: ts(99), ownerId: 'U1', messages, lastReplyTs: ts(-10), names: { U1: 'Ana', U2: 'Bob' } });
+  buildSlackRequestPrompt({ request, requestTs: ts(99), ownerId: 'U1', messages, lastReplyTs: ts(-10), names: { U1: 'Ana', U2: 'Bob' } });
 
 test('a Slack request shows the request only, its thread apart', () => {
   const d = digestQueuedPrompt(slack([{ ts: ts(0), user: 'U1', text: 'hello' }, { ts: ts(60), user: 'U2', text: 'two\nlines' }]), false);

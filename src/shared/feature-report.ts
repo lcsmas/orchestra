@@ -2,10 +2,10 @@
 import type { Feature, FeatureSurface, PartKind } from './feature-catalogue.ts';
 import { WAIT_FIGURE_FEATURE, waitFiguresOf, type WaitFigureRow, type WaitFigures } from './wait-figures.ts';
 
-export type EmploiSource = 'human' | 'agent' | 'host';
-export type EmploiOutcome = 'ok' | 'refused' | 'failed';
-export const EMPLOI_SOURCES: readonly EmploiSource[] = ['human', 'agent', 'host'];
-export const EMPLOI_OUTCOMES: readonly EmploiOutcome[] = ['ok', 'refused', 'failed'];
+export type UseSource = 'human' | 'agent' | 'host';
+export type UseOutcome = 'ok' | 'refused' | 'failed';
+export const USE_SOURCES: readonly UseSource[] = ['human', 'agent', 'host'];
+export const USE_OUTCOMES: readonly UseOutcome[] = ['ok', 'refused', 'failed'];
 export const REPORT_WINDOWS = [7, 30, 90] as const;
 export type ReportWindow = (typeof REPORT_WINDOWS)[number];
 
@@ -20,8 +20,8 @@ export const bucketMs = (bucket: number): number => Math.round(2 ** ((bucket + 0
 
 export interface FeatureStoreRows {
   /** `outcome` is '' on a rebuilt row (none is known). */
-  daily: { day: string; feature: string; part: string; source: EmploiSource; outcome: EmploiOutcome | ''; rebuilt: boolean; n: number }[];
-  abandons: { day: string; feature: string; part: string; source: EmploiSource; n: number }[];
+  daily: { day: string; feature: string; part: string; source: UseSource; outcome: UseOutcome | ''; rebuilt: boolean; n: number }[];
+  abandons: { day: string; feature: string; part: string; source: UseSource; n: number }[];
   durations: { day: string; feature: string; part: string; bucket: number; n: number }[];
   countedSince: Record<string, string>;
   /** #1137: the judge's figures, per day and model. */
@@ -76,7 +76,7 @@ export interface Durations {
 }
 
 export interface WindowFigures extends Tally {
-  bySource: Record<EmploiSource, Tally>;
+  bySource: Record<UseSource, Tally>;
   durations: Durations;
 }
 
@@ -138,9 +138,9 @@ function median(histogram: Record<string, number>, count: number): number | null
 
 function windowFigures(rows: Pick<FeatureStoreRows, 'daily' | 'abandons' | 'durations'>, since: string, today: string): WindowFigures {
   const inside = (day: string): boolean => day >= since && day <= today;
-  const bySource = Object.fromEntries(EMPLOI_SOURCES.map((s) => [s, tally()])) as Record<EmploiSource, Tally>;
+  const bySource = Object.fromEntries(USE_SOURCES.map((s) => [s, tally()])) as Record<UseSource, Tally>;
   const total = tally();
-  const add = (source: EmploiSource, key: keyof Tally, n: number): void => {
+  const add = (source: UseSource, key: keyof Tally, n: number): void => {
     total[key] += n;
     bySource[source][key] += n;
   };

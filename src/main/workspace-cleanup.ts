@@ -6,13 +6,13 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { store } from './store.ts';
 import { getBus } from './bus.ts';
-import { dispatchedSince } from './conge.ts';
+import { dispatchedSince } from './worker-release.ts';
 import { pauseRefusal } from './pause-gate.ts';
 import { orchestraHome } from './platform/index.ts';
 import { log } from './logger.ts';
 import { deleteWorkspace } from './workspaces.ts';
 import { checkWorkspaceLoss, git, type RepoRecord } from './workspace-loss.ts';
-import { isAgentSpawned } from '../shared/conge.ts';
+import { isAgentSpawned } from '../shared/worker-release.ts';
 import { isScratchLike, type Workspace } from '../shared/types.ts';
 import {
   awaitingRecheck, cleanupDelayError, DAY_MS, DEFAULT_CLEANUP_DELAY_DAYS, formatCleanupReport, normalizeCleanupDelayDays, type CleanupRow,

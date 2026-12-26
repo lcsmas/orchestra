@@ -18,7 +18,7 @@ import { readPendingReaders } from './bus-wake.ts';
 import { liveFleetRuns, memoryPausedRuns } from './pause-memory.ts';
 import { autoPausedRuns } from './pause-auto.ts';
 import { activePauseCarriers } from './bus-pause-records.ts';
-import { softPausingCarriers } from './pause-douce.ts';
+import { softPausingCarriers } from './soft-pause.ts';
 import {
   sweepBusLiveness, setLivenessRoster, setLivenessSwitchReader, __setBusReaderForTests, __setNowForTests, __resetBusLivenessForTests, __armForTests,
   type LivenessMember,
@@ -46,7 +46,7 @@ interface World { home: string; db: BusDb; storeFile: string }
 function writeStore(w: World, patch: Record<string, Rec> = {}, drop: string[] = []): void {
   const rec = (id: string, extra: Rec = {}): Rec => ({ id, name: `ws-${id.slice(-2)}`, kind: 'worktree', ...extra, ...(patch[id] ?? {}) });
   const all = [
-    rec(LEAD, { kind: 'orchestrator' }),
+    rec(LEAD, { kind: 'scratch', delegates: true }),
     rec(OPS, { parentId: LEAD, ownsRun: true }),
     rec(W, { parentId: OPS }),
     rec(W2, { parentId: OPS }),

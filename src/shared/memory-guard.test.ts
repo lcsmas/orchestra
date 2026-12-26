@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_RELIQUAT_WAIT_MIN,
-  MAX_RELIQUAT_WAIT_MIN,
-  MIN_RELIQUAT_WAIT_MIN,
+  DEFAULT_LEFTOVER_WAIT_MIN,
+  MAX_LEFTOVER_WAIT_MIN,
+  MIN_LEFTOVER_WAIT_MIN,
   DEFAULT_MEMORY_GUARD_SETTINGS,
   DEFAULT_THRESHOLDS,
   GIB,
@@ -404,15 +404,15 @@ test('cap levels: a patch changes only what it names; an invalid pair writes not
 // ── #326: the Reliquat delay (minutes) — its own scalar ────────────────────────────────────────────────────────
 test('Reliquat delay: default 30 min; a valid stored value is kept', () => {
   assert.equal(DEFAULT_MEMORY_GUARD_SETTINGS.reliquatWaitMin, 30);
-  assert.equal(DEFAULT_RELIQUAT_WAIT_MIN, 30);
+  assert.equal(DEFAULT_LEFTOVER_WAIT_MIN, 30);
   assert.equal(normalizeMemoryGuardSettings(undefined).reliquatWaitMin, 30);
   assert.equal(normalizeMemoryGuardSettings({ reliquatWaitMin: 45 }).reliquatWaitMin, 45);
-  assert.equal(normalizeMemoryGuardSettings({ reliquatWaitMin: MIN_RELIQUAT_WAIT_MIN }).reliquatWaitMin, MIN_RELIQUAT_WAIT_MIN);
-  assert.equal(normalizeMemoryGuardSettings({ reliquatWaitMin: MAX_RELIQUAT_WAIT_MIN }).reliquatWaitMin, MAX_RELIQUAT_WAIT_MIN);
+  assert.equal(normalizeMemoryGuardSettings({ reliquatWaitMin: MIN_LEFTOVER_WAIT_MIN }).reliquatWaitMin, MIN_LEFTOVER_WAIT_MIN);
+  assert.equal(normalizeMemoryGuardSettings({ reliquatWaitMin: MAX_LEFTOVER_WAIT_MIN }).reliquatWaitMin, MAX_LEFTOVER_WAIT_MIN);
 });
 
 test('Reliquat delay: garbage / out of range falls back to the default — ALONE: it never resets another setting (and no other bad setting resets it)', () => {
-  for (const bad of [0, -3, 0.5, MAX_RELIQUAT_WAIT_MIN + 1, NaN, Infinity, '45', null]) {
+  for (const bad of [0, -3, 0.5, MAX_LEFTOVER_WAIT_MIN + 1, NaN, Infinity, '45', null]) {
     const n = normalizeMemoryGuardSettings({ admissionGb: 8.5, criticalGb: 2.5, admissionEnabled: false, capSoftGb: 1, capHardGb: 2, reliquatWaitMin: bad as unknown as number });
     assert.deepEqual(n, { admissionGb: 8.5, criticalGb: 2.5, admissionEnabled: false, capSoftGb: 1, capHardGb: 2, reliquatWaitMin: 30 }, `delay ${String(bad)}`);
   }

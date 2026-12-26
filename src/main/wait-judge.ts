@@ -10,7 +10,7 @@ import { store } from './store';
 import { applyAccountEnv } from './agent-sdk';
 import { resolveClaudeBinary } from './claude-binary';
 import { childEnv } from '../shared/child-env.ts';
-import { launcherOf } from '../shared/conge.ts';
+import { launcherOf } from '../shared/worker-release.ts';
 import { JUDGE_CONCURRENCY, JUDGE_TIMEOUT_MS, buildJudgeInput, judgeArgs, parseJudgeOutput, type JudgeVerdict } from '../shared/wait-judge.ts';
 import type { Workspace } from '../shared/types';
 import { noteVerdict, recordJudgeCall } from './wait-figures';

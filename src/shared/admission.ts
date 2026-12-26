@@ -26,7 +26,7 @@ export interface HeldStart {
   seq: number;
   /** Epoch ms the start was first held. */
   since: number;
-  /** The workspace itself coordinates (sub-OPS / orchestrator): released before any worker. */
+  /** The workspace itself coordinates (sub-OPS / coordinator): released before any worker. */
   coordinator: boolean;
 }
 

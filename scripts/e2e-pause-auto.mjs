@@ -119,7 +119,7 @@ memGuard?.setMemoryGuardSettingsReader(() => ({ admissionGb: 6, criticalGb: 3, a
 const { DEFAULT_BUS_SWITCHES } = await import(`${REPO}/src/shared/bus-switches.ts`);
 
 // the booted app registers the LIVE workspace tree for #255 (pause-trap-host.ts) — the Reprise's coordinators and #256's wake guard read it
-const reprisesMod = await import(`${REPO}/src/main/pause-reprise.ts`);
+const reprisesMod = await import(`${REPO}/src/main/pause-resume.ts`);
 reprisesMod.setLiveTreeSource?.(() => ({ get: (id) => store.getWorkspace(id), ids: () => store.workspaces.filter((w) => !w.archived).map((w) => w.id) }));
 busMod.initBus();
 const db = busMod.getBus();
@@ -193,10 +193,10 @@ async function seed({ pauseSwitch = true, aLimitedMs = 3_600_000, realFlusher = 
   await store.setAccounts([{ id: 'acct-a', label: 'A', configDir: acctDir('acct-a') }, { id: 'acct-b', label: 'B', configDir: acctDir('acct-b') }]);
   busRuns.startRun(db, { id: 'ws-ops', kind: 'vague', coordinator: 'ws-ops' }, pauseSwitch ? (wake ? ON : { ...ON, wake: false }) : OFFSW);
   busRuns.startRun(db, { id: 'ws-xops', kind: 'vague', coordinator: 'ws-xops' }, ON);
-  await store.upsertWorkspace(mk('ws-ops', { kind: 'orchestrator', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-ops', { kind: 'scratch', delegates: true, accountId: 'acct-a' }));
   await store.upsertWorkspace(mk('ws-m1', { parentId: 'ws-ops', accountId: 'acct-a' }));
   await store.upsertWorkspace(mk('ws-m2', { parentId: 'ws-ops', accountId: 'acct-a' }));
-  await store.upsertWorkspace(mk('ws-xops', { kind: 'orchestrator' }));
+  await store.upsertWorkspace(mk('ws-xops', { kind: 'scratch', delegates: true }));
   await store.upsertWorkspace(mk('ws-xm', { parentId: 'ws-xops', accountId: 'acct-b' }));
   useFakeSeam();
   pq.startPromptQueueFlusher();   // registers the limit-stop observer (the real wiring) AND arms a real 20 s interval
@@ -212,7 +212,7 @@ async function seed({ pauseSwitch = true, aLimitedMs = 3_600_000, realFlusher = 
 const trapDone = (id = 'ws-ops') => {
   const at = run(id).paused_at;
   if (at === null || at === undefined) return false;   // nothing paused (the unfixed base never pauses): the arm then FAILS on its assertions instead of crashing
-  if (id === 'ws-ops') for (const w of ['ws-m1', 'ws-m2']) busRecords.insertBilan(db, { runId: id, wsId: w, pausedAt: at, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
+  if (id === 'ws-ops') for (const w of ['ws-m1', 'ws-m2']) busRecords.insertPauseRecord(db, { runId: id, wsId: w, pausedAt: at, activity: { surface: 'none' }, snapshotRef: null, dirty: false, killed: [], error: null });
   return busRecords.markTrapDone(db, id, at);
 };
 const autoReason = (id = 'ws-ops') => { try { return JSON.parse(run(id).pause_auto); } catch { return null; } };
@@ -473,7 +473,7 @@ if (ARM === 'limit_pause') {
   // a pause+wake ON carrier would never be woken: the auto Pause must not land (nothing written). Control: the unrelated wake-ON run pauses.
   await seed();
   busRuns.startRun(db, { id: 'ws-sub', kind: 'vague', coordinator: 'ws-sub', parentRunId: 'ws-ops' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: false });
-  await store.upsertWorkspace(mk('ws-sub', { kind: 'orchestrator', parentId: 'ws-ops', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-sub', { kind: 'scratch', delegates: true, parentId: 'ws-ops', accountId: 'acct-a' }));
   await store.upsertWorkspace(mk('ws-m3', { parentId: 'ws-sub', accountId: 'acct-a' }));
   const runsBefore = allRuns();
   await activity.markStoppedOnUsageLimit('ws-m3', Date.now() + 3_600_000);
@@ -489,7 +489,7 @@ if (ARM === 'limit_pause') {
   // under the carrier in the live tree would never be woken by the Reprise — no auto Pause. Control in the same arm: the same OPS with wake ON lets the pause land.
   await seed();
   busRuns.startRun(db, { id: 'ws-att', kind: 'vague', coordinator: 'ws-att' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: false });   // top-level run, wake OFF
-  await store.upsertWorkspace(mk('ws-att', { kind: 'orchestrator', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-att', { kind: 'scratch', delegates: true, accountId: 'acct-a' }));
   await store.upsertWorkspace(mk('ws-attm', { parentId: 'ws-att', accountId: 'acct-a' }));
   await store.upsertWorkspace({ ...ws('ws-att'), parentId: 'ws-ops' });                                  // the human ATTACHES it under the carrier
   const runsBefore = allRuns();
@@ -499,7 +499,7 @@ if (ARM === 'limit_pause') {
   await activity.markStoppedOnUsageLimit('ws-m1', Date.now() + 3_600_000);   // control: a member that is NOT below the attached OPS… still blocked (the OPS is an addressee of the carrier)
   rec('pausedByOtherMember', run('ws-ops').paused_at !== null);
   busRuns.startRun(db, { id: 'ws-att2', kind: 'vague', coordinator: 'ws-att2' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: true });   // control arm: wake ON
-  await store.upsertWorkspace(mk('ws-att2', { kind: 'orchestrator', parentId: 'ws-xops', accountId: 'acct-b' }));
+  await store.upsertWorkspace(mk('ws-att2', { kind: 'scratch', delegates: true, parentId: 'ws-xops', accountId: 'acct-b' }));
   await store.upsertWorkspace(mk('ws-att2m', { parentId: 'ws-att2', accountId: 'acct-b' }));
   await activity.markStoppedOnUsageLimit('ws-att2m', Date.now() + 3_600_000);
   rec('pausedControl', run('ws-xops').paused_at !== null);
@@ -516,7 +516,7 @@ if (ARM === 'limit_pause') {
   rec('paused', run('ws-ops').paused_at !== null);
   trapDone();
   busRuns.startRun(db, { id: 'ws-late', kind: 'vague', coordinator: 'ws-late' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: false });
-  await store.upsertWorkspace(mk('ws-late', { kind: 'orchestrator', parentId: 'ws-ops', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-late', { kind: 'scratch', delegates: true, parentId: 'ws-ops', accountId: 'acct-a' }));
   await pq.__tickForTests();
   await pq.__tickForTests();
   rec('resumedWhileHeld', resumeStarted() !== null);
@@ -533,7 +533,7 @@ if (ARM === 'limit_pause') {
   // Same hold, but the carrier has an UNPAUSED ancestor coordinator (ws-lead, wake ON): the escalation goes to IT, in ITS run — not to the paused carrier, not to a human gate.
   await seed({ aLimitedMs: 0 });
   busRuns.startRun(db, { id: 'ws-lead', kind: 'mission', coordinator: 'ws-lead' }, ON);
-  await store.upsertWorkspace(mk('ws-lead', { kind: 'orchestrator', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-lead', { kind: 'scratch', delegates: true, accountId: 'acct-a' }));
   await store.upsertWorkspace({ ...ws('ws-ops'), parentId: 'ws-lead' });
   await activity.markStoppedOnUsageLimit('ws-m1', Date.now() + 3_600_000);
   await sleep(25);
@@ -542,7 +542,7 @@ if (ARM === 'limit_pause') {
   rec('leadPaused', run('ws-lead').paused_at !== null);
   trapDone();
   busRuns.startRun(db, { id: 'ws-late', kind: 'vague', coordinator: 'ws-late' }, { ...DEFAULT_BUS_SWITCHES, pause: false, wake: false });
-  await store.upsertWorkspace(mk('ws-late', { kind: 'orchestrator', parentId: 'ws-ops', accountId: 'acct-a' }));
+  await store.upsertWorkspace(mk('ws-late', { kind: 'scratch', delegates: true, parentId: 'ws-ops', accountId: 'acct-a' }));
   await pq.__tickForTests();
   await pq.__tickForTests();
   rec('escalations', db.prepare("SELECT recipient, run_id FROM messages WHERE kind = 'escalation'").all().map((e) => `${e.recipient}@${e.run_id}`));
@@ -552,7 +552,7 @@ if (ARM === 'limit_pause') {
 
 // ═════════════════════════════════════════════════════════════════════════════
 } else if (ARM === 'release_clears_marker') {
-  // m1: a member sent its Reprise row (the coordinator's Bilan at beginReprise, a worker's Consigne at `run release`) loses its #74 marker BEFORE #74's candidates are read —
+  // m1: a member sent its Reprise row (the coordinator's Bilan at beginResume, a worker's Consigne at `run release`) loses its #74 marker BEFORE #74's candidates are read —
   // else the generic nudge (429 path: reset unknown, fresh reading ⇒ nudge at once) wakes it a SECOND time next to the Consigne.
   await seed({ aLimitedMs: 0 });
   await activity.markStoppedOnUsageLimit('ws-m1', null);      // worker trigger, 429 path (no reset time)
@@ -563,14 +563,14 @@ if (ARM === 'limit_pause') {
   rec('reason', autoReason()?.wsIds ?? null);
   trapDone();
   const starts0 = calls.start.length;
-  await pq.__tickForTests();                                  // evaluate → beginReprise (coordinator row) → marker of ws-ops cleared → #74 sees no candidate for it
+  await pq.__tickForTests();                                  // evaluate → beginResume (coordinator row) → marker of ws-ops cleared → #74 sees no candidate for it
   rec('resuming', resumeStarted() !== null);
   rec('opsMarker', ws('ws-ops')?.lastStopReason ?? null);
   rec('m1MarkerBlocked', ws('ws-m1')?.lastStopReason ?? null);
   rec('startsAfterReprise', calls.start.length - starts0);
   let released = null;
   try {
-    const reprise = await import(`${REPO}/src/main/pause-reprise.ts`);
+    const reprise = await import(`${REPO}/src/main/pause-resume.ts`);
     released = reprise.releaseMembers(db, 'ws-ops', 'ws-ops', ['ws-m1'])?.released ?? null;   // the OPS releases m1: its Consigne is sent
   } catch (e) { released = String(e); }
   rec('released', released);

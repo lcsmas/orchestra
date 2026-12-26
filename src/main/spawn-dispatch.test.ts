@@ -30,7 +30,7 @@ const LIVE: BusSwitches = { ...DEFAULT_BUS_SWITCHES, wake: true, askGate: true, 
 const P = 'dddddddd-0000-4000-8000-000000000001'; // a hand-made top-level agent, NEVER promoted
 const C = 'dddddddd-0000-4000-8000-000000000002'; // the agent it spawns
 const C2 = 'dddddddd-0000-4000-8000-000000000003'; // its second child
-const L = 'dddddddd-0000-4000-8000-000000000011'; // a LEAD (orchestrator kind)
+const L = 'dddddddd-0000-4000-8000-000000000011'; // a LEAD (coordinator kind)
 const W = 'dddddddd-0000-4000-8000-000000000012'; // a plain worker of L
 const G = 'dddddddd-0000-4000-8000-000000000013'; // the first agent W spawns
 const TASK = 'implement the sidebar fix; report when done';
@@ -250,7 +250,7 @@ test('#435 no task, no spawner (a human click) or --detached = NO dispatch; the 
 
 test('#435 a worker\'s FIRST spawn: the dispatch sits in the worker\'s NEW run (not the LEAD\'s) and the grandchild\'s report is accepted; a second child gets its own dispatch + capability', needsBuild, async (t) => {
   const w = world(t, [
-    { id: L, kind: 'orchestrator' },
+    { id: L, kind: 'scratch', delegates: true },
     { id: W, kind: 'worktree', parentId: L },
     { id: G, kind: 'worktree', parentId: W },
     { id: C2, kind: 'worktree', parentId: W },
@@ -266,7 +266,7 @@ test('#435 a worker\'s FIRST spawn: the dispatch sits in the worker\'s NEW run (
 });
 
 test('#435 a spawner that does NOT own the run its child joins (the first-spawn ownership write failed) is refused, nothing starts: the dispatch would sit where the spawner never reads', needsBuild, async (t) => {
-  const w = world(t, [{ id: L, kind: 'orchestrator' }, { id: W, kind: 'worktree', parentId: L }, { id: G, kind: 'worktree', parentId: W }]);
+  const w = world(t, [{ id: L, kind: 'scratch', delegates: true }, { id: W, kind: 'worktree', parentId: L }, { id: G, kind: 'worktree', parentId: W }]);
   birth(w);
   const unmark = () => {
     const raw = JSON.parse(fs.readFileSync(w.storeFile, 'utf8')) as { workspaces: Rec[] };
@@ -351,7 +351,7 @@ test('#435 a spawned child that SPAWNS in turn (owns its own run) still fetches 
 });
 
 test('#435 LEAD → worker → grandchild: the worker that spawned reports to its LEAD with a token it fetches without --run', needsBuild, async (t) => {
-  const w = world(t, [{ id: L, kind: 'orchestrator' }, { id: W, kind: 'worktree', parentId: L }, { id: G, kind: 'worktree', parentId: W }]);
+  const w = world(t, [{ id: L, kind: 'scratch', delegates: true }, { id: W, kind: 'worktree', parentId: L }, { id: G, kind: 'worktree', parentId: W }]);
   birth(w);
   await spawn(w, W, { from: L }).catch(() => {}); // W is already in the store: composes L's spawn of W
   await spawn(w, G, { from: W });

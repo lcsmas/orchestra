@@ -144,42 +144,42 @@ export const MUTANTS = {
   },
   // #428 (vague-endormie rig): each must turn the named clause of scripts/session-budget/vague-endormie.mjs RED.
   'vague-no-episode': {
-    file: '/src/main/vague-endormie.ts',
+    file: '/src/main/asleep-wave.ts',
     find: /if \(verdict\.nudge !== 'owed' \|\| \(retryAt\.get\(f\.runId\) \?\? 0\) > now \|\| inflight\.has\(f\.runId\)\) continue;/g,
     replace: "if (verdict.nudge === 'no-parent' || verdict.nudge === 'not-wakeable' || (retryAt.get(f.runId) ?? 0) > now || inflight.has(f.runId)) continue;",
   },
   'vague-ignore-process': {
-    file: '/src/shared/vague-endormie.ts',
+    file: '/src/shared/asleep-wave.ts',
     find: /  if \(procs\.length > 0\) \{\n/g,
     replace: '  if (false) {\n',
   },
   'vague-no-quiet-delay': {
-    file: '/src/shared/vague-endormie.ts',
+    file: '/src/shared/asleep-wave.ts',
     find: /    if \(now < due\) return \{ state: \{ \.\.\.prev, quietHint: quietSince \}, verdict: \{ kind: 'awake', why: 'quiet', dueAt: due \} \};/g,
     replace: '',
   },
   'vague-no-persist': {
-    file: '/src/main/vague-endormie.ts',
+    file: '/src/main/asleep-wave.ts',
     find: /  if \(!deps\.persist\) return;\n  const snap = snapshot\(\);/g,
     replace: '  return;\n  const snap = snapshot();',
   },
   'vague-ignore-background-task': {
-    file: '/src/shared/vague-endormie.ts',
+    file: '/src/shared/asleep-wave.ts',
     find: /    if \(p\.backgroundTask\) out\.push\(/g,
     replace: '    if (false) out.push(',
   },
   'vague-parentless-told': {
-    file: '/src/main/vague-roster.ts',
+    file: '/src/main/wave-roster.ts',
     find: /    coordinatorHasParent: \(\(up\) => !!up && !up\.archived\)\(coordinatorOf\(g\.coordinator, d\.getWorkspace\)\),/g,
     replace: '    coordinatorHasParent: true,',
   },
   'vague-ignore-active': {
-    file: '/src/main/vague-roster.ts',
+    file: '/src/main/wave-roster.ts',
     find: /active: ws\.status === 'running' \|\| \(ws\.sdkPendingPrompts\?\.length \?\? 0\) > 0,/g,
     replace: 'active: false,',
   },
   'vague-coordinator-resume-ends': {
-    file: '/src/shared/vague-endormie.ts',
+    file: '/src/shared/asleep-wave.ts',
     find: /if \(f\.members\.some\(\(m\) => m\.active \|\| m\.waiting \|\| m\.heldStart \|\| \(m\.lastTurnStartAt \?\? -Infinity\) > ep\.declaredAt\)\) return 'resumed';/g,
     replace: "if ([f.coordinator, ...f.members].some((m) => m.active || m.waiting || m.heldStart || (m.lastTurnStartAt ?? -Infinity) > ep.declaredAt)) return 'resumed';",
   },

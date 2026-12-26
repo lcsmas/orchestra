@@ -230,7 +230,7 @@ async function boot(world, bootName) {
   await selectWorkspace(b, 'e2e/bt393-1'); // two workspaces are seeded: every boot drives the first
   // controls: the app answering is OUR build, on OUR sway, in OUR scratch world
   clause(bootName, 'ctl/app-identity-path', target.url.includes(APP_DIR) && !target.url.includes('app.asar'), `target url ${target.url} ⊇ ${APP_DIR}`);
-  // NOT /proc/<pid>/environ: it goes BLIND once DBUS_SESSION_BUS_ADDRESS is in the app's env (Chromium rewrites its title/environ — src/shared/browser-reliquats.ts:37).
+  // NOT /proc/<pid>/environ: it goes BLIND once DBUS_SESSION_BUS_ADDRESS is in the app's env (Chromium rewrites its title/environ — src/shared/browser-leftovers.ts:37).
   // Assert what this driver HANDED the app (the spawn object), and prove the app HONOURED it by an effect: the seeded workspace of the world's store is the active row.
   const handed = handedEnvProblems(env, { ohome: world.ohome, cfg: world.cfg, home: world.fakeHome, wayland: RIG_WAYLAND, xdg: privateRuntimeDir(), noBusPath: path.join(RIG_DIR, 'no-session-bus') });
   clause(bootName, 'ctl/scratch-env', handed.length === 0, handed.length ? `env handed to the app: ${handed.join('; ')}` : `env handed to the app (spawn object): ORCHESTRA_HOME=${env.ORCHESTRA_HOME} CLAUDE_CONFIG_DIR=${env.CLAUDE_CONFIG_DIR} WAYLAND_DISPLAY=${env.WAYLAND_DISPLAY} DISPLAY=<unset> DBUS=pinned nonexistent, XDG private`);

@@ -9,7 +9,7 @@ const code = (rel: string): string => read(rel).replace(/\/\*[\s\S]*?\*\//g, '')
 
 test('the Slack operations exist ONLY on the private fd-3 channel: no route on the hooks socket, no network code in main', () => {
   assert.doesNotMatch(code('src/main/hooks-server.ts'), /\/slack\//);
-  for (const f of ['src/main/slack-host.ts', 'src/main/slack-routes.ts', 'src/main/slack-fil-lie.ts']) {
+  for (const f of ['src/main/slack-host.ts', 'src/main/slack-routes.ts', 'src/main/slack-linked-thread.ts']) {
     assert.doesNotMatch(code(f), /require\(['"]ws['"]\)|from ['"](ws|node:https?|node:net|node:tls|https?)['"]|\bfetch\(|WebSocket|slack\.com/, `${f} must open no socket for Slack`);
   }
   assert.match(code('src/main/slack-host.ts'), /serveRpc\(channel, getRoutes\(\)\.handlers/);
@@ -50,12 +50,12 @@ test('#1079: the écoute views hear every Slack health change, and read down / c
   assert.match(host, /noteClientsChanged\(\);[^\n]*\n\s*healthChanged\(\);/, 'on every /slack/health');
   assert.match(host, /child = null;\n\s*healthChanged\(\);/, 'on a process exit');
   assert.match(host, /c\.kill\('SIGTERM'\);\n\s*\}\n\s*healthChanged\(\);/, 'on a stop');
-  assert.match(host, /slackEcouteViews\(\);[^\n]*\n\}/, 'armed with the écoute wiring at boot');
+  assert.match(host, /slackListeningViews\(\);[^\n]*\n\}/, 'armed with the écoute wiring at boot');
 });
 
 test('a turn end posts only for a fil lié workspace, deduped per event', () => {
   const routes = code('src/main/slack-routes.ts');
   // #1080: or a demande still owed (its DM link dropped on upgrade); #1081: or a question thread. A spawned agent has none.
-  assert.match(routes, /const link = findFilLieByWorkspace\(workspaceId\);\s*const linkKey = link\?\.key \?\? questionKeysOfWorkspace\(workspaceId\)\[0\];[^;]*const owed = pending\.get\(workspaceId\) \?\? \[\];\s*if \(!linkKey && !owed\.length\) return;/);
+  assert.match(routes, /const link = findLinkedThreadByWorkspace\(workspaceId\);\s*const linkKey = link\?\.key \?\? questionKeysOfWorkspace\(workspaceId\)\[0\];[^;]*const owed = pending\.get\(workspaceId\) \?\? \[\];\s*if \(!linkKey && !owed\.length\) return;/);
   assert.match(routes, /lastTurn\.get\(workspaceId\) === stamp\) return;/);
 });

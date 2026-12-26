@@ -1,6 +1,6 @@
 // Which workspace panes stay mounted in the renderer at once.
 //
-// Every mounted workspace keeps a StructuredView (the Agent view) alive so its
+// Every mounted workspace keeps a AgentView (the Agent view) alive so its
 // scroll position survives tab switches. The cap dates from when every pane was a
 // WebGL-backed xterm (none holds a context now): Chromium
 // force-loses WebGL contexts past ~16 per page while the shared GPU process
@@ -17,7 +17,7 @@
 // STORE, not on the component. The `agent:event` subscription (store.ts) is
 // global and ungated, so an unmounted workspace keeps folding events — a pane
 // evicted here and later handed a background turn comes back holding only those
-// few messages. StructuredView's history backfill hit exactly this and now gates
+// few messages. AgentView's history backfill hit exactly this and now gates
 // on `AgentSession.historyBackfilled` (renderer/history-backfill.ts) instead of
 // message count.
 //

@@ -185,12 +185,12 @@ import { removeVerifiedFanoutSkill } from '../main/verified-fanout-install.ts';
 import { BROWSER_SKILL } from './browser-skill.ts';
 import { VERIFIED_FANOUT_SKILL_NAME } from './verified-fanout-skill.ts';
 import { blocHtmlInstructionScript } from './bloc-html-instruction.ts';
-import { slackFilLieInstructionScript } from './slack-fil-lie-instruction.ts';
+import { slackLinkedThreadInstructionScript } from './slack-linked-thread-instruction.ts';
 import { HOME_ROOT_GUARD_SCRIPT } from './home-root-guard.ts';
 import { ROLE_GUARD_SCRIPT } from './role-guard.ts';
 import { TMP_GUARD_SCRIPT } from './tmp-guard.ts';
 import { SUBAGENT_MODEL_GUARD_SCRIPT } from './subagent-model-guard.ts';
-const IMPORTED_SCRIPTS: Record<string, string> = { HOME_ROOT_GUARD_SCRIPT, ROLE_GUARD_SCRIPT, TMP_GUARD_SCRIPT, SUBAGENT_MODEL_GUARD_SCRIPT, BLOC_HTML_INSTRUCTION_SCRIPT: blocHtmlInstructionScript(), SLACK_FIL_LIE_INSTRUCTION_SCRIPT: slackFilLieInstructionScript() };
+const IMPORTED_SCRIPTS: Record<string, string> = { HOME_ROOT_GUARD_SCRIPT, ROLE_GUARD_SCRIPT, TMP_GUARD_SCRIPT, SUBAGENT_MODEL_GUARD_SCRIPT, BLOC_HTML_INSTRUCTION_SCRIPT: blocHtmlInstructionScript(), SLACK_LINKED_THREAD_INSTRUCTION_SCRIPT: slackLinkedThreadInstructionScript() };
 
 const wsSource = fs.readFileSync(new URL('../main/workspaces.ts', import.meta.url), 'utf8');
 const constText = (name: string): string => { if (IMPORTED_SCRIPTS[name]) return IMPORTED_SCRIPTS[name]; const i = wsSource.indexOf(`const ${name} = `); assert.ok(i >= 0, `${name} is in workspaces.ts`); return wsSource.slice(i, wsSource.indexOf('`;', i)); };
@@ -208,7 +208,7 @@ test('#724 skills of a loop member: genericSkillsFor drops, by CONTENT, every sk
   assert.match(inst, /generic\.evict\.map\(\(name\) => rm\(path\.join\(skillsDir, name\)/);
   assert.match(inst, /loopRun \? removeVerifiedFanoutSkill\(skillsDir\) : installVerifiedFanoutSkill\(/);
   // the hook scripts it carries: none teaches a raw send either
-  const ORCHESTRATOR_ONLY = new Set(['ORCHESTRATOR_INSTRUCTION_SCRIPT', 'ORCHESTRATOR_GUARD_SCRIPT']); // fire only for an orchestrator-kind session (a coordinator), never for a member
+  const ORCHESTRATOR_ONLY = new Set(['COORDINATOR_INSTRUCTION_SCRIPT', 'COORDINATOR_GUARD_SCRIPT']); // fire only for a coordinator-kind session (a coordinator), never for a member
   for (const m of wsSource.matchAll(/\bw\('[^']+', ([A-Z_]+)\)/g)) if (!ORCHESTRATOR_ONLY.has(m[1])) assert.doesNotMatch(constText(m[1]), /orchestra send\b/, `hook script ${m[1]}`);
 });
 

@@ -16,7 +16,7 @@ const WORKSPACES = read('workspaces.ts');
 const RESTART = read('restart-workspace.ts');
 const API_HANDLERS = read('api-handlers.ts');
 const INDEX = (read('index.ts') + '\n' + read('host-services.ts'));
-const STRUCTURED_VIEW = fs.readFileSync(path.join(process.cwd(), 'src', 'renderer', 'components', 'StructuredView.tsx'), 'utf8');
+const STRUCTURED_VIEW = fs.readFileSync(path.join(process.cwd(), 'src', 'renderer', 'components', 'AgentView.tsx'), 'utf8');
 const BOOT_STALL = fs.readFileSync(path.join(process.cwd(), 'src', 'renderer', 'components', 'BootStall.tsx'), 'utf8');
 
 /** Body of a top-level function: from its signature to the next column-0 `}`. */

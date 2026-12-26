@@ -10,10 +10,10 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
-import { configureFilLie, filLieKey, resolveFilLie } from '../main/slack-fil-lie.ts';
+import { configureLinkedThread, linkedThreadKey, resolveLinkedThread } from '../main/slack-linked-thread.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
 import { createSlackApi } from './api.ts';
-import { configureSlackEcoutes, openSlackEcoute } from '../main/slack-ecoute.ts';
+import { configureSlackListenings, openSlackListening } from '../main/slack-listening.ts';
 import type { WorkspaceState } from '../main/slack-continue.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 
@@ -56,7 +56,7 @@ const here = path.dirname(new URL(import.meta.url).pathname);
 
 async function harness(opts: { ims?: { id: string; user: string }[]; settings?: Partial<SlackBotSettings>; tokens?: { bot?: string; app?: string; user?: string }; spawnResult?: () => { ok: boolean; id?: string; error?: string }; answer?: (i: { text: string }) => { handled: boolean } } = {}): Promise<Harness> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-bot-test-'));
-  configureFilLie(path.join(dir, 'fil-lie.json'));
+  configureLinkedThread(path.join(dir, 'fil-lie.json'));
   const fake = await startFakeSlack({ ...TOKENS, user: USER_TOKEN });
   fake.setIms([{ id: 'D0COLLEAG1', user: COLLEAGUE }, { id: DM, user: OWNER }]);
   if (opts.ims) fake.setUserIms(opts.ims, OWNER); // before the process asks whose token it holds
@@ -88,7 +88,7 @@ async function harness(opts: { ims?: { id: string; user: string }[]; settings?: 
     mobileBase: () => 'https://box.tail-net.ts.net:8445',
     apiBase: () => fake.apiBase,
     setHealth: (h) => void health.push(h),
-    onDemande: () => void demandes.push(1),
+    onSlackRequest: () => void demandes.push(1),
     answerFromSlack: opts.answer ? (i) => opts.answer!(i) : undefined,
     info: (l) => void logs.push(l),
   });
@@ -114,7 +114,7 @@ async function harness(opts: { ims?: { id: string; user: string }[]; settings?: 
       child.stdin!.end();
       child.kill('SIGTERM');
       await fake.close();
-      configureFilLie(null);
+      configureLinkedThread(null);
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };
@@ -157,8 +157,8 @@ test('owner mention → one top-level workspace in the default repo, 👀; turn 
     await h.fake.waitFor(() => h.spawns.length === 1, 8000, 'the workspace');
     assert.deepEqual(h.spawns[0], { repoPath: REPO, task: 'run the two commands on main' });
     await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000001.000100').includes('eyes'), 8000, '👀');
-    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' });
-    assert.equal(resolveFilLie(key)?.workspaceId, 'ws-1', 'the fil lié is recorded');
+    const key = linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' });
+    assert.equal(resolveLinkedThread(key)?.workspaceId, 'ws-1', 'the fil lié is recorded');
     assert.equal(h.fake.posts().length, 0, 'nothing is posted before the turn ends');
 
     h.routes.onAgentEvent('ws-1', turnEnd());
@@ -170,7 +170,7 @@ test('owner mention → one top-level workspace in the default repo, 👀; turn 
     assert.match(post.text, /Both commands passed\./);
     assert.match(post.text, /12 s/);
     assert.match(post.text, /https:\/\/box\.tail-net\.ts\.net:8445\/#w=ws-1/);
-    await h.fake.waitFor(() => !!resolveFilLie(key)?.lastReplyTs, 8000, 'lastReplyTs');
+    await h.fake.waitFor(() => !!resolveLinkedThread(key)?.lastReplyTs, 8000, 'lastReplyTs');
 
     h.routes.onAgentEvent('ws-1', turnEnd()); // the SAME event again: no second reply
     await new Promise((r) => setTimeout(r, 400));
@@ -281,7 +281,7 @@ test('a refused start swaps 👀 for ❌ and posts nothing', async () => {
     await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: '1700000009.000100' }));
     await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000009.000100').join() === 'x', 8000, '❌');
     assert.equal(h.fake.posts().length, 0);
-    assert.equal(resolveFilLie(filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000009.000100' })), undefined);
+    assert.equal(resolveLinkedThread(linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000009.000100' })), undefined);
   } finally {
     await h.stop();
   }
@@ -307,7 +307,7 @@ test('the two tokens never appear in a log, a stream the process writes, or a pl
     await h.fake.waitFor(() => h.spawns.length === 1);
     h.routes.onAgentEvent('ws-1', turnEnd());
     await h.fake.waitFor(() => h.fake.posts().length === 1);
-    await h.fake.waitFor(() => !!resolveFilLie(filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000010.000100' }))?.lastReplyTs);
+    await h.fake.waitFor(() => !!resolveLinkedThread(linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000010.000100' }))?.lastReplyTs);
     // a provoked failure path as well (a wrong-token style error is logged by code only)
     const seen = [h.stderr.join(''), h.logs.join('\n'), ...fs.readdirSync(h.dir).map((f) => fs.readFileSync(path.join(h.dir, f), 'utf8'))].join('\n');
     for (const t of Object.values(TOKENS)) assert.equal(seen.includes(t), false, `a token leaked: ${t.slice(0, 8)}…`);
@@ -329,7 +329,7 @@ test('#1080 a DM outside a thread starts a workspace keyed by that message; a re
     await h.fake.waitFor(() => h.spawns.length === 1);
     assert.equal(h.spawns[0].repoPath, REPO);
     await h.fake.waitFor(() => h.fake.reactionsOn(DM, first).join() === 'eyes', 8000, '👀 on the first DM');
-    assert.equal(resolveFilLie(filLieKey({ team: 'T0TEAM', channel: DM, threadTs: first }))?.workspaceId, 'ws-1');
+    assert.equal(resolveLinkedThread(linkedThreadKey({ team: 'T0TEAM', channel: DM, threadTs: first }))?.workspaceId, 'ws-1');
     h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
     await h.fake.waitFor(() => h.fake.posts().length === 1);
     await h.fake.waitFor(() => h.fake.reactionsOn(DM, first).join() === 'white_check_mark');
@@ -369,8 +369,8 @@ test('#1080 upgrade: the former single link of the DM is dropped; the demande st
     await connected(h);
     const owed = '1700000230.000100';
     fs.writeFileSync(path.join(h.dir, 'fil-lie.json'), JSON.stringify({ version: 1, entries: { [`T0TEAM:${DM}`]: { workspaceId: 'ws-old' } }, pending: { 'ws-old': [{ ts: owed, at: Date.now(), key: `T0TEAM:${DM}` }] } }));
-    configureFilLie(path.join(h.dir, 'fil-lie.json'));
-    assert.equal(resolveFilLie(`T0TEAM:${DM}`), undefined);
+    configureLinkedThread(path.join(h.dir, 'fil-lie.json'));
+    assert.equal(resolveLinkedThread(`T0TEAM:${DM}`), undefined);
     h.routes.onAgentEvent('ws-old', turnEnd());
     await h.fake.waitFor(() => h.fake.posts().length === 1, 8000, 'the owed reply');
     assert.equal(h.fake.posts()[0].channel, DM);
@@ -461,7 +461,7 @@ test("an owner's plain thread message goes to a pending question first; unhandle
   }
 });
 
-test('main: onDemande fires for an owner event only; /slack/answer refuses a non-owner; the Slack process answers read-thread', async () => {
+test('main: onSlackRequest fires for an owner event only; /slack/answer refuses a non-owner; the Slack process answers read-thread', async () => {
   const h = await harness();
   try {
     await connected(h);
@@ -569,7 +569,7 @@ test("#850 `orchestra slack reply`: the fil lié agent posts ONE message in its 
     await new Promise((r2) => setTimeout(r2, 300));
     assert.equal(h.fake.posts().length, 3);
     // it is not the demande's reply: the next demande's context still starts after the bot's last REAL reply
-    assert.notEqual(resolveFilLie(filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: root }))?.lastReplyTs, r.ts);
+    assert.notEqual(resolveLinkedThread(linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: root }))?.lastReplyTs, r.ts);
   } finally {
     await h.stop();
   }
@@ -587,9 +587,9 @@ test("#873 `orchestra slack edit`: chat.update with the bot token on the message
     await h.fake.waitFor(() => h.spawns.length === 2);
     h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000, resultText: 'launched' }));
     await h.fake.waitFor(() => h.fake.posts().length === 1);
-    const keyA = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: rootA });
-    await h.fake.waitFor(() => !!resolveFilLie(keyA)?.lastReplyTs, 8000, "the turn reply's ts is recorded");
-    const turnReplyTs = resolveFilLie(keyA)!.lastReplyTs!;
+    const keyA = linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: rootA });
+    await h.fake.waitFor(() => !!resolveLinkedThread(keyA)?.lastReplyTs, 8000, "the turn reply's ts is recorded");
+    const turnReplyTs = resolveLinkedThread(keyA)!.lastReplyTs!;
     const mine = await h.routes.postFromAgent('ws-1', 'Recap: the **releas** is done.');
     const other = await h.routes.postFromAgent('ws-2', 'Recap of the other thread.');
     assert.ok(mine.ok && mine.ts && other.ok && other.ts);
@@ -629,7 +629,7 @@ test('#873 an edit asks the Slack process, so a Slack refusal (missing_scope, me
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-edit-test-'));
   const file = path.join(dir, 'fil-lie.json');
   const mk = () => {
-    configureFilLie(file);
+    configureLinkedThread(file);
     return createSlackRoutes({
       settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
       tokens: async () => TOKENS,
@@ -643,7 +643,7 @@ test('#873 an edit asks the Slack process, so a Slack refusal (missing_scope, me
     });
   };
   try {
-    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000090.000100' });
+    const key = linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000090.000100' });
     const first = mk();
     await first.handlers.call('/slack/start', { key, repoPath: REPO, prompt: 'go', ts: '1700000090.000100', user: OWNER });
     const seen: { id: number }[] = [];
@@ -661,7 +661,7 @@ test('#873 an edit asks the Slack process, so a Slack refusal (missing_scope, me
     const r = await edit;
     assert.ok(!r.ok && /missing_scope/.test(r.error), 'the Slack error reaches the caller untouched');
   } finally {
-    configureFilLie(null);
+    configureLinkedThread(null);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -671,7 +671,7 @@ test('#850 an agent post is queued until Slack confirms: replayed to the next Sl
   const file = path.join(dir, 'fil-lie.json');
   let enabled = true;
   const mk = () => {
-    configureFilLie(file);
+    configureLinkedThread(file);
     return createSlackRoutes({
       settings: () => ({ enabled, slackUserId: OWNER, defaultRepo: REPO }),
       tokens: async () => TOKENS,
@@ -687,7 +687,7 @@ test('#850 an agent post is queued until Slack confirms: replayed to the next Sl
   const attach = (routes: SlackRoutes, seen: { id: number; note?: boolean; text: string }[]) =>
     routes.handlers.stream!('/slack/events', (m) => { const x = m as { item?: { id: number; note?: boolean; text: string } }; if (x.item) seen.push(x.item); })!;
   try {
-    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000070.000100' });
+    const key = linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000070.000100' });
     const before = mk();
     await before.handlers.call('/slack/start', { key, repoPath: REPO, prompt: 'go', ts: '1700000070.000100', user: OWNER });
     assert.deepEqual(await before.postFromAgent('ws-5', 'x'), { ok: false, error: 'the Slack process is not running — nothing was posted' }, 'process down ⇒ it says so');
@@ -727,7 +727,7 @@ test('#850 an agent post is queued until Slack confirms: replayed to the next Sl
     assert.equal(seen3.length, 0, 'confirmed ⇒ never replayed, never posted twice');
     void pending;
   } finally {
-    configureFilLie(null);
+    configureLinkedThread(null);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -736,7 +736,7 @@ test('an app restart between the mention and the turn end: the NEW main still ow
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-restart-test-'));
   const file = path.join(dir, 'fil-lie.json');
   const mk = () => {
-    configureFilLie(file); // what a boot does: read the table from disk
+    configureLinkedThread(file); // what a boot does: read the table from disk
     return createSlackRoutes({
       settings: () => ({ enabled: true, slackUserId: OWNER, defaultRepo: REPO }),
       tokens: async () => TOKENS,
@@ -750,7 +750,7 @@ test('an app restart between the mention and the turn end: the NEW main still ow
     });
   };
   try {
-    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000020.000100' });
+    const key = linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000020.000100' });
     const before = mk();
     const res = (await before.handlers.call('/slack/start', { key, repoPath: REPO, prompt: 'go', ts: '1700000020.000100', user: OWNER })) as { ok: boolean };
     assert.equal(res.ok, true);
@@ -761,14 +761,14 @@ test('an app restart between the mention and the turn end: the NEW main still ow
     after.onAgentEvent('ws-7', turnEnd({ seq: 2, at: 2000 })); // a second turn nobody asked for: nothing
     assert.equal(after.pendingReplies(), 1);
   } finally {
-    configureFilLie(null);
+    configureLinkedThread(null);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('a FAILED send leaves no owed reply: a later turn end of that workspace (typed in Orchestra) posts nothing', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-failsend-test-'));
-  configureFilLie(path.join(dir, 'fil-lie.json'));
+  configureLinkedThread(path.join(dir, 'fil-lie.json'));
   try {
     let failing = false;
     const routes = createSlackRoutes({
@@ -782,7 +782,7 @@ test('a FAILED send leaves no owed reply: a later turn end of that workspace (ty
       mobileBase: () => 'https://box.tail-net.ts.net:8445',
       setHealth: () => {},
     });
-    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000030.000100' });
+    const key = linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000030.000100' });
     await routes.handlers.call('/slack/start', { key, repoPath: REPO, prompt: 'go', ts: '1700000030.000100', user: OWNER });
     routes.onAgentEvent('ws-1', turnEnd()); // the first demande's turn: one reply
     assert.equal(routes.pendingReplies(), 1);
@@ -792,12 +792,12 @@ test('a FAILED send leaves no owed reply: a later turn end of that workspace (ty
     routes.onAgentEvent('ws-1', turnEnd({ seq: 2, at: 2000 })); // a turn nobody asked from Slack
     assert.equal(routes.pendingReplies(), 1, 'the failed demande is not owed a reply');
   } finally {
-    configureFilLie(null);
+    configureLinkedThread(null);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-// ---- #814: a LATER demande of a fil lié continues its workspace (continueFilLie) ----
+// ---- #814: a LATER demande of a fil lié continues its workspace (continueLinkedThread) ----
 
 test('#814 second mention in the thread ⇒ the SAME workspace gets the prompt, none is created; the reply answers THAT mention', async () => {
   const h = await harness();
@@ -872,7 +872,7 @@ test('#814 a deleted workspace ⇒ a NEW workspace with the whole thread as cont
   try {
     await connected(h);
     const root = '1700000130.000100';
-    const key = filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: root });
+    const key = linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: root });
     await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'go', ts: root }));
     await h.fake.waitFor(() => h.spawns.length === 1);
     h.routes.onAgentEvent('ws-1', turnEnd({ seq: 1, at: 1000 }));
@@ -890,7 +890,7 @@ test('#814 a deleted workspace ⇒ a NEW workspace with the whole thread as cont
     assert.match(h.spawns[1].task, /the build is red on main/);
     assert.match(h.spawns[1].task, /it started after the lockfile change/);
     assert.match(h.spawns[1].task, /redo it$/);
-    assert.equal(resolveFilLie(key)?.workspaceId, 'ws-2');
+    assert.equal(resolveLinkedThread(key)?.workspaceId, 'ws-2');
     assert.equal(h.sends.length, 0, 'nothing was sent into the deleted workspace');
     h.routes.onAgentEvent('ws-2', turnEnd({ seq: 1, at: 3000, resultText: 'fixed' }));
     await h.fake.waitFor(() => h.fake.posts().length === 2);
@@ -925,9 +925,9 @@ test('#814 a colleague never continues a fil lié: nothing is unarchived, sent o
 test('#1082: a direct message no écoute awaits never reaches main; the user token cannot post', async () => {
   const h = await harness({ tokens: { ...TOKENS, user: USER_TOKEN }, ims: [{ id: 'D0ALICE001', user: 'U0ALICE01' }, { id: 'D0OTHER001', user: COLLEAGUE }] });
   try {
-    configureSlackEcoutes(path.join(h.dir, 'ecoutes.json'));
+    configureSlackListenings(path.join(h.dir, 'ecoutes.json'));
     h.states.set('ws-dm', 'live');
-    openSlackEcoute({ workspaceId: 'ws-dm', team: 'T0TEAM', channel: CHAN, threadTs: '1700000000.000100', awaited: [{ id: 'U0ALICE01', name: 'alice' }], link: `https://team.slack.com/archives/${CHAN}/p1700000000000100` });
+    openSlackListening({ workspaceId: 'ws-dm', team: 'T0TEAM', channel: CHAN, threadTs: '1700000000.000100', awaited: [{ id: 'U0ALICE01', name: 'alice' }], link: `https://team.slack.com/archives/${CHAN}/p1700000000000100` });
     await connected(h);
     await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0OTHER001', text: 'not for Orchestra', ts: '1700000001.000100' }));
     await h.fake.deliver(h.fake.dm({ user: 'U0ALICE01', channel: 'D0ALICE001', text: 'the awaited answer', ts: '1700000002.000100' }));
@@ -939,7 +939,7 @@ test('#1082: a direct message no écoute awaits never reaches main; the user tok
     assert.deepEqual(await api.call('chat.postMessage', { channel: 'D0ALICE001', text: 'x' }, { token: 'user' }), { ok: false, error: 'user_token_is_read_only' });
     assert.deepEqual(h.fake.calls.filter((c) => /^(chat|reactions)\./.test(c.method) && c.body.channel !== CHAN), []);
   } finally {
-    configureSlackEcoutes(null);
+    configureSlackListenings(null);
     await h.stop();
   }
 });

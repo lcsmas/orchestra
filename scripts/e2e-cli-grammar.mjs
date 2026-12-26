@@ -117,17 +117,17 @@ async function run(args, { env, method, outcome = 'ok', read = false } = {}) {
     { verbs: verbs.length });
 }
 
-// ── create (scratch / orchestrator) + list
+// ── create (scratch) + list
 const mk = await run(['workspace', 'create-scratch', '--json'], { method: 'createScratchWorkspace' });
 const A = json(mk);
 const mkB = await run(['workspace', 'create-scratch', '--json'], { method: 'createScratchWorkspace' });
 const B = json(mkB);
-const mkO = await run(['workspace', 'create-orchestrator', '--json'], { method: 'createOrchestratorWorkspace' });
+const mkO = await run(['workspace', 'create-scratch', '--delegates', '--json'], { method: 'createScratchWorkspace' });
 const O = json(mkO);
 const list = await run(['workspace', 'list', '--json'], { read: true });
 const listed = json(list);
 clause('create',
-  A?.id && B?.id && O?.id && ws(A.id)?.kind === 'scratch' && ws(B.id)?.kind === 'scratch' && ws(O.id)?.kind === 'orchestrator' &&
+  A?.id && B?.id && O?.id && ws(A.id)?.kind === 'scratch' && ws(B.id)?.kind === 'scratch' && ws(O.id)?.kind === 'scratch' && ws(O.id)?.delegates === true && !ws(A.id)?.delegates &&
   Array.isArray(listed) && [A.id, B.id, O.id].every((id) => listed.some((w) => w.id === id)),
   { a: A?.id?.slice(0, 8), o: O?.id?.slice(0, 8) });
 const a8 = A.id.slice(0, 8);
@@ -277,7 +277,7 @@ const windowCall = (channel, ...args) => windowChannels.get(channel)(undefined, 
 
 const PAUSE_ON = { ...DEFAULT_BUS_SWITCHES, pause: true };
 const scratchRun = async (label) => {
-  const r = json(await cli(['workspace', 'create-orchestrator', '--json']));
+  const r = json(await cli(['workspace', 'create-scratch', '--delegates', '--json']));
   if (!busRuns.getRun(db, r.id)) busRuns.startRun(db, { id: r.id, kind: 'mission', coordinator: r.id, title: label }, PAUSE_ON);
   return r.id;
 };

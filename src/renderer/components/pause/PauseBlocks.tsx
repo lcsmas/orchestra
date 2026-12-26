@@ -105,7 +105,7 @@ export function PauseExplain({ explain, code, onAction }: { explain: PauseUiExpl
           <div className="pause-explain-actions">
             {explain.actions.map((a) =>
               a.kind === 'goto' ? (
-                // NAVIGATION only (spec Q5): a link to the worker's orchestrator — it selects that row, it acts on nothing
+                // NAVIGATION only (spec Q5): a link to the worker's coordinator — it selects that row, it acts on nothing
                 <button key={`goto:${a.wsId}`} type="button" className="pause-link" data-pause-fix="goto" data-pause-for={a.wsId} onClick={() => onAction(a)}>
                   {a.label} →
                 </button>

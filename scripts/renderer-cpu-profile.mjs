@@ -7,11 +7,11 @@
 //      perpetual-loop's frames indirectly via a CPU profile + an in-page rAF
 //      probe over a fixed IDLE window;
 //   2. runs Profiler over a fixed idle window and reports total scripting time
-//      attributed to StructuredView's tick.
+//      attributed to AgentView's tick.
 //
 // The discriminator (master vs fix, SAME seeded state, SAME idle window):
 //   - `rafPerSec`: how many times/sec a self-scheduling rAF fires while idle.
-//     On master the StructuredView reset-loop reschedules every frame (~60/s
+//     On master the AgentView reset-loop reschedules every frame (~60/s
 //     per mounted pane); on the fix an idle pane schedules none.
 //   - `scriptMsPerSec`: renderer main-thread scripting ms per wall-second from
 //     a CPU profile — the % of a core the renderer burns while idle.
@@ -235,7 +235,7 @@ async function main() {
     returnByValue: true,
   })).result.value;
 
-  // 5. seed PANES structured workspaces. StructuredView mounts for every
+  // 5. seed PANES structured workspaces. AgentView mounts for every
   // workspace in App's LRU (`lruOrder`, filled only as `activeId` CHANGES), so a
   // bare setState mounts just the active one — cycle `activeId` through every
   // workspace so each enters the LRU, ending on ws-0. App may also reconcile

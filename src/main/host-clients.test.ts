@@ -57,7 +57,7 @@ test('criterion 1: a permission request and an AskUserQuestion parked with no de
   const replies: string[] = [];
   const settled = new Set<string>();
   const bridge = createSlackQuestionBridge({
-    filLieKeyOf: (ws) => (ws === 'w1' ? 'T:C:1' : undefined),
+    linkedThreadKeyOf: (ws) => (ws === 'w1' ? 'T:C:1' : undefined),
     postInThread: async (_k, t) => void posts.push(t),
     ownerAllows: (op) => op.user === OWNER,
     answer: (ws, id, answers) => { if (settled.has(id)) return { ok: false, error: 'already answered, or no longer pending' }; settled.add(id); replies.push(`${ws}/${id}:${JSON.stringify(answers)}`); return { ok: true }; },

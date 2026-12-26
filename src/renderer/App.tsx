@@ -1,10 +1,10 @@
 import { spaceLabel } from '../shared/space-name';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from './store';
-import { Sidebar, OrchestratorIcon, ZapIcon } from './components/Sidebar';
+import { Sidebar, DelegatesIcon, ZapIcon } from './components/Sidebar';
 import { BranchPicker } from './components/BranchPicker';
 import { BrowserPanel } from './components/BrowserPanel';
-import { StructuredView } from './components/StructuredView';
+import { AgentView } from './components/AgentView';
 import { SetupBanner } from './components/SetupBanner';
 import { PromptQueueBanner } from './components/PromptQueueBanner';
 import { MemoryBanner } from './components/MemoryBanner';
@@ -25,7 +25,7 @@ import { dlog } from './debug';
 import { isScratchLike } from '../shared/types';
 import { computeMountedIds } from '../shared/mounted-panes';
 
-// Max number of workspace panes (StructuredView, the Agent view) kept mounted at
+// Max number of workspace panes (AgentView, the Agent view) kept mounted at
 // once. The cap dates from when every pane was an xterm holding a WebGL context
 // (Chromium force-loses contexts past ~16 per page and the GPU process buckles,
 // turning the content area black); the Agent view holds none, but 12 still bounds
@@ -100,7 +100,6 @@ export function App() {
   const loaded = useStore((s) => s.loaded);
   const addRepoOnly = useStore((s) => s.addRepoOnly);
   const createScratchWorkspace = useStore((s) => s.createScratchWorkspace);
-  const createOrchestratorWorkspace = useStore((s) => s.createOrchestratorWorkspace);
   const refreshAllStats = useStore((s) => s.refreshAllStats);
   const refreshSizes = useStore((s) => s.refreshSizes);
   const refreshTickets = useStore((s) => s.refreshTickets);
@@ -347,11 +346,10 @@ export function App() {
     max: MAX_MOUNTED_PANES,
   });
   const mountedWorkspaces = liveWorkspaces.filter((w) => mountedIds.has(w.id));
-  // Both scratch and orchestrator sessions are non-git and repo-less, so they
+  // Scratch sessions are non-git and repo-less, so they
   // get no branch chips in the toolbar.
-  // `isScratch` here means "scratch-like", covering both kinds.
   const isScratch = !!active && isScratchLike(active);
-  const isOrchestrator = active?.kind === 'orchestrator'; // run-position: non-run — header chip of the repo-less session kind
+  const delegates = active?.delegates === true; // run-position: non-run — header chip
 
   const onRestart = async () => {
     if (!active) return;
@@ -379,7 +377,6 @@ export function App() {
       <Sidebar
         onNewFromRepo={addRepoOnly}
         onNewScratch={createScratchWorkspace}
-        onNewOrchestrator={createOrchestratorWorkspace}
       />
       <div
         ref={sidebarResizerRef}
@@ -405,8 +402,8 @@ export function App() {
             <div>Run parallel Claude Code agents in isolated git worktrees — each on its own branch, all in one dashboard.</div>
             <div className="empty-actions">
               <button className="primary" onClick={addRepoOnly}>+ New workspace</button>
-              <button className="secondary" onClick={createScratchWorkspace}><ZapIcon /> Scratch session</button>
-              <button className="secondary" onClick={createOrchestratorWorkspace}><OrchestratorIcon /> Orchestrator</button>
+              <button className="secondary" onClick={() => void createScratchWorkspace()}><ZapIcon /> Scratch session</button>
+              <button className="secondary" onClick={() => void createScratchWorkspace(true)}><DelegatesIcon /> Scratch session that delegates</button>
             </div>
             <div className="welcome-features">
               <div className="welcome-feature">
@@ -443,9 +440,9 @@ export function App() {
           <>
             <div className="toolbar">
               <div className="title">
-                {isOrchestrator ? (
-                  <span className="branch-chip orchestrator" title="Orchestrator session — coordinates spawned agents">
-                    <OrchestratorIcon />
+                {delegates ? (
+                  <span className="branch-chip delegates" title="Scratch session that delegates its work to agents it spawns">
+                    <DelegatesIcon />
                     <span className="branch-chip-text">{active.branch}</span>
                   </span>
                 ) : isScratch ? (
@@ -533,11 +530,11 @@ export function App() {
                 banners above. Shows only while the active workspace's account
                 is over its usage limit or prompts are still queued. */}
             <PromptQueueBanner key={`queue-${active.id}`} workspace={active} />
-            {/* Render an Agent view (StructuredView) for the recently-used
+            {/* Render an Agent view (AgentView) for the recently-used
                 workspaces (see mountedWorkspaces / MAX_MOUNTED_PANES) but only
                 show the active one. Keeping each mounted preserves its folded
                 session and the virtualized list's scroll offset across tab
-                switches. Every workspace kind (worktree, scratch, orchestrator)
+                switches. Every workspace kind (worktree, scratch)
                 has an SDK session — the main-process path is kind-agnostic — so
                 none are excluded. No terminal is mounted for the agent: the
                 account login is the only terminal. */}
@@ -547,7 +544,7 @@ export function App() {
             >
               <div className="pane">
                 {mountedWorkspaces.map((ws) => (
-                  <StructuredView
+                  <AgentView
                     key={`structured-${ws.id}`}
                     workspaceId={ws.id}
                     isActive={ws.id === activeId}

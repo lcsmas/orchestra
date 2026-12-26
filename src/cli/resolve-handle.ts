@@ -17,7 +17,7 @@
 export interface HandleCandidate {
   id: string;
   name: string;
-  /** #221 — the workspace's bus wave run (nearest orchestrator, else itself), when known. */
+  /** #221 — the workspace's bus wave run (nearest coordinator, else itself), when known. */
   runId?: string;
   /** #350: archived on a Congé — a `dispatch` still reaches it (and brings it back); no other verb does. */
   released?: true;

@@ -1,5 +1,5 @@
 // #134 (LEAD ruling D1) — starting + FREEZING the bus run at the NEAREST
-// ORCHESTRATOR, tested against a REAL SQLite bus by driving the REAL
+// COORDINATOR, tested against a REAL SQLite bus by driving the REAL
 // `maybeStartRunAtAnchor` + the REAL nearest-orchestrator resolvers.
 //
 // The whole point of D1: the OPS gets its OWN run (nested under the LEAD via
@@ -8,8 +8,8 @@
 // pure resolvers driven here) and start the run against a real `openBus` DB.
 //
 // `workspaces.ts` is un-importable under `node --test` (its `./platform`
-// dir-import), so the anchor decision is pure exports (`nearestOrchestratorId` /
-// `parentOrchestratorId`, wave-run-id.ts) and the effect is a platform-free fn
+// dir-import), so the anchor decision is pure exports (`nearestCoordinatorId` /
+// `parentCoordinatorId`, wave-run-id.ts) and the effect is a platform-free fn
 // (`maybeStartRunAtAnchor`) driven for real — never a re-implementation.
 //
 // Every claim carries its must-FAIL twin, driven in-process (carry-forward 1).
@@ -31,8 +31,8 @@ import {
   type AnchorInfo,
 } from './bus-run-anchor.ts';
 import {
-  nearestOrchestratorId,
-  parentOrchestratorId,
+  nearestCoordinatorId,
+  parentCoordinatorId,
   walkToRootId,
   type WaveNode,
 } from './wave-run-id.ts';
@@ -64,17 +64,17 @@ function lookupOf(nodes: WaveNode[]): (id: string) => WaveNode | undefined {
 /** Build AnchorInfo exactly as `resolveAnchorInfo` does — from the REAL
  *  resolvers — so this rig drives the shipped anchor semantics, not a copy. */
 function anchorInfoOf(ws: WaveNode, lookup: (id: string) => WaveNode | undefined): AnchorInfo {
-  const anchorId = nearestOrchestratorId(ws, lookup);
+  const anchorId = nearestCoordinatorId(ws, lookup);
   const anchorWs = anchorId === ws.id ? ws : lookup(anchorId);
   const isOrch = anchorWs
-    ? anchorWs.kind === 'orchestrator' || anchorWs.ownsRun === true
+    ? anchorWs.delegates === true || anchorWs.ownsRun === true
     : false;
   return {
     wsId: ws.id,
     anchorId,
-    anchorIsOrchestrator: isOrch,
+    anchorCoordinates: isOrch,
     anchorOwnsRun: isOrch || (anchorId === ws.id && isParentless(ws, lookup)),
-    parentRunId: anchorWs ? parentOrchestratorId(anchorWs, lookup) : null,
+    parentRunId: anchorWs ? parentCoordinatorId(anchorWs, lookup) : null,
   };
 }
 
@@ -92,15 +92,15 @@ function deps(db: BusDb | null, live: { v: BusSwitches }): BusRunAnchorDeps & { 
   };
 }
 
-// The topology: LEAD (orchestrator) → OPS (promoted worktree) → IMPL (member).
-const LEAD: WaveNode = { id: 'lead', kind: 'orchestrator' };
+// The topology: LEAD (coordinator) → OPS (promoted worktree) → IMPL (member).
+const LEAD: WaveNode = { id: 'lead', kind: 'scratch', delegates: true };
 const OPS: WaveNode = { id: 'ops', parentId: 'lead', kind: 'worktree', ownsRun: true };
 const IMPL: WaveNode = { id: 'impl', parentId: 'ops', kind: 'worktree' };
 const WAVE = lookupOf([LEAD, OPS, IMPL]);
 
 // ─── G3 — a run row is created (and frozen) AT THE ANCHOR ────────────────────
 
-test('G3 — an orchestrator launch creates its run row frozen from live switches', () => {
+test('G3 — a coordinator launch creates its run row frozen from live switches', () => {
   const { db, dir } = tmpDb();
   try {
     const live = { v: switches({ liveness: true }) };
@@ -148,7 +148,7 @@ test('G5 — a member launch anchors on the OPS run and lazily creates it if mis
     // must-FAIL TWIN (the D1 defect): the tree-root model would anchor the member
     // on the LEAD. Prove the resolver DISAGREES with walkToRootId here.
     assert.notEqual(
-      nearestOrchestratorId(IMPL, WAVE),
+      nearestCoordinatorId(IMPL, WAVE),
       walkToRootId(IMPL, WAVE),
       'nearest-orchestrator (ops) MUST differ from tree-root (lead) — the D1 fix',
     );
@@ -380,7 +380,7 @@ test('#433 — a parentless plain workspace starts its MISSION row, frozen from 
     const solo: WaveNode = { id: 'solo', kind: 'worktree' };
     const d = deps(db, { v: switches({ wake: true, memoryCap: true }) });
     const info = anchorInfoOf(solo, lookupOf([solo]));
-    assert.equal(info.anchorIsOrchestrator, false, 'a plain solo is not an orchestrator');
+    assert.equal(info.anchorCoordinates, false, 'a plain solo is not a coordinator');
     assert.equal(info.anchorOwnsRun, true, 'but it is top-level: it owns a run');
     const row = maybeStartRunAtAnchor(d, info);
     assert.equal(row?.kind, 'mission');
@@ -416,7 +416,7 @@ test('#433 sweep — only run-less parentless workspaces get a mission; existing
   const { db, dir } = tmpDb();
   try {
     const A: WaveNode = { id: 'a', kind: 'worktree' };
-    const B: WaveNode = { id: 'b', kind: 'orchestrator' };
+    const B: WaveNode = { id: 'b', kind: 'scratch', delegates: true };
     const HAS: WaveNode = { id: 'has', kind: 'worktree' };
     const KID: WaveNode = { id: 'kid', parentId: 'a', kind: 'worktree' };
     const live = { v: switches({ wake: false }) };
@@ -436,7 +436,7 @@ test('#433 sweep — only run-less parentless workspaces get a mission; existing
 test('#433 sweep — never re-freezes an existing mission and survives a down bus', () => {
   const { db, dir } = tmpDb();
   try {
-    const LEAD: WaveNode = { id: 'lead', kind: 'orchestrator' };
+    const LEAD: WaveNode = { id: 'lead', kind: 'scratch', delegates: true };
     const S: WaveNode = { id: 's', kind: 'worktree' };
     const live = { v: switches({ wake: false }) };
     startRun(db, { id: 'lead', kind: 'mission', coordinator: 'lead' }, switches({ wake: false }));
@@ -454,11 +454,11 @@ test('#433 sweep — never re-freezes an existing mission and survives a down bu
 test('#156 — a FLAT mission (plain children only, no sub-OPS) NEVER re-freezes via D1b', () => {
   const { db, dir } = tmpDb();
   try {
-    // A FLAT orchestrator: a top-level orchestrator whose only descendants are
+    // A FLAT coordinator: a top-level coordinator whose only descendants are
     // PLAIN members (no promoted sub-OPS). Its children never cross D1b's wave
     // boundary (`anchor.wsId === anchor.anchorId` WITH a parent), so nothing ever
     // re-freezes the mission after its first anchor. This is the live bloc2 case.
-    const FLAT: WaveNode = { id: 'flat-mission', kind: 'orchestrator' };
+    const FLAT: WaveNode = { id: 'flat-mission', kind: 'scratch', delegates: true };
     const MEMBER: WaveNode = { id: 'plain-child', parentId: 'flat-mission', kind: 'worktree' };
     const FLAT_WAVE = lookupOf([FLAT, MEMBER]);
 
@@ -471,7 +471,7 @@ test('#156 — a FLAT mission (plain children only, no sub-OPS) NEVER re-freezes
 
     // Human flips liveness + wake ON. Then a PLAIN member spawns — the only launch
     // a flat mission ever sees. Its anchor is the mission itself (nearest
-    // orchestrator), and it is a MEMBER launch (wsId !== anchorId), so D1b does NOT
+    // coordinator), and it is a MEMBER launch (wsId !== anchorId), so D1b does NOT
     // fire (it fires only when `anchor.parentRunId && wsId === anchorId`).
     live.v = switches({ liveness: true, wake: true });
     const memberAnchor = anchorInfoOf(MEMBER, FLAT_WAVE);

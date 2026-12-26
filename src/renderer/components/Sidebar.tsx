@@ -7,7 +7,7 @@ import { EmptyReposFold } from './EmptyReposFold';
 import { GearIcon, GitHubIcon } from './icons';
 import { densityVars, useSidebarDensity } from '../sidebar-density';
 import { buildParentOf, hiddenDotKind, isFolded as isRowFolded, repoColor, rollupStatus, rollupTitle, splitEmptyRepos, withWaitGlyph } from '../sidebar-tree';
-import { launcherOf } from '../../shared/conge';
+import { launcherOf } from '../../shared/worker-release';
 import { useStore } from '../store';
 import type {
   EnvStatusItem,
@@ -19,7 +19,7 @@ import type {
 import { isActionableStopReason } from '../../shared/usage-resume';
 import { isScratchLike } from '../../shared/types';
 import { dropIntent } from '../../shared/dnd-attach-zone';
-import { repoSectionKeyOf, partitionOrchestratorRoots } from '../orchestrator-repo-grouping';
+import { repoSectionKeyOf, partitionScratchRoots } from '../scratch-repo-grouping';
 import {
   type DropTarget,
   dropTargetClass,
@@ -52,16 +52,15 @@ import { ClaudeCodeUpdateStrip } from './ClaudeCodeUpdateStrip';
 import { SlackBotStrip } from './SlackBotStrip';
 import { PauseMenuHost } from './pause/PauseMenu';
 import { pauseDimClass } from '../../shared/pause-ui-view';
-import { vagueDimClass } from '../../shared/vague-human';
-import { VagueFoldHint, VagueRowBadge, VagueRowNote } from './VagueMark';
-import { BouclePhaseNote } from './BouclePhase';
+import { waveDimClass } from '../../shared/wave-human';
+import { WaveFoldHint, WaveRowBadge, WaveRowNote } from './WaveMark';
+import { FanoutLoopPhaseNote } from './FanoutLoopPhase';
 import { SANDBOX_PAUSED_TICKET } from '../../shared/sandbox-pause';
 import { withExLabel } from '../../shared/former-branch';
 
 interface Props {
   onNewFromRepo: () => void;
-  onNewScratch: () => void;
-  onNewOrchestrator: () => void;
+  onNewScratch: (delegates?: boolean) => void;
 }
 
 /** Orca's repo identity chip (6px colour square + 10px lowercase name), on a spawned child whose repo its
@@ -145,9 +144,9 @@ function ChevronIcon({ open }: { open: boolean }) {
   );
 }
 
-export function OrchestratorIcon() {
+export function DelegatesIcon() {
   // Lucide `network` — a node branching to two children, evoking an
-  // orchestrator delegating to the agents it spawns.
+  // coordinator delegating to the agents it spawns.
   return (
     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
       strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -512,9 +511,9 @@ function ResourcesIcon() {
   );
 }
 
-/** A workspace paired with its depth in the orchestrator→children tree. Depth 0
+/** A workspace paired with its depth in the coordinator→children tree. Depth 0
  * is a root (no live parent); each spawned child sits one level deeper than the
- * orchestrator that spawned it. */
+ * coordinator that spawned it. */
 interface TreeRow {
   ws: Workspace;
   depth: number;
@@ -592,7 +591,7 @@ function flattenSubtree(
 }
 
 /** All descendants of a node in the spawn forest, depth-first. Used to
- * summarize a collapsed orchestrator subtree: how many rows are hidden and
+ * summarize a collapsed coordinator subtree: how many rows are hidden and
  * whether any of them still demands attention. Guards against corrupt cycles
  * like flattenSubtree does. */
 function collectDescendants(id: string, childrenOf: Map<string, Workspace[]>): Workspace[] {
@@ -615,8 +614,8 @@ function collectDescendants(id: string, childrenOf: Map<string, Workspace[]>): W
  * is filed under its own `repoPath`; its descendants follow it depth-first in
  * the SAME section, so a child in repo B still appears under its parent in repo
  * A — the spawn relationship wins over repo grouping. Roots whose tree belongs
- * to the Orchestrators section are passed in pre-filtered, so they never appear
- * here — EXCEPT an orchestrator carrying a `repoAssociation`, which the caller
+ * to the Scratch section are passed in pre-filtered, so they never appear
+ * here — EXCEPT a coordinator carrying a `repoAssociation`, which the caller
  * deliberately includes so it files under that repo (see `repoSectionKeyOf`). */
 function groupRootsByRepo(roots: Workspace[], forest: SpawnForest): Map<string, TreeRow[]> {
   const groups = new Map<string, TreeRow[]>();
@@ -624,10 +623,10 @@ function groupRootsByRepo(roots: Workspace[], forest: SpawnForest): Map<string, 
   for (const root of roots) {
     const rows = flattenSubtree(root, forest.childrenOf, visited);
     // `repoSectionKeyOf` is `repoPath` for a git root, but an associated
-    // orchestrator has an EMPTY repoPath and files under its `repoAssociation`
+    // coordinator has an EMPTY repoPath and files under its `repoAssociation`
     // instead — so the key must come from the helper, not the raw field.
     // (`null` is unreachable here: callers pass only git roots and associated
-    // orchestrators, but fall back to repoPath rather than crashing.)
+    // coordinators, but fall back to repoPath rather than crashing.)
     //
     // The `?? ''` keeps the Map key a real `string`, matching this function's
     // declared return type, so a record that omits `repoPath` groups with the
@@ -649,7 +648,7 @@ function groupRootsByRepo(roots: Workspace[], forest: SpawnForest): Map<string, 
   return groups;
 }
 
-export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Props) {
+export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
   const {
     workspaces: stored,
     repos,
@@ -736,7 +735,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   });
   // Selection drives folding (Orca-style): the path root → selected row and the selected row's whole subtree
   // are unfolded, every other spawn subtree folds. A chevron click flips one row until the selection changes.
-  // Replaces the persisted per-orchestrator collapse set (`orchestra.collapsedOrchestrators`, no longer read).
+  // Replaces the persisted per-coordinator collapse set (`orchestra.collapsedOrchestrators`, no longer read).
   const parentOf = useMemo(() => buildParentOf(workspaces.filter((w) => !w.archived)), [workspaces]);
   const [foldToggles, setFoldToggles] = useState<Set<string>>(() => new Set());
   useEffect(() => setFoldToggles(new Set()), [activeId]);
@@ -766,7 +765,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   // The browser panel hides its native view while this dialog is open: it reads the store's flag.
   const pickSetting = (id: SettingId) => (id === 'browser' ? setBrowserSettingsOpen(true) : setSetting(id));
   // Header "+ New" menu — the single entry point for creating a session of
-  // any kind (repo workspace / scratch / orchestrator). Closes on outside
+  // any kind (repo workspace / scratch). Closes on outside
   // click or Escape.
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   // Row action buttons live in a portal anchored beside the hovered row, not
@@ -822,7 +821,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   // keeping the type and its guards in one shared module is what stops the four
   // DnD sites from drifting apart again.
   const [dropWs, setDropWs] = useState<DropTarget<string>>(null);
-  // Re-parent drop target: the id of an orchestrator-capable row the dragged
+  // Re-parent drop target: the id of a coordinator-capable row the dragged
   // workspace is hovering over, or the repoPath of a repo header hovered as a
   // DETACH target. Kept separate from `dropWs` because a re-parent drop lands
   // ON the row (whole-row highlight) rather than BETWEEN two rows.
@@ -1010,7 +1009,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
     }
   };
 
-  // The whole workspace-tree derivation (filter → spawn forest → orchestrator
+  // The whole workspace-tree derivation (filter → spawn forest → coordinator
   // trees → scratch list) is a pure function of `workspaces`, but the Sidebar
   // re-renders on every `agent:tool` / stats / prs tick (it shows per-row tool
   // labels and badges) — none of which change `workspaces`. Memoizing on
@@ -1047,47 +1046,30 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
     active,
     archived,
     forest,
-    orchestratorTrees,
     scratchTrees,
-    associatedOrchestratorRoots,
+    associatedScratchRoots,
   } = useMemo(() => {
     const active = workspaces.filter((w) => !w.archived);
     const archived = workspaces.filter((w) => w.archived);
     // The spawn forest links every active workspace to the one that spawned it.
     // Section membership is decided by a workspace's ROOT ancestor, so an agent
-    // spawned by an orchestrator nests under that orchestrator even if the agent
+    // spawned by a coordinator nests under that coordinator even if the agent
     // itself is a git worktree in some repo.
     const forest = buildSpawnForest(active);
-    // Orchestrator sessions and everything they (transitively) spawned, threaded
-    // into trees and pinned at the very top.
-    // An orchestrator carrying a `repoAssociation` is filed into that repo's
-    // section instead (with its whole subtree), so it is split out here rather
-    // than pinned. `partitionOrchestratorRoots` returns two complementary
-    // lists, which is what guarantees each root renders in exactly one section
-    // — no double-render, no vanishing row.
-    const { pinned: pinnedOrchestratorRoots, inRepoSections: associatedOrchestratorRoots } =
-      partitionOrchestratorRoots(forest.roots.filter((w) => w.kind === 'orchestrator')); // run-position: non-run — sidebar section placement of the repo-less kind
-    const orchestratorTrees = pinnedOrchestratorRoots.map((root) => ({
-      root,
-      rows: flattenSubtree(root, forest.childrenOf, new Set<string>()),
-    }));
-    // Plain scratch ROOTS — their own pinned group below the orchestrators,
-    // threaded into spawn trees exactly like orchestrators. A workspace spawned
-    // FROM a scratch session (git worktree or nested scratch) has a live parent,
-    // so it is neither a forest root (repo sections only surface roots) nor a
-    // scratch root — it renders here, nested under the scratch that spawned it.
-    const scratchRoots = forest.roots.filter((w) => w.kind === 'scratch');
-    const scratchTrees = scratchRoots.map((root) => ({
-      root,
-      rows: flattenSubtree(root, forest.childrenOf, new Set<string>()),
-    }));
+    // Scratch sessions and everything they (transitively) spawned, threaded into trees. One filed under a repo
+    // (`repoAssociation`, or an adopted repo) is split out: the two lists are complementary, so each root renders once.
+    const { pinned: scratchRoots, inRepoSections: associatedScratchRoots } =
+      partitionScratchRoots(forest.roots.filter((w) => w.kind === 'scratch'));
+    // Those that delegate first: their agents are what the human follows.
+    const scratchTrees = [...scratchRoots]
+      .sort((a, b) => Number(!!b.delegates) - Number(!!a.delegates)) // run-position: non-run — row order
+      .map((root) => ({ root, rows: flattenSubtree(root, forest.childrenOf, new Set<string>()) }));
     return {
       active,
       archived,
       forest,
-      orchestratorTrees,
       scratchTrees,
-      associatedOrchestratorRoots,
+      associatedScratchRoots,
     };
   }, [workspaces]);
 
@@ -1298,38 +1280,38 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   };
 
   // Repo sections are built from git-worktree ROOTS only. A git workspace that
-  // was spawned by an orchestrator has a live parent, so it isn't a root here —
-  // it surfaces inside that orchestrator's tree instead (spawn beats repo). Its
+  // was spawned by a coordinator has a live parent, so it isn't a root here —
+  // it surfaces inside that coordinator's tree instead (spawn beats repo). Its
   // subtree, flattened by groupRootsByRepo, still nests any further children.
   //
   // An OPS WORKTREE (kind 'worktree' that owns a run) stays right here, in
   // its own repo section: `isScratchLike` is false for it, so it lands in
   // `repoRoots` as an ordinary root and keeps its repo grouping, branch, diff
-  // pills and reorder handle. Only `kind === 'orchestrator'` moves to the
-  // pinned Orchestrators section — which is why section assignment must ask
+  // pills and reorder handle. Only `kind === 'scratch'` moves to the
+  // Scratch section — which is why section assignment must ask
   // `isScratchLike` (a GIT question) and never `coordinates` (a TREE
-  // question). An orchestrator with a `repoAssociation` is the one exception:
+  // question). A coordinator with a `repoAssociation` is the one exception:
   // it is filed back into a repo section by explicit user request, but purely
   // for DISPLAY — it stays repo-less (`repoPath` empty, no diff/merge/PR), so
   // that is still not a git question. Its children arrive via groupRootsByRepo's flattenSubtree and
-  // render indented beneath it, exactly like an orchestrator's subtree; because
+  // render indented beneath it, exactly like a coordinator's subtree; because
   // a child is never a forest root, it cannot also appear in its own repo
   // section, so nothing double-renders.
   const { activeGroups, repoOrder } = useMemo(() => {
-    // Git roots, PLUS any orchestrator the user has filed under a repo via
+    // Git roots, PLUS any coordinator the user has filed under a repo via
     // `repoAssociation` (those were excluded from the pinned section above, so
-    // each still renders exactly once). The orchestrator keeps its own row
+    // each still renders exactly once). The coordinator keeps its own row
     // chrome; its children arrive through flattenSubtree and nest beneath it
     // exactly as they do in the pinned section.
-    // `kind === 'orchestrator'` is excluded here and routed EXCLUSIVELY through
-    // `associatedOrchestratorRoots` (which covers both an adopted `repoPath` and
+    // `kind === 'scratch'` is excluded here and routed EXCLUSIVELY through
+    // `associatedScratchRoots` (which covers both an adopted `repoPath` and
     // a display-only `repoAssociation`). Without that exclusion a repo-owning
     // coordinator satisfies BOTH lists — `!isScratchLike` is now true for it —
-    // and the row renders twice. Keeping all orchestrator routing on one side of
+    // and the row renders twice. Keeping all coordinator routing on one side of
     // the split is what makes the two lists provably complementary.
     const repoRoots = [
-      ...forest.roots.filter((w) => !isScratchLike(w) && w.kind !== 'orchestrator'), // run-position: non-run — sidebar section placement
-      ...associatedOrchestratorRoots,
+      ...forest.roots.filter((w) => w.kind !== 'scratch'),
+      ...associatedScratchRoots,
     ];
     const activeGroups = groupRootsByRepo(repoRoots, forest);
     // Every registered repo, plus any orphan repoPaths that still have
@@ -1340,7 +1322,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
       ...Array.from(activeGroups.keys()).filter((p) => !repos.some((r) => r.path === p)),
     ];
     return { activeGroups, repoOrder };
-  }, [forest, repos, associatedOrchestratorRoots]);
+  }, [forest, repos, associatedScratchRoots]);
 
   const repoLabel = (repoPath: string) => {
     const repo = repos.find((r) => r.path === repoPath);
@@ -1359,7 +1341,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
     return repos.find((r) => r.path === repoPath)?.remoteUrl;
   };
 
-  /** Rows for the pinned spawn-tree sections (Orchestrators, Scratch): each
+  /** Rows for the pinned spawn-tree sections (Scratch): each
    * root's subtree depth-first, children indented under their spawner, with
    * collapse, status dot, rename, badges, and archive/delete — identical row
    * chrome for both sections, only the hover-title wording differs. */
@@ -1397,15 +1379,14 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
   const { shown: shownRepos, empty: emptyRepoPaths } = splitEmptyRepos(repoOrder, (p) => activeGroups.get(p)?.length ?? 0);
   const renderSpawnTreeRows = (
     trees: { root: Workspace; rows: TreeRow[] }[],
-    variant: 'orchestrator' | 'scratch', // run-position: non-run — section variant
   ) =>
     // Each tree gets its OWN wrapper rather than flat-mapping every row into
     // one undifferentiated list, so consecutive trees can be separated (see
     // `.ws-tree + .ws-tree` in styles.css). Without it there is no element
-    // boundary to hang a gap on, and one orchestrator's last child runs
-    // straight into the next orchestrator's root row.
+    // boundary to hang a gap on, and one coordinator's last child runs
+    // straight into the next coordinator's root row.
     trees.map(({ root, rows }) => {
-      const rootNoun = variant === 'orchestrator' ? 'orchestrator' : 'scratch session'; // run-position: non-run — section variant label
+      const rootNoun = 'scratch session';
       // Rows are depth-first, so a collapsed node hides every deeper
       // row that follows it until the walk climbs back to its depth.
       const visibleRows: TreeRow[] = [];
@@ -1435,7 +1416,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           ? rollupStatus({ status: w.status, autoUnread: depth === 0 && w.autoUnread }, collectDescendants(w.id, forest.childrenOf))
           : null;
         // The root is scratch-like (deletable, no git); a child can be a real
-        // git worktree (archivable) or a nested scratch/orchestrator. Show the
+        // git worktree (archivable) or a nested scratch. Show the
         // repo it lives in for git kids.
         const childIsGit = isChild && !isScratchLike(w);
         return (
@@ -1443,7 +1424,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
           {ticketHeader(w, depth)}
           <div
             inert={foldedRows.has(w.id)}
-            className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)}${isChild ? ' ws-child' : ''}${isDeleting ? ' deleting' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${vagueDimClass(vagueMarks, w.id)}${dragWs?.id === w.id ? ' dragging' : attachTo === w.id ? ' attach-target' : ''}`}
+            className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)}${isChild ? ' ws-child' : ''}${isDeleting ? ' deleting' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${waveDimClass(vagueMarks, w.id)}${dragWs?.id === w.id ? ' dragging' : attachTo === w.id ? ' attach-target' : ''}`}
             style={isChild ? ({ '--ws-depth': depth } as React.CSSProperties) : undefined}
             onClick={() => setActive(w.id)}
             // Actions float OUTSIDE the sidebar, anchored to this row — see
@@ -1559,9 +1540,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                     title={withStatusNote(
                       withExLabel(
                         depth === 0
-                          ? variant === 'orchestrator' // run-position: non-run — section variant
-                            ? `${nameTip(w)} — orchestrator · double-click to rename`
-                            : `${nameTip(w)} — scratch session (not tracked by git) · double-click to rename`
+                          ? `${nameTip(w)} — scratch session (${w.delegates ? 'delegates its work' : 'not tracked by git'}) · double-click to rename` // run-position: non-run — tooltip
                           : `${nameTip(w)} — spawned by this ${rootNoun} · double-click to rename`,
                         w.formerBranch,
                       ),
@@ -1585,8 +1564,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 )}
                 {/* No PR / Linear / CI / diff / unpushed marks on rows (UI clutter, user asks 2026-10-26 and 2026-12-23). */}
                 <PauseRowBadge wsId={w.id} />
-                <VagueRowBadge wsId={w.id} />
-                {isCollapsed && <VagueFoldHint hidden={hidden} />}
+                <WaveRowBadge wsId={w.id} />
+                {isCollapsed && <WaveFoldHint hidden={hidden} />}
                 {/* #88 — "N deliveries waiting, no turn started in X". Renders
                     null unless this workspace is actually stalled, so it costs
                     nothing on the ordinary row. */}
@@ -1600,8 +1579,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
               </div>
               {/* Title-only row: the status note moved into the name tooltip; a fleet-pause note still gets a line. */}
               <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
-              <VagueRowNote wsId={w.id} />
-              <BouclePhaseNote w={w} onMerged={onMergedTickets} />
+              <WaveRowNote wsId={w.id} />
+              <FanoutLoopPhaseNote w={w} onMerged={onMergedTickets} />
             </div>
             {/* Collapse control, right-aligned. It sits OUTSIDE
                 `.ws-row-actions` (which is absolutely positioned and only
@@ -1657,7 +1636,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
             <button
               className="new-menu-btn"
               onClick={() => setNewMenuOpen((v) => !v)}
-              title="New session — workspace, scratch, or orchestrator"
+              title="New session — workspace or scratch"
               aria-label="New session"
               aria-haspopup="menu"
               aria-expanded={newMenuOpen}
@@ -1704,15 +1683,15 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                   className="new-menu-item"
                   onClick={() => {
                     setNewMenuOpen(false);
-                    onNewOrchestrator();
+                    onNewScratch(true);
                   }}
                 >
-                  <span className="new-menu-item-icon orchestrator" aria-hidden="true">
-                    <OrchestratorIcon />
+                  <span className="new-menu-item-icon delegates" aria-hidden="true">
+                    <DelegatesIcon />
                   </span>
                   <span className="new-menu-item-body">
-                    <span className="new-menu-item-title">Orchestrator</span>
-                    <span className="new-menu-item-sub">delegates work to agents it spawns</span>
+                    <span className="new-menu-item-title">Scratch session that delegates</span>
+                    <span className="new-menu-item-sub">hands its work to agents it spawns</span>
                   </span>
                 </button>
               </div>
@@ -1729,35 +1708,34 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
         <SelectionFrame selectionKey={activeId} />
         {repoOrder.length === 0 &&
           archived.length === 0 &&
-          scratchTrees.length === 0 &&
-          orchestratorTrees.length === 0 && (
+          scratchTrees.length === 0 && (
           <div style={{ padding: '20px', color: 'var(--text-dim)', fontSize: 12 }}>
-            No agents running. Click <strong>+ New</strong> above to start a workspace, a scratch session, or an orchestrator.
+            No agents running. Click <strong>+ New</strong> above to start a workspace or a scratch session.
           </div>
         )}
-        {orchestratorTrees.length > 0 && (
-          <div className="repo-section orchestrator-section">
+        {scratchTrees.length > 0 && (
+          <div className="repo-section scratch-section">
             <div className="repo-header">
               <div className="repo-collapse" style={{ cursor: 'default' }}>
-                <span className="scratch-glyph" aria-hidden="true"><OrchestratorIcon /></span>
-                <span className="repo-name">Orchestrators</span>
+                <span className="scratch-glyph" aria-hidden="true"><ZapIcon /></span>
+                <span className="repo-name">Scratch</span>
               </div>
               <span className="repo-header-actions">
-                <span className="repo-count">{orchestratorTrees.length}</span>
+                <span className="repo-count">{scratchTrees.length}</span>
                 <button
                   className="repo-add"
-                  title="New orchestrator"
-                  aria-label="New orchestrator"
+                  title="New scratch session"
+                  aria-label="New scratch session"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onNewOrchestrator();
+                    onNewScratch();
                   }}
                 >
                   +
                 </button>
               </span>
             </div>
-            {renderSpawnTreeRows(orchestratorTrees, 'orchestrator')}{/* run-position: non-run — section variant */}
+            {renderSpawnTreeRows(scratchTrees)}
           </div>
         )}
         {/* Tickets — Linear issues pinned into the sidebar, i.e. work that has
@@ -1786,31 +1764,6 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 onRemove={removeTicket}
               />
             ))}
-          </div>
-        )}
-        {scratchTrees.length > 0 && (
-          <div className="repo-section scratch-section">
-            <div className="repo-header">
-              <div className="repo-collapse" style={{ cursor: 'default' }}>
-                <span className="scratch-glyph" aria-hidden="true"><ZapIcon /></span>
-                <span className="repo-name">Scratch</span>
-              </div>
-              <span className="repo-header-actions">
-                <span className="repo-count">{scratchTrees.length}</span>
-                <button
-                  className="repo-add"
-                  title="New scratch session"
-                  aria-label="New scratch session"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onNewScratch();
-                  }}
-                >
-                  +
-                </button>
-              </span>
-            </div>
-            {renderSpawnTreeRows(scratchTrees, 'scratch')}
           </div>
         )}
         {shownRepos.map((repoPath) => {
@@ -2010,7 +1963,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
               (() => {
                 // Render one workspace row. Used flat (all-local repo, today's
                 // layout, unchanged) or under a per-node header when the repo
-                // also has sandbox-hosted workspaces. Carries the orchestrator
+                // also has sandbox-hosted workspaces. Carries the coordinator
                 // tree depth so nested children keep their indentation in either
                 // layout.
                 const renderWs = ({ ws: w, depth }: TreeRow) => {
@@ -2033,10 +1986,10 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                   : attachTo === w.id
                     ? ' attach-target'
                     : dropTargetClass(dropWs, w.id, 'drop');
-              // Spawned children are positioned by the orchestrator tree, not by
+              // Spawned children are positioned by the coordinator tree, not by
               // manual order, so they are not drag-reorderable (only depth-0
               // roots are). Indent each level; a child in a different repo than
-              // its orchestrator gets a small repo tag so the nesting reads.
+              // its coordinator gets a small repo tag so the nesting reads.
               const isChild = depth > 0;
               const crossRepoChild = isChild && w.repoPath !== repoPath;
               return (
@@ -2044,7 +1997,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                 {ticketHeader(w, depth)}
                 <div
                   inert={foldedRows.has(w.id)}
-                  className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)} ${w.mergedAt && !w.divergedFromBase ? 'merged' : ''}${isChild ? ' ws-child' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${vagueDimClass(vagueMarks, w.id)}${wsDnd}`}
+                  className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)} ${w.mergedAt && !w.divergedFromBase ? 'merged' : ''}${isChild ? ' ws-child' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${waveDimClass(vagueMarks, w.id)}${wsDnd}`}
                   style={isChild ? ({ '--ws-depth': depth } as React.CSSProperties) : undefined}
                   onClick={() => setActive(w.id)}
                   // Actions float outside the sidebar, anchored to this row.
@@ -2094,7 +2047,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                   onMouseLeave={rowActions.scheduleHide}
                   // Nested rows are now draggable too — not to reorder them
                   // (the spawn tree owns their position), but so they can be
-                  // dragged OUT to detach or onto another orchestrator.
+                  // dragged OUT to detach or onto another coordinator.
                   draggable={renamingId !== w.id}
                   onDragStart={(e) => {
                     if ((e.target as HTMLElement).closest('button, input')) {
@@ -2150,7 +2103,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       caret, no `╰─`. The chevron moves to the row's right edge
                       (below). An OPS worktree renders through THIS path,
                       never the pinned one, so both paths must change together
-                      or the two kinds of orchestrator drift apart visually. */}
+                      or the two kinds of coordinator drift apart visually. */}
                   <PauseAwareGlyph wsId={w.id}>
                   <WorkspaceStatusGlyph
                     status={(rolled?.status ?? w.status) as WorkspaceStatus}
@@ -2197,8 +2150,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                         </div>
                       )}
                       <PauseRowBadge wsId={w.id} />
-                <VagueRowBadge wsId={w.id} />
-                      {isCollapsed && <VagueFoldHint hidden={hiddenKids} />}
+                <WaveRowBadge wsId={w.id} />
+                      {isCollapsed && <WaveFoldHint hidden={hiddenKids} />}
                       {/* #88 — same badge on the repo-section render path.
                           Both paths render the same component so the two can
                           never drift apart. */}
@@ -2221,7 +2174,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                         <RepoChip
                           label={repoLabel(w.repoPath)}
                           color={repoColor(w.repoPath, repoPaths)}
-                          title={`Spawned into ${repoLabel(w.repoPath)} (different repo than its orchestrator)`}
+                          title={`Spawned into ${repoLabel(w.repoPath)} (different repo than its coordinator)`}
                         />
                       )}
                       {w.setupStatus === 'failed' && (
@@ -2245,8 +2198,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                       <RowRight w={w} showTicket={ticketOf.get(w.id)?.row.showTicket} />
                     </div>
                     <PauseRowNote wsId={w.id}>{null}</PauseRowNote>
-              <VagueRowNote wsId={w.id} />
-              <BouclePhaseNote w={w} onMerged={onMergedTickets} />
+              <WaveRowNote wsId={w.id} />
+              <FanoutLoopPhaseNote w={w} onMerged={onMergedTickets} />
                   </div>
                   {/* Right-edge collapse control — mirrors the pinned-tree
                       rows. An OPS worktree gets its chevron here. */}
@@ -2292,7 +2245,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch, onNewOrchestrator }: Prop
                   visibleItems.push(row);
                   if (isFolded(row.ws.id)) skipBelow = row.depth;
                 }
-                // `items` are orchestrator-tree rows ({ ws, depth }); surface
+                // `items` are spawn-tree rows ({ ws, depth }); surface
                 // each row's host so groupByHost (which keys off `host`) can
                 // bucket the rows while renderWs still gets its depth.
                 const nodeGroups = groupByHost(

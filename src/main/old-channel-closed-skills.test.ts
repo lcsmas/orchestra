@@ -47,10 +47,10 @@ test('#441 orchestra-comms teaches ONE channel: `send` for every peer, `message`
   assert.doesNotMatch(t, /It still works in two cases/);
 });
 
-test('#441 the orchestrator brief + the standing role reminders name `send` and the --emergency-only survivor, never "delivery-ON"', () => {
-  const brief = SRC.slice(SRC.indexOf('export function orchestratorBrief('), SRC.indexOf('export function orchestratorBrief(') + 6000);
+test('#441 the coordinator brief + the standing role reminders name `send` and the --emergency-only survivor, never "delivery-ON"', () => {
+  const brief = SRC.slice(SRC.indexOf('export function delegationBrief('), SRC.indexOf('export function delegationBrief(') + 6000);
   assert.match(brief, /the bus is the only channel between agents: `orchestra bus message` is refused and points at `orchestra bus send`/);
-  for (const [re, what] of FORBIDDEN) assert.doesNotMatch(brief, re, `the orchestrator brief still carries ${what}`);
+  for (const [re, what] of FORBIDDEN) assert.doesNotMatch(brief, re, `the coordinator brief still carries ${what}`);
   // the two standing-role reminders (coordinator pure / dual) are inline strings: scan the whole file for the old wording
   for (const [re, what] of FORBIDDEN) assert.doesNotMatch(SRC.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''), re, `workspaces.ts (outside comments) still carries ${what}`);
 });

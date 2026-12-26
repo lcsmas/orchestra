@@ -110,7 +110,7 @@ busRuns.startRun(
 await store.load?.();
 // The coordinator (parent) the escalation is addressed to.
 await store.upsertWorkspace({
-  id: COORD_ID, name: 'coordinator', kind: 'orchestrator', repoPath: '',
+  id: COORD_ID, name: 'coordinator', kind: 'scratch', delegates: true, repoPath: '',
   worktreePath: tmpHome, status: 'idle', createdAt: Date.now(),
 });
 // The wedged member: parent = coordinator, so the roster resolves a coordinator.

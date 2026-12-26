@@ -6,19 +6,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createSlackRoutes } from './slack-routes.ts';
-import { configureFilLie } from './slack-fil-lie.ts';
+import { configureLinkedThread } from './slack-linked-thread.ts';
 import { createSlackQuestionBridge } from './slack-question.ts';
-import type { SlackEcoute } from '../shared/slack-ecoute.ts';
+import type { SlackListening } from '../shared/slack-listening.ts';
 import type { AgentEvent } from '../shared/types.ts';
 
 const OWNER = 'U0OWNER01';
 const WS = 'ws-listening';
 const INPUT = { questions: [{ question: 'Which branch?', options: [{ label: 'main' }, { label: 'dev' }] }] };
-const ECOUTE = { id: 'e1', workspaceId: WS, team: 'T0TEAM', channel: 'C0CHANNEL1', threadTs: '1700000000.000100', awaited: [{ id: 'U0ALICE01', name: 'Alice' }], link: 'x', openedAt: 1 } as SlackEcoute;
+const ECOUTE = { id: 'e1', workspaceId: WS, team: 'T0TEAM', channel: 'C0CHANNEL1', threadTs: '1700000000.000100', awaited: [{ id: 'U0ALICE01', name: 'Alice' }], link: 'x', openedAt: 1 } as SlackListening;
 
 /** One life of the app: its own routes and bridge over the same fil lié file. */
 function life(file: string, updateFails = false, postFails = 0) {
-  configureFilLie(file);
+  configureLinkedThread(file);
   const ops: { op: string; body: Record<string, unknown> }[] = [];
   const notes: string[] = [];
   const answered: string[] = [];
@@ -45,7 +45,7 @@ function life(file: string, updateFails = false, postFails = 0) {
     void routes.handlers.call('/slack/response', { id: msg.id, ok, ...(ok ? { result: { team: 'T0TEAM', channel: 'D0OWNER01', ts: '1700000500.000100' } } : { error: 'msg_too_long' }) });
   });
   const bridge = createSlackQuestionBridge({
-    filLieKeyOf: (id) => routes.questionKey(id),
+    linkedThreadKeyOf: (id) => routes.questionKey(id),
     openOwnerThread: (id, requestId, body) => routes.openOwnerThread(id, requestId, body),
     markAnswered: (t) => routes.markAnswered(t),
     postInThread: async (key, text) => void routes.postNote(key, text),
@@ -120,12 +120,12 @@ test('a question too long to edit is told answered in its thread instead', async
   l.bridge.onAgentEvent(WS, resolved('req-l'));
   await settle();
   assert.ok(l.notes.some((n) => n.includes('Répondu dans Orchestra')), l.notes.join('\n'));
-  configureFilLie(null);
+  configureLinkedThread(null);
 });
 
 test('a held question keeps the age of its « T\'attend » row, also after a restart (#1139)', () => {
   const bridge = createSlackQuestionBridge({
-    filLieKeyOf: () => undefined,
+    linkedThreadKeyOf: () => undefined,
     openOwnerThread: () => new Promise(() => {}),
     postInThread: async () => {},
     ownerAllows: () => true,

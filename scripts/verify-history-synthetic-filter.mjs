@@ -12,7 +12,7 @@
  *
  * This gate seeds a transcript carrying every offending frame shape next to
  * real turns, opens the structured view on the REAL sdkHistory → fold →
- * StructuredView path, and asserts in the LIVE DOM that:
+ * AgentView path, and asserts in the LIVE DOM that:
  *   - the real user turn and assistant reply render (positive control — the
  *     pane did paint content, so the absences below are meaningful),
  *   - the reconstructed `/cmd args` bubble renders (commands are NOT synthetic),

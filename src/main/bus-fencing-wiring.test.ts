@@ -13,7 +13,7 @@
 //      node --test via its `./platform` dir-import — calls THIS same function, so
 //      the gate is not re-implemented here, #132).
 //   2. The END-TO-END replacement flow against a REAL SQLite bus, driving the
-//      REAL resolvers (nearestOrchestratorId / parentOrchestratorId, exactly as
+//      REAL resolvers (nearestCoordinatorId / parentCoordinatorId, exactly as
 //      resolveAnchorInfo does) + the REAL bumpCoordinatorGeneration + the REAL
 //      fencedWrite — proving acceptance arms 1–3 fire on the shipped primitives.
 //
@@ -36,7 +36,7 @@ import {
 } from './bus.ts';
 import { startRun, getRun } from './bus-runs.ts';
 import { shouldBumpCoordinatorGeneration, isParentless, type AnchorInfo } from './bus-run-anchor.ts';
-import { nearestOrchestratorId, parentOrchestratorId, type WaveNode } from './wave-run-id.ts';
+import { nearestCoordinatorId, parentCoordinatorId, type WaveNode } from './wave-run-id.ts';
 import { DEFAULT_BUS_SWITCHES, type BusSwitches } from '../shared/bus-switches.ts';
 
 // Print the resolved module path of the module under test, so a future reader
@@ -62,17 +62,17 @@ const FENCING_ON: BusSwitches = { ...DEFAULT_BUS_SWITCHES, fencing: true };
 /** Build AnchorInfo exactly as `resolveAnchorInfo` (workspaces.ts) does — from
  *  the REAL resolvers — so the rig drives shipped anchor semantics, never a copy. */
 function anchorInfoOf(ws: WaveNode, lookup: (id: string) => WaveNode | undefined): AnchorInfo {
-  const anchorId = nearestOrchestratorId(ws, lookup);
+  const anchorId = nearestCoordinatorId(ws, lookup);
   const anchorWs = anchorId === ws.id ? ws : lookup(anchorId);
-  const anchorIsOrchestrator = anchorWs
-    ? anchorWs.kind === 'orchestrator' || anchorWs.ownsRun === true
+  const anchorCoordinates = anchorWs
+    ? anchorWs.delegates === true || anchorWs.ownsRun === true
     : false;
   return {
     wsId: ws.id,
     anchorId,
-    anchorIsOrchestrator,
-    anchorOwnsRun: anchorIsOrchestrator || (anchorId === ws.id && isParentless(ws, lookup)),
-    parentRunId: anchorWs ? parentOrchestratorId(anchorWs, lookup) : null,
+    anchorCoordinates,
+    anchorOwnsRun: anchorCoordinates || (anchorId === ws.id && isParentless(ws, lookup)),
+    parentRunId: anchorWs ? parentCoordinatorId(anchorWs, lookup) : null,
   };
 }
 function lookupOf(nodes: WaveNode[]): (id: string) => WaveNode | undefined {
@@ -80,8 +80,8 @@ function lookupOf(nodes: WaveNode[]): (id: string) => WaveNode | undefined {
   return (id) => byId.get(id);
 }
 
-// LEAD (orchestrator) → OPS (promoted worktree, its OWN run) → IMPL (member of OPS).
-const LEAD: WaveNode = { id: 'lead', kind: 'orchestrator' };
+// LEAD (coordinator) → OPS (promoted worktree, its OWN run) → IMPL (member of OPS).
+const LEAD: WaveNode = { id: 'lead', kind: 'scratch', delegates: true };
 const OPS: WaveNode = { id: 'ops', parentId: 'lead', kind: 'worktree', ownsRun: true };
 const IMPL: WaveNode = { id: 'impl', parentId: 'ops', kind: 'worktree' };
 const WAVE = lookupOf([LEAD, OPS, IMPL]);
@@ -89,7 +89,7 @@ const WAVE = lookupOf([LEAD, OPS, IMPL]);
 // ─── 1. The PURE gate ────────────────────────────────────────────────────────
 
 test('#166 gate — a coordinator relaunch WITH an existing run row bumps', () => {
-  const anchor = anchorInfoOf(OPS, WAVE); // ops is its OWN anchor + orchestrator
+  const anchor = anchorInfoOf(OPS, WAVE); // ops is its OWN anchor + coordinator
   assert.equal(anchor.wsId, anchor.anchorId, 'sanity: the OPS is its own anchor');
   assert.equal(shouldBumpCoordinatorGeneration(anchor, true), true, 'row exists → bump');
 });
@@ -116,7 +116,7 @@ test('#166 gate — a non-orchestrator self-anchor (plain standalone) does NOT b
   const STAND: WaveNode = { id: 'stand', kind: 'worktree' }; // NOT canOrchestrate
   const anchor = anchorInfoOf(STAND, lookupOf([STAND]));
   assert.equal(anchor.wsId, anchor.anchorId, 'standalone anchors on itself');
-  assert.equal(anchor.anchorIsOrchestrator, false, 'but is not an orchestrator');
+  assert.equal(anchor.anchorCoordinates, false, 'but is not a coordinator');
   assert.equal(shouldBumpCoordinatorGeneration(anchor, true), false, 'not a coordinator → no bump');
 });
 

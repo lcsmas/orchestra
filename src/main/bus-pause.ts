@@ -17,10 +17,10 @@ import {
   type PauseChainLink,
   type PauseOrigin,
 } from '../shared/bus-pause.ts';
-import { PAUSE_HUMAN_BY, trapOwed, type PauseMode, type RepriseEntry } from '../shared/pause-lifecycle.ts';
-import { softDeadlineAt } from '../shared/pause-douce.ts';
+import { PAUSE_HUMAN_BY, trapOwed, type PauseMode, type ResumeEntry } from '../shared/pause-lifecycle.ts';
+import { softDeadlineAt } from '../shared/soft-pause.ts';
 import type { WaveNode } from './wave-run-id.ts';
-import { beginRepriseCore, clearPauseColumns, readCarrierColumns, releasedWhileResuming, revertResumeToPaused } from './pause-reprise.ts';
+import { beginResumeCore, clearPauseColumns, readCarrierColumns, releasedWhileResuming, revertResumeToPaused } from './pause-resume.ts';
 
 /** The typed outcome of `orchestra run pause|resume` (pause half). */
 export type RunPauseOutcome =
@@ -282,13 +282,13 @@ function adoptPause(db: BusDb, runId: string, human: boolean): void {
 }
 
 /**
- * THE structured Reprise entry (#255, ledger #276 D3 — signature = `RepriseEntry`): `orchestra run resume` calls it with the caller's handle,
+ * THE structured Reprise entry (#255, ledger #276 D3 — signature = `ResumeEntry`): `orchestra run resume` calls it with the caller's handle,
  * the auto Reprise (#256) with `{ host: true, reason: 'usage_limit' }` (a host caller is never refused). It does NOT lift the pause: it starts
- * the RESUMING phase, releases the coordinators of the subtree and sends each its `reprise` row — see src/main/pause-reprise.ts.
+ * the RESUMING phase, releases the coordinators of the subtree and sends each its `reprise` row — see src/main/pause-resume.ts.
  */
-export const beginReprise: RepriseEntry = (db, carrierRunId, actor, opts) => {
+export const beginResume: ResumeEntry = (db, carrierRunId, actor, opts) => {
   const bus = db as BusDb;
-  return beginRepriseCore(bus, carrierRunId, actor, opts, runSubtreeIds(bus, carrierRunId));
+  return beginResumeCore(bus, carrierRunId, actor, opts, runSubtreeIds(bus, carrierRunId));
 };
 
 /** Seams so the gate decision runs over a real bus + a fake workspace map without the Electron
@@ -302,7 +302,7 @@ export interface PauseGateDeps {
 }
 
 /** The pause carrier governing `ws` through the LIVE workspace tree: `ws` itself and every ancestor along the store's `parentId`
- *  chain are each checked as a possible carrier (a run id == its orchestrator's workspace id, or a run-anchoring plain parent's).
+ *  chain are each checked as a possible carrier (a run id == its coordinator's workspace id, or a run-anchoring plain parent's).
  *  `runs.parent_run_id` is write-once (never re-pointed by attach/detach/demote), so it is used ONLY as the fallback when the chain
  *  reaches a workspace that is no longer in the store. Exported for the liveness roster (the SILENCE seam uses the SAME walk). */
 export function pausedCarrierForWorkspace(

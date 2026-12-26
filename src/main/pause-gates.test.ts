@@ -279,7 +279,7 @@ test('F1 (review D1a) recover_mid: a pause landing MID-recovery restores the uns
   assert.equal(r.ok, true);
 });
 
-test('F2 (review D1a) live_tree: an orchestrator attached under a paused run AFTER creation and a plain child of a run-anchoring plain parent are paused; detach un-pauses', () => {
+test('F2 (review D1a) live_tree: a coordinator attached under a paused run AFTER creation and a plain child of a run-anchoring plain parent are paused; detach un-pauses', () => {
   const r = runArm('live_tree');
   assert.equal(r.o2BeforeAttach, 'live');
   assert.equal(r.parentRunIdStillNull, true, 'control: parent_run_id is write-once');

@@ -46,12 +46,12 @@ export function parseAfterClosed(s: string): number[] {
   return [...new Set(parts.map(Number))].sort((a, b) => a - b);
 }
 
-export { shortDate, waitingText } from './boucle-wait.ts';
-import { waitingText } from './boucle-wait.ts';
+export { shortDate, waitingText } from './fanout-loop-wait.ts';
+import { waitingText } from './fanout-loop-wait.ts';
 
 export interface DeferralInput { home: string; run: string; notBefore?: string; afterClosed?: number[]; now: () => string; log: (line: string) => void }
 /** The conditions this start holds: the run's own saved ones (a restart), else the flags' (saved now), else none. A restart with DIFFERENT flags is refused — conditions are never silently replaced. */
-export function resolveDeferral(i: DeferralInput, vagueExists: boolean): { d: Deferral; resumed: boolean } | null {
+export function resolveDeferral(i: DeferralInput, waveExists: boolean): { d: Deferral; resumed: boolean } | null {
   const asked = { notBefore: i.notBefore ?? null, afterClosed: [...new Set(i.afterClosed ?? [])].sort((a, b) => a - b) };
   const hasAsk = asked.notBefore !== null || asked.afterClosed.length > 0;
   const saved = readDeferred(i.home, i.run);
@@ -62,7 +62,7 @@ export function resolveDeferral(i: DeferralInput, vagueExists: boolean): { d: De
     return { d: saved, resumed: true };
   }
   if (!hasAsk) return null;
-  if (vagueExists) { i.log(`--not-before / --after-closed ignored: the vague of run ${i.run} already exists (it was started without a wait)`); return null; }
+  if (waveExists) { i.log(`--not-before / --after-closed ignored: the vague of run ${i.run} already exists (it was started without a wait)`); return null; }
   const d: Deferral = { ...asked, since: i.now() };
   writeDeferred(i.home, i.run, d);
   return { d, resumed: false };

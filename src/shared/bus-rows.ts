@@ -139,7 +139,7 @@ const ACK_RE = /(?:^|\s|\/)orchestra\s+(?:bus\s+)?ack(?:\s|$)/;
 /** The flags `orchestra ack` accepts, each consuming the NEXT token as its value
  *  (`--flag <value>`). Mirrors the CLI's `ack` case (src/cli/index.ts:1472),
  *  which strips these with `takeFlag` in ANY order and then reads the lot id as
- *  the first remaining positional (`as.rest[0]`). Kept here so `ackLotId` parses
+ *  the first remaining positional (`as.rest[0]`). Kept here so `ackBatchId` parses
  *  the SAME grammar — a flag value must never be mistaken for the lot id
  *  (REVIEW-145 F1: `ack --request-id 7 312` is lot 312, not 7). */
 const ACK_VALUE_FLAGS = new Set(['--generation', '--request-id', '--run', '--as']);
@@ -152,7 +152,7 @@ const ACK_VALUE_FLAGS = new Set(['--generation', '--request-id', '--run', '--as'
  *  because a flag placed BEFORE the id puts its value first
  *  (`ack --request-id 7 312` → 312, not 7). Matches `verbAck`'s contract: a lot
  *  id is a positive integer. */
-export function ackLotId(m: BusToolCandidate): number | null {
+export function ackBatchId(m: BusToolCandidate): number | null {
   if (!isAckInvocation(m)) return null;
   const cmd = toolCommand(m);
   const after = cmd.replace(/^.*?(?:^|\s|\/)orchestra\s+(?:bus\s+)?ack\s+/, '');
@@ -179,15 +179,15 @@ export function ackLotId(m: BusToolCandidate): number | null {
 }
 
 /** The lot id a SUCCESSFUL `orchestra ack <lot>` closed, or null. Like
- *  {@link ackLotId} but additionally requires the tool result NOT to be an error
+ *  {@link ackBatchId} but additionally requires the tool result NOT to be an error
  *  — a FAILED ack (a stale-fence refusal rc≠0, a wrong lot id, a thrown CLI
  *  error) did NOT close the lot, so it must not flip the delivery badge to ACKED
  *  (REVIEW-145 F2: the pre-scan ignored `isError` and an errored ack still
  *  flipped the badge). `parseCheckOutput` already guards `isError` for the check
  *  side; this is its ack-side mirror. */
-export function ackedLotId(m: BusToolCandidate): number | null {
+export function ackedBatchId(m: BusToolCandidate): number | null {
   if (m.toolResult?.isError) return null;
-  return ackLotId(m);
+  return ackBatchId(m);
 }
 
 /** Parse the `check` result content into a `CheckOutput`, or null when the card
@@ -293,11 +293,11 @@ export function deliveryPreview(body: string | undefined, max = 120): string {
   return first.length > max ? `${first.slice(0, max - 1).trimEnd()}…` : first;
 }
 
-/** Fold a parsed `check` output into a delivery row model. `ackedLots` is the set
+/** Fold a parsed `check` output into a delivery row model. `ackedBatches` is the set
  *  of lot ids that a LATER `ack` invocation closed — the caller collects these by
- *  scanning `ackLotId` over the transcript AFTER this card. An empty lot is never
+ *  scanning `ackBatchId` over the transcript AFTER this card. An empty lot is never
  *  acked. */
-export function foldDelivery(o: CheckOutput, ackedLots: ReadonlySet<number>): BusDelivery {
+export function foldDelivery(o: CheckOutput, ackedBatches: ReadonlySet<number>): BusDelivery {
   return {
     run: o.run,
     reader: o.reader,
@@ -311,6 +311,6 @@ export function foldDelivery(o: CheckOutput, ackedLots: ReadonlySet<number>): Bu
       preview: deliveryPreview(m.body),
       body: m.body,
     })),
-    acked: o.lot !== null && ackedLots.has(o.lot),
+    acked: o.lot !== null && ackedBatches.has(o.lot),
   };
 }

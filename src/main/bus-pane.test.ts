@@ -14,7 +14,7 @@
 // The full end-to-end behaviour under REAL Electron (real ipcMain, a real
 // getBus() === null, a seeded bus) is scripts/verify-bus-pane.mjs, wired into
 // `pnpm run test:bus-pane` (F3: it refuses with RC=3 when RIG_WAYLAND is unset,
-// like test:cli-pipe, so an orchestrator cannot read its refusal as a pass).
+// like test:cli-pipe, so a coordinator cannot read its refusal as a pass).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,5 +1,5 @@
 // #292 — the production WIRING of the container step, pinned structurally (the behaviour is proven over injected deps in pause-trap-containers.test.ts /
-// pause-containers-reprise.test.ts and against real dockerd by scripts/e2e-pause-containers.sh). Comment-stripped source; each assertion has its own control.
+// pause-containers-resume.test.ts and against real dockerd by scripts/e2e-pause-containers.sh). Comment-stripped source; each assertion has its own control.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +22,7 @@ test('trapMember: the docker step runs AFTER the tool-tree kill and BEFORE the t
   const fn = code.slice(at(code, 'export async function trapMember('));
   const kill = at(fn, 'await deps.killTrees(');
   const docker = at(fn, 'stopAttributedContainers(dockerApi, m.wsId');
-  const fresh = at(fn, 'const fresh = bilanForMember(');
+  const fresh = at(fn, 'const fresh = pauseRecordForMember(');
   const stamp = at(fn, "return incomplete ? 'incomplete' : 'complete';");
   assert.ok(kill < docker && docker < fresh && fresh < stamp, 'order: killTrees → stopAttributedContainers → final write → complete');
   assert.ok(fn.slice(docker - 200, docker).includes('if (dockerApi)'), 'no Docker client ⇒ Docker is never touched');
@@ -34,16 +34,16 @@ test('trapMember: the docker step runs AFTER the tool-tree kill and BEFORE the t
 test('the sweep restarts owed containers BEFORE it sweeps (releases) the Reprise — and a begin parks the coordinators while any restart is owed', () => {
   const sweep = codeOf('src/main/pause-trap.ts');
   const fn = sweep.slice(at(sweep, 'export async function sweepPauseTrap('));
-  assert.ok(at(fn, 'await restartOwedContainers(') < at(fn, 'sweepReprise({'), 'order: restartOwedContainers → sweepReprise');
-  const rep = codeOf('src/main/pause-reprise.ts');
-  const begin = rep.slice(at(rep, 'export function beginRepriseCore('));
+  assert.ok(at(fn, 'await restartOwedContainers(') < at(fn, 'sweepResume({'), 'order: restartOwedContainers → sweepResume');
+  const rep = codeOf('src/main/pause-resume.ts');
+  const begin = rep.slice(at(rep, 'export function beginResumeCore('));
   const owed = at(begin, 'if (containersOwed(db, carrierRunId)) deferCoordinatorRelease(');
   const release = at(begin, 'else releaseCoordinators(db, carrierRunId, cols, subtreeRunIds, now, undefined, by);');
   assert.ok(owed < release);
-  const sw = rep.slice(at(rep, 'export function sweepReprise('));
+  const sw = rep.slice(at(rep, 'export function sweepResume('));
   assert.ok(at(sw, 'if (!owed && parked) releaseCoordinators(') > 0, 'the sweep releases the parked coordinators only when nothing is owed');
   assert.ok(sw.includes('if (!owed) {\n              const bilanned'), 'the late pass must not run at all while a restart is owed');
-  const fin = rep.slice(at(rep, 'export function finishRepriseIfDone('));
+  const fin = rep.slice(at(rep, 'export function finishResumeIfDone('));
   assert.ok(at(fin, 'if (containersOwed(db, carrierRunId)) return false;') < at(fin, 'UPDATE runs SET ${ACTIVE_SET}'), 'the run never goes ACTIVE while a restart is owed');
 });
 

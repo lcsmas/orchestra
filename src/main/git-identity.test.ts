@@ -269,7 +269,7 @@ test('#513 ensureWorkspaceGitIdentity: restore / attach / session-start entry â€
   git(repo, ['worktree', 'add', '-q', '-b', 'agent-ws2', other, 'main']);
   assert.equal(await ensureWorkspaceGitIdentity({ kind: 'scratch', repoPath: '', worktreePath: other }), null);
   assert.equal(await ensureWorkspaceGitIdentity({ kind: 'scratch', repoPath: repo, worktreePath: other }), null, 'a scratch record with a stray repoPath is still scratch');
-  assert.equal(await ensureWorkspaceGitIdentity({ kind: 'orchestrator', repoPath: '', worktreePath: other }), null);
+  assert.equal(await ensureWorkspaceGitIdentity({ kind: 'scratch', delegates: true, repoPath: '', worktreePath: other }), null);
   assert.equal(await ensureWorkspaceGitIdentity({ ...base, worktreePath: other, host: { kind: 'sandbox' } as never }), null);
   assert.equal(tryGit(other, ['config', '--worktree', '--get', 'user.name']).ok, false, 'skipped kinds wrote nothing');
 });

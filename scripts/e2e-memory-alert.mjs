@@ -97,10 +97,10 @@ const { DEFAULT_BUS_SWITCHES } = await import(`${REPO}/src/shared/bus-switches.t
 
 // ── the fleet: lead ⊃ ops ⊃ w1 · other (a root run with NO live workspace at all) · empty (a root with NO live workspace below it) ──
 const mk = (id, extra = {}) => store.upsertWorkspace({ id, name: id, kind: 'scratch', repoPath: '', baseBranch: '', branch: id, worktreePath: path.join(tmpHome, `wt-${id}`), status: 'idle', createdAt: Date.now(), hasInput: true, ...extra });
-await mk('lead', { kind: 'orchestrator' });
-await mk('ops', { kind: 'orchestrator', parentId: 'lead' });
+await mk('lead', { kind: 'scratch', delegates: true });
+await mk('ops', { kind: 'scratch', delegates: true, parentId: 'lead' });
 await mk('w1', { parentId: 'ops' });
-await mk('empty', { kind: 'orchestrator' });
+await mk('empty', { kind: 'scratch', delegates: true });
 const ON = { ...DEFAULT_BUS_SWITCHES, wake: true };
 runsMod.startRun(db, { id: 'lead', kind: 'mission', coordinator: 'lead' }, ON);
 runsMod.startRun(db, { id: 'ops', kind: 'vague', coordinator: 'ops', parentRunId: 'lead' }, ON);
@@ -220,7 +220,7 @@ try {
     check('a_paused_run_is_in_effect_and_need_not_act_is_true', /memory Pause IN EFFECT\./.test(b) && /You need not act: the host releases the held starts and lifts its own memory Pause by itself once memory recovers\./.test(b) && !/ACT YOURSELF/.test(b), b.split('\n').slice(2).join(' | ')); // G6 review F1
   } else if (ARM === 'reader_below_deaf_root') {
     // `lead` cannot read (its coordinator workspace is archived): `ops` below it (with a fleet) is the LEAD the memory Pause actually pauses
-    await mk('lead', { kind: 'orchestrator', archived: true });
+    await mk('lead', { kind: 'scratch', delegates: true, archived: true });
     await startAlert();
     step(12);
     step(5);

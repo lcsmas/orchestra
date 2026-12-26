@@ -1,9 +1,9 @@
 // The pane of a NO-AGENT workspace (#612): a dashboard of its fan-out run (journal → ticket rows) above its raw log (Chromium noise hidden, tail only).
 // Pure — no fs, no Electron: `src/main/noagent-pane.ts` reads the files and feeds this; the renderer only draws the result. Prototype: variant B « Tableau de bord ».
 import { followUpNames, followUpRoot, shortenTitle } from './space-name.ts';
-import { waitingText } from './boucle-wait.ts';
-import { emptyStory, foldStory, type Story, type StoryItem } from './boucle-story.ts';
-import { emptyTiming, foldTiming, type BoucleTiming, type PastBoucle, type Stage } from './boucle-timing.ts';
+import { waitingText } from './fanout-loop-wait.ts';
+import { emptyStory, foldStory, type Story, type StoryItem } from './fanout-loop-story.ts';
+import { emptyTiming, foldTiming, type FanoutLoopTiming, type PastFanoutLoop, type Stage } from './fanout-loop-timing.ts';
 
 export const NOISE_RE = /ERROR:|^ERR:|Display\.cpp|EGL|viz_main|GPU|gl_display|gl_ozone/;
 
@@ -128,7 +128,7 @@ export function lineTone(rest: string): LineTone {
 
 // ───────────────────────── the run journal → ticket rows ─────────────────────────
 
-/** An open ticket's state IS its timeline stage (`boucle-timing.ts`). */
+/** An open ticket's state IS its timeline stage (`fanout-loop-timing.ts`). */
 export type TicketState = 'planned' | Stage | 'merged' | 'parked' | 'dropped';
 
 const STATE_TEXT: Record<TicketState, [label: string, awaited: string]> = {
@@ -180,9 +180,9 @@ export interface Board {
   end: { at: string; exit: number | null; merged: number | null; parked: number | null; reason: string; /** the pass the `end` was written in: that pass's own closing `pass` event is not a new pass */ pass?: number | null } | null;
   /** #977 — a Boucle différée: what it waits for (the `deferred` events), until its release. null = never deferred. */
   deferred: { notBefore: string | null; afterClosed: number[]; dateHeld: boolean; open: number[]; released: boolean } | null;
-  /** When each ticket entered each phase (`boucle-timing.ts`). */
-  timing: BoucleTiming;
-  /** What happened, in sentences (`boucle-story.ts`). */
+  /** When each ticket entered each phase (`fanout-loop-timing.ts`). */
+  timing: FanoutLoopTiming;
+  /** What happened, in sentences (`fanout-loop-story.ts`). */
   story: Story;
 }
 
@@ -393,9 +393,9 @@ export interface BoardView {
   passes: number;
   end: Board['end'];
   /** Absent = answered by a daemon older than the timeline. */
-  timing?: BoucleTiming;
+  timing?: FanoutLoopTiming;
   /** The finished Boucles that started before this one, oldest first (host side only). */
-  past?: PastBoucle[];
+  past?: PastFanoutLoop[];
   /** What happened, oldest first, and the tickets' short names (host side only, not in the sidebar's poll). Absent = answered by a daemon older than the story. */
   story?: StoryItem[];
   names?: Record<string, string>;
@@ -412,10 +412,10 @@ export function boardView(b: Board, titles: Record<string, string>): BoardView {
 }
 
 /** #977 — the Boucle's phase on its workspace's row: `deferred` (waits for its conditions) / `running` (N/M merged) / `done` (the journal said its end) / `stopped` (the process is gone, no end said). */
-export interface BouclePhase { kind: 'deferred' | 'running' | 'done' | 'stopped'; text: string; /** the tickets already merged: the sidebar folds their rows into one line */ merged?: string[] }
+export interface FanoutLoopPhase { kind: 'deferred' | 'running' | 'done' | 'stopped'; text: string; /** the tickets already merged: the sidebar folds their rows into one line */ merged?: string[] }
 
 /** The phase, read from the run's JOURNAL (the folded board) + whether the command process lives. null = no journal = no Boucle: the row stays what it is today. The log and the process record never decide it. */
-export function bouclePhase(b: Board | null, running: boolean, o: { utc?: boolean } = {}): BouclePhase | null {
+export function fanoutLoopPhase(b: Board | null, running: boolean, o: { utc?: boolean } = {}): FanoutLoopPhase | null {
   if (!b) return null;
   const ids = b.order.filter((id) => b.rows[id].state === 'merged');
   const merged = ids.length ? { merged: ids } : {}; // kept past the end: a paused or killed Boucle's merged rows stay folded
@@ -443,7 +443,7 @@ export interface NoAgentPaneData {
   /** Present when the workspace owns a fan-out run (its journal exists). */
   board: BoardView | null;
   /** #977 — the Boucle's phase for the sidebar row (null = no journal: a plain script). */
-  phase: BouclePhase | null;
+  phase: FanoutLoopPhase | null;
 }
 
 /** `5 s` / `12 min` / `3 h 07` / `2 d` between two ISO times (≥ 0). */

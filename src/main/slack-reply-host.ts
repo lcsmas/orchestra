@@ -13,7 +13,7 @@ export interface SlackReplyDeps {
   /** A live (not archived) workspace of the store. */
   isLiveWorkspace(id: string): boolean;
   /** The fil lié key linked to this workspace, if any (an agent it spawned has none). */
-  filLieKeyOf(workspaceId: string): string | undefined;
+  linkedThreadKeyOf(workspaceId: string): string | undefined;
   /** #1078: the workspace has an open écoute Slack. */
   listens?(workspaceId: string): boolean;
   /** Queue the post (refuses a place the workspace may not write in, the feature off, the Slack process down). */
@@ -30,7 +30,7 @@ export async function slackReplyReply(msg: Record<string, unknown>, deps: SlackR
   if (!deps.isLiveWorkspace(id)) return { ok: false, code: 'unknown-workspace', error: `unknown or archived workspace ${id}` };
   // Only `text` and `to` are read from the message: a channel / thread / key sent by the caller is ignored; `to` only chooses among the caller's own places.
   if (typeof msg.text !== 'string' || !msg.text.trim()) return { ok: false, code: 'bad-request', error: 'nothing to post: the text is empty' };
-  if (!deps.filLieKeyOf(id) && !deps.listens?.(id)) return { ok: false, code: 'no-fil-lie', error: 'this workspace is not linked to a Slack thread — only the workspace a Slack demande started can post there (an agent it spawned reports to it with `orchestra bus send`)' };
+  if (!deps.linkedThreadKeyOf(id) && !deps.listens?.(id)) return { ok: false, code: 'no-fil-lie', error: 'this workspace is not linked to a Slack thread — only the workspace a Slack demande started can post there (an agent it spawned reports to it with `orchestra bus send`)' };
   const to = typeof msg.to === 'string' && msg.to.trim() ? msg.to.trim() : undefined;
   const r = await deps.post(id, msg.text, to);
   return r.ok ? r : { ok: false, code: 'unavailable', error: r.error };

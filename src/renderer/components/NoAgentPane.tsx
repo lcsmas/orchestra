@@ -1,8 +1,8 @@
 // #612 — the pane of a NO-AGENT workspace: a dashboard of the fan-out run it owns (tickets read from the run journal) above its raw log. Host side: src/main/noagent-pane.ts; parsing: shared/noagent-pane.ts.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../store';
-import { axisTicks, between, median, panWindow, phaseShares, timingEnd, took, zoomWindow, TIMING_PHASES, type BoucleTiming, type PastBoucle, type TimeWindow, type TimingPhase } from '../../shared/boucle-timing';
-import { waitTree, type StoryItem } from '../../shared/boucle-story';
+import { axisTicks, between, median, panWindow, phaseShares, timingEnd, took, zoomWindow, TIMING_PHASES, type FanoutLoopTiming, type PastFanoutLoop, type TimeWindow, type TimingPhase } from '../../shared/fanout-loop-timing';
+import { waitTree, type StoryItem } from '../../shared/fanout-loop-story';
 import { ago, lineTone, splitStamp, stateText, ticketLabel, type BoardRow, type BoardView, type LogView, type NoAgentPaneData, type RunReportView } from '../../shared/noagent-pane';
 
 const REFRESH_MS = 3000;
@@ -143,7 +143,7 @@ const PHASE_LABEL: Record<TimingPhase, string> = { impl: 'Implementation', wait:
 const clock = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
 /** Where the tickets' time went, and this Boucle among the ones before it. */
-function TimeSummary({ timing, end, total, past, board }: { timing: BoucleTiming; end: string; total: number; past: PastBoucle[]; board: BoardView }) {
+function TimeSummary({ timing, end, total, past, board }: { timing: FanoutLoopTiming; end: string; total: number; past: PastFanoutLoop[]; board: BoardView }) {
   const shares = phaseShares(timing, end);
   const max = Math.max(1, total, ...past.map((p) => p.ms));
   const top = Math.max(...TIMING_PHASES.map((p) => shares[p])) || 1;
@@ -180,7 +180,7 @@ function TimeSummary({ timing, end, total, past, board }: { timing: BoucleTiming
 }
 
 /** One row per ticket on the run's clock. With no `timing` (a daemon older than this window) the rows keep everything but the bars. */
-function TicketTimeline({ rows, timing, end, running }: { rows: BoardRow[]; timing: BoucleTiming | null; end: string; running: boolean }) {
+function TicketTimeline({ rows, timing, end, running }: { rows: BoardRow[]; timing: FanoutLoopTiming | null; end: string; running: boolean }) {
   const start = timing?.start ?? end;
   const span = Math.max(1, between(start, end));
   const ref = useRef<HTMLDivElement>(null);

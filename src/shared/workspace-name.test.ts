@@ -4,22 +4,22 @@ import { workspaceDisplayName } from './workspace-name.ts';
 
 describe('workspaceDisplayName', () => {
   // REGRESSION: the scratch rename branch hardcoded `scratch · `, so a
-  // repo-less orchestrator's FIRST auto-rename silently relabelled it back to
-  // `scratch · …` — undoing what /promote had set. Orchestrators ship
+  // repo-less coordinator's FIRST auto-rename silently relabelled it back to
+  // `scratch · …` — undoing what /promote had set. Coordinators ship
   // `branchManuallySet: false`, so that path fires on the first agent turn.
   it('keeps the coordinator prefix on a repo-less orchestrator', () => {
     assert.equal(
-      workspaceDisplayName({ kind: 'orchestrator', repoPath: '' }, 'my-branch'),
-      'orchestrator · my-branch',
+      workspaceDisplayName({ kind: 'scratch', delegates: true, repoPath: '' }, 'my-branch'),
+      'scratch · my-branch',
     );
   });
 
   // The mirror defect: the git rename branch hardcoded `<repoName> · `, which
-  // would strip the coordinator prefix once an orchestrator adopts a repo.
+  // would strip the coordinator prefix once a coordinator adopts a repo.
   it('keeps the coordinator prefix on a repo-owning orchestrator', () => {
     assert.equal(
-      workspaceDisplayName({ kind: 'orchestrator', repoPath: '/home/u/dev/metarepo' }, 'coord'),
-      'orchestrator · coord',
+      workspaceDisplayName({ kind: 'scratch', delegates: true, repoPath: '/home/u/dev/metarepo' }, 'coord'),
+      'scratch · coord',
     );
   });
 

@@ -53,7 +53,7 @@ function world(t: { after: (fn: () => void) => void }): World {
   fs.writeFileSync(storeFile, JSON.stringify({
     workspaces: [
       rec(A), rec(B), rec(X), rec(C),
-      rec(LEAD, { kind: 'orchestrator' }),
+      rec(LEAD, { kind: 'scratch', delegates: true }),
       rec(OPS, { parentId: LEAD, ownsRun: true }), rec(M, { parentId: OPS }),
       rec(OPS2, { parentId: LEAD, ownsRun: true }), rec(M2, { parentId: OPS2 }),
     ],

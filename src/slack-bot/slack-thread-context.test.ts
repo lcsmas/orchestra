@@ -10,10 +10,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
-import { configureFilLie, filLieKeyOfWorkspace, resolveFilLie } from '../main/slack-fil-lie.ts';
-import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from '../main/slack-demande.ts';
+import { configureLinkedThread, linkedThreadKeyOfWorkspace, resolveLinkedThread } from '../main/slack-linked-thread.ts';
+import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from '../main/slack-request.ts';
 import { slackReadReply, type SlackReadDeps } from '../main/slack-read-host.ts';
-import { filLieKeyOf } from '../shared/slack-core.ts';
+import { linkedThreadKeyOf } from '../shared/slack-core.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
 import type { SlackBotHealth } from '../shared/slack-bot.ts';
 
@@ -40,7 +40,7 @@ interface H {
 
 async function harness(): Promise<H> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-ctx-test-'));
-  configureFilLie(path.join(dir, 'fil-lie.json'));
+  configureLinkedThread(path.join(dir, 'fil-lie.json'));
   const fake = await startFakeSlack(TOKENS);
   const spawns: H['spawns'] = [];
   const sends: H['sends'] = [];
@@ -73,11 +73,11 @@ async function harness(): Promise<H> {
   const readDeps: SlackReadDeps = {
     verify: (_id, key) => (key === 'good' ? 'ok' : 'unregistered'),
     isLiveWorkspace: (id) => live.has(id),
-    filLieKeyOf: filLieKeyOfWorkspace,
+    linkedThreadKeyOf: linkedThreadKeyOfWorkspace,
     readThread: ctx.readThread,
     ownerId: () => OWNER,
   };
-  return { fake, routes, spawns, sends, readDeps, async stop() { child.stdin!.end(); child.kill('SIGTERM'); await fake.close(); configureFilLie(null); fs.rmSync(dir, { recursive: true, force: true }); } };
+  return { fake, routes, spawns, sends, readDeps, async stop() { child.stdin!.end(); child.kill('SIGTERM'); await fake.close(); configureLinkedThread(null); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
 const turnEnd = (seq = 1) => ({ type: 'turn-end', seq, at: 1000 * seq, isError: false, stopReason: 'end_turn', resultText: 'done', durationMs: 1000 });
@@ -130,8 +130,8 @@ test('later demande: only the messages since the bot\'s last reply reach the age
     await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: 'first job', ts: root }));
     await h.fake.waitFor(() => h.spawns.length === 1);
     h.routes.onAgentEvent('ws-1', turnEnd());
-    await h.fake.waitFor(() => !!resolveFilLie(filLieKeyOf({ team: 'T0TEAM', channel: CHAN, threadTs: root }))?.lastReplyTs, 8000, 'lastReplyTs');
-    const botReplyTs = resolveFilLie(filLieKeyOf({ team: 'T0TEAM', channel: CHAN, threadTs: root }))!.lastReplyTs!;
+    await h.fake.waitFor(() => !!resolveLinkedThread(linkedThreadKeyOf({ team: 'T0TEAM', channel: CHAN, threadTs: root }))?.lastReplyTs, 8000, 'lastReplyTs');
+    const botReplyTs = resolveLinkedThread(linkedThreadKeyOf({ team: 'T0TEAM', channel: CHAN, threadTs: root }))!.lastReplyTs!;
     const after = (Number(botReplyTs.split('.')[0]) + 5).toString();
     const req = `${Number(after) + 5}.000100`;
     h.fake.setThread(CHAN, [
@@ -196,7 +196,7 @@ test('orchestra slack read: more of THIS workspace\'s thread through the Slack p
     await h.fake.waitFor(() => h.spawns.length === 2);
     h.fake.setThread(CHAN, Array.from({ length: 30 }, (_, i) => ({ ts: `17337405${String(i).padStart(2, '0')}.000200`, user: COLLEAGUE, text: `mine-${i}` })));
     h.fake.setThread('C0OTHER002', [{ ts: '1733740510.000100', user: COLLEAGUE, text: 'SOMEONE ELSE\'S THREAD' }]);
-    const r = await slackReadReply({ id: 'ws-1', key: 'good', limit: 5, channel: 'C0OTHER002', filLieKey: 'T0TEAM:C0OTHER002:1733740510.000100' }, h.readDeps);
+    const r = await slackReadReply({ id: 'ws-1', key: 'good', limit: 5, channel: 'C0OTHER002', linkedThreadKey: 'T0TEAM:C0OTHER002:1733740510.000100' }, h.readDeps);
     assert.ok(r.ok);
     if (!r.ok) return;
     assert.match(r.text, /mine-29/);

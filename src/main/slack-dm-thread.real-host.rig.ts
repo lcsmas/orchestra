@@ -40,7 +40,7 @@ const hooks = await import('./hooks-server.ts');
 const workspaces = await import('./workspaces.ts');
 const { setSlackToken } = await import('./secrets.ts');
 const { registerSessionKey } = await import('./session-identity-host.ts');
-const { resolveFilLie } = await import('./slack-fil-lie.ts');
+const { resolveLinkedThread } = await import('./slack-linked-thread.ts');
 
 const OWNER = 'U0OWNER01';
 const ALICE = 'U0ALICE01';
@@ -116,7 +116,7 @@ const until = async (pred: () => boolean, what: string, ms = 20_000): Promise<vo
 // ---------- the world ----------
 
 /** The workspace linked to a direct message's thread. */
-const linkedTo = (root_: string): string | undefined => resolveFilLie(`${TEAM}:${DM}:${root_}`)?.workspaceId;
+const linkedTo = (root_: string): string | undefined => resolveLinkedThread(`${TEAM}:${DM}:${root_}`)?.workspaceId;
 const dm = (text: string, ts: string, o: { threadTs?: string; channel?: string; user?: string } = {}): Promise<void> =>
   fake.deliver(fake.dm({ user: o.user ?? OWNER, channel: o.channel ?? DM, text, ts, ...(o.threadTs ? { threadTs: o.threadTs } : {}) }));
 const postsSince = (n: number): { channel: string; thread_ts?: string; text: string }[] => fake.posts().slice(n);
@@ -273,7 +273,7 @@ test('4. on upgrade the former single link of the conversation is dropped withou
   const record = JSON.stringify(store.getWorkspace(ws));
   host.startSlackBotHost(); // the upgraded app
   await connected();
-  assert.equal(resolveFilLie(`${TEAM}:${DM}`), undefined, 'the former link is gone');
+  assert.equal(resolveLinkedThread(`${TEAM}:${DM}`), undefined, 'the former link is gone');
   assert.ok(!store.getWorkspace(ws)!.archived, 'not archived, not deleted');
   assert.equal(JSON.parse(record).id, store.getWorkspace(ws)!.id, 'the workspace is untouched');
   const at = fake.posts().length;

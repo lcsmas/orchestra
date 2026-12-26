@@ -22,7 +22,7 @@ export function shouldPostWait(i: {
   settings: Pick<SlackBotSettings, 'enabled' | 'slackUserId' | 'waitMessages'>;
   /** The workspace's registered repo; undefined = none (a scratch workspace): the global switch alone decides. */
   repo: Pick<RepoEntry, 'slackWaitMessages'> | undefined;
-  hasFilLie: boolean;
+  hasLinkedThread: boolean;
 }): boolean {
   return (
     i.settings.enabled &&
@@ -32,7 +32,7 @@ export function shouldPostWait(i: {
     i.wait.sure &&
     // « Il m'attendait » (#1137): opened by the human, no model was sure of anything.
     i.wait.line !== MISSED_WAIT_LINE &&
-    !i.hasFilLie
+    !i.hasLinkedThread
   );
 }
 

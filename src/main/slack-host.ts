@@ -14,23 +14,23 @@ import { serveRpc, type RpcWire } from '../shared/acces-mobile-rpc';
 import { CLOSE_INHERITED_FDS } from '../shared/acces-mobile';
 import { projectSlackRepos } from '../shared/slack-repo';
 import { createSlackRoutes, type SlackRoutes, type SlackRoutesDeps } from './slack-routes';
-import { configureFilLie, filLieKeyOfWorkspace, questionKeysOfWorkspace, resolveFilLie } from './slack-fil-lie';
+import { configureLinkedThread, linkedThreadKeyOfWorkspace, questionKeysOfWorkspace, resolveLinkedThread } from './slack-linked-thread';
 import { configureSlackHeld } from './slack-held';
 import { spaceLabel } from '../shared/space-name';
-import { configureSlackEcoutes, listSlackEcoutes } from './slack-ecoute';
-import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-demande';
+import { configureSlackListenings, listSlackListenings } from './slack-listening';
+import { slackThreadPrompt, threadMessagesFrom, type SlackContextDeps } from './slack-request';
 import { setSlackReadDeps } from './slack-read-host';
 import { setSlackReplyDeps } from './slack-reply-host';
 import { setSlackEditDeps } from './slack-edit-host';
-import { setSlackListenDeps, type SlackThreadCheck } from './slack-ecoute-host';
-import { configureSlackEcouteTurn } from './slack-ecoute-turn';
-import { recordEmploi } from './feature-store';
+import { setSlackListenDeps, type SlackThreadCheck } from './slack-listening-host';
+import { configureSlackListeningTurn } from './slack-listening-turn';
+import { recordUse } from './feature-store';
 import { pauseRefusalById } from './pause-gate';
 import { wakeHeldForMemory } from './admission-wake';
-import type { SlackDirectoryUser } from '../shared/slack-ecoute';
+import type { SlackDirectoryUser } from '../shared/slack-listening';
 import { sessionKeys } from './session-identity-host';
-import { readLastDemandeIn, recordLastDemandeIn } from './slack-last-demande';
-import { createSlackEcouteViews, type SlackEcouteViews } from './slack-ecoute-views';
+import { readLastSlackRequestIn, recordLastSlackRequestIn } from './slack-last-request';
+import { createSlackListeningViews, type SlackListeningViews } from './slack-listening-views';
 import { createSlackQuestionBridge, type SlackQuestionBridge } from './slack-question';
 import { createWaitSender, type WaitSender } from './wait-send';
 import { focusSettling, onSeenChange } from './hostd-focus';
@@ -121,13 +121,13 @@ let untap: (() => void) | null = null;
 let routes: SlackRoutes | null = null;
 
 // Seams the later tickets plug into at CONNECT — each is a one-line registration, nothing here knows their modules:
-//   #817 is the DEFAULT listener (`recordLastDemandeIn`, Settings' « last demande »); #818 `setSlackAnswerPort(bridge.answerFromSlack)`;
+//   #817 is the DEFAULT listener (`recordLastSlackRequestIn`, Settings' « last demande »); #818 `setSlackAnswerPort(bridge.answerFromSlack)`;
 //   #815 `askSlackProcess('read-thread', { key })` (the thread's messages, read by the Slack process).
 // #817: the arrival of every owner demande is kept for Settings (« last demande »); a test or #818 may replace it.
-let demandeListener: ((at: number) => void) | null = (at) => recordLastDemandeIn(slackDir(), at);
+let slackRequestListener: ((at: number) => void) | null = (at) => recordLastSlackRequestIn(slackDir(), at);
 let answerPort: SlackRoutesDeps['answerFromSlack'] | null = null;
-export function setSlackDemandeListener(fn: ((at: number) => void) | null): void {
-  demandeListener = fn;
+export function setSlackRequestListener(fn: ((at: number) => void) | null): void {
+  slackRequestListener = fn;
 }
 export function setSlackAnswerPort(fn: SlackRoutesDeps['answerFromSlack'] | null): void {
   answerPort = fn;
@@ -141,7 +141,7 @@ export function askSlackProcess(op: string, body: Record<string, unknown>, timeo
 let questions: SlackQuestionBridge | null = null;
 function getQuestions(): SlackQuestionBridge {
   questions ??= createSlackQuestionBridge({
-    filLieKeyOf: (id) => getRoutes().questionKey(id),
+    linkedThreadKeyOf: (id) => getRoutes().questionKey(id),
     openOwnerThread: (id, requestId, body) => getRoutes().openOwnerThread(id, requestId, body),
     markAnswered: (thread) => getRoutes().markAnswered(thread),
     postInThread: async (key, text) => void getRoutes().postNote(key, text),
@@ -284,7 +284,7 @@ export function slackSwitchesChanged(): void {
 function mayAskOwner(workspaceId: string): boolean {
   const ws = store.getWorkspace(workspaceId);
   if (!ws || ws.slackFilLie === true) return false;
-  return shouldPostWait({ wait: { kind: 'permission', sure: true, line: '' }, settings: settings(), repo: store.repos.find((r) => r.path === ws.repoPath), hasFilLie: false });
+  return shouldPostWait({ wait: { kind: 'permission', sure: true, line: '' }, settings: settings(), repo: store.repos.find((r) => r.path === ws.repoPath), hasLinkedThread: false });
 }
 
 function mobileBase(): string {
@@ -293,7 +293,7 @@ function mobileBase(): string {
 }
 
 /** A thread the bot opened for a wait, question and permission threads included. */
-const isWaitThread = (key: string): boolean => !!resolveFilLie(key)?.wait || !!resolveFilLie(key)?.question;
+const isWaitThread = (key: string): boolean => !!resolveLinkedThread(key)?.wait || !!resolveLinkedThread(key)?.question;
 
 /** #815: the thread as the Slack process reads it, and the owner id that labels the owner's own messages. */
 const contextDeps: SlackContextDeps = {
@@ -312,7 +312,7 @@ function registerSlackRead(): void {
       return !!ws && !ws.archived;
     },
     // #1078: with several linked threads, `slack read` reads the one the current demande came from.
-    filLieKeyOf: (id) => getRoutes().askKey(id) ?? filLieKeyOfWorkspace(id),
+    linkedThreadKeyOf: (id) => getRoutes().askKey(id) ?? linkedThreadKeyOfWorkspace(id),
     readThread: async (key) => (await contextDeps.readThread(key)).filter((m) => !contextDeps.hidden?.(key, m)), // #1138
     ownerId: () => (settings().enabled ? settings().slackUserId || undefined : undefined),
   });
@@ -331,8 +331,8 @@ function registerSlackReply(): void {
       const ws = store.getWorkspace(id);
       return !!ws && !ws.archived;
     },
-    filLieKeyOf: (id) => filLieKeyOfWorkspace(id) ?? questionKeysOfWorkspace(id)[0],
-    listens: (id) => listSlackEcoutes(id).length > 0,
+    linkedThreadKeyOf: (id) => linkedThreadKeyOfWorkspace(id) ?? questionKeysOfWorkspace(id)[0],
+    listens: (id) => listSlackListenings(id).length > 0,
     post: (id, text, to) => getRoutes().postFromAgent(id, text, to),
   });
 }
@@ -345,20 +345,20 @@ function registerSlackEdit(): void {
       const ws = store.getWorkspace(id);
       return !!ws && !ws.archived;
     },
-    filLieKeyOf: (id) => filLieKeyOfWorkspace(id) ?? questionKeysOfWorkspace(id)[0],
-    listens: (id) => listSlackEcoutes(id).length > 0,
+    linkedThreadKeyOf: (id) => linkedThreadKeyOfWorkspace(id) ?? questionKeysOfWorkspace(id)[0],
+    listens: (id) => listSlackListenings(id).length > 0,
     edit: (id, ts, text, to) => getRoutes().editFromAgent(id, ts, text, to),
   });
 }
 
 /** #1075: the écoutes — the gates of a wake turn, and `orchestra slack open | list | close` (hooks socket). */
-function registerSlackEcoute(): void {
-  configureSlackEcoutes(null, (l) => log.warn(l));
+function registerSlackListening(): void {
+  configureSlackListenings(null, (l) => log.warn(l));
   const workspaceState = (id: string): 'live' | 'archived' | 'gone' => {
     const ws = store.getWorkspace(id);
     return !ws ? 'gone' : ws.archived ? 'archived' : 'live';
   };
-  configureSlackEcouteTurn({
+  configureSlackListeningTurn({
     workspaceState,
     paused: (id) => pauseRefusalById(id, 'auto') !== null,
     heldForMemory: async (id, retry) => {
@@ -367,7 +367,7 @@ function registerSlackEcoute(): void {
     },
     start: (id, text) => sdkWakeUntilStarted(id, text), // automatic origin — never the human's
     runningTurn: sdkRunningTurn,
-    onFailed: () => void recordEmploi(orchestraHome(), { feature: 'slack-listen', part: '/slack/ecoute', source: 'host', outcome: 'failed' }),
+    onFailed: () => void recordUse(orchestraHome(), { feature: 'slack-listen', part: '/slack/ecoute', source: 'host', outcome: 'failed' }),
     log: (l) => log.warn(l),
   });
   setSlackListenDeps({
@@ -383,7 +383,7 @@ function registerSlackEcoute(): void {
     listUsers: async (bots) => (await askSlackProcess('list-users', { bots }, 90_000)) as SlackDirectoryUser[],
     directMessages: async () => dmCoverage((await slackTokensSet()).user),
   });
-  slackEcouteViews(); // #1079: pushes on every store change from boot
+  slackListeningViews(); // #1079: pushes on every store change from boot
 }
 
 /** The routes served to the Slack process. */
@@ -416,7 +416,7 @@ function getRoutes(): SlackRoutes {
       healthChanged();
       sweepSlackWaits(); // #1138: a wait opened, or ended, while Slack was down
     },
-    onDemande: (at) => demandeListener?.(at),
+    onSlackRequest: (at) => slackRequestListener?.(at),
     waitReply: (key, text, ts) => getWaits().reply(key, text, ts),
     mayAskOwner,
     sentWaits: sentSlackWaits,
@@ -437,9 +437,9 @@ function getRoutes(): SlackRoutes {
 }
 
 /** #1079: the écoutes as every view shows them (row, strips), red while nothing is heard. */
-let ecouteViews: SlackEcouteViews | null = null;
-export function slackEcouteViews(): SlackEcouteViews {
-  ecouteViews ??= createSlackEcouteViews({
+let listeningViews: SlackListeningViews | null = null;
+export function slackListeningViews(): SlackListeningViews {
+  listeningViews ??= createSlackListeningViews({
     down: () => slackBotView().health.state !== 'connected',
     directMessages: () => dmCoverage().covered,
     channelName: async (channel) => {
@@ -448,11 +448,11 @@ export function slackEcouteViews(): SlackEcouteViews {
     },
     push: (snapshot) => platform.broadcast('slack:ecoutes', snapshot),
   });
-  return ecouteViews;
+  return listeningViews;
 }
 /** Call after anything that can change `slackBotView().health`. */
 function healthChanged(): void {
-  ecouteViews?.refresh();
+  listeningViews?.refresh();
 }
 
 function scheduleRetry(why: string): void {
@@ -492,7 +492,7 @@ function startChild(): void {
     scheduleRetry('slack bundle missing');
     return;
   }
-  configureFilLie(path.join(slackDir(), 'fil-lie.json'));
+  configureLinkedThread(path.join(slackDir(), 'fil-lie.json'));
   // Allowlisted env: nothing of main's environment (no API key, no token) reaches the network-facing process.
   const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1', PATH: process.env.PATH ?? '/usr/bin:/bin' };
   const startedAt = Date.now();
@@ -591,7 +591,7 @@ export function startSlackBotHost(): void {
   registerSlackRead();
   registerSlackReply();
   registerSlackEdit();
-  registerSlackEcoute();
+  registerSlackListening();
   quitting = false;
   getWaitSender(); // dated at boot: what was already waiting then gets the app time to say what is in front of the human
   configureSlackHeld(path.join(slackDir(), 'held.json')); // #1140: before any end of a wait is noted, process or not
@@ -626,7 +626,7 @@ export function slackBotView(): SlackBotView {
 
 export async function slackBotSettingsView(): Promise<SlackBotSettingsView> {
   const tokens = await slackTokensSet();
-  return { ...slackBotView(), tokens, directMessages: dmCoverage(tokens.user), lastDemandeAt: readLastDemandeIn(slackDir()) };
+  return { ...slackBotView(), tokens, directMessages: dmCoverage(tokens.user), lastDemandeAt: readLastSlackRequestIn(slackDir()) };
 }
 
 export async function setSlackBotSettings(patch: Partial<SlackBotSettings>): Promise<SlackBotSetResult> {

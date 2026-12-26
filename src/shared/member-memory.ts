@@ -57,7 +57,7 @@ export interface MemberMemoryView {
   /** Σ RSS of those Reliquats (null with `reliquats`) — RSS, NOT the kernel bill: a Reliquat's shared pages are counted per process here and once in `bytes`, so this can exceed the member's bill. */
   reliquatBytes: number | null;
   unlisted: number;
-  /** The heaviest live Reliquats (≤ {@link MAX_RELIQUAT_PROCS}, by RSS) for the page's expanded row — pid + comm only, no argv. [] = none / not listable. */
+  /** The heaviest live Reliquats (≤ {@link MAX_LEFTOVER_PROCS}, by RSS) for the page's expanded row — pid + comm only, no argv. [] = none / not listable. */
   reliquatProcs: Array<{ pid: number; comm: string; rssBytes: number }>;
   /** Some scope of this member holds its keeper. false = the member's keeper (if any runs) is OUTSIDE every scope it has — the scopes are an older generation's leftovers, so the keeper tree and the scope bill are DISJOINT. */
   keeperInScope: boolean;
@@ -74,7 +74,7 @@ export interface MemberMemoryView {
 }
 
 /** How many Reliquats a member's view carries for display (the IPC payload stays small; the count is exact regardless). */
-export const MAX_RELIQUAT_PROCS = 8;
+export const MAX_LEFTOVER_PROCS = 8;
 
 /** One reading of every live member. JSON-safe (IPC snapshot, /busStatus, resources.jsonl). */
 export interface MemberMemoryReport {
@@ -108,7 +108,7 @@ export function memberViewFrom(wsId: string, readings: readonly ScopeReading[], 
     reliquatProcs: reliquats
       .map((p) => ({ pid: p.pid, comm: p.comm ?? '?', rssBytes: finite(p.rssBytes) ? p.rssBytes : 0 }))
       .sort((a, b) => b.rssBytes - a.rssBytes || a.pid - b.pid)
-      .slice(0, MAX_RELIQUAT_PROCS),
+      .slice(0, MAX_LEFTOVER_PROCS),
     keeperInScope: readings.some((r) => r.keeperPid !== null && r.keeperPid !== undefined),
     outsideBytes: sum(outside.map((o) => (finite(o.rssBytes) ? o.rssBytes : 0))),
     outsideCount: outside.length,
@@ -169,7 +169,7 @@ export function buildMemberMemoryReport(at: number, tracked: readonly MemberMemo
 export const viewFor = (r: MemberMemoryReport | null | undefined, wsId: string | null): MemberMemoryView | undefined => (r && wsId ? r.tracked.find((m) => m.wsId === wsId) : undefined);
 
 /** Total live Reliquats over the report (lower bound when `anyUnlisted`). */
-export function reliquatTotals(r: MemberMemoryReport): { count: number; bytes: number; members: number; anyUnlisted: boolean } {
+export function leftoverTotals(r: MemberMemoryReport): { count: number; bytes: number; members: number; anyUnlisted: boolean } {
   let count = 0;
   let bytes = 0;
   let members = 0;
@@ -206,7 +206,7 @@ function fmtBytes(n: number): string {
   return `${Math.round(n / 1024 ** 2)} MB`;
 }
 
-export const reliquatWord = (n: number): string => `${n} Reliquat${n === 1 ? '' : 's'}`;
+export const leftoverWord = (n: number): string => `${n} Reliquat${n === 1 ? '' : 's'}`;
 
 const untrackedWhy = (r: MemberMemoryReport): string =>
   // never NAME a cause we did not observe: OFF-for-its-run is one of several (a human workspace, a session started before the switch, an unsupported host)
@@ -217,7 +217,7 @@ const strayPhrase = (n: number): string => `${n} scope${n === 1 ? '' : 's'} of w
  * The dim line under the Resources page's Agents table (D-Q3 option A): « Reliquats not tracked … » and the stray scopes. null = nothing to say (no live member, or every live member is tracked
  * and no stray scope) — a healthy page shows no line. Not a problem state: the page renders it dim, not yellow.
  */
-export function reliquatsNote(r: MemberMemoryReport | null | undefined): string | null {
+export function leftoversNote(r: MemberMemoryReport | null | undefined): string | null {
   if (!r) return null;
   const stray = r.strayScopes ?? 0;
   const bits: string[] = [];
@@ -229,18 +229,18 @@ export function reliquatsNote(r: MemberMemoryReport | null | undefined): string 
 }
 
 /** The tooltip of a row's « ⚠ N Reliquats » chip: the count, their RSS, and what a Reliquat IS. */
-export function reliquatChipTitle(c: { count: number; bytes: number; partial: boolean }): string {
-  return `${reliquatWord(c.count)}${c.partial ? ' (at least — a scope could not be listed)' : ''} · ${fmtBytes(c.bytes)} RSS — processes this workspace launched that outlived its session or left its process tree`;
+export function leftoverChipTitle(c: { count: number; bytes: number; partial: boolean }): string {
+  return `${leftoverWord(c.count)}${c.partial ? ' (at least — a scope could not be listed)' : ''} · ${fmtBytes(c.bytes)} RSS — processes this workspace launched that outlived its session or left its process tree`;
 }
 
 /** The `reliquats:` line of `orchestra bus-status` (host-wide, like `containers:`). Always one line when the app returned a report. */
-export function formatReliquatsLine(r: MemberMemoryReport, labelOf: (wsId: string) => string): string {
+export function formatLeftoversLine(r: MemberMemoryReport, labelOf: (wsId: string) => string): string {
   const stray = r.strayScopes ?? 0;
   const strayText = strayPhrase(stray);
   if (r.tracked.length === 0) return `reliquats: Reliquats not tracked — ${untrackedWhy(r)}${stray > 0 ? ` · ${strayText}` : ''}`;
   const parts: string[] = [];
   const withR = r.tracked.filter((m) => m.reliquats !== null && m.reliquats > 0);
-  const t = reliquatTotals(r);
+  const t = leftoverTotals(r);
   if (withR.length === 0) parts.push(t.anyUnlisted ? '0 live (lower bound)' : '0 live');
   else parts.push(`${t.count} live${t.anyUnlisted ? ' (lower bound)' : ''} — ${withR.map((m) => `${labelOf(m.wsId)} ×${m.reliquats} · ${fmtBytes(m.reliquatBytes ?? 0)} RSS`).join(', ')}`);
   parts.push(`${r.tracked.length} member${r.tracked.length === 1 ? '' : 's'} tracked`);

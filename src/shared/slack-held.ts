@@ -12,7 +12,7 @@ export interface SentWait {
   line: string;
 }
 
-export const SLACK_NEW_DEMANDE_LABEL = 'Nouvelle demande';
+export const SLACK_NEW_REQUEST_LABEL = 'Nouvelle demande';
 
 const oneLine = (s: string, max: number): string => {
   const t = s.replace(/\s+/g, ' ').trim();
@@ -30,7 +30,7 @@ export function formatSlackHeldChoices(labels: readonly string[]): string {
     ':raised_hand: *Ce message répond à une attente, ou c’est une nouvelle demande ?* Rien ne part tant que tu n’as pas choisi.',
     '',
     ...labels.map((l, i) => `${i + 1}. ${l}`),
-    `${labels.length + 1}. ${SLACK_NEW_DEMANDE_LABEL}`,
+    `${labels.length + 1}. ${SLACK_NEW_REQUEST_LABEL}`,
     '',
     '_Réponds par un numéro dans ce fil._',
   ].join('\n');
@@ -54,14 +54,14 @@ export function formatSlackHeldChoicesShared(waits: number): string {
     ':raised_hand: *Ce message répond à une attente, ou c’est une nouvelle demande ?* Rien ne part tant que tu n’as pas choisi.',
     '',
     ...Array.from({ length: waits }, (_, i) => `${i + 1}. Attente ${i + 1}`),
-    `${waits + 1}. ${SLACK_NEW_DEMANDE_LABEL}`,
+    `${waits + 1}. ${SLACK_NEW_REQUEST_LABEL}`,
     '',
     '_Réponds par un numéro dans ce fil. La liste nommée est dans nos messages privés._',
   ].join('\n');
 }
 
 export function formatSlackHeldHint(waits: number): string {
-  return `:thinking_face: Je n’ai pas compris ton choix : réponds par un numéro de 1 à ${waits + 1} (${waits + 1} = ${SLACK_NEW_DEMANDE_LABEL.toLowerCase()}). Ton message est gardé.`;
+  return `:thinking_face: Je n’ai pas compris ton choix : réponds par un numéro de 1 à ${waits + 1} (${waits + 1} = ${SLACK_NEW_REQUEST_LABEL.toLowerCase()}). Ton message est gardé.`;
 }
 
 export const SLACK_HELD_GONE_NOTE = ':information_source: Cette attente n’est plus ouverte — choisis un autre numéro. Ton message est gardé.';

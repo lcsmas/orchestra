@@ -46,7 +46,7 @@ export const MUTANTS = [
   ['M22-waiting-boucle-said-as-plain-stop', EN, [['waiting = !!d && !d.released;', 'waiting = false;']]],
   ['M23-running-read-after-the-stop', NA, [['const wasRunning = noAgentRunner().running(id);\n      await noAgentRunner().stop(id);', 'await noAgentRunner().stop(id);\n      const wasRunning = noAgentRunner().running(id);']]],
   ['M24-delete-says-archived', WS, [["await stopNoAgentCommand(id, 'deleted');", 'await stopNoAgentCommand(id);']]],
-  ['M25-stop-never-tells', NA, [['noticeBoucleStopped(id, by, wasRunning);', 'void 0;']]],
+  ['M25-stop-never-tells', NA, [['noticeFanoutLoopStopped(id, by, wasRunning);', 'void 0;']]],
   ['M26-archived-parent-is-told', MH, [['return parent && !parent.archived ? parent.id : null;', 'return parent ? parent.id : null;']]],
   ['M26b-an-agent-workspace-has-a-launcher', MH, [['ws?.noAgent === true ? coordinatorOf(', 'ws ? coordinatorOf(']]],
   ['M27-reaper-not-wired-to-the-notice', MW, [['notice: noticeOf(endNoticeDeps()),', '']]],

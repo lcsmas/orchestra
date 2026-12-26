@@ -31,7 +31,7 @@ import { getContainerAccounting } from './container-accounting';
 import { listKeeperRoots } from './keeper-client';
 import { accountingView } from '../shared/container-accounting';
 import { currentMemberMemory } from './member-memory-host';
-import { getBrowserReliquatView } from './resource-monitor';
+import { getBrowserLeftoverView } from './resource-monitor';
 import { sampleBrowserTabMemory } from './browser-tab-memory';
 import { refreshAttachedAppProcs, withAttachedAppProcs } from './browser-tab-source-remote';
 
@@ -190,7 +190,7 @@ export async function sampleResources(): Promise<ResourceSnapshot> {
       return { softGb: s.capSoftGb, hardGb: s.capHardGb };
     })(),
     // #331: browsers the resource monitor / a Pause dure stopped, per workspace (data layer; the chip on the page is D4-gated)
-    browserReliquats: getBrowserReliquatView(),
+    browserReliquats: getBrowserLeftoverView(),
     // #394: each workspace's browser-tab renderer memory, measured against THIS sample's process table (the owning row adds it; the App tile leaves those renderers out).
     browserTabs: sampleBrowserTabMemory(table),
   };

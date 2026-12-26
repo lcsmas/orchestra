@@ -23,7 +23,7 @@ function ago(ms: number): string {
 }
 
 /** « Last demande: 2026-12-09 14:03 (5 min ago) » / « No demande received yet ». `at` in the viewer's local time. */
-export function formatLastDemande(at: number | null, now: number): string {
+export function formatLastSlackRequest(at: number | null, now: number): string {
   if (at == null || !Number.isFinite(at)) return 'No demande received yet';
   const d = new Date(at);
   const hh = String(d.getHours()).padStart(2, '0');
@@ -37,7 +37,7 @@ export type SlackStatusInput = Pick<SlackBotSettingsView, 'settings' | 'health' 
 
 export function slackStatusCopy(status: SlackStatusInput, now: number): SlackStatusCopy {
   const { health, settings } = status;
-  const lastDemande = formatLastDemande(status.lastDemandeAt, now);
+  const lastDemande = formatLastSlackRequest(status.lastDemandeAt, now);
   if (health.state === 'connected') return { tone: 'ok', headline: 'Connected to Slack', reason: null, lastDemande };
   if (health.state === 'disconnected') {
     return { tone: 'bad', headline: 'Disconnected from Slack', reason: health.reason?.trim() || 'no reason reported by the Slack process', lastDemande };

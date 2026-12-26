@@ -75,7 +75,7 @@ const hooks = await import('./hooks-server.ts');
 const waits = await import('./human-waits.ts');
 const { setSlackToken } = await import('./secrets.ts');
 const { registerSessionKey } = await import('./session-identity-host.ts');
-const { recordFilLie, filLieKey } = await import('./slack-fil-lie.ts');
+const { recordLinkedThread, linkedThreadKey } = await import('./slack-linked-thread.ts');
 
 const OWNER = 'U0OWNER01';
 const ALICE = 'U0ALICE01';
@@ -419,7 +419,7 @@ if (DAEMON) {
   test('6. an agent started from Slack gets no second message', async () => {
     const born = await workspace('Born from Slack', { slackFilLie: true });
     const linked = await workspace('Linked thread');
-    recordFilLie(filLieKey({ team: TEAM, channel: CHAN, threadTs: '1700000500.000100' }), linked.id);
+    recordLinkedThread(linkedThreadKey({ team: TEAM, channel: CHAN, threadTs: '1700000500.000100' }), linked.id);
     const from = postedAll();
     await endsWaiting(born, 'Choisir un titre');
     await endsWaiting(linked, 'Choisir une image');
@@ -941,7 +941,7 @@ if (DAEMON) {
     await clearWaits();
     await startableRepo();
     const ws = await workspace('One thread only', { slackFilLie: true });
-    recordFilLie(filLieKey({ team: TEAM, channel: DM, threadTs: '1700000900.000100' }), ws.id);
+    recordLinkedThread(linkedThreadKey({ team: TEAM, channel: DM, threadTs: '1700000900.000100' }), ws.id);
     const posted = (re: RegExp): boolean => fake.posts().some((p) => re.test(p.text) && !!p.ts);
     const dead = asks(ws, 'First choice?');
     await until(() => posted(/First choice\?/), 'the first question');

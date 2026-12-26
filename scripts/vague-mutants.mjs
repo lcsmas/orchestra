@@ -6,20 +6,20 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const SUITES = ['src/shared/vague-endormie.test.ts', 'src/shared/vague-human.test.ts', 'src/main/vague-endormie.test.ts', 'src/main/vague-roster.test.ts', 'src/main/vague-endormie-wiring.test.ts', 'src/main/vague-endormie-store.test.ts'];
-const S = 'src/shared/vague-endormie.ts';
-const M = 'src/main/vague-endormie.ts';
-const R = 'src/main/vague-roster.ts';
-const H = 'src/main/vague-endormie-host.ts';
-const F = 'src/main/vague-endormie-store.ts';
-const HV = 'src/shared/vague-human.ts';
-const VM = 'src/renderer/components/VagueMark.tsx';
-const HS = 'src/main/vague-delays-setting.ts';
+const SUITES = ['src/shared/asleep-wave.test.ts', 'src/shared/wave-human.test.ts', 'src/main/asleep-wave.test.ts', 'src/main/wave-roster.test.ts', 'src/main/asleep-wave-wiring.test.ts', 'src/main/asleep-wave-store.test.ts'];
+const S = 'src/shared/asleep-wave.ts';
+const M = 'src/main/asleep-wave.ts';
+const R = 'src/main/wave-roster.ts';
+const H = 'src/main/asleep-wave-host.ts';
+const F = 'src/main/asleep-wave-store.ts';
+const HV = 'src/shared/wave-human.ts';
+const VM = 'src/renderer/components/WaveMark.tsx';
+const HS = 'src/main/wave-delays-setting.ts';
 const SB = 'src/renderer/components/Sidebar.tsx';
 const BLOCK = "  if (f.paused) return 'paused';\n  if (f.runHeld) return 'run-held';\n";
 const MUTANTS = [
   // ── the asleep definition (blockerOf): one arm per clause
-  ['blk-no-task', S, "export function blockerOf(f: VagueFacts): VagueAwakeWhy | null {\n  if (!f.members.some((m) => m.unfinished)) return 'no-task';\n", 'export function blockerOf(f: VagueFacts): VagueAwakeWhy | null {\n'],
+  ['blk-no-task', S, "export function blockerOf(f: WaveFacts): WaveAwakeWhy | null {\n  if (!f.members.some((m) => m.unfinished)) return 'no-task';\n", 'export function blockerOf(f: WaveFacts): WaveAwakeWhy | null {\n'],
   ['blk-paused', S, `${BLOCK}  if (people(f).some((p) => p.active))`, "  if (f.runHeld) return 'run-held';\n  if (people(f).some((p) => p.active))"],
   ['blk-run-held', S, "  if (f.runHeld) return 'run-held';\n  if (people(f).some((p) => p.active))", '  if (people(f).some((p) => p.active))'],
   ['blk-coordinator-command', S, "  if (f.coordinatorCommandAlive) return 'coordinator-command'; // #612: after the clauses above, so their order (and the mutants anchored on it) is untouched\n", ''], // #612
@@ -66,7 +66,7 @@ const MUTANTS = [
   ['sent-reported-no-parent', S, "  if (ep.nudgedAt !== undefined) return 'done'; // a Relance that WAS sent stays reported as sent, whatever happens to the coordinator\'s parent afterwards\n  if (!f.coordinatorHasParent) return 'no-parent';", "  if (!f.coordinatorHasParent) return 'no-parent';\n  if (ep.nudgedAt !== undefined) return 'done';"],
   ['txt-background-not-named', S, "p.kind === 'background-task' ? `a background task of ${oneLine(p.owner)}, tracked by its session` :", ''],
   ['txt-claims-nothing-alive', S, "'no live process, no background task, no Pause'", "'no live process, no Pause'"],
-  ['ep-no-task-ignored', S, "function episodeEnd(f: VagueFacts, ep: VagueEpisode): VagueAwakeWhy | null {\n  if (!f.members.some((m) => m.unfinished)) return 'no-task';\n", 'function episodeEnd(f: VagueFacts, ep: VagueEpisode): VagueAwakeWhy | null {\n'],
+  ['ep-no-task-ignored', S, "function episodeEnd(f: WaveFacts, ep: WaveEpisode): WaveAwakeWhy | null {\n  if (!f.members.some((m) => m.unfinished)) return 'no-task';\n", 'function episodeEnd(f: WaveFacts, ep: WaveEpisode): WaveAwakeWhy | null {\n'],
   ['ep-paused-ignored', S, `${BLOCK}  if (f.members.some((m) => m.active`, "  if (f.runHeld) return 'run-held';\n  if (f.members.some((m) => m.active"],
   ['ep-held-ignored', S, "  if (f.runHeld) return 'run-held';\n  if (f.members.some((m) => m.active", '  if (f.members.some((m) => m.active'],
   ['ep-protected-not-marked', S, "return { state: { protectedAt: now, blockedAt: now }, verdict: { kind: 'awake', why: end } };", "return { state: {}, verdict: { kind: 'awake', why: end } };"],
@@ -75,7 +75,7 @@ const MUTANTS = [
   ['txt-no-task', S, '${oneLine(m.label)} — ${task(m.task)} — last activity', '${oneLine(m.label)} — last activity'],
   ['txt-no-last-activity', S, '${task(m.task)} — last activity ${clock(m.lastActivityAt)} UTC`', '${task(m.task)}`'],
   ['txt-no-processes', S, "'Processes still alive:'", "'Done.'"],
-  ['txt-not-a-relance', S, 'return buildRelance(`your vague is asleep:', 'return (`your vague is asleep:'],
+  ['txt-not-a-relance', S, 'return buildNudge(`your vague is asleep:', 'return (`your vague is asleep:'],
   ['txt-no-strip', S, "const task = (t: string): string => { const s = oneLine(t);", 'const task = (t: string): string => { const s = t;'],
   // ── the sweep
   ['sweep-redelivers', M, "if (verdict.nudge !== 'owed' ||", "if (verdict.nudge === 'no-parent' || verdict.nudge === 'not-wakeable' ||"],
@@ -84,7 +84,7 @@ const MUTANTS = [
   ['sweep-coordinator-busy-ignored', M, 'if (fresh.coordinator.active || fresh.coordinator.waiting || fresh.paused || fresh.runHeld || !fresh.coordinatorWakeable', 'if (!fresh.coordinatorWakeable'],
   ['sweep-hung-blocks', M, "const first = await Promise.race([delivery, new Promise<'slow'>((r) => { timer = setTimeout(() => r('slow'), waitMs); })]);", 'const first = await delivery;'],
   ['sweep-view-kept', M, '            counters.ended++;\n            views.delete(f.runId);\n', '            counters.ended++;\n'],
-  ['sweep-bounds-ignored', M, 'const bounds: VagueBounds = { ...DEFAULT_VAGUE_BOUNDS, ...boundsRead };', 'const bounds: VagueBounds = { ...DEFAULT_VAGUE_BOUNDS };'],
+  ['sweep-bounds-ignored', M, 'const bounds: WaveBounds = { ...DEFAULT_WAVE_BOUNDS, ...boundsRead };', 'const bounds: WaveBounds = { ...DEFAULT_WAVE_BOUNDS };'],
   ['sweep-census-throw-none', M, "log.warn(`vague-endormie: census of ${p.wsId} failed — treated as unknown`, e);\n              m.set(p.wsId, 'unknown');", "log.warn(`vague-endormie: census of ${p.wsId} failed — treated as unknown`, e);\n              m.set(p.wsId, []);"],
   ['sweep-now-swallowed', M, 'while (sweeping) await (current ?? Promise.resolve([]))', 'if (sweeping) return [];\n  while (false) await (current ?? Promise.resolve([]))'],
   ['sweep-no-prune', M, 'if (live.has(id)) continue;', 'continue;'],
@@ -126,9 +126,9 @@ const MUTANTS = [
   ['store-enoent-throws', F, "if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};", 'if (false) return {};'],
   ['store-accepts-array', F, "|| Array.isArray(parsed)) throw", ") throw"],
   ['sweep-no-backoff', M, '            retryAt.set(f.runId, deps.now() + wait);\n', ''],
-  ['sweep-backoff-linear', M, 'const wait = Math.min(RELANCE_RETRY_MS * 2 ** Math.min(n - 1, 10), VAGUE_MAX_BACKOFF_MS);', 'const wait = Math.min(RELANCE_RETRY_MS * n * n * n, 24 * 3_600_000);'],
-  ['sweep-backoff-uncapped', M, 'const wait = Math.min(RELANCE_RETRY_MS * 2 ** Math.min(n - 1, 10), VAGUE_MAX_BACKOFF_MS);', 'const wait = RELANCE_RETRY_MS * 2 ** Math.min(n - 1, 10);'],
-  ['sweep-backoff-flat', M, 'const wait = Math.min(RELANCE_RETRY_MS * 2 ** Math.min(n - 1, 10), VAGUE_MAX_BACKOFF_MS);', 'const wait = RELANCE_RETRY_MS;'],
+  ['sweep-backoff-linear', M, 'const wait = Math.min(NUDGE_RETRY_MS * 2 ** Math.min(n - 1, 10), WAVE_MAX_BACKOFF_MS);', 'const wait = Math.min(NUDGE_RETRY_MS * n * n * n, 24 * 3_600_000);'],
+  ['sweep-backoff-uncapped', M, 'const wait = Math.min(NUDGE_RETRY_MS * 2 ** Math.min(n - 1, 10), WAVE_MAX_BACKOFF_MS);', 'const wait = NUDGE_RETRY_MS * 2 ** Math.min(n - 1, 10);'],
+  ['sweep-backoff-flat', M, 'const wait = Math.min(NUDGE_RETRY_MS * 2 ** Math.min(n - 1, 10), WAVE_MAX_BACKOFF_MS);', 'const wait = NUDGE_RETRY_MS;'],
   ['sweep-unwakeable-no-rearm', M, '          attempts.delete(f.runId);\n          retryAt.delete(f.runId);\n        }\n        if (verdict.nudge !== \'owed\'', '        }\n        if (verdict.nudge !== \'owed\''],
   ['sweep-untrusted-ignored', M, 'if (deps.rosterTrusted && !deps.rosterTrusted()) {', 'if (false) {'],
   ['hint-ignored', S, 'p.seenThisRun || hint === undefined ? p.lastActivityAt : hint', 'p.lastActivityAt'],
@@ -139,25 +139,25 @@ const MUTANTS = [
   ['grace-ignored-lapse', S, 'const floor = Math.max((prev?.blockedAt ?? -Infinity) + bounds.quietMs, prev?.notBefore ?? -Infinity);', 'const floor = (prev?.blockedAt ?? -Infinity) + bounds.quietMs;'],
   ['hint-not-recorded', S, "return { state: { ...prev, quietHint: quietSince }, verdict: { kind: 'awake', why: 'quiet', dueAt: due } };", "return { state: { ...prev }, verdict: { kind: 'awake', why: 'quiet', dueAt: due } };"],
   // ── the host
-  ['host-kill-switch-bypassed', H, 'if (!relanceEnabled(process.env)) {', 'if (false) {'],
+  ['host-kill-switch-bypassed', H, 'if (!nudgeEnabled(process.env)) {', 'if (false) {'],
   ['host-trusted-dropped', H, '  rosterTrusted: () => store.loadedFromDisk,\n', ''],
-  ['host-persist-dropped', H, "  persist: createVagueFileStore(() => path.join(orchestraHome(), 'vague-endormie.json')),\n", ''],
+  ['host-persist-dropped', H, "  persist: createWaveFileStore(() => path.join(orchestraHome(), 'vague-endormie.json')),\n", ''],
   ['host-bg-dropped', H, '  backgroundTask: (ws) => sdkHasBackgroundTasks(ws.id),', '  backgroundTask: () => false,'],
   ['host-wakeable-dropped', H, '  wakeable: (ws) => wakeRosterEntry(ws).wakeable,', '  wakeable: () => true,'],
-  ['host-no-fresh-vague', H, '  vague: (runId) => vagueFactsOf(roster, runId),\n', ''],
+  ['host-no-fresh-vague', H, '  vague: (runId) => waveFactsOf(roster, runId),\n', ''],
   ['host-shared-admission-site', H, "'relance-vague'", "'relance'"],
-  // ── #429 the human step (shared/vague-human.ts, main/vague-endormie.ts, host, renderer)
+  // ── #429 the human step (shared/wave-human.ts, main/asleep-wave.ts, host, renderer)
   ['hs-parentless-waits', HV, "  if (nudge === 'no-parent') return true;\n", ''],
   ['hs-clock-from-declaration', HV, "const from = nudge === 'done' && ep.nudgedAt !== undefined ? ep.nudgedAt : ep.declaredAt;", 'const from = ep.declaredAt;'],
   ['hs-owed-never-due', HV, "const from = nudge === 'done' && ep.nudgedAt !== undefined ? ep.nudgedAt : ep.declaredAt;", "const from = nudge === 'done' && ep.nudgedAt !== undefined ? ep.nudgedAt : Infinity;"],
   ['hs-early', HV, 'return now >= from + humanMs;', 'return now >= from + humanMs - 60_000;'],
   ['hs-late', HV, 'return now >= from + humanMs;', 'return now > from + humanMs;'],
   ['hs-not-sticky', HV, '  if (ep.humanAt !== undefined) return true;\n', ''],
-  ['hs-default-asleep-wrong', HV, 'asleepMin: okMin(r.asleepMin) ? r.asleepMin : DEFAULT_VAGUE_DELAYS.asleepMin', 'asleepMin: okMin(r.asleepMin) ? r.asleepMin : 0'],
-  ['hs-default-human-wrong', HV, 'humanMin: okMin(r.humanMin) ? r.humanMin : DEFAULT_VAGUE_DELAYS.humanMin', 'humanMin: okMin(r.humanMin) ? r.humanMin : 5'],
+  ['hs-default-asleep-wrong', HV, 'asleepMin: okMin(r.asleepMin) ? r.asleepMin : DEFAULT_WAVE_DELAYS.asleepMin', 'asleepMin: okMin(r.asleepMin) ? r.asleepMin : 0'],
+  ['hs-default-human-wrong', HV, 'humanMin: okMin(r.humanMin) ? r.humanMin : DEFAULT_WAVE_DELAYS.humanMin', 'humanMin: okMin(r.humanMin) ? r.humanMin : 5'],
   ['hs-validate-ignores-human', HV, "  if (!okMin(r.humanMin)) return `Le délai avant de vous prévenir", "  if (false) return `Le délai avant de vous prévenir"],
-  ['hs-validate-accepts-float', HV, "typeof n === 'number' && Number.isInteger(n) && n >= VAGUE_DELAY_MIN", "typeof n === 'number' && n >= VAGUE_DELAY_MIN"],
-  ['hs-validate-no-cap', HV, 'n >= VAGUE_DELAY_MIN && n <= VAGUE_DELAY_MAX;', 'n >= VAGUE_DELAY_MIN;'],
+  ['hs-validate-accepts-float', HV, "typeof n === 'number' && Number.isInteger(n) && n >= WAVE_DELAY_MIN", "typeof n === 'number' && n >= WAVE_DELAY_MIN"],
+  ['hs-validate-no-cap', HV, 'n >= WAVE_DELAY_MIN && n <= WAVE_DELAY_MAX;', 'n >= WAVE_DELAY_MIN;'],
   ['hs-ms-swapped', HV, '({ quietMs: d.asleepMin * 60_000, humanMs: d.humanMin * 60_000 })', '({ quietMs: d.humanMin * 60_000, humanMs: d.asleepMin * 60_000 })'],
   ['hs-dim-coordinator', HV, '!!m?.marks.some((x) => x.memberIds.includes(wsId))', '!!m?.marks.some((x) => x.memberIds.includes(wsId) || x.coordinatorId === wsId)'],
   ['hs-mark-on-member', HV, 'm?.marks.find((x) => x.coordinatorId === wsId)', 'm?.marks.find((x) => x.coordinatorId === wsId || x.memberIds.includes(wsId))'],
@@ -174,21 +174,21 @@ const MUTANTS = [
   ['hs-relancer-unwakeable-allowed', M, "  if (!fresh.coordinatorWakeable) return 'not-wakeable';\n  const unfinished", "  const unfinished"],
   ['hs-relancer-ends-nothing-owed', M, '    if (cur?.episode && cur.episode.declaredAt === declaredAt && cur.episode.nudgedAt === undefined) {', '    if (false as boolean) {'],
   ['hs-relancer-late-result-dropped', M, '    void delivery.then(landed);\n', ''],
-  ['hs-human-delay-ignored', M, 'const humanMs = humanMsRead ?? VAGUE_HUMAN_MS;', 'const humanMs = VAGUE_HUMAN_MS;'],
+  ['hs-human-delay-ignored', M, 'const humanMs = humanMsRead ?? WAVE_HUMAN_MS;', 'const humanMs = WAVE_HUMAN_MS;'],
   ['hs-human-at-not-loaded', M, "...(ep.humanAt !== undefined ? { humanAt: ep.humanAt } : {}) } } : {}) });", '} } : {}) });'],
   ['hs-members-not-dimmed', M, 'memberIds: f.members.map((m) => m.wsId),', 'memberIds: [],'],
   ['hs-pending-wrong', M, 'pending: v.unfinished.length, memberIds', 'pending: v.memberIds.length, memberIds'],
   ['hs-marks-always-pushed', M, '  if (key === lastMarksKey) return;\n', ''],
   ['hs-since-wrong', M, 'coordinator: v.coordinator, since: v.since,', 'coordinator: v.coordinator, since: v.declaredAt,'],
   ['hs-no-publish', M, '    save(deps);\n    publishMarks(deps);\n    lastSweepError', '    save(deps);\n    lastSweepError'],
-  ['hs-host-delays-not-read', H, '  bounds: () => delaysToMs(getVagueDelays()),\n', ''],
+  ['hs-host-delays-not-read', H, '  bounds: () => delaysToMs(getWaveDelays()),\n', ''],
   ['hs-host-no-notification', H, "    platform.notify({ wsId: n.coordinatorId, kind: 'needsInput', title, body });", '    void title; void body;'],
-  ['hs-host-no-push', H, '  platform.broadcast(VAGUE_MARKS_PUSH_CHANNEL, stamped());', '  void stamped();'],
-  ['hs-host-no-sweep-on-write', H, '  setVagueDelaysChangedHook(() => void sweepVaguesNow(productionVagueDeps));', '  setVagueDelaysChangedHook(() => {});'],
+  ['hs-host-no-push', H, '  platform.broadcast(WAVE_MARKS_PUSH_CHANNEL, stamped());', '  void stamped();'],
+  ['hs-host-no-sweep-on-write', H, '  setWaveDelaysChangedHook(() => void sweepWavesNow(productionWaveDeps));', '  setWaveDelaysChangedHook(() => {});'],
   ['hs-setting-writes-invalid', HS, '  if (error) return { ok: false, error };\n', ''],
   ['hs-setting-no-sweep', HS, '    onChanged();\n', ''],
   ['hs-fresh-reread-dropped', M, '    if (fresh && episodeEnd(fresh, st.episode)) return;\n', ''],
-  ['hs-relancer-no-own-retry', M, 'deps.deliver(fresh.coordinator.wsId, text, () => relanceVagueNow(deps, runId))', 'deps.deliver(fresh.coordinator.wsId, text)'],
+  ['hs-relancer-no-own-retry', M, 'deps.deliver(fresh.coordinator.wsId, text, () => nudgeWaveNow(deps, runId))', 'deps.deliver(fresh.coordinator.wsId, text)'],
   ['hs-relancer-pause-allowed', M, "  if (fresh.paused || fresh.runHeld) return 'not-asleep';", '  if (false) return \'not-asleep\';'],
   ['hs-relancer-duplicates-in-flight', M, "  if (inflight.has(runId)) return 'pending';", '  if (false) return \'pending\';'],
   ['hs-landed-any-episode', M, 'cur.episode.declaredAt === declaredAt && cur.episode.nudgedAt === undefined', 'cur.episode.nudgedAt === undefined'],
@@ -202,9 +202,9 @@ const MUTANTS = [
   ['hs-fold-hint-title-no-name', HV, '`${x.coordinator} (depuis ${localHHMM(x.since)})`', '`(depuis ${localHHMM(x.since)})`'],
   ['hs-relancer-label-generic', HV, '`Relancer ${m.coordinator}`', "'Relancer'"],
   ['hs-ui-button-not-disabled', VM, 'disabled={working}', 'disabled={state === \'busy\'}'],
-  ['hs-ui-no-fold-hint-pinned', SB, '{isCollapsed && <VagueFoldHint hidden={hidden} />}', ''],
-  ['hs-ui-no-fold-hint-repo', SB, '{isCollapsed && <VagueFoldHint hidden={hiddenKids} />}', ''],
-  ['hs-hung-delivery-skips-the-vague', M, '        const census = (): VagueCensus => {', '        if (inflight.has(f.runId)) continue;\n        const census = (): VagueCensus => {'],
+  ['hs-ui-no-fold-hint-pinned', SB, '{isCollapsed && <WaveFoldHint hidden={hidden} />}', ''],
+  ['hs-ui-no-fold-hint-repo', SB, '{isCollapsed && <WaveFoldHint hidden={hiddenKids} />}', ''],
+  ['hs-hung-delivery-skips-the-vague', M, '        const census = (): WaveCensus => {', '        if (inflight.has(f.runId)) continue;\n        const census = (): WaveCensus => {'],
   ['hs-late-result-touches-new-episode', M, 'const same = cur?.episode?.declaredAt === declaredAt;', 'const same = true;'],
   ['hs-ui-button-always', VM, '{mark.canRelance && (', '{true && ('],
   ['hs-ui-click-selects-row', VM, '    e.stopPropagation(); // a click on the button is not a click on the row\n', ''],

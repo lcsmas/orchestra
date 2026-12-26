@@ -1,5 +1,5 @@
 // The renderer-safe half of the browser Reliquats (#331): what the Resources page reads — the per-workspace counter and the grey « 🌐 N arrêtés » chip (D-Q4 A'). NO imports of any kind (the renderer
-// bundles this file; the Node path module imported by src/shared/browser-reliquats.ts is why the chip lives apart — the headless-sway capture gate caught it). The decisions live in browser-reliquats.ts, which re-exports this.
+// bundles this file; the Node path module imported by src/shared/browser-leftovers.ts is why the chip lives apart — the headless-sway capture gate caught it). The decisions live in browser-leftovers.ts, which re-exports this.
 
 export interface BrowserCounter {
   stopped: number;
@@ -8,7 +8,7 @@ export interface BrowserCounter {
 }
 
 /** What the Resources page reads (data layer; the chip itself is D4-gated): browsers stopped per workspace since the app started. */
-export interface BrowserReliquatView {
+export interface BrowserLeftoverView {
   total: number;
   byWorkspace: Record<string, BrowserCounter>;
 }
@@ -24,7 +24,7 @@ const hhmm = (ms: number): string => {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-export function browserChipOf(view: BrowserReliquatView | null | undefined, wsId: string, fmtTime: (ms: number) => string = hhmm): BrowserChip | null {
+export function browserChipOf(view: BrowserLeftoverView | null | undefined, wsId: string, fmtTime: (ms: number) => string = hhmm): BrowserChip | null {
   const c = view?.byWorkspace?.[wsId];
   if (!c || !(c.stopped > 0)) return null;
   const n = c.stopped;

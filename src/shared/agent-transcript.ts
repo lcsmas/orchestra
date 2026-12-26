@@ -65,7 +65,7 @@ const HISTORY_INDEX_BASE = 100_000;
  *  `{seq: 0}` cursor, so history's FIRST message was `user:0` — colliding with
  *  the first user turn of the live session, which also starts at 0. The
  *  transcript then held two rows with the same id, one at the very top and one
- *  at the very bottom, and `StructuredView`'s anchor lookup (`indexOf`)
+ *  at the very bottom, and `AgentView`'s anchor lookup (`indexOf`)
  *  resolved the bottom one to the top one: scrolling up a hair from the bottom
  *  teleported the viewport to the beginning of the transcript. Reproduced
  *  against a real 181-message transcript before this base existed.

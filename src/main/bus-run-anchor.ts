@@ -1,19 +1,19 @@
-// Start (and freeze) the bus RUN at the wave anchor = the NEAREST ORCHESTRATOR
+// Start (and freeze) the bus RUN at the wave anchor = the NEAREST COORDINATOR
 // (#134, LEAD ruling D1, ledger #135).
 //
 // THE GAP #134 CLOSES: `startRun` (bus-runs.ts) had zero production callers, so
 // no `runs` row was ever created, every `busSwitch(runId, …)` read all-OFF, and
 // the #118 freeze was satisfied vacuously.
 //
-// D1 MODEL: a workspace's run is its nearest orchestrator (an OPS/LEAD is its
+// D1 MODEL: a workspace's run is its nearest coordinator (an OPS/LEAD is its
 // own run; a member obeys the OPS's). The run row is created:
-//   - when an orchestrator launches (anchor === itself), and
-//   - LAZILY, when a MEMBER launches under a pre-existing orchestrator whose row
+//   - when a coordinator launches (anchor === itself), and
+//   - LAZILY, when a MEMBER launches under a pre-existing coordinator whose row
 //     does not exist yet (a LEAD of an older build, or an OPS
 //     promoted with no relaunch). The row is only a parent pointer + frozen
 //     flags for its own members, so a late mission row is not a late freeze of
 //     anything that governs those members.
-// `parent_run_id` = the ANCHOR's parent orchestrator (nested LEAD→OPS = two rows).
+// `parent_run_id` = the ANCHOR's parent (nested LEAD→OPS = two rows).
 //
 // Platform-free (collaborators injected) so the integration test drives the REAL
 // function against a real SQLite bus, never a re-implementation — `workspaces.ts`
@@ -26,7 +26,7 @@
 import type { BusDb } from './bus.ts';
 import type { BusRunRow } from './bus-runs.ts';
 import { WAVE_REFREEZE_KEEPS_FROZEN, type BusMechanism, type BusSwitches } from '../shared/bus-switches.ts';
-import { coordinates, coordinatorOf, isCoordinatorKind, isTopLevel, parentRunOf, runIdOf, type RunNode as WaveNode } from '../shared/run-position.ts';
+import { coordinates, coordinatorOf, isDelegating, isTopLevel, parentRunOf, runIdOf, type RunNode as WaveNode } from '../shared/run-position.ts';
 
 /** The collaborators the anchor-start needs, injected so a rig drives the real
  *  function without the Electron/store chain `workspaces.ts` drags in. */
@@ -55,20 +55,20 @@ export interface BusRunAnchorDeps {
 export interface AnchorInfo {
   /** The launching workspace's id. */
   wsId: string;
-  /** The nearest-orchestrator run id the workspace belongs to (resolveWaveRunId). */
+  /** The own-or-parent run id the workspace belongs to (resolveWaveRunId). */
   anchorId: string;
-  /** True iff the ANCHOR workspace is a real orchestrator (it coordinates). A
+  /** True iff the ANCHOR workspace is a real coordinator (it coordinates). A
    *  plain standalone workspace resolves anchorId === wsId WITHOUT being an
-   *  orchestrator — those get NO run row here (they are shadow until adopted). */
-  anchorIsOrchestrator: boolean;
-  /** #433 — the anchor OWNS a run row: a real orchestrator, OR a top-level workspace (no resolvable
+   *  coordinator — those get NO run row here (they are shadow until adopted). */
+  anchorCoordinates: boolean;
+  /** #433 — the anchor OWNS a run row: a real coordinator, OR a top-level workspace (no resolvable
    *  parent) — its mission is born with it. A plain workspace that HAS a parent keeps no row here
    *  (it gets its run at its first spawn, #434). */
   anchorOwnsRun: boolean;
   /** The anchor's own parent run id (nested-run pointer), or null. */
   parentRunId: string | null;
-  /** #221 — `parentRunId` names a run-less PLAIN workspace (not an orchestrator): start its
-   *  mission row before the anchor's own. It never becomes an orchestrator. */
+  /** #221 — `parentRunId` names a run-less PLAIN workspace (not a coordinator): start its
+   *  mission row before the anchor's own. It never becomes a coordinator. */
   parentRunImplicit?: boolean;
   /** #434 — the runs above the anchor whose row is missing, TOP-DOWN, each with its own parent pointer (a vague when it has one). */
   missingParentRuns?: Array<{ id: string; parentRunId: string | null }>;
@@ -106,17 +106,17 @@ export function computeAnchorInfo(
   const anchorsRun = anchorsRunProbe ?? (() => false);
   const anchorId = runIdOf(ws, lookup);
   const anchorNode = anchorId === ws.id ? ws : lookup(anchorId);
-  const anchorIsOrchestrator = anchorNode ? coordinates(anchorNode) : false;
-  // #221 — only a REAL orchestrator anchor nests; a plain standalone starts no row anyway.
+  const anchorCoordinates = anchorNode ? coordinates(anchorNode) : false;
+  // #221 — only a REAL coordinator anchor nests; a plain standalone starts no row anyway.
   const parent =
-    anchorNode && anchorIsOrchestrator
+    anchorNode && anchorCoordinates
       ? parentRunOf(anchorNode, lookup, anchorsRun)
       : { id: null, implicit: false };
   // #434 — every run ABOVE the anchor (the runs it is a member of, up the direct-parent chain) must have a row, or `parent_run_id` dangles:
   // with the probe, each ancestor whose row is missing is started too (top-down, each with ITS OWN parent pointer: a vague when it has a
   // parent, a mission at the top). Without a probe only a non-owning direct parent counts (the #221 implicit parent).
   const missingParentRuns: Array<{ id: string; parentRunId: string | null }> = [];
-  if (anchorNode && anchorIsOrchestrator) {
+  if (anchorNode && anchorCoordinates) {
     const seen = new Set<string>([anchorNode.id]);
     for (let cur = coordinatorOf(anchorNode, lookup); cur && !seen.has(cur.id); cur = coordinatorOf(cur, lookup)) {
       seen.add(cur.id);
@@ -128,8 +128,8 @@ export function computeAnchorInfo(
   return {
     wsId: ws.id,
     anchorId,
-    anchorIsOrchestrator,
-    anchorOwnsRun: anchorIsOrchestrator || (anchorId === ws.id && isParentless(ws, lookup)),
+    anchorCoordinates,
+    anchorOwnsRun: anchorCoordinates || (anchorId === ws.id && isParentless(ws, lookup)),
     parentRunId: parent.id,
     ...(implicit ? { parentRunImplicit: true } : {}),
     ...(missingParentRuns.length > 0 ? { missingParentRuns } : {}),
@@ -144,7 +144,7 @@ export function computeAnchorInfo(
  * effect `maybeBumpCoordinatorOnReplacement` in workspaces.ts calls THIS).
  *
  * Bump IFF ALL hold:
- *  - `anchor.anchorIsOrchestrator` — the run belongs to a real coordinator;
+ *  - `anchor.anchorCoordinates` — the run belongs to a real coordinator;
  *  - `anchor.wsId === anchor.anchorId` — the launching ws IS that coordinator,
  *    not a member. A member's anchor is its OPS's run, so bumping on a member
  *    relaunch would fence the LIVE OPS's own writes (catastrophic over-bump);
@@ -156,7 +156,7 @@ export function shouldBumpCoordinatorGeneration(
   anchor: AnchorInfo,
   runRowExists: boolean,
 ): boolean {
-  return anchor.anchorIsOrchestrator && anchor.wsId === anchor.anchorId && runRowExists;
+  return anchor.anchorCoordinates && anchor.wsId === anchor.anchorId && runRowExists;
 }
 
 /**
@@ -164,13 +164,13 @@ export function shouldBumpCoordinatorGeneration(
  * that now exists (frozen), or null when there is nothing to start / the bus was
  * down / the call failed (D1).
  *
- * Only a real ORCHESTRATOR anchor gets a row (D1: "startRun fires when a
- * workspace becomes an orchestrator"). This is called on EVERY launch:
- *   - orchestrator launches → `anchorId === wsId` and `anchorIsOrchestrator` →
+ * Only a real COORDINATOR anchor gets a row (D1: "startRun fires when a
+ * workspace becomes a coordinator"). This is called on EVERY launch:
+ *   - coordinator launches → `anchorId === wsId` and `anchorCoordinates` →
  *     its own row is created;
  *   - member launches → `anchorId` is its OPS; if the OPS row is missing it is
  *     created LAZILY here.
- * A plain standalone workspace (anchorId === wsId but NOT an orchestrator) is
+ * A plain standalone workspace (anchorId === wsId but NOT a coordinator) is
  * deliberately skipped — it has no wave to freeze and inventing a row would
  * populate the pane with spurious runs.
  *
@@ -193,7 +193,7 @@ export function maybeStartRunAtAnchor(deps: BusRunAnchorDeps, anchor: AnchorInfo
     for (const m of anchor.missingParentRuns ?? (anchor.parentRunImplicit && anchor.parentRunId ? [{ id: anchor.parentRunId, parentRunId: null }] : [])) {
       deps.startRun(db, { id: m.id, kind: m.parentRunId ? 'vague' : 'mission', coordinator: m.id, parentRunId: m.parentRunId }, deps.getLiveSwitches());
     }
-    // A top-level orchestrator (no parent orchestrator) is a MISSION; a nested
+    // A top-level coordinator (no parent) is a MISSION; a nested
     // one (an OPS under a LEAD) is a VAGUE. The kind is what `refreezeRun` gates
     // on — only mission rows are ever re-frozen (D1b).
     const kind = anchor.parentRunId === null ? 'mission' : 'vague';
@@ -302,5 +302,5 @@ export function startRunsForOwners(
  */
 export function ownerToMark(child: WaveNode, lookup: (id: string) => WaveNode | undefined): WaveNode | null {
   const parent = coordinatorOf(child, lookup);
-  return parent && parent.ownsRun !== true && !isCoordinatorKind(parent) ? parent : null; // run-position: non-run — the first-spawn ownership WRITE guard (is `ownsRun` recorded yet?)
+  return parent && parent.ownsRun !== true && !isDelegating(parent) ? parent : null; // run-position: non-run — the first-spawn ownership WRITE guard (is `ownsRun` recorded yet?)
 }

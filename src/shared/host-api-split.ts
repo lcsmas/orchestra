@@ -59,7 +59,6 @@ export const HOST_API_METHODS: readonly string[] = [
   'listWorkspaces',
   'createWorkspace',
   'createScratchWorkspace',
-  'createOrchestratorWorkspace',
   'archiveWorkspace',
   'unarchiveWorkspace',
   'releaseWorkspace',

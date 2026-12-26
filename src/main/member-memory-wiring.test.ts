@@ -57,7 +57,7 @@ test('W6 /busStatus returns the member report + its labels from ONE read, and th
   assert.match(hs, /members: membersView,\s*\n\s*memberLabels: Object\.fromEntries\(membersView\.tracked\.map\(\(m\) => \[m\.wsId, heldStartLabel\(store\.getWorkspace\(m\.wsId\), m\.wsId\)\]\)\),/);
   const cli = read('src/cli/index.ts');
   const c = cli.indexOf('formatContainersLine(res.containers');
-  const r = cli.indexOf('formatReliquatsLine(res.members as MemberMemoryReport');
+  const r = cli.indexOf('formatLeftoversLine(res.members as MemberMemoryReport');
   const h = cli.indexOf('formatHeldStartsLine(res.heldStarts');
   assert.ok(c > 0 && r > c && h > r, 'containers → reliquats → held starts');
   assert.match(cli, /if \(res\.members && typeof res\.members === 'object'\) \{/);
@@ -65,9 +65,9 @@ test('W6 /busStatus returns the member report + its labels from ONE read, and th
 
 test('W7 the Reliquat advisory rides the same tick: it reads the LINE\'s member report, after the tree advisory, WARN only (no signal anywhere in it)', () => {
   const body = mon.slice(mon.indexOf('export async function sampleTick('), mon.indexOf('let timer: NodeJS.Timeout | null = null;'));
-  assert.match(body, /for \(const w of \[\.\.\.decideThresholdWarnings\(line\.sessions, electron\), \.\.\.decideReliquatWarnings\(line\.members\)\]\) \{/);
+  assert.match(body, /for \(const w of \[\.\.\.decideThresholdWarnings\(line\.sessions, electron\), \.\.\.decideLeftoverWarnings\(line\.members\)\]\) \{/);
   assert.match(body, /if \(w\.kind === 'reliquat-rss'\) d\.warn\(/);
-  assert.doesNotMatch(body.slice(body.indexOf('decideReliquatWarnings')), /d\.signal\(/);
+  assert.doesNotMatch(body.slice(body.indexOf('decideLeftoverWarnings')), /d\.signal\(/);
 });
 
 test('W8 the Resources page (D-Q3 option A): the call site hands the snapshot\'s members to the grouping; a ⚠ chip only at count > 0 with the RSS tooltip; the Reliquat-only row renders like the container-only one; the dim line is information (dim), the chip a problem state (yellow)', () => {
@@ -75,13 +75,13 @@ test('W8 the Resources page (D-Q3 option A): the call site hands the snapshot\'s
   const css = read('src/renderer/styles.css');
   assert.match(view, /const grouped = groupSnapshot\(snap\);/);
   assert.match(read('src/shared/resources.ts'), /return groupSessionsByWorkspace\(snap\?\.sessions \?\? \[\], snap\?\.containers, snap\?\.members, snap\?\.browserTabs\);/);
-  assert.match(view, /\{reliquats && reliquats\.count > 0 && \(\s*\n\s*<span className="res-chip reliquat" data-res-reliquats=\{reliquats\.count\} title=\{reliquatChipTitle\(reliquats\)\}>/);
+  assert.match(view, /\{reliquats && reliquats\.count > 0 && \(\s*\n\s*<span className="res-chip reliquat" data-res-leftovers=\{reliquats\.count\} title=\{leftoverChipTitle\(reliquats\)\}>/);
   assert.match(view, /<SessionChips sessions=\{row\.sessions\} containers=\{row\.containers\} reliquats=\{row\.reliquats\} browsers=\{browsers\} room=\{row\.room\} browser=\{row\.browser\} \/>/); // #343 adds the keeper-leaf room, #394 the tabs chip
   assert.match(view, /\) : row\.containerOnly \|\| row\.scopeOnly \|\| row\.browserOnly \? \(/);
-  assert.match(view, /reliquatsLine=\{reliquatsNote\(snap\?\.members\)\}/);
+  assert.match(view, /leftoversLine=\{leftoversNote\(snap\?\.members\)\}/);
   assert.match(view, /const nameById = new Map\(workspaces\.map\(\(w\) => \[w\.id, spaceLabel\(w\)\]\)\);/);
   assert.match(view, /fallbackName: nameById\.get\(g\.key\) \?\? g\.key \}\)\);/, 'a Reliquat-only row of an ARCHIVED workspace reads its branch, never a raw id');
-  assert.match(view, /\{reliquatsLine && \(\s*\n\s*<div className="res-reliquats-note" role="note" data-res-reliquats-note="">/);
+  assert.match(view, /\{leftoversLine && \(\s*\n\s*<div className="res-reliquats-note" role="note" data-res-leftovers-note="">/);
   assert.match(css, /\.res-chip\.reliquat \{ color: var\(--yellow\);/);
   assert.match(css, /\.res-reliquats-note \{[^}]*color: var\(--text-dim\);/);
   assert.doesNotMatch(css.slice(css.indexOf('.res-reliquats-note')), /^\.res-reliquats-note \{[^}]*yellow/);

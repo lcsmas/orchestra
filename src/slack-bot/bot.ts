@@ -1,12 +1,12 @@
 // The Slack process's behaviour (#813): an event → the owner check → 👀 → main's `/slack/start` | `/slack/send`; main's reply items
 // → one thread post + the reaction swap. Every decision is `shared/slack-core.ts`; main re-checks everything on its side.
 
-import { decideSlackEvent, eventKey, isGroupDmPayload, parseFilLieKey, slackEventFrom, stripMentions, type SlackCoreSettings, type SlackDecision } from '../shared/slack-core.ts';
+import { decideSlackEvent, eventKey, isGroupDmPayload, parseLinkedThreadKey, slackEventFrom, stripMentions, type SlackCoreSettings, type SlackDecision } from '../shared/slack-core.ts';
 import { escapeSlackText } from '../shared/slack-core.ts';
 import { slackTextOf } from '../shared/slack-blocks-text.ts';
 import { isSlackTs, sharedTextOf } from '../shared/slack-thread-prompt.ts';
-import { slackDmMessageFrom, slackListenedMessageFrom, slackUserLabel, type SlackDirectoryUser, type SlackListenedMessage } from '../shared/slack-ecoute.ts';
-import { routeStartDemande } from '../shared/slack-start-route.ts';
+import { slackDmMessageFrom, slackListenedMessageFrom, slackUserLabel, type SlackDirectoryUser, type SlackListenedMessage } from '../shared/slack-listening.ts';
+import { routeStartSlackRequest } from '../shared/slack-start-route.ts';
 import type { SlackRepoRow } from '../shared/slack-repo.ts';
 import { slackErrorText, type SlackApi } from './api.ts';
 import { readPrivateSince, readSlackSince, SlackReadError } from './history.ts';
@@ -198,7 +198,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
   }
 
   /** #1075: every message the bot sees is offered to main's écoutes (main decides who it wakes); one an écoute takes gets 👀. */
-  function offerToEcoutes(payload: unknown): Promise<void> {
+  function offerToSlackListenings(payload: unknown): Promise<void> {
     const m = slackListenedMessageFrom(payload);
     if (!m) return Promise.resolve();
     const id = `${m.channel}:${m.ts}`;
@@ -222,7 +222,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
   }
 
   async function onEvent(payload: unknown): Promise<void> {
-    await offerToEcoutes(payload);
+    await offerToSlackListenings(payload);
     const direct = slackDmMessageFrom(payload);
     // In arrival order, beside the demande path: no reaction waits on it.
     if (direct && d.private?.userToken) privateChain = privateChain.then(() => offerPrivate(direct)).catch(() => {});
@@ -287,12 +287,12 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       const r = await hold(ev.user, decision, ev.threadTs !== undefined, sharedTextOf((payload as { event?: unknown }).event));
       if (r !== 'start') return r === undefined ? undefined : startHeld(ev.user, settings, r);
     }
-    return startDemande(ev.user, decision);
+    return startSlackRequest(ev.user, decision);
   }
 
   /** #1140: « nouvelle demande »: the held message starts, in ITS thread — the choice may have been written in the list's. */
   function startHeld(user: string, settings: SlackCoreSettings, h: HeldStart): Promise<void> {
-    return startDemande(user, { kind: 'start', key: h.key, channel: h.channel, threadTs: h.ts, ts: h.ts, prompt: h.prompt, repoPath: settings.defaultRepo });
+    return startSlackRequest(user, { kind: 'start', key: h.key, channel: h.channel, threadTs: h.ts, ts: h.ts, prompt: h.prompt, repoPath: settings.defaultRepo });
   }
 
   /** `'start'` = nothing holds it, go on as today; an object = the held message the owner picked « nouvelle demande » for; undefined = done. */
@@ -316,7 +316,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
   }
 
   /** The demande itself: the repo step and the start, or the send into a linked thread. */
-  async function startDemande(user: string, decision: Extract<SlackDecision, { kind: 'start' | 'send' }>): Promise<void> {
+  async function startSlackRequest(user: string, decision: Extract<SlackDecision, { kind: 'start' | 'send' }>): Promise<void> {
     await react('reactions.add', 'eyes', decision.channel, decision.ts); // before main answers, or a fast refusal's ❌ could land first
     let res: { ok?: boolean; error?: string };
     if (decision.kind === 'start') {
@@ -325,7 +325,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       let asked = false;
       let broke = false;
       try {
-        const out = await routeStartDemande(
+        const out = await routeStartSlackRequest(
           { key: decision.key, ts: decision.ts, text: decision.prompt },
           {
             repos: async () => {
@@ -513,7 +513,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     }
     if (m.op !== 'read-thread') return void (await respond({ ok: false, error: 'unknown op' }));
     // The thread (or a DM conversation) as plain items — what `orchestra slack read` and the first prompt are built from.
-    const where = parseFilLieKey(String(m.body?.key ?? ''));
+    const where = parseLinkedThreadKey(String(m.body?.key ?? ''));
     if (!where) return void (await respond({ ok: false, error: 'bad key' }));
     const method = where.threadTs ? 'conversations.replies' : 'conversations.history';
     const sent = where.threadTs ? { channel: where.channel, ts: where.threadTs, limit: 200 } : { channel: where.channel, limit: 100 };

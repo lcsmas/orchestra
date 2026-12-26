@@ -1,23 +1,23 @@
 // Fleet PAUSE — the UI's data layer (#257, wave F ledger #281). NOTHING here writes a bus column itself: every write is the SHIPPED writer
-// (`setRunPause`, `beginReprise`, `releaseMembers`), every read the SHIPPED reader (`pauseStatusView`, `repriseStatusView`, `listBilan`,
+// (`setRunPause`, `beginResume`, `releaseMembers`), every read the SHIPPED reader (`pauseStatusView`, `resumeStatusView`, `listPauseRecords`,
 // `pausedCarrierForWorkspace`) — no second path (ADR 0003 §the bus is the source of truth). Electron-free: the host binds it in pause-ui-host.ts.
 //
 // WHO ACTS (spec Q1, ledger #281 D-pick): the HUMAN. The writers get `{ human: true }` (the ONLY in-process callers — enumerated by pause-gates-wiring.test.ts): the coordinator rule is skipped (the human is above
 // every coordinator) and `paused_by` / `released_by` / the `reprise` sender / the Consigne / the Bilan say « humain » (`PAUSE_HUMAN_BY`), never the run's coordinator. What a row may do is a UI rule (spec Q5): a WORKER
-// row is not a wave — the typed outcome `refused` (UI-emitted, nothing written) explains it and LINKS to its orchestrator; the writers' own `refused` is the CLI's.
+// row is not a wave — the typed outcome `refused` (UI-emitted, nothing written) explains it and LINKS to its coordinator; the writers' own `refused` is the CLI's.
 
 import type { BusDb } from './bus.ts';
 import { getRun, runHoldAuthority, setRunHold } from './bus-runs.ts';
-import { beginReprise, getRunPause, pausedCarrierForWorkspace, setRunPause, type RunPauseOutcome } from './bus-pause.ts';
-import { listBilan, readPauseOrigin, recordPauseOrigin, replacePauseOrigin, type BilanRow } from './bus-pause-records.ts';
-import { pauseStatusView } from './pause-douce.ts';
-import { presentMembers, readCarrierColumns, readRoster, releaseMembers, repriseStatusView, resumingCarrierFor, type ReleaseResult } from './pause-reprise.ts';
+import { beginResume, getRunPause, pausedCarrierForWorkspace, setRunPause, type RunPauseOutcome } from './bus-pause.ts';
+import { listPauseRecords, readPauseOrigin, recordPauseOrigin, replacePauseOrigin, type PauseRecordRow } from './bus-pause-records.ts';
+import { pauseStatusView } from './soft-pause.ts';
+import { presentMembers, readCarrierColumns, readRoster, releaseMembers, resumeStatusView, resumingCarrierFor, type ReleaseResult } from './pause-resume.ts';
 import { runIdOf, coordinates, type RunNode as WaveNode } from '../shared/run-position.ts';
 import { isCoordinatorHandle } from '../shared/bus-fencing.ts';
 import { PAUSE_AUTO_BY } from '../shared/pause-auto.ts';
 import { MEMORY_PAUSE_BY } from '../shared/pause-memory.ts';
-import { actorText, PAUSE_HUMAN_BY, pausePhaseOf, pauseRosterSummary, type PauseMode, type PausePhase, type RepriseOutcome } from '../shared/pause-lifecycle.ts';
-import { killedCommands, stripControl } from '../shared/pause-consigne.ts';
+import { actorText, PAUSE_HUMAN_BY, pausePhaseOf, pauseRosterSummary, type PauseMode, type PausePhase, type ResumeOutcome } from '../shared/pause-lifecycle.ts';
+import { killedCommands, stripControl } from '../shared/resume-brief.ts';
 import {
   availabilityFor,
   explainPauseOutcome,
@@ -27,7 +27,7 @@ import {
   memberUiState,
   unavailableOverview,
   type ExplainCtx,
-  type PauseUiBilanLine,
+  type PauseUiRecordLine,
   type PauseUiControl,
   type PauseUiExplain,
   type PauseUiMember,
@@ -69,13 +69,13 @@ const clOrNull = (v: unknown, max = 300): string | null => (v === null || v === 
 
 /** One Bilan row → what a screen shows. Pure over the row; capped so the push payload stays small. `killed_json` is the trap's KillReport (`{killed, survivors, refused, spared…}`), `{skipped}` for a remote member, or NULL
  *  while the trap has not finished for this member — read exactly as `orchestra run status` and the Consigne de reprise read it (`killedCommands` is the Consigne's own merge). */
-export function toBilanLine(b: BilanRow): PauseUiBilanLine {
+export function toPauseRecordLine(b: PauseRecordRow): PauseUiRecordLine {
   const a = b.activity;
   const report: KillReportLike | null = b.killed && typeof b.killed === 'object' && !Array.isArray(b.killed) ? (b.killed as KillReportLike) : null;
   const merged = killedCommands({ snapshotRef: b.snapshotRef, dirty: b.dirty, killed: b.killed, error: b.error, activity: a });
   const rawKilled = [...(report?.killed ?? []), ...(a?.earlierKilled ?? []), ...(a?.observerKilled ?? [])];
   const outcomeByCmd = new Map(rawKilled.map((k) => [`${k.cwd ?? ''}\u0000${k.cmd}`, (k as { outcome?: string }).outcome ?? null]));
-  const trap: PauseUiBilanLine['trap'] = b.killed === null || b.killed === undefined ? 'pending' : report?.skipped ? 'skipped' : 'done';
+  const trap: PauseUiRecordLine['trap'] = b.killed === null || b.killed === undefined ? 'pending' : report?.skipped ? 'skipped' : 'done';
   const skippedLarge = (a?.skippedLarge ?? []).slice().sort((x, y) => Number(y.bytes) - Number(x.bytes));
   return {
     snapshotRef: clOrNull(b.snapshotRef, 200),
@@ -119,9 +119,9 @@ function memberOf(
   deps: PauseUiDeps,
   phase: PausePhase,
   row: ReturnType<typeof readRoster>[number],
-  bilans: Map<string, BilanRow>,
+  pauseRecords: Map<string, PauseRecordRow>,
 ): PauseUiMember {
-  const b = bilans.get(row.wsId) ?? null;
+  const b = pauseRecords.get(row.wsId) ?? null;
   return {
     wsId: row.wsId,
     label: labeler(deps)(row.wsId),
@@ -133,7 +133,7 @@ function memberOf(
     releasedAt: row.releasedAt,
     releasedBy: row.releasedBy,
     repriseConfirmedAt: row.repriseConfirmedAt,
-    bilan: b ? toBilanLine(b) : null,
+    bilan: b ? toPauseRecordLine(b) : null,
   };
 }
 
@@ -141,9 +141,9 @@ function runView(db: BusDb, deps: PauseUiDeps, carrierId: string, auto: boolean,
   const pv = pauseStatusView(db, carrierId);
   if (!pv || pv.carrierRunId !== carrierId) return null;
   const label = labeler(deps);
-  const bilans = new Map(listBilan(db, carrierId, pv.pausedAt).map((b) => [b.wsId, b]));
+  const pauseRecords = new Map(listPauseRecords(db, carrierId, pv.pausedAt).map((b) => [b.wsId, b]));
   const roster = presentMembers(readRoster(db, carrierId, pv.pausedAt));
-  const rp = repriseStatusView(db, carrierId);
+  const rp = resumeStatusView(db, carrierId);
   const own = rp && rp.carrier === carrierId ? rp : null;
   return {
     carrierRunId: carrierId,
@@ -161,17 +161,17 @@ function runView(db: BusDb, deps: PauseUiDeps, carrierId: string, auto: boolean,
     auto,
     progress: { kind: pv.phase === 'resuming' ? 'repris' : 'en-pause', done: pv.summary.done, total: pv.summary.total, missing: pv.summary.missing },
     blocked: own ? own.blocked : [],
-    members: roster.map((r) => memberOf(deps, pv.phase, r, bilans)),
+    members: roster.map((r) => memberOf(deps, pv.phase, r, pauseRecords)),
   };
 }
 
-/** A closed Reprise whose accusés are still being collected ("N/M repris — manquent : …", `repriseStatusView` phase `active`): the pause columns are already NULL. */
-function trackedRepriseRun(db: BusDb, deps: PauseUiDeps, carrierId: string, title: string | null): PauseUiRun | null {
-  const rp = repriseStatusView(db, carrierId);
+/** A closed Reprise whose accusés are still being collected ("N/M repris — manquent : …", `resumeStatusView` phase `active`): the pause columns are already NULL. */
+function trackedResumeRun(db: BusDb, deps: PauseUiDeps, carrierId: string, title: string | null): PauseUiRun | null {
+  const rp = resumeStatusView(db, carrierId);
   if (!rp || rp.carrier !== carrierId || rp.phase !== 'active') return null;
   const label = labeler(deps);
   const roster = presentMembers(readRoster(db, carrierId, rp.pausedAt));
-  const bilans = new Map(listBilan(db, carrierId, rp.pausedAt).map((b) => [b.wsId, b]));
+  const pauseRecords = new Map(listPauseRecords(db, carrierId, rp.pausedAt).map((b) => [b.wsId, b]));
   const sum = pauseRosterSummary('resuming', roster);
   return {
     carrierRunId: carrierId,
@@ -189,7 +189,7 @@ function trackedRepriseRun(db: BusDb, deps: PauseUiDeps, carrierId: string, titl
     auto: false,
     progress: { kind: 'repris', done: sum.done, total: sum.total, missing: sum.missing },
     blocked: [],
-    members: roster.map((r) => memberOf(deps, 'resuming', r, bilans)),
+    members: roster.map((r) => memberOf(deps, 'resuming', r, pauseRecords)),
   };
 }
 
@@ -207,7 +207,7 @@ function liveChainIds(deps: PauseUiDeps, wsId: string): string[] {
 }
 
 /**
- * THE READ: every pause carrier with its roster / progress / Bilan, the controls of every ORCHESTRATOR row, and a state per workspace under a pause (sidebar badges).
+ * THE READ: every pause carrier with its roster / progress / Bilan, the controls of every COORDINATOR row, and a state per workspace under a pause (sidebar badges).
  * Never throws; a missing bus or a failing read is `available: false` + the reason (an empty overview must never read as "nothing is paused").
  */
 export function readPauseOverview(db: BusDb | null, deps: PauseUiDeps): PauseUiOverview {
@@ -228,7 +228,7 @@ export function readPauseOverview(db: BusDb | null, deps: PauseUiDeps): PauseUiO
     // closed Reprises still waiting for accusés (tracking only)
     for (const r of db.prepare('SELECT DISTINCT run_id AS id FROM pause_members').all() as Array<{ id: string }>) {
       if (seen.has(r.id)) continue;
-      const t = trackedRepriseRun(db, deps, r.id, (db.prepare('SELECT title FROM runs WHERE id = ?').get(r.id) as { title: string | null } | undefined)?.title ?? null);
+      const t = trackedResumeRun(db, deps, r.id, (db.prepare('SELECT title FROM runs WHERE id = ?').get(r.id) as { title: string | null } | undefined)?.title ?? null);
       if (t) runs.push(t);
     }
 
@@ -263,8 +263,8 @@ export function readPauseOverview(db: BusDb | null, deps: PauseUiDeps): PauseUiO
     // runs whose coordinator IS their own id (the app's anchor rule): one read, not one per workspace
     const anchoredRuns = new Set((db.prepare('SELECT id, coordinator FROM runs').all() as Array<{ id: string; coordinator: string }>).filter((r) => isCoordinatorHandle(r.coordinator, r.id)).map((r) => r.id));
     for (const ws of workspaces) {
-      // a row gets a control when it ANCHORS a run: an orchestrator, or a plain workspace the host gave a mission run (#221: a parent that spawned children). A worker row's control is explained by
-      // the UI's own `refused` at click time (Q5: it has an orchestrator above and no run of its own) with a link to that orchestrator.
+      // a row gets a control when it ANCHORS a run: a coordinator, or a plain workspace the host gave a mission run (#221: a parent that spawned children). A worker row's control is explained by
+      // the UI's own `refused` at click time (Q5: it has a coordinator above and no run of its own) with a link to that coordinator.
       const ownsRun = anchoredRuns.has(ws.id);
       if (!coordinates(ws) && !ownsRun) continue;
       const runId = ownsRun ? ws.id : runIdOf(ws, deps.getWorkspace);
@@ -306,12 +306,12 @@ export function readPauseOverview(db: BusDb | null, deps: PauseUiDeps): PauseUiO
 // ── writes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // compile-time pins: the wire unions must cover every outcome the shipped writers can return, and `ReleaseResult` must stay assignable to the wire shape
-const _outcomesCovered: Exclude<RunPauseOutcome | RepriseOutcome, PauseUiWriteOutcome> extends never ? true : never = true;
+const _outcomesCovered: Exclude<RunPauseOutcome | ResumeOutcome, PauseUiWriteOutcome> extends never ? true : never = true;
 const _releaseShape = (r: ReleaseResult): PauseUiReleaseRaw => r;
 void _outcomesCovered;
 void _releaseShape;
 
-/** A worker row (not a wave): its nearest run owner is ANOTHER row. The refusal is the UI's (Q5): nothing is written, the explanation links to the orchestrator. */
+/** A worker row (not a wave): its nearest run owner is ANOTHER row. The refusal is the UI's (Q5): nothing is written, the explanation links to the coordinator. */
 function isWorkerRow(t: { runId: string }, wsId: string): boolean {
   return t.runId !== wsId;
 }
@@ -330,7 +330,7 @@ function ctxFor(db: BusDb, deps: PauseUiDeps, runId: string, actor: string, cove
   return { label: labeler(deps), runLabel: labeler(deps)(runId), runId, actorLabel: labeler(deps)(actor), mayBe: auth ? [auth.coordinator, ...auth.ancestors] : [], cover };
 }
 
-/** The run a workspace row's control acts on: the run it ANCHORS (its own id, when the bus has a run whose coordinator is that row — an orchestrator, or a plain run-anchoring parent #221), else the nearest
+/** The run a workspace row's control acts on: the run it ANCHORS (its own id, when the bus has a run whose coordinator is that row — a coordinator, or a plain run-anchoring parent #221), else the nearest
  *  ancestor's that ANCHORS a run or orchestrates (a worker: the UI REFUSES it and the explanation links to that row), else the row itself (`no-run`). */
 function targetOf(db: BusDb | null, deps: PauseUiDeps, wsId: string): { ws: WaveNode; runId: string } | null {
   const ws = deps.getWorkspace(wsId);
@@ -340,7 +340,7 @@ function targetOf(db: BusDb | null, deps: PauseUiDeps, wsId: string): { ws: Wave
 
 /** The first row at or above `ws` that orchestrates or anchors a bus run (R2-4: a child of a plain run-anchoring parent is explained against THAT parent, not as « no run »). `ws` itself when none. `ws` ITSELF counts even when archived; an archived ANCESTOR is skipped (no row to point at). */
 function nearestRunOf(db: BusDb | null, ws: WaveNode, deps: PauseUiDeps): string {
-  // an archived (or vanished) row has no line to point at: skipped, the next ancestor is named instead — an orchestrator included
+  // an archived (or vanished) row has no line to point at: skipped, the next ancestor is named instead — a coordinator included
   const usable = (id: string): boolean => {
     const w = deps.getWorkspace(id);
     return !!w && !w.archived;
@@ -415,7 +415,7 @@ function failed(db: BusDb, deps: PauseUiDeps, runId: string, actor: string, e: u
   return { outcome: 'write-failed', runId, actor, explain, cover: null, overview: readPauseOverview(db, deps) };
 }
 
-/** `orchestra run resume` from a workspace row, exactly: starts the structured Reprise (`beginReprise` — coordinators first, workers released afterwards) THEN lifts the run's liveness hold (`setRunHold(false)`), as the verb does. */
+/** `orchestra run resume` from a workspace row, exactly: starts the structured Reprise (`beginResume` — coordinators first, workers released afterwards) THEN lifts the run's liveness hold (`setRunHold(false)`), as the verb does. */
 export function uiResume(db: BusDb | null, deps: PauseUiDeps, req: { wsId: string }): PauseUiWriteResult {
   const t = targetOf(db, deps, req.wsId);
   if (!db || !t) {
@@ -424,10 +424,10 @@ export function uiResume(db: BusDb | null, deps: PauseUiDeps, req: { wsId: strin
   }
   if (isWorkerRow(t, req.wsId)) return { outcome: 'refused', runId: t.runId, actor: null, explain: explainWorkerRow('resume', safeCtx(db, deps, t.runId, req.wsId)), cover: null, overview: readPauseOverview(db, deps) };
   const actor = PAUSE_HUMAN_BY;
-  let outcome: RepriseOutcome;
+  let outcome: ResumeOutcome;
   let holdLifted = false;
   try {
-    outcome = beginReprise(db, t.runId, actor, { reason: 'manual', human: true });
+    outcome = beginResume(db, t.runId, actor, { reason: 'manual', human: true });
     // `orchestra run resume` is ONE verb for both: after the Reprise it lifts the run's liveness HOLD too (verbRunHold) — same writer, as the human
     holdLifted = setRunHold(db, t.runId, false, actor, { human: true }) === 'resumed';
   } catch (e) {

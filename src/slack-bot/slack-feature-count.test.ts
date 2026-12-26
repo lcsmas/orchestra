@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes } from '../main/slack-routes.ts';
-import { configureFilLie, filLieKey, filLieKeyOfWorkspace } from '../main/slack-fil-lie.ts';
+import { configureLinkedThread, linkedThreadKey, linkedThreadKeyOfWorkspace } from '../main/slack-linked-thread.ts';
 import { createSlackQuestionBridge } from '../main/slack-question.ts';
 import { counted } from '../main/feature-remote-testkit.ts';
 import { ASK_USER_QUESTION } from '../shared/ask-user-question.ts';
@@ -26,7 +26,7 @@ const settle = (ms = 400): Promise<void> => new Promise((r) => setTimeout(r, ms)
 
 async function harness(opts: { settings?: Partial<SlackBotSettings> } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-feature-count-'));
-  configureFilLie(path.join(home, 'fil-lie.json'));
+  configureLinkedThread(path.join(home, 'fil-lie.json'));
   const fake = await startFakeSlack(TOKENS);
   const settings: SlackBotSettings = { enabled: true, slackUserId: OWNER, defaultRepo: '/repos/orchestra', ...opts.settings };
   const health: SlackBotHealth[] = [];
@@ -34,7 +34,7 @@ async function harness(opts: { settings?: Partial<SlackBotSettings> } = {}) {
   const app = { spawn: (): { ok: boolean; id?: string; error?: string; failed?: true } => ({ ok: true, id: 'ws-1' }), send: (): void => {} };
   let spawns = 0;
   const bridge = createSlackQuestionBridge({
-    filLieKeyOf: filLieKeyOfWorkspace,
+    linkedThreadKeyOf: linkedThreadKeyOfWorkspace,
     postInThread: async () => {},
     ownerAllows: (op) => op.user === OWNER,
     answer: () => ({ ok: true }),
@@ -86,7 +86,7 @@ async function harness(opts: { settings?: Partial<SlackBotSettings> } = {}) {
       child.stdin!.end();
       child.kill('SIGTERM');
       await fake.close();
-      configureFilLie(null);
+      configureLinkedThread(null);
       fs.rmSync(home, { recursive: true, force: true });
     },
   };
@@ -122,7 +122,7 @@ test('criterion 2: an owner’s answer to the agent’s question is an emploi of
       requestId: 'req-1',
       input: { questions: [{ question: 'Which?', header: 'Pick', options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }], multiSelect: false }] },
     } as unknown as AgentEvent);
-    await h.routes.handlers.call('/slack/answer', { key: filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' }), text: '1', ts: '1700000002.000100', user: OWNER, fallbackSend: false });
+    await h.routes.handlers.call('/slack/answer', { key: linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' }), text: '1', ts: '1700000002.000100', user: OWNER, fallbackSend: false });
     assert.deepEqual(await counted(h.home), [...DEMANDE, 'emploi Bot Slack human ok', 'emploi Answer questions and permissions human ok'].sort());
   } finally {
     await h.stop();
@@ -136,7 +136,7 @@ test('criterion 5 (Slack): an owner’s unreadable answer to the agent’s quest
     await h.fake.waitFor(() => h.spawns() === 1);
     await settle();
     h.bridge.onAgentEvent('ws-1', { type: 'permission-request', name: 'Bash', requestId: 'req-2', title: 'run it?', input: {} } as unknown as AgentEvent);
-    await h.routes.handlers.call('/slack/answer', { key: filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' }), text: 'maybe', ts: '1700000002.000100', user: OWNER, fallbackSend: false });
+    await h.routes.handlers.call('/slack/answer', { key: linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' }), text: 'maybe', ts: '1700000002.000100', user: OWNER, fallbackSend: false });
     assert.deepEqual(await counted(h.home), [...DEMANDE, 'emploi Answer questions and permissions human refused', 'emploi Bot Slack human refused'].sort());
   } finally {
     await h.stop();

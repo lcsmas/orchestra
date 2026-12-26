@@ -116,7 +116,7 @@ export interface ResumeDecisionInput {
   /** Epoch MS the account's limit resets, or null when unknown. Already
    *  converted — see {@link resetsAtMsFromNotice}. */
   resetsAtMs: number | null;
-  /** True when this workspace coordinates others (`kind: 'orchestrator'` or a
+  /** True when this workspace coordinates others (a delegating session or a
    *  promoted worktree) — see {@link coordinates}. Coordinators resume AT
    *  the reset; everyone else additionally waits for fresh usage evidence, so
    *  the fleet does not stampede the API the same second. */
@@ -178,7 +178,7 @@ export function decideResume(input: ResumeDecisionInput): ResumeAction {
 /** Convenience: read the coordinator flag off a real workspace record. Kept
  *  next to {@link decideResume} so callers do not re-derive it (and so the
  *  "promoted worktree counts as a coordinator" rule is applied once). */
-export function isCoordinatorWorkspace(ws: Pick<Workspace, 'kind' | 'parentId' | 'ownsRun'>): boolean {
+export function isCoordinatorWorkspace(ws: Pick<Workspace, 'delegates' | 'parentId' | 'ownsRun'>): boolean {
   return coordinates(ws);
 }
 

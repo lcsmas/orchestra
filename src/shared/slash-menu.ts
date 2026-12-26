@@ -1,4 +1,4 @@
-// The `/` autocomplete's items — ONE source for the desktop composer (StructuredView) and the phone (Accès mobile).
+// The `/` autocomplete's items — ONE source for the desktop composer (AgentView) and the phone (Accès mobile).
 // `slashQuery` and `filterSlashItems` are self-contained: the phone page injects their source with `toString()`.
 
 import type { AgentSkillInfo } from './types';

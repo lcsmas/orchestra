@@ -3,10 +3,10 @@
 //
 // Per scope, fail-closed (UNKNOWN is not NONE). A scope that holds a LIVE member (keeper / CLI / session in its listing, or the tracked keeper's own unit) is never touched — a restart or a wake may have started a NEW
 // generation, and the detached jobs of a RUNNING member are not Reliquats. The others ("dead" scopes) get: (1) their Reliquats killed BY IDENTITY, re-read at the moment of each signal and refused when unreadable
-// (`killReliquats`, #325 — one implementation, not two); (2) only when the scopes were READ and nothing was refused, THAT unit stopped — named by FI-1 `memberScopes(wsId)`, re-checked to be this workspace's own —
+// (`killLeftovers`, #325 — one implementation, not two); (2) only when the scopes were READ and nothing was refused, THAT unit stopped — named by FI-1 `memberScopes(wsId)`, re-checked to be this workspace's own —
 // with `systemctl --user stop`, then verified gone. Never another member's scope, never a process outside `memberScopes(wsId)`.
 
-import type { ReliquatReport, ScopeListing, ScopeMember, ScopeRef } from '../shared/pause-reliquats.ts';
+import type { LeftoverReport, ScopeListing, ScopeMember, ScopeRef } from '../shared/pause-leftovers.ts';
 
 export interface ScopeStopDeps {
   /** FI-1 `memberScopes(wsId)`, every generation. [] = NOT TRACKED (switch OFF, no scope, unsupported host): nothing to do. A throw = UNKNOWN. */
@@ -14,7 +14,7 @@ export interface ScopeStopDeps {
   /** The scope's processes with their FI-1 role, read NOW. 'gone' = the unit no longer exists; 'unreadable' = UNKNOWN. */
   list(scope: ScopeRef): ScopeListing;
   /** The identity-checked Reliquat kill of #325, over THESE scopes only (the member's other scopes hold a live session). */
-  killReliquats(only: ScopeRef[]): Promise<ReliquatReport | null>;
+  killLeftovers(only: ScopeRef[]): Promise<LeftoverReport | null>;
   /** `systemctl --user stop <unit>`; throws on failure. Called ONLY for a unit `ownsUnit` accepts. */
   stopUnit(unit: string): Promise<void>;
   /** Is `unit` a scope of exactly THIS workspace (prefix + workspace id + generation)? — the last guard before a unit is stopped. */
@@ -108,9 +108,9 @@ export async function stopMemberScope(wsId: string, reason: string, deps: ScopeS
   }
 
   // (1) the Reliquats of the dead scopes, by identity
-  let rel: ReliquatReport | null = null;
+  let rel: LeftoverReport | null = null;
   try {
-    rel = await deps.killReliquats(dead);
+    rel = await deps.killLeftovers(dead);
   } catch (e) {
     report.unknown = `Reliquat kill failed: ${e instanceof Error ? e.message : String(e)}`;
   }

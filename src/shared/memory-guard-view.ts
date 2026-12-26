@@ -113,7 +113,7 @@ export type WaitCommit =
   | { kind: 'patch'; patch: { reliquatWaitMin: number } };
 
 /** #323 / #326: what committing the typed Reliquat wait (minutes) does — validated by the SAME backend rule (1 … 1440 min), nothing written until it is valid. The field travels alone: it is not part of any other pair. */
-export function planReliquatWaitCommit(text: string, current: MemoryGuardSettings, totalBytes?: number | null): WaitCommit {
+export function planLeftoverWaitCommit(text: string, current: MemoryGuardSettings, totalBytes?: number | null): WaitCommit {
   const reliquatWaitMin = parseGbInput(text); // a plain number parser ("30", "7,5"); the unit is minutes, not GB
   if (reliquatWaitMin === null) return { kind: 'invalid', error: 'Enter the Reliquat wait as a number of minutes.' };
   const res = patchMemoryGuardSettings(current, { reliquatWaitMin }, totalBytes); // same write-path validator (see planCapCommit)

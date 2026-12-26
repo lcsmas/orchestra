@@ -347,11 +347,11 @@ if (!resuming) {
   const g = (args) => execFileSync('git', args, { cwd: repoDir, env: { PATH: process.env.PATH, HOME: home, GIT_AUTHOR_NAME: 'rig', GIT_AUTHOR_EMAIL: 'rig@invalid', GIT_COMMITTER_NAME: 'rig', GIT_COMMITTER_EMAIL: 'rig@invalid' } });
   g(['init', '-q', '-b', 'main']); g(['add', '.']); g(['commit', '-q', '-m', 'init']);
   const now = Date.now();
-  await store.upsertWorkspace({ id: LEAD, name: 'orchestrator · si lead', branch: 'si-lead', kind: 'orchestrator', repoPath: '', worktreePath: leadDir, status: 'idle', createdAt: now, hasInput: true });
-  // restart_window: the member IS a coordinator (its own orchestrator anchor) whose run has `fencing` ON and was already replaced once (generation 1),
+  await store.upsertWorkspace({ id: LEAD, name: 'scratch · si lead', branch: 'si-lead', kind: 'scratch', delegates: true, repoPath: '', worktreePath: leadDir, status: 'idle', createdAt: now, hasInput: true });
+  // restart_window: the member IS a coordinator (its own coordinator anchor) whose run has `fencing` ON and was already replaced once (generation 1),
   // so a session spawned now bakes generation 1 — what a 2nd replacement's zombie carries (master only fences from the 2nd replacement on).
   const coordinator = arm === 'restart_window';
-  await store.upsertWorkspace({ id: MEMBER, name: coordinator ? 'orchestrator · si member' : 'scratch · si member', branch: 'si-member', kind: coordinator ? 'orchestrator' : 'scratch', repoPath: '', worktreePath: repoDir, parentId: LEAD, status: 'idle', createdAt: now, hasInput: true });
+  await store.upsertWorkspace({ id: MEMBER, name: 'scratch · si member', branch: 'si-member', kind: 'scratch', ...(coordinator ? { delegates: true } : {}), repoPath: '', worktreePath: repoDir, parentId: LEAD, status: 'idle', createdAt: now, hasInput: true });
   if (arm === 'same_turn' || arm === 'app_closed') {
     const kidDir = path.join(root, 'kid'); fs.mkdirSync(kidDir, { recursive: true });
     await store.upsertWorkspace({ id: KID, name: 'scratch · si kid', branch: 'si-kid', kind: 'scratch', repoPath: '', worktreePath: kidDir, status: 'idle', createdAt: now });

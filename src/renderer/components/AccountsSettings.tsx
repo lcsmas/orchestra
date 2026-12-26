@@ -25,7 +25,7 @@ interface Row {
   inheritSkills: string[];
   /** MCP server keys inherited from ~/.claude.json. */
   inheritMcp: string[];
-  /** New scratch/orchestrator sessions pin this account (at most one row). */
+  /** New scratch sessions pin this account (at most one row). */
   scratchDefault: boolean;
   /** #700: the host sets CLAUDE_CODE_ARTIFACT=1 for this account's agents (Artifact tool). */
   artifact: boolean;
@@ -566,7 +566,7 @@ export function AccountsSettings({ onClose, autoLoginId }: Props) {
                     />
                     <span>
                       Default for scratch sessions
-                      <em> new scratch / orchestrator sessions run as this account</em>
+                      <em> new scratch sessions run as this account</em>
                     </span>
                   </label>
 

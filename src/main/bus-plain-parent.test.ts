@@ -46,7 +46,7 @@ const LIVE_LATER: BusSwitches = { ...LIVE, liveness: false };
 
 const P = 'bbbbbbbb-0000-4000-8000-000000000001'; // a hand-made top-level agent, NEVER promoted
 const C = 'bbbbbbbb-0000-4000-8000-000000000002'; // the agent it spawns
-const L = 'bbbbbbbb-0000-4000-8000-000000000011'; // a LEAD (orchestrator kind)
+const L = 'bbbbbbbb-0000-4000-8000-000000000011'; // a LEAD (coordinator kind)
 const W = 'bbbbbbbb-0000-4000-8000-000000000012'; // a plain worker of L
 const G = 'bbbbbbbb-0000-4000-8000-000000000013'; // the first agent W spawns
 
@@ -204,7 +204,7 @@ test('#434 an IDLE plain parent is WOKEN by that mail, once, and reads it on the
 
 test('#434 mail a worker holds in its parent\'s run BEFORE its first spawn stays reachable after the flip: the wake order names that run, `check --run` reads it, the ack clears it (a plain `check` now reads only the new own run)', needsBuild, async (t) => {
   const w = world(t, [
-    { id: L, kind: 'orchestrator' },
+    { id: L, kind: 'scratch', delegates: true },
     { id: W, kind: 'worktree', parentId: L },
     { id: G, kind: 'worktree', parentId: W },
   ]);
@@ -225,7 +225,7 @@ test('#434 mail a worker holds in its parent\'s run BEFORE its first spawn stays
 
 test('#434 a worker that spawns its FIRST agent owns a vague whose parent run is the run it is a member of, frozen at birth', needsBuild, (t) => {
   const w = world(t, [
-    { id: L, kind: 'orchestrator' },
+    { id: L, kind: 'scratch', delegates: true },
     { id: W, kind: 'worktree', parentId: L },
     { id: G, kind: 'worktree', parentId: W },
   ]);
@@ -275,8 +275,8 @@ test('#434 wiring: a spawn records the parent as an owner BEFORE the child\'s an
   const ws = src('src/main/workspaces.ts');
   const create = ws.slice(ws.indexOf('const remote = input.host?.kind'), ws.indexOf('return ws;', ws.indexOf('const remote = input.host?.kind')));
   assert.ok(create.indexOf('await ensureParentOwnsRun(ws)') >= 0 && create.indexOf('await ensureParentOwnsRun(ws)') < create.indexOf('await startBusRunAndWriteNotice(ws, remote)'), 'createWorkspace: ownership first, then the anchor row');
-  assert.equal((ws.match(/markOrchestratorWorktree\([^)]*, true\)/g) ?? []).length, 0, 'no sentinel writer hard-codes the dual wording: it comes from coordinatorRoleOf');
-  assert.match(ws, /await markOrchestratorWorktree\(updated\.worktreePath, coordinatorRoleOf\(updated\) === 'dual'\);/, 'the first-spawn owner gets the standing-role sentinel, wording from run-position');
+  assert.equal((ws.match(/markCoordinatorWorktree\([^)]*, true\)/g) ?? []).length, 0, 'no sentinel writer hard-codes the dual wording: it comes from coordinatorRoleOf');
+  assert.match(ws, /await markCoordinatorWorktree\(updated\.worktreePath, coordinatorRoleOf\(updated\) === 'dual'\);/, 'the first-spawn owner gets the standing-role sentinel, wording from run-position');
   assert.match(ws, /await ensureParentOwnsRun\(updated\); \/\/ #434: the new parent owns a run now/, 'attach marks the new parent as an owner');
   assert.match(ws, /\.\.\.\(ownedByLinkOnly \? \{ ownsRun: undefined \} : \{\}\)/, 'attach clears an ownership that rested on having no parent');
   const sdk = src('src/main/agent-sdk.ts');

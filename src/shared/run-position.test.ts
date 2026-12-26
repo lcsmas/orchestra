@@ -9,7 +9,8 @@ import path from 'node:path';
 // @ts-expect-error — plain .mjs script, no types
 import { verdict, selfTest, PARENT_PICK_FILES } from '../../scripts/check-run-position-single-reader.mjs';
 import * as runPosition from './run-position.ts';
-import { coordinatorSentinelWanted, coordinates, coordinatorOf, coordinatorRoleOf, isCoordinatorKind, memberRunOf, runIdOf, parentRunOf, roleOf, COORDINATOR_HOOK_GATE, type RunNode } from './run-position.ts';
+import { isScratchLike } from './types.ts';
+import { migrateDelegatingKind, coordinatorSentinelWanted, coordinates, coordinatorOf, coordinatorRoleOf, isDelegating, memberRunOf, runIdOf, parentRunOf, roleOf, COORDINATOR_HOOK_GATE, type RunNode } from './run-position.ts';
 
 const root = path.resolve(import.meta.dirname, '../..');
 
@@ -18,7 +19,7 @@ const tree = (nodes: RunNode[]) => {
   const m = new Map(nodes.map((n) => [n.id, n]));
   return (id: string) => m.get(id);
 };
-const lead: RunNode = { id: 'lead', kind: 'orchestrator' };
+const lead: RunNode = { id: 'lead', kind: 'scratch', delegates: true };
 const ops: RunNode = { id: 'ops', parentId: 'lead', kind: 'worktree', ownsRun: true };
 const worker: RunNode = { id: 'w', parentId: 'ops', kind: 'worktree' };
 const loner: RunNode = { id: 'solo', kind: 'worktree' }; // top-level plain: owns its mission
@@ -32,8 +33,8 @@ test('coordinates: owns a run = the orchestrator kind, ownsRun, or top-level; a 
   assert.equal(coordinates(worker), false);
   assert.equal(coordinates({ id: 's', kind: 'scratch', parentId: 'p' }), false);
   assert.equal(coordinates({ id: 'f', kind: 'worktree', parentId: 'p', canOrchestrate: true } as RunNode), false, 'the capability flag no longer decides');
-  assert.equal(isCoordinatorKind(lead), true);
-  assert.equal(isCoordinatorKind(ops), false, 'the KIND route only');
+  assert.equal(isDelegating(lead), true);
+  assert.equal(isDelegating(ops), false, 'the KIND route only');
   assert.equal(coordinatorRoleOf({ repoPath: '' }), 'pure', 'a repo-less coordinator never implements');
   assert.equal(coordinatorRoleOf({ repoPath: '/r' }), 'dual', 'a coordinator that owns a checkout also works on its branch');
 });
@@ -67,14 +68,14 @@ test('#440 roleOf: the role is POSITION — LEAD = no resolvable parent, OPS = a
   assert.equal(roleOf(ops, lk), 'OPS');
   assert.equal(roleOf(worker, lk), 'worker');
   assert.equal(roleOf({ id: 'd', parentId: 'gone', kind: 'worktree', ownsRun: true }, lk), 'LEAD', 'a dangling parent link = no parent');
-  assert.equal(roleOf({ id: 'k', parentId: 'lead', kind: 'orchestrator' }, lk), 'OPS', 'the orchestrator KIND under a parent owns a run → OPS');
+  assert.equal(roleOf({ id: 'k', parentId: 'lead', kind: 'scratch', delegates: true }, lk), 'OPS', 'the orchestrator KIND under a parent owns a run → OPS');
   assert.equal(roleOf({ id: 'f', parentId: 'lead', kind: 'worktree', canOrchestrate: true } as RunNode, lk), 'worker', 'the retired flag decides nothing');
   assert.equal(runIdOf(worker, lk), 'ops', 'a worker\'s run is its parent\'s');
   assert.equal(memberRunOf(ops, lk), 'lead', 'an OPS is a member of its parent\'s run while it owns its own');
 });
 
 test('#440-fu coordinatorSentinelWanted: the orchestrator kind always; otherwise an owner WITH children — not a childless owner, not a non-owner', () => {
-  assert.equal(coordinatorSentinelWanted({ kind: 'orchestrator' }, false), true);
+  assert.equal(coordinatorSentinelWanted({ kind: 'scratch', delegates: true }, false), true);
   assert.equal(coordinatorSentinelWanted({ kind: 'worktree', ownsRun: true }, true), true, 'an owner with children (an older store\'s plain parent)');
   assert.equal(coordinatorSentinelWanted({ kind: 'worktree', ownsRun: true }, false), false, 'a childless owner: the attach path clears, the app-start sync does not write');
   assert.equal(coordinatorSentinelWanted({ kind: 'worktree' }, true), false, 'children without ownership (not migrated yet) is not enough');
@@ -91,10 +92,22 @@ test('parentRunOf: the run ws is a member of = its direct parent; implicit only 
   assert.equal((runPosition as Record<string, unknown>).isPlainOwnAnchor, undefined, 'no plain-anchor discriminator survives');
 });
 
+test('ADR 0020: a stored orchestrator becomes a scratch session that delegates, once, and still coordinates; its adopted repo stays a checkout', () => {
+  const old: Record<string, unknown> = { id: 'o', kind: 'orchestrator', name: 'orchestrator · calm-owl', repoPath: '/r', ownsRun: true, parentId: 'p' };
+  assert.equal(migrateDelegatingKind(old), true);
+  assert.deepEqual(old, { id: 'o', kind: 'scratch', delegates: true, name: 'scratch · calm-owl', repoPath: '/r', ownsRun: true, parentId: 'p' });
+  assert.equal(migrateDelegatingKind(old), false);
+  assert.equal(coordinates({ delegates: true, parentId: 'p' }), true);
+  assert.equal(isScratchLike({ kind: 'scratch', delegates: true, repoPath: '/r' }), false);
+  const plain = { kind: 'scratch', name: 'scratch · x' };
+  assert.equal(migrateDelegatingKind(plain), false);
+  assert.deepEqual(plain, { kind: 'scratch', name: 'scratch · x' });
+});
+
 test('the hook gate text is the exact shell the standing reminder and the edit guard run', () => {
   assert.equal(
     COORDINATOR_HOOK_GATE,
-    'sentinel="${ORCHESTRA_WORKTREE:-.}/.orchestra/.orchestrator"\n[ "${ORCHESTRA_KIND:-}" = "orchestrator" ] || [ -f "$sentinel" ] || exit 0',
+    'sentinel="${ORCHESTRA_WORKTREE:-.}/.orchestra/.orchestrator"\n[ -f "$sentinel" ] || exit 0',
   );
 });
 
@@ -129,6 +142,7 @@ test('MUTANT: a flag read outside the module is DIRTY', () => {
 
 test('MUTANT: a kind read outside the module is DIRTY (the pre-#432 shape of attach/ordering code)', () => {
   assert.equal(withTree(append('main/activity.ts', "\nconst b = (w: any) => w.kind === 'orchestrator';\n")).clean, false);
+  assert.equal(withTree(append('main/activity.ts', "\nconst d = (w: any) => w.delegates === true;\n")).clean, false);
   assert.equal(withTree(append('renderer/store.ts', "\nconst c = (w: any) => w.kind !== 'orchestrator';\n")).clean, false);
 });
 

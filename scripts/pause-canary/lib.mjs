@@ -102,7 +102,7 @@ function streamReply({ model, id, step }) {
     sse('message_stop', { type: 'message_stop' })].join('');
 }
 export const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && b.type === 'text' ? b.text : b && b.type === 'tool_result' ? textOf(b.content) : '')).join('\n') : '');
-/** the Pause-douce order the host injects at a tool-result boundary (src/shared/pause-douce.ts renderPauseOrder) */
+/** the Pause-douce order the host injects at a tool-result boundary (src/shared/soft-pause.ts renderPauseOrder) */
 export const ORDER_RE = /PAUSE DOUCE — run /;
 const ROLE_RE = /auto-generated branch 'pc-([a-z0-9]+)'/;
 
@@ -218,11 +218,11 @@ export async function makeRig({ label, spec, apiUrl, appBin, claudeBin, storeExt
     git(wt(k), 'config', 'user.email', 'pc@x'); git(wt(k), 'config', 'user.name', 'pc');
     return { id, name: `pc-${k}`, repoPath: repo, worktreePath: wt(k), branch: branchOf(k), baseBranch: 'master', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: acct.id, sdkSessionId: '', ...extra };
   };
-  // plain (#438): ONE plain parent — top-level, NO orchestrator kind, NO capability flag; `ownsRun` is what its first spawn records (#434) — and its children (parentId = P, a task each)
+  // plain (#438): ONE plain parent — top-level, NO coordinator kind, NO capability flag; `ownsRun` is what its first spawn records (#434) — and its children (parentId = P, a task each)
   const wsList = [
     ...(spec.shape === 'plain'
       ? [mk('ops', spec.ops, { ownsRun: true })]
-      : [mk('lead', spec.lead, { ownsRun: true, kind: 'orchestrator' }), mk('ops', spec.ops, { ownsRun: true, kind: 'orchestrator', parentId: spec.lead })]),
+      : [mk('lead', spec.lead, { ownsRun: true, kind: 'scratch', delegates: true }), mk('ops', spec.ops, { ownsRun: true, kind: 'scratch', delegates: true, parentId: spec.lead })]),
     ...spec.workers.map((w) => mk(w.k, w.id, { parentId: spec.ops, lastTask: `pc task ${w.k}` })),
   ];
   fs.writeFileSync(path.join(H, 'userData/orchestra/store.json'), JSON.stringify({ repos: [], workspaces: wsList, accounts: [acct, acctB], ...storeExtra }, null, 2));

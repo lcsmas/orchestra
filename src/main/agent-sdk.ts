@@ -51,7 +51,7 @@ import {
   workspaceAccount,
   workspaceAccountConfigDir,
   mangleProjectDir,
-  orchestratorBrief,
+  delegationBrief,
   createWorkspace,
   resolveWaveRunId,
   ensureTopLevelRun,
@@ -102,8 +102,8 @@ import { permissionLine, oneLine, questionLine, type OpenAsk } from '../shared/h
 import { registerSessionKey } from './session-identity-host.ts';
 import { SESSION_KEY_ENV } from '../shared/session-identity.ts';
 import { BLOC_HTML_ENV } from '../shared/bloc-html-setting.ts';
-import { SLACK_FIL_LIE_ENV } from '../shared/slack-fil-lie-instruction.ts';
-import { filLieKeyOfWorkspace } from './slack-fil-lie.ts';
+import { SLACK_LINKED_THREAD_ENV } from '../shared/slack-linked-thread-instruction.ts';
+import { linkedThreadKeyOfWorkspace } from './slack-linked-thread.ts';
 import { isBlocHtmlEnabled } from './bloc-html-setting.ts';
 import { clearScopedMember, memberHasScope } from './scope-stop-host';
 import { markPauseHumanTurn, markPauseHumanTurnEnd } from './pause-trap';
@@ -148,7 +148,7 @@ import {
   pendingPromptKey,
   type PendingPrompt,
 } from '../shared/pending-prompts.ts';
-import { isUnacceptedSlackEcouteTurn } from './slack-ecoute-catchup.ts';
+import { isUnacceptedSlackListeningTurn } from './slack-listening-catchup.ts';
 import { findOversizedMemoryFiles } from './memory-files.ts';
 import { contextWindowFromModelId } from '../shared/memory-size.ts';
 import type {
@@ -176,7 +176,7 @@ import type {
 import { makeRestartNotice, classifyConsumeTermination } from '../shared/restart-notice.ts';
 import { childEnv } from '../shared/child-env.ts';
 import { notifyTurnEnd } from './handoff-seam.ts';
-import { isCoordinatorKind } from '../shared/run-position.ts';
+import { isDelegating } from '../shared/run-position.ts';
 import {
   enabledPluginInstalls,
   firstSentenceOfDescription,
@@ -658,7 +658,7 @@ export function sdkAwaitFirstTurn(wsId: string, timeoutMs: number): Promise<SdkF
  *  therefore restarted id numbering in the middle of a transcript that still
  *  held the earlier rows: waking a hibernated workspace and sending one message
  *  produced a second `user:0` at the bottom of a list whose top was already
- *  `user:0`. `StructuredView`'s anchor lookup resolves an id to its FIRST
+ *  `user:0`. `AgentView`'s anchor lookup resolves an id to its FIRST
  *  occurrence, so scrolling up a little from the bottom jumped to the very
  *  beginning of the transcript.
  *
@@ -961,7 +961,7 @@ async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): P
   // so a leaked parent id makes `whoami`/`peers`/`rename`/`message`/`spawn`
   // resolve to the WRONG workspace (the parent's) — observed live as
   // `orchestra whoami` printing `id  <parent-id>` (→ empty record) from an
-  // orchestrator's structured session. Delete them up front (like
+  // coordinator's structured session. Delete them up front (like
   // CLAUDE_CONFIG_DIR) so ONLY the explicit assignment below governs them.
   delete env.ORCHESTRA_WS_ID;
   delete env.ORCHESTRA_EVENTS_DIR;
@@ -972,8 +972,8 @@ async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): P
   delete env[BLOC_HTML_ENV];
   if (isBlocHtmlEnabled()) env[BLOC_HTML_ENV] = '1';
   // #850: the `orchestra slack reply` notice is for a Slack-started workspace only — flagged at its creation, or already linked in the fil lié table (older ones).
-  delete env[SLACK_FIL_LIE_ENV];
-  if (ws.slackFilLie || filLieKeyOfWorkspace(ws.id)) env[SLACK_FIL_LIE_ENV] = '1';
+  delete env[SLACK_LINKED_THREAD_ENV];
+  if (ws.slackFilLie || linkedThreadKeyOfWorkspace(ws.id)) env[SLACK_LINKED_THREAD_ENV] = '1';
   // Same hygiene for the hook socket: a stale inherited path must not leak
   // into a child whose own assignment below is the source of truth. (The
   // value set below is durable across app restarts — hooks-server binds a
@@ -983,7 +983,7 @@ async function buildSdkEnv(ws: Workspace, opts: { sessionKey?: string } = {}): P
   await applyAccountEnv(env, ws);
   env.ORCHESTRA_BRANCH = ws.branch;
   env.ORCHESTRA_KIND = ws.kind ?? 'worktree';
-  // #134 — the WAVE run id (nearest-orchestrator anchor). The STRUCTURED session
+  // #134 — the WAVE run id (own-or-parent anchor). The STRUCTURED session
   // is the only agent surface (sdkStartAndDeliver), so without this its CLI
   // verbs (send/check/ack/ask/gate) and the mirror resolve ORCHESTRA_RUN_ID →
   // 'default'/host- instead of the wave — the same G9-class miss as the run row,
@@ -2172,7 +2172,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
   // (start FRESH) for a missing id, the '' cleared marker, OR a phantom id, and
   // the real id (resume) only when its transcript exists. Everything downstream
   // that meant "resuming?" now reads THIS resolved value, not raw truthiness, so
-  // a phantom fresh-start also gets the orchestrator brief a fresh session is due.
+  // a phantom fresh-start also gets the coordinator brief a fresh session is due.
   //
   // REMOTE/SANDBOX (reviewer-restart F1): the transcript-exists probe is a
   // LOCAL-disk check (`transcriptDir` = local account config dir + mangled
@@ -2242,7 +2242,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // this only adds the human-readable summary.
       agentProgressSummaries: true,
       // MUST include 'local': Orchestra writes ALL its per-workspace hooks
-      // (auto-rename nudge, inbox delivery, comms-resurface, orchestrator
+      // (auto-rename nudge, inbox delivery, comms-resurface, coordinator
       // reminder, field-guide, activity spool) into
       // `<worktree>/.claude/settings.local.json` — the SDK's `'local'` setting
       // source (sdk.d.ts: "'local' - Local settings (.claude/settings.local.json)").
@@ -2250,7 +2250,7 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // loads all three by default and those hooks fire. Passing only
       // ['user','project'] here silently EXCLUDED the file every Orchestra hook
       // lives in — so in structured mode the branch was never auto-renamed, peer
-      // messages were never delivered into context, and the orchestrator brief
+      // messages were never delivered into context, and the coordinator brief
       // reminder never re-surfaced. Matching the terminal path means loading all
       // three. (Skills are `.claude/skills/` — project-discovered — so they load
       // regardless; only the settings-file hooks needed 'local'.)
@@ -2352,8 +2352,8 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // blank. The captured session id is persisted on `ws.sdkSessionId` as the
       // stream reports it (see consume()). Absent → a fresh session.
       ...(resumeId ? { resume: resumeId } : {}),
-      // Orchestrator brief: an
-      // orchestrator's standing delegation brief is appended to the Claude Code
+      // Coordinator brief: an
+      // coordinator's standing delegation brief is appended to the Claude Code
       // system prompt on a FRESH session only — on resume the persisted session
       // already carries it, so re-appending would duplicate it. Keyed on the RESOLVED `resumeId`, not
       // raw `ws.sdkSessionId`: a phantom-id fresh-start (#178) IS a fresh session
@@ -2363,12 +2363,12 @@ async function ensureSessionInner(wsId: string): Promise<Session> {
       // across compaction is still the orchestrator-instruction SessionStart hook
       // (now loaded via the 'local' source above); this is the richer one-time
       // onboarding.
-      ...(!resumeId && isCoordinatorKind(ws)
+      ...(!resumeId && isDelegating(ws)
         ? {
             systemPrompt: {
               type: 'preset' as const,
               preset: 'claude_code' as const,
-              append: orchestratorBrief(ws),
+              append: delegationBrief(ws),
             },
           }
         : {}),
@@ -3838,7 +3838,7 @@ async function recoverPendingPromptsInner(wsId: string, history: AgentEvent[]): 
   // which only one ran leave the other recoverable instead of silently lost.
   const consumedKeys = countConsumedKeys(history.filter((e) => e.type === 'user-message'));
   // #1077: never an écoute turn the host had not accepted.
-  const missing = filterUnconsumedPrompts(recoverable, consumedKeys).filter((p) => !isUnacceptedSlackEcouteTurn(wsId, p.text));
+  const missing = filterUnconsumedPrompts(recoverable, consumedKeys).filter((p) => !isUnacceptedSlackListeningTurn(wsId, p.text));
   // Drop the recoverable ones first (the resend re-appends via sdkSend); KEEP
   // the live ones — their session clears them at its own turn boundary (#112).
   await keepOnlyPendingPrompts(wsId, live);
@@ -5539,7 +5539,7 @@ export async function sdkRestart(
   // #166 — a structured restart REPLACES the coordinator process on the same
   // run, so bump the coordinator generation so the successor's buildSdkEnv
   // presents the new one and the old process's in-flight writes are fenced.
-  // Gated (in the helper) on the ws being its own orchestrator anchor — a plain
+  // Gated (in the helper) on the ws being its own coordinator anchor — a plain
   // member restart no-ops, never fencing the live anchor. Done here, past every
   // early return, so a refused restart (mid-turn guard below) does NOT bump.
   const bumpCoordinatorIfSelf = () => {

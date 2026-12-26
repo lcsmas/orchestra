@@ -69,13 +69,13 @@ export interface HibernationSignals {
    *  never reaches the rule — the sweeper defers the Veille (R11). Required: a caller that forgets it must fail tsc, not silently skip the wait. */
   liveReliquats: number;
   /** The Reliquat delay in ms (Garde mémoire setting, read hot) — how long an idle member with live Reliquats waits before its Veille. Required for the same reason. */
-  reliquatDelayMs: number;
+  leftoverDelayMs: number;
 }
 
 /** How long a member must have been idle before its Veille: the normal threshold — or, while it still has LIVE Reliquats (#326), the longer of that threshold and the Reliquat delay.
  *  A non-finite / non-positive delay adds no wait (the setting is normalised upstream; this is the belt for a caller that passes garbage). */
-export function effectiveVeilleWaitMs(thresholdMs: number, liveReliquats: number, reliquatDelayMs: number): number {
-  if (liveReliquats > 0 && Number.isFinite(reliquatDelayMs) && reliquatDelayMs > thresholdMs) return reliquatDelayMs;
+export function effectiveHibernationWaitMs(thresholdMs: number, liveReliquats: number, leftoverDelayMs: number): number {
+  if (liveReliquats > 0 && Number.isFinite(leftoverDelayMs) && leftoverDelayMs > thresholdMs) return leftoverDelayMs;
   return thresholdMs;
 }
 
@@ -163,7 +163,7 @@ export function resolveHibernateSweepMs(raw: string | undefined): number {
  *    lifecycle event — OR, while Admission is held ({@link HibernationSignals.admissionHeld}), any idle FLEET member (a coordinator
  *    reads it over the bus, {@link isFleetMember}): fast Veille (#288) skips ONLY this clock, every guard above still applies, a
  *    workspace without a coordinator is never affected, and the disabled sentinel stays a kill switch. A FLEET member with LIVE Reliquats (#326) must have been idle for the
- *    longer Reliquat delay instead ({@link effectiveVeilleWaitMs}), on the wall AND the monotonic clock; fast Veille is not delayed, a member without a coordinator never waits. When no activity has EVER been observed for this
+ *    longer Reliquat delay instead ({@link effectiveHibernationWaitMs}), on the wall AND the monotonic clock; fast Veille is not delayed, a member without a coordinator never waits. When no activity has EVER been observed for this
  *    workspace this app run, the sweeper supplies the app-start time (see
  *    src/main/hibernation.ts) — so an unknown `lastActivityAt` here means the
  *    tracker has no opinion and we decline rather than guess, since treating
@@ -181,7 +181,7 @@ export function shouldHibernate(ws: Workspace, signals: HibernationSignals): boo
     monotonicIdleMs,
     admissionHeld,
     liveReliquats,
-    reliquatDelayMs,
+    leftoverDelayMs,
   } = signals;
 
   if (thresholdMs === HIBERNATION_DISABLED) return false;
@@ -223,7 +223,7 @@ export function shouldHibernate(ws: Workspace, signals: HibernationSignals): boo
   // #326: a FLEET member with LIVE Reliquats waits the Reliquat delay (≥ the threshold); fast Veille above is NOT delayed (under pressure the Reliquats are what must be freed). A member without a coordinator is
   // never delayed (OPS ruling R11, #326-fu m4): its Veille is today's, Reliquats or not. The wait guards an irreversible stop, so it is measured on BOTH clocks (m2): the smaller idle time decides.
   if (!isFleetMember(ws) || !(liveReliquats > 0)) return now - lastActivityAt >= thresholdMs;
-  return Math.min(now - lastActivityAt, monotonicIdleMs) >= effectiveVeilleWaitMs(thresholdMs, liveReliquats, reliquatDelayMs);
+  return Math.min(now - lastActivityAt, monotonicIdleMs) >= effectiveHibernationWaitMs(thresholdMs, liveReliquats, leftoverDelayMs);
 }
 
 /** Human-readable idle duration for the log line and the row tooltip
@@ -257,7 +257,7 @@ export function idleClockStart(
 
 /** The tail of a Veille log line (#288): empty while Admission is open (the line stays byte-identical to what it always was); under the hold it
  *  names the MemAvailable behind the Veille and — when only the hold made the member eligible — that it went early. */
-export function fastVeilleLogSuffix(
+export function fastHibernationLogSuffix(
   admissionHeld: boolean,
   snap: Pick<MemoryGuardSnapshot, 'availBytes' | 'measured'>,
   early: boolean,

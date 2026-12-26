@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SKIP_DIR = new Set(['node_modules', '.git', 'evidence', 'research', 'dist', 'dist-electron', 'out']);
-const SELF = new Set(['scripts/check-boucle-naming.mjs', 'src/shared/boucle-naming-gate.test.ts']);
+const SELF = new Set(['scripts/check-boucle-naming.mjs', 'src/shared/fanout-loop-naming-gate.test.ts']);
 const TEXT = /\.(ts|tsx|mjs|js|sh|md|json)$/;
 const walk = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (SKIP_DIR.has(e.name) ? [] : walk(path.join(d, e.name))) : TEXT.test(e.name) ? [path.join(d, e.name)] : [])) : []);
 

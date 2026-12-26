@@ -79,7 +79,7 @@ export function isFullWorkspaceId(s: string): boolean {
 }
 
 /** A launcher's (or the host's) permission to archive a finished worker (#350, GLOSSARY "Congé"). */
-export interface Conge {
+export interface WorkerRelease {
   /** Launcher workspace id, or 'host' (the host's own Congé). */
   by: string;
   /** Epoch ms. */
@@ -99,40 +99,21 @@ export interface Workspace {
    * `repoPath` and `baseBranch` are empty strings and `branch` is just a display
    * label.
    *
-   * `'orchestrator'` is a session whose agent is seeded with an opening brief
-   * telling it to delegate work by spawning child workspaces over the `/spawn`
-   * socket. Children it spawns carry its id as their `parentId` and nest beneath
-   * it in the sidebar. It has TWO sub-states, and they differ in git-ness:
-   *
-   * - **Repo-less** (how every orchestrator is born, see
-   *   `createScratchLikeWorkspace`): non-git in exactly the way `'scratch'` is —
-   *   empty `repoPath`/`baseBranch`, label-only `branch`, directory under
-   *   `~/.orchestra/scratch`. Renders in the pinned "Orchestrators" section.
-   * - **Repo-owning** (after `dispatchAdoptRepoRequest`): owns a REAL git
-   *   worktree under `~/.orchestra/worktrees`, with a real `repoPath`,
-   *   `baseBranch` and branch — so its agent can read the repo's files (docs,
-   *   scripts, and its git-tracked `.claude/skills` project skills). Every
-   *   git/diff/merge/delete/rename path treats it as a worktree, exactly like a
-   *   plain worktree, while it keeps the coordinator identity (pinned chip,
-   *   brief, `orchestrator · ` name prefix) that `kind` carries.
-   *
-   * So do NOT treat `'orchestrator'` as equivalent to `'scratch'` for git
-   * decisions — ask {@link isScratchLike}, which encodes exactly this split.
-   *
-   * A REPO-LESS orchestrator may additionally carry a
-   * {@link Workspace.repoAssociation} — a DISPLAY-ONLY pointer that files it
-   * under a repo section in the sidebar without giving it a repo. Once it adopts
-   * a real repo, `repoPath` supersedes that association for grouping. */
-  kind?: 'worktree' | 'scratch' | 'orchestrator'; // run-position: non-run — kind type
+   * A scratch session that {@link delegates} may adopt a repo (`dispatchAdoptRepoRequest`): it then owns a REAL git worktree
+   * under `~/.orchestra/worktrees` while its kind stays `'scratch'`. So never decide a git question on `kind`: ask {@link isScratchLike}. */
+  kind?: 'worktree' | 'scratch';
+  /** A scratch session whose agent is started with the brief to delegate its work to agents it spawns. An option, not a role
+   *  (ADR 0020; it replaced `kind: 'orchestrator'`, migrated at load by `store.ts`). Only {@link isDelegating} reads it for coordination. */
+  delegates?: boolean;
   /** #434 — this workspace OWNS a run (coordinates it): set at its first spawn and by the app-start migration of an older
-   *  store (the retired `canOrchestrate` flag, #440). A top-level workspace and the `'orchestrator'` kind own one without
+   *  store (the retired `canOrchestrate` flag, #440). A top-level workspace and a delegating session own one without
    *  it — read {@link coordinates} (`shared/run-position.ts`), never this field, to ask "does it coordinate?". */
   ownsRun?: boolean;
-  /** Workspace id of the orchestrator this workspace nests under. Set at creation
-   * by `/spawn` (the spawning orchestrator's `ORCHESTRA_WS_ID`), and afterwards
+  /** Workspace id of the coordinator this workspace nests under. Set at creation
+   * by `/spawn` (the spawning coordinator's `ORCHESTRA_WS_ID`), and afterwards
    * mutable via the `/attach` socket route, which re-parents an existing
-   * workspace under an orchestrator (or clears this to detach it). The parent is
-   * always an orchestrator. Drives the sidebar's orchestrator→children tree: a
+   * workspace under a coordinator (or clears this to detach it). The parent is
+   * always a coordinator. Drives the sidebar's coordinator→children tree: a
    * workspace with
    * a `parentId` renders indented under its parent regardless of which repo it
    * lives in. Absent for workspaces created by hand from the UI, and on every
@@ -158,7 +139,7 @@ export interface Workspace {
    * default model, the behaviour of every pre-existing workspace. The SDK
    * session inits its `query()` `options.model` from this field on every start
    * (fresh AND resume, so the pin survives restarts). The economics lever: worker
-   * agents consume most of a swarm's tokens, so orchestrators plan on a strong
+   * agents consume most of a swarm's tokens, so coordinators plan on a strong
    * model and spawn leaves on a cheaper one. */
   model?: string;
   /** Structured-view permission mode chosen for this workspace's SDK session.
@@ -229,10 +210,10 @@ export interface Workspace {
    *  interleaves them by `at`). Identity = (unit, seq); capped, newest last. */
   sdkMemNotices?: Array<{ unit: string; seq: number; at: number; level: 'hard' | 'external' | 'soft' | 'net'; text: string; row?: MemCapRow }>;
   repoPath: string;
-  /** DISPLAY-ONLY repo association for a repo-less coordinator (`kind:
-   * 'orchestrator'`). Purely a sidebar-grouping preference: it files the
-   * orchestrator — and the subtree it parents — under that repo's section
-   * instead of the pinned "Orchestrators" section, so a coordinator whose
+  /** DISPLAY-ONLY repo association for a repo-less delegating session
+   * ({@link delegates}). Purely a sidebar-grouping preference: it files the
+   * session — and the subtree it parents — under that repo's section
+   * instead of the "Scratch" section, so a coordinator whose
    * children all work in one repo sits with them.
    *
    * Deliberately a SEPARATE field rather than filling in `repoPath`. `repoPath`
@@ -255,8 +236,8 @@ export interface Workspace {
    * grouping preference must never decide where a child's code lands).
    *
    * Absent = the default, and every pre-existing record: render in the
-   * "Orchestrators" section. Only meaningful on a REPO-LESS `kind:
-   * 'orchestrator'`; once one adopts a repo, `repoPath` supersedes it. */
+   * "Scratch" section. Only meaningful on a REPO-LESS delegating session;
+   * once one adopts a repo, `repoPath` supersedes it. */
   repoAssociation?: string;
   worktreePath: string;
   branch: string;
@@ -373,7 +354,7 @@ export interface Workspace {
    *
    * The renderer HAS a parked-inbox cache (`store.parkedInbox`), but it is
    * hydrated per-pane: `inbox:update` only fires on CHANGE, and the one
-   * explicit read runs when a workspace's StructuredView MOUNTS. So a
+   * explicit read runs when a workspace's AgentView MOUNTS. So a
    * workspace whose pane nobody has opened has no entry at all — which is
    * exactly the fleet-freeze case #88 is about, since the human not looking at
    * the frozen agent is WHY it stays frozen. A sidebar badge derived from that
@@ -529,7 +510,7 @@ export interface Workspace {
   /** #350: `namedByParent` was conferred by a parent's RENAME, not by a spawn — {@link isAgentSpawned} reads it (a human-created workspace stays human). */
   namedByRename?: boolean;
   /** #350 (Congé, ADR 0018): who released this worker, when, and what became of it. Persisted. */
-  conge?: Conge;
+  conge?: WorkerRelease;
   /** #350: the bus's last message sequence when the Congé was given — a `dispatch` above it was sent after. */
   congeBusSeq?: number;
   /** #351: the `at` of a pending host Congé the host took back (a turn, a question…): unlike a human's unarchive, it may be given again. */
@@ -554,7 +535,7 @@ export interface Workspace {
    * `CLAUDE_CONFIG_DIR`, so a workspace must keep using the account it started
    * under or `claude --continue` would find no session ("No conversation found
    * to continue"). Changing the repo's account therefore only affects NEW
-   * workspaces. Absent on scratch/orchestrator sessions and on records created
+   * workspaces. Absent on scratch sessions and on records created
    * before this field — those fall back to the repo's current account (or the
    * default login). */
   accountId?: string;
@@ -616,7 +597,7 @@ export interface Workspace {
  * code path needs that, rather than comparing `kind` to a literal.
  *
  * The rule is CONJUNCTIVE on purpose: a non-git KIND that owns no repo. A
- * `'scratch'` session is always scratch-like; an `'orchestrator'` is scratch-like
+ * plain `'scratch'` session is always scratch-like; one that `delegates` is scratch-like
  * only while it is repo-less, and stops being so once it adopts a repo (see
  * `dispatchAdoptRepoRequest`) — at which point it owns a real worktree and every
  * git path must treat it as one.
@@ -629,13 +610,10 @@ export interface Workspace {
  * code paths that mint a workspace can change that answer. The defensive case
  * (a scratch record carrying a stray `repoPath` is STILL scratch-like) is
  * asserted in types.test.ts so this cannot be "simplified" back. */
-export function isScratchLike(ws: Pick<Workspace, 'kind' | 'repoPath'>): boolean {
-  // A throwaway session owns a plain directory and nothing else — no `repoPath`
-  // write can turn it into a checkout, so it is unconditionally scratch-like.
-  if (ws.kind === 'scratch') return true;
-  // An orchestrator is the only kind that spans both states: repo-less at birth,
-  // git-backed once it adopts a repo (worktree created BEFORE `repoPath` is set).
-  if (ws.kind === 'orchestrator') return !ws.repoPath; // run-position: non-run — git question (scratch-likeness)
+export function isScratchLike(ws: Pick<Workspace, 'kind' | 'repoPath' | 'delegates'>): boolean {
+  // A throwaway session owns a plain directory: no `repoPath` write can turn it into a checkout. Only a delegating one
+  // can adopt a repo (worktree created BEFORE `repoPath` is set), and is git-backed from then on.
+  if (ws.kind === 'scratch') return !(ws.delegates && ws.repoPath); // run-position: non-run — git question (scratch-likeness)
   // `'worktree'`, and `undefined` for pre-`kind` legacy records.
   return false;
 }
@@ -653,7 +631,7 @@ export interface CreateWorkspaceInput {
   baseBranch?: string;
   task?: string;
   agent?: 'claude';
-  /** Orchestrator workspace id to record as this workspace's `parentId` (set
+  /** Coordinator workspace id to record as this workspace's `parentId` (set
    * by `/spawn` from the caller's `ORCHESTRA_WS_ID`). Omitted for hand-created
    * workspaces. */
   parentId?: string;
@@ -908,7 +886,7 @@ export type {
  *  a token or path — so the renderer can show which account a workspace uses
  *  and look up that account's usage. `accountId` is the repo's account, or null
  *  when the workspace falls back to the default/stored login (repo has no
- *  account, the account was deleted, or it's a scratch/orchestrator session). */
+ *  account, the account was deleted, or it's a scratch session). */
 export interface WorkspaceAccount {
   workspaceId: string;
   accountId: string | null;

@@ -46,14 +46,14 @@ test('CW1 the window starts at the EARLIEST run of a live local fleet: no-member
       { id: 'recent', at: 5_000 },
     ],
     [
-      { id: 'old-empty', kind: 'orchestrator' },
-      { id: 'old-archived', kind: 'orchestrator', archived: true },
+      { id: 'old-empty', kind: 'scratch', delegates: true },
+      { id: 'old-archived', kind: 'scratch', delegates: true, archived: true },
       { id: 'a1', parentId: 'old-archived' },
-      { id: 'old-sandbox', kind: 'orchestrator', host: { kind: 'sandbox' } },
+      { id: 'old-sandbox', kind: 'scratch', delegates: true, host: { kind: 'sandbox' } },
       { id: 's1', parentId: 'old-sandbox' },
-      { id: 'hibernated-lead', kind: 'orchestrator', hibernatedAt: 9 } as Ws,
+      { id: 'hibernated-lead', kind: 'scratch', delegates: true, hibernatedAt: 9 } as Ws,
       { id: 'h1', parentId: 'hibernated-lead' },
-      { id: 'recent', kind: 'orchestrator' },
+      { id: 'recent', kind: 'scratch', delegates: true },
       { id: 'r1', parentId: 'recent' },
     ],
   );
@@ -62,7 +62,7 @@ test('CW1 the window starts at the EARLIEST run of a live local fleet: no-member
 });
 
 test('CW2 the window follows the fleet, not the bus alone: archive the only member and the run stops counting; no bus / no fleet / no runs ⇒ null (nothing can be unattributed)', () => {
-  const w = world([{ id: 'L', at: 700 }, { id: 'M', at: 900 }], [{ id: 'L', kind: 'orchestrator' }, { id: 'l1', parentId: 'L' }, { id: 'M', kind: 'orchestrator' }, { id: 'm1', parentId: 'M' }]);
+  const w = world([{ id: 'L', at: 700 }, { id: 'M', at: 900 }], [{ id: 'L', kind: 'scratch', delegates: true }, { id: 'l1', parentId: 'L' }, { id: 'M', kind: 'scratch', delegates: true }, { id: 'm1', parentId: 'M' }]);
   assert.equal(earliestLiveFleetRunStart(w.deps), 700);
   w.ws.get('l1')!.archived = true;
   assert.equal(earliestLiveFleetRunStart(w.deps), 900, 'L lost its last live member');
@@ -73,7 +73,7 @@ test('CW2 the window follows the fleet, not the bus alone: archive the only memb
 });
 
 test('CW3 workspaceKnownIn: a loaded store answers by id; an UNTRUSTED store (not parsed yet, or a fresh/corrupt store.json that never loads) trusts only the container\'s run stamp — it neither orphans every container nor attributes another instance\'s', () => {
-  const ws: Ws[] = [{ id: 'known', kind: 'orchestrator' }];
+  const ws: Ws[] = [{ id: 'known', kind: 'scratch', delegates: true }];
   const loaded = world([{ id: 'mine', at: 1 }], ws).deps;
   assert.equal(workspaceKnownIn(loaded)('known', 'whatever'), true);
   assert.equal(workspaceKnownIn(loaded)('deleted', 'mine'), false, 'a loaded store is the authority on ids, whatever the run');

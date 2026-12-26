@@ -1,6 +1,6 @@
 // #1045 (spec #1044) — `orchestra feature report [--feature <name>] [--json]`. Reads the store file itself, so it answers with the host down.
 import { FEATURE_CATALOGUE } from '../shared/feature-catalogue.ts';
-import { EMPLOI_SOURCES, REPORT_WINDOWS, type PartReport, type Windows } from '../shared/feature-report.ts';
+import { USE_SOURCES, REPORT_WINDOWS, type PartReport, type Windows } from '../shared/feature-report.ts';
 import { buildJudgedReport, VERDICTS, type JudgedReport, type JudgedRow, type Verdict } from '../shared/feature-verdicts.ts';
 import { readFeatureRows } from '../main/feature-store.ts';
 import { importPastCommands, renderImport } from './feature-import.ts';
@@ -45,7 +45,7 @@ const refusal = (text: string): FeatureCmdResult => ({ exit: 2, stdout: '', stde
 function windowLines(windows: Windows, indent: string): string[] {
   return REPORT_WINDOWS.map((w) => {
     const f = windows[w];
-    const bySource = EMPLOI_SOURCES.map((s) => `${s} ${f.bySource[s].ok}/${f.bySource[s].refused}/${f.bySource[s].failed}`).join(' · ');
+    const bySource = USE_SOURCES.map((s) => `${s} ${f.bySource[s].ok}/${f.bySource[s].refused}/${f.bySource[s].failed}`).join(' · ');
     const extra = [
       f.abandoned ? `${f.abandoned} abandoned` : '',
       f.rebuilt ? `${f.rebuilt} rebuilt` : '',

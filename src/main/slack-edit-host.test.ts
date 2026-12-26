@@ -9,7 +9,7 @@ function fake(opts: { linked?: Record<string, string>; result?: Awaited<ReturnTy
   const deps: SlackEditDeps = {
     verify: (_id, key) => (key === 'good' ? 'ok' : key === 'old' ? 'superseded' : 'unregistered'),
     isLiveWorkspace: (id) => id !== 'gone',
-    filLieKeyOf: (id) => (opts.linked ?? { ws1: 'T:C1:111' })[id],
+    linkedThreadKeyOf: (id) => (opts.linked ?? { ws1: 'T:C1:111' })[id],
     edit: async (id, ts, text) => {
       edits.push({ id, ts, text });
       return opts.result ?? { ok: true };

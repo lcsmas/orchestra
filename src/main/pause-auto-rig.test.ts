@@ -191,7 +191,7 @@ test('RIG wake_off_held_ancestor: the HELD escalation goes to the nearest UNPAUS
   assert.equal(r.ok, true);
 });
 
-test('RIG release_clears_marker: a member sent its Reprise row (coordinator Bilan at beginReprise, worker Consigne at `run release`) loses its #74 marker BEFORE the nudge — no second wake', () => {
+test('RIG release_clears_marker: a member sent its Reprise row (coordinator Bilan at beginResume, worker Consigne at `run release`) loses its #74 marker BEFORE the nudge — no second wake', () => {
   const r = runArm('release_clears_marker');
   assert.equal(r.resuming, true);
   assert.equal(r.opsMarker, null, 'the coordinator trigger: cleared in the SAME tick as its Bilan row');

@@ -14,9 +14,9 @@ export interface SlackReadDeps {
   /** A live (not archived) workspace of the store. */
   isLiveWorkspace(id: string): boolean;
   /** The fil lié key linked to this workspace, if any (the reverse of the fil lié table). */
-  filLieKeyOf(workspaceId: string): string | undefined;
+  linkedThreadKeyOf(workspaceId: string): string | undefined;
   /** Every message of that fil lié's thread, oldest or newest first (Slack's own order), already bounded by the Slack process. */
-  readThread(filLieKey: string): Promise<SlackThreadMessage[]>;
+  readThread(linkedThreadKey: string): Promise<SlackThreadMessage[]>;
   /** The configured owner Slack user id (roles in the output: owner / colleague). */
   ownerId(): string | undefined;
 }
@@ -32,13 +32,13 @@ export async function slackReadReply(msg: Record<string, unknown>, deps: SlackRe
   // NOTHING the caller sends names a channel or a thread: only `limit` and `before` are read from the message.
   if (msg.before !== undefined && !isSlackTs(msg.before)) return { ok: false, code: 'bad-request', error: '--before needs a Slack message ts' };
   if (msg.limit !== undefined && typeof msg.limit !== 'number') return { ok: false, code: 'bad-request', error: '--limit needs a number' };
-  const filLie = deps.filLieKeyOf(id);
-  if (!filLie) return { ok: false, code: 'no-fil-lie', error: 'this workspace is not linked to a Slack thread — there is nothing to read' };
+  const linkedThread = deps.linkedThreadKeyOf(id);
+  if (!linkedThread) return { ok: false, code: 'no-fil-lie', error: 'this workspace is not linked to a Slack thread — there is nothing to read' };
   const owner = deps.ownerId();
   if (!owner) return { ok: false, code: 'unavailable', error: 'the Slack bot is not configured' };
   let messages: SlackThreadMessage[];
   try {
-    messages = await deps.readThread(filLie);
+    messages = await deps.readThread(linkedThread);
   } catch (e) {
     return { ok: false, code: 'unavailable', error: `Slack could not be read: ${e instanceof Error ? e.message : String(e)}`, ...brokeFlag(e) };
   }

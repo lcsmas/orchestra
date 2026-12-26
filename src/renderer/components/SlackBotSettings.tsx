@@ -231,7 +231,7 @@ export function SlackBotSettings({ onClose }: Props) {
             <span className="field-hint" data-sb-health={stale ? 'unavailable' : (h?.state ?? 'off')}>
               {healthText}
             </span>
-            <span className="field-hint" data-sb-last-demande>
+            <span className="field-hint" data-sb-last-request>
               {copy?.lastDemande ?? '…'}
             </span>
           </span>

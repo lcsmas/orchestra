@@ -1,4 +1,4 @@
-// The structured view's RENDER ITEMS (extracted from StructuredView.tsx so node --test can drive it): the flat RenderMessage[] folded
+// The structured view's RENDER ITEMS (extracted from AgentView.tsx so node --test can drive it): the flat RenderMessage[] folded
 // into the rows the virtualized list renders. A run of consecutive `tool` messages is ONE `tool-group` item whose rows are the
 // phone's tool lines (#374) — each from the shared `toolLine`, never a summary; every other message is its own item. Pure: no React.
 
@@ -11,12 +11,12 @@ import {
   isBusWakeMessage,
   isCheckInvocation,
   isAckInvocation,
-  ackedLotId,
+  ackedBatchId,
   parseCheckOutput,
   foldDelivery,
   type BusDelivery,
 } from './bus-rows.ts';
-import { parseSlackEcoutePrompt } from './slack-ecoute.ts';
+import { parseSlackListeningPrompt } from './slack-listening.ts';
 
 // ── Render-item model ────────────────────────────────────────────────────────
 //
@@ -48,7 +48,7 @@ export type RenderItem =
   // with an ACKED/PENDING badge (issue #145).
   | { kind: 'delivery'; id: string; delivery: BusDelivery }
   // A turn started by a Slack écoute (#1079): the message(s) that woke the agent, read back by #1075's parser.
-  | { kind: 'slack-ecoute'; id: string; messages: NonNullable<ReturnType<typeof parseSlackEcoutePrompt>>; divider?: TurnDivider };
+  | { kind: 'slack-ecoute'; id: string; messages: NonNullable<ReturnType<typeof parseSlackListeningPrompt>>; divider?: TurnDivider };
 
 /** Tools that must NOT be folded into the tool lines — they own a first-class,
  *  always-visible surface. TodoWrite is the live task list (Claude-Code shows it
@@ -69,12 +69,12 @@ export function buildRenderItems(messages: RenderMessage[]): RenderItem[] {
   // render (the badge conveys the outcome — a raw `orchestra ack` bash line is
   // exactly the noise #145 removes).
   // A FAILED ack (toolResult.isError — a stale-fence refusal, a wrong lot id)
-  // did NOT close the lot, so `ackedLotId` gates on !isError (REVIEW-145 F2):
+  // did NOT close the lot, so `ackedBatchId` gates on !isError (REVIEW-145 F2):
   // only a successful ack flips the badge to ACKED.
-  const ackedLots = new Set<number>();
+  const ackedBatches = new Set<number>();
   for (const m of messages) {
-    const lot = ackedLotId(m as Parameters<typeof ackedLotId>[0]);
-    if (lot !== null) ackedLots.add(lot);
+    const lot = ackedBatchId(m as Parameters<typeof ackedBatchId>[0]);
+    if (lot !== null) ackedBatches.add(lot);
   }
   // TURN DIVIDER bookkeeping: each USER turn gets a divider above its bubble
   // (time + day-on-change + idle gap ≥ 10 min). `prevAt` is the last stamped
@@ -150,7 +150,7 @@ export function buildRenderItems(messages: RenderMessage[]): RenderItem[] {
       continue;
     }
     // SLACK ÉCOUTE (#1079): a host-started turn (no origin) whose text #1075's builder wrote; a human turn never parses.
-    const slack = m.role === 'user' && !m.origin ? parseSlackEcoutePrompt(m.text ?? '') : null;
+    const slack = m.role === 'user' && !m.origin ? parseSlackListeningPrompt(m.text ?? '') : null;
     if (slack) {
       flush();
       const divider = m.at !== undefined ? computeTurnDivider(m.at, prevAt, nowMs) : undefined;
@@ -180,7 +180,7 @@ export function buildRenderItems(messages: RenderMessage[]): RenderItem[] {
         items.push({
           kind: 'delivery',
           id: `bd:${m.id}`,
-          delivery: foldDelivery(out, ackedLots),
+          delivery: foldDelivery(out, ackedBatches),
         });
         if (m.at !== undefined) prevAt = m.at;
         continue;

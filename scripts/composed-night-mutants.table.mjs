@@ -572,7 +572,7 @@ export const MUTANTS = [
   "check": "coordinators_are_released_only_after_the_containers_are_back",
   "edits": [
    {
-    "file": "src/main/pause-reprise.ts",
+    "file": "src/main/pause-resume.ts",
     "find": "return !ancestorPauseStands(db, carrierRunId) && owedRowsUnder(db, carrierRunId).length > 0;",
     "to": "return false;"
    }
@@ -618,7 +618,7 @@ export const MUTANTS = [
   "edits": [
    {
     "file": "src/main/pause-containers.ts",
-    "find": "        updateBilanContainers(db, row.carrier, row.wsId, row.pausedAt, (cur) => ({ stopped: cur?.stopped ?? [], restarted: mergeRestarted(cur?.restarted, mine), ...(cur?.error ? { error: cur.error } : {}) }));\n",
+    "find": "        updatePauseRecordContainers(db, row.carrier, row.wsId, row.pausedAt, (cur) => ({ stopped: cur?.stopped ?? [], restarted: mergeRestarted(cur?.restarted, mine), ...(cur?.error ? { error: cur.error } : {}) }));\n",
     "to": ""
    }
   ]
@@ -632,7 +632,7 @@ export const MUTANTS = [
   "check": "coordinators_are_released_only_after_the_containers_are_back",
   "edits": [
    {
-    "file": "src/main/pause-reprise.ts",
+    "file": "src/main/pause-resume.ts",
     "find": "if (containersOwed(db, carrierRunId)) deferCoordinatorRelease(db, carrierRunId, pausedAt, by);",
     "to": "if (false as boolean) deferCoordinatorRelease(db, carrierRunId, pausedAt, by);"
    }
@@ -982,7 +982,7 @@ export const MUTANTS = [
   "check": "the_host_sent_its_consigne_to_the_coordinators_only_workers_stay_blocked",
   "edits": [
    {
-    "file": "src/main/pause-reprise.ts",
+    "file": "src/main/pause-resume.ts",
     "find": "  const coordRows = roster.filter((r) => r.role === 'coordinator');",
     "to": "  const coordRows = roster;"
    }

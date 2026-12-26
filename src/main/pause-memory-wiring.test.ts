@@ -28,11 +28,11 @@ test('WIRING host (FI-2.5): SUBSCRIBE to the guard FIRST, then reconcile from th
   assert.match(s, /timer\.unref\?\.\(\);/, 'the tick never keeps the process alive');
 });
 
-test('WIRING host: the real store, bus, beginReprise and the clock; an unloaded store reads UNKNOWN (storeReady)', () => {
+test('WIRING host: the real store, bus, beginResume and the clock; an unloaded store reads UNKNOWN (storeReady)', () => {
   const s = read('pause-memory-host.ts');
   assert.match(s, /getWorkspace: \(id\) => store\.getWorkspace\(id\),/);
   assert.match(s, /storeReady: \(\) => store\.loadedFromDisk,/);
-  assert.match(s, /beginReprise,/);
+  assert.match(s, /beginResume,/);
 });
 
 test('WIRING index.ts: the memory Pause starts AFTER the guard AND after `buildPauseTrapDeps()` registered the live workspace tree (review m3: a boot-time reconcile before it lifts on the bus run tree alone), and stops BEFORE the guard at shutdown', () => {
@@ -60,7 +60,7 @@ test('WIRING pause-memory.ts is Electron-free (importable under node --test like
 
 test('WIRING the guard acts ONLY through the existing pause machinery: the Pause is written with the motive, the trap/Bilan/containers/Reprise are the unchanged shared paths (FI-1.8)', () => {
   const core = read('pause-memory.ts');
-  assert.match(core, /deps\.beginReprise\(db, run\.runId, 'host', \{ host: true, reason: 'memory' \}\)/, 'the automatic Reprise is #255\'s entry point, host caller');
+  assert.match(core, /deps\.beginResume\(db, run\.runId, 'host', \{ host: true, reason: 'memory' \}\)/, 'the automatic Reprise is #255\'s entry point, host caller');
   assert.match(core, /revertResumeToPaused\(db, runId, MEMORY_PAUSE_BY, now, \{ auto: \(epoch\) => encodeMemoryPause\(reason, epoch\) \}\)/, 'a re-pause of a RESUMING memory Pause writes the epoch-bound motive in the SAME statement');
   assert.match(core, /WHERE id = \? AND paused_at IS NULL/, 'a fresh Pause is written only over an unpaused run (never overwrites another pause)');
   assert.ok(!/pause-trap|pause-containers|restartOwedContainers|stopAttributedContainers/.test(core), 'no second container/trap implementation: the memory motive adds only the motive');

@@ -33,9 +33,9 @@ import type { PauseUiOverview, PauseUiReleaseResult, PauseUiWriteResult } from '
 import { newerOverview } from '../shared/pause-ui-view';
 import { dismissedWith, newerBanner, type MemoryBannerState } from '../shared/memory-banner';
 import { newerWatchers, type WatchersStatus } from '../shared/watcher-status';
-import { newerVagueMarks, type VagueMarks } from '../shared/vague-human';
+import { newerWaveMarks, type WaveMarks } from '../shared/wave-human';
 import type { AgentBrowsing } from '../shared/browser-agent-activity';
-import { channelNames, newerEcoutes, type SlackEcouteSnapshot } from '../shared/slack-ecoute-view';
+import { channelNames, newerSlackListenings, type SlackListeningSnapshot } from '../shared/slack-listening-view';
 import type { DesignPick } from '../shared/design-mode';
 import { clearPendingAnswerable, emptySession, foldEvents } from '../shared/agent-events';
 import { pickFallbackActive, pushHistory } from './active-fallback';
@@ -118,7 +118,7 @@ interface State {
    *  at a component is the whole reason requirement "deliver even if the
    *  composer isn't open" needs no separate draft-persistence path.
    *
-   *  Drained by the Composer (StructuredView) via `takeDesignPicks`, which
+   *  Drained by the Composer (AgentView) via `takeDesignPicks`, which
    *  returns and clears a workspace's queue in one atomic set. Never persisted —
    *  a pick is a live editing gesture, not durable state. */
   designPicks: Record<string, DesignPick[]>;
@@ -145,7 +145,7 @@ interface State {
   humanGates: HumanGateView[];
   /** « T'attend » (#1135): the open waits; replaced wholesale on every `human-waits:update` push. */
   humanWaits: HumanWait[];
-  /** Fleet Pause state (#257): carriers + rosters + Bilan, per-orchestrator controls, per-workspace badges. The bus is the source of truth; this is a cache replaced
+  /** Fleet Pause state (#257): carriers + rosters + Bilan, per-coordinator controls, per-workspace badges. The bus is the source of truth; this is a cache replaced
    *  WHOLESALE on every `pause:update` push and by every write's own reply (a snapshot cannot drift). null = not loaded yet; `available:false` = the bus is down (say so — never
    *  paint it as "nothing is paused"). */
   pauseOverview: PauseUiOverview | null;
@@ -165,9 +165,9 @@ interface State {
   /** The mark was clicked: show `wsId` with its pane open, on the agent's current tab. */
   openAgentBrowser: (wsId: string) => Promise<void>;
   /** The asleep vagues the human was told about (#429): replaced WHOLESALE by the boot pull and by each `vague:update` push (the later reading wins). The coordinator's row carries the mark, the members' rows are dimmed. null = not loaded yet. */
-  vagueMarks: VagueMarks | null;
+  vagueMarks: WaveMarks | null;
   /** #1079: the open Slack écoutes of every workspace (null until read). */
-  slackEcoutes: SlackEcouteSnapshot | null;
+  slackEcoutes: SlackListeningSnapshot | null;
   slackChannelNames: Record<string, string>;
   /** The keys (episode + kind [+ Pause cycle]) of every banner « Masquer » hid since the last recovery; any other key shows again (escalation, new Pause cycle, next episode). */
   memoryBannerDismissed: readonly string[];
@@ -255,8 +255,7 @@ interface State {
   addRepo: () => Promise<RepoEntry | null>;
   removeRepo: (repoPath: string) => Promise<void>;
   createWorkspace: (input: CreateWorkspaceInput) => Promise<void>;
-  createScratchWorkspace: () => Promise<void>;
-  createOrchestratorWorkspace: () => Promise<void>;
+  createScratchWorkspace: (delegates?: boolean) => Promise<void>;
   addRepoOnly: () => Promise<void>;
   archive: (id: string) => Promise<void>;
   unarchive: (id: string) => Promise<void>;
@@ -490,9 +489,9 @@ export const useStore = create<State>((set, get) => ({
         // Bloc HTML switch (#418): a failed read renders as OFF (code blocks), never as ON.
         orEmpty('blocHtmlEnabled', window.orchestra.blocHtmlEnabled(), false),
         // The asleep vagues' marks for the initial paint (#429): the mark must survive an app restart and a renderer reload; later changes ride `vague:update`.
-        orEmpty('vagueMarks', window.orchestra.vagueMarks(), null as VagueMarks | null),
+        orEmpty('vagueMarks', window.orchestra.vagueMarks(), null as WaveMarks | null),
         // #1079: the Slack écoutes for the initial paint (they outlive an app restart); later changes ride `slack:ecoutes`.
-        orEmpty('slackEcoutes', window.orchestra.slackEcoutes(), null as SlackEcouteSnapshot | null),
+        orEmpty('slackEcoutes', window.orchestra.slackEcoutes(), null as SlackListeningSnapshot | null),
         // #1135: the « T'attend » waits for the initial paint (they outlive a daemon restart); later changes ride `human-waits:update`.
         orEmpty('listHumanWaits', window.orchestra.listHumanWaits(), []),
         // #1165: the « agent is browsing » marks for the initial paint; later changes ride `browser:agentBrowsing`.
@@ -527,9 +526,9 @@ export const useStore = create<State>((set, get) => ({
       pauseOverview: pauseOverview ? newerOverview(get().pauseOverview, pauseOverview) : pauseOverview,
       memoryBanner: memoryBanner ? newerBanner(get().memoryBanner, memoryBanner) : get().memoryBanner,
       watchers: watchers ? newerWatchers(get().watchers, watchers) : get().watchers,
-      vagueMarks: vagueMarks ? newerVagueMarks(get().vagueMarks, vagueMarks) : get().vagueMarks,
-      slackEcoutes: newerEcoutes(get().slackEcoutes, slackEcoutes),
-      slackChannelNames: channelNames(get().slackChannelNames, newerEcoutes(get().slackEcoutes, slackEcoutes)),
+      vagueMarks: vagueMarks ? newerWaveMarks(get().vagueMarks, vagueMarks) : get().vagueMarks,
+      slackEcoutes: newerSlackListenings(get().slackEcoutes, slackEcoutes),
+      slackChannelNames: channelNames(get().slackChannelNames, newerSlackListenings(get().slackEcoutes, slackEcoutes)),
       blocHtmlEnabled,
       loaded: true,
       // Reopen the workspace the user was on before the app closed (localStorage), else the first live row.
@@ -579,9 +578,9 @@ export const useStore = create<State>((set, get) => ({
     }));
   },
 
-  createScratchWorkspace: async () => {
+  createScratchWorkspace: async (delegates) => {
     try {
-      const ws = await window.orchestra.createScratchWorkspace();
+      const ws = await window.orchestra.createScratchWorkspace(delegates);
       set((s) => ({
         workspaces: s.workspaces.some((x) => x.id === ws.id)
           ? s.workspaces.map((x) => (x.id === ws.id ? { ...x, ...ws } : x))
@@ -590,20 +589,6 @@ export const useStore = create<State>((set, get) => ({
       }));
     } catch (e) {
       void dialog.error('Could not create scratch session', (e as Error).message);
-    }
-  },
-
-  createOrchestratorWorkspace: async () => {
-    try {
-      const ws = await window.orchestra.createOrchestratorWorkspace();
-      set((s) => ({
-        workspaces: s.workspaces.some((x) => x.id === ws.id)
-          ? s.workspaces.map((x) => (x.id === ws.id ? { ...x, ...ws } : x))
-          : [...s.workspaces, ws],
-        activeId: ws.id,
-      }));
-    } catch (e) {
-      void dialog.error('Could not create orchestrator session', (e as Error).message);
     }
   },
 
@@ -1044,7 +1029,7 @@ window.orchestra.onHostLink((hostLink) => {
   useStore.setState({ hostLink });
 });
 window.orchestra.onSlackEcoutes((snapshot) => {
-  useStore.setState((st) => ({ slackEcoutes: newerEcoutes(st.slackEcoutes, snapshot), slackChannelNames: channelNames(st.slackChannelNames, snapshot) }));
+  useStore.setState((st) => ({ slackEcoutes: newerSlackListenings(st.slackEcoutes, snapshot), slackChannelNames: channelNames(st.slackChannelNames, snapshot) }));
 });
 
 window.orchestra.onBrowserAgentBrowsing((agentBrowsing) => {
@@ -1075,7 +1060,7 @@ window.orchestra.onBrowserSignIn((notice) => {
 });
 
 window.orchestra.onVagueMarks((marks) => {
-  useStore.setState((st) => ({ vagueMarks: newerVagueMarks(st.vagueMarks, marks) }));
+  useStore.setState((st) => ({ vagueMarks: newerWaveMarks(st.vagueMarks, marks) }));
 });
 // Per-account usage refreshed (>=180s-cached poll in main). Replace wholesale.
 window.orchestra.onAccountUsageUpdate((byId) => {

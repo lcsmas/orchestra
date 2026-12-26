@@ -2,7 +2,7 @@
 // #384 G6 drive — `ex-<previous>` in the sidebar tooltip (BOTH row render paths) and in `orchestra workspace peers`, surviving a restart.
 // Run through scripts/e2e-former-branch-drive.sh <app-dir> (own headless sway, env -i allowlist, SCRATCH account dir, fake HOME).
 //
-// Seeded store (real git worktrees): OPS orchestrator ─ C1 (parent-named child: TREE row path) ; D1 (parent-named, detached from
+// Seeded store (real git worktrees): OPS coordinator ─ C1 (parent-named child: TREE row path) ; D1 (parent-named, detached from
 // any parent: REPO-SECTION row path) ; H1 (human-created: the negative control — a self-rename must leave NO `ex-`).
 //   C1: renamed twice by its parent through the socket (`orchestra workspace rename`, caller = OPS)  → tooltip must show the LATEST previous
 //   D1: renamed by the human in the sidebar (double-click, type, Enter)                     → "(locked) · ex-<old>"
@@ -128,7 +128,7 @@ function seedWorld(home) {
   const wt = (key, branch) => { const p = path.join(home, 'wt', key); fs.mkdirSync(path.dirname(p), { recursive: true }); git(repoDir, ['worktree', 'add', '-q', '-b', branch, p], fakeHome); return p; };
   const base = { baseBranch: 'main', createdAt: Date.now(), status: 'idle', agent: 'claude', accountId: account.id };
   const opsDir = path.join(home, 'scratch', 'ops'); fs.mkdirSync(opsDir, { recursive: true });
-  const ops = { ...base, id: ID.ops, name: 'ops-demo', kind: 'orchestrator', repoPath: '', worktreePath: opsDir, branch: 'ops-demo', baseBranch: '', setupStatus: 'ok' };
+  const ops = { ...base, id: ID.ops, name: 'ops-demo', kind: 'scratch', delegates: true, repoPath: '', worktreePath: opsDir, branch: 'ops-demo', baseBranch: '', setupStatus: 'ok' };
   const mk = (key, extra) => ({ ...base, id: ID[key], name: `efb-repo · ${extra.branch}`, repoPath: repoDir, worktreePath: wt(key, extra.branch), ...extra });
   const c1 = mk('c1', { branch: OLD.c1, parentId: ID.ops, namedByParent: ID.ops });
   const d1 = mk('d1', { branch: OLD.d1, namedByParent: ID.ops });            // detached child: no parentId, still parent-named
@@ -288,7 +288,7 @@ async function main() {
 
     // ── POST-state: tooltips ──
     const post = { c1: await rowOf(app, OLD.c1new), d1: await rowOf(app, OLD.d1new), h1: await rowOf(app, OLD.h1new) };
-    const tipC1 = `${OLD.c1new} — spawned by this orchestrator · double-click to rename · ex-${OLD.c1mid}`;
+    const tipC1 = `${OLD.c1new} — spawned by this scratch · double-click to rename · ex-${OLD.c1mid}`;
     const tipD1 = `${OLD.d1new} (locked) · ex-${OLD.d1}`;
     note(`tooltip pre -> post (C1, tree path): "${pre.c1?.title}" -> "${post.c1?.title}"`);
     note(`tooltip pre -> post (D1, repo path): "${pre.d1?.title}" -> "${post.d1?.title}"`);

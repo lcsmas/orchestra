@@ -56,7 +56,7 @@ The set of unread messages handed to one reader in one check; at most one batch 
 awaits its ack.
 _Avoid_: delivery, page, chunk
 _French_: Lot
-_Code_: `src/main/bus.ts#BusLot`
+_Code_: `src/main/bus.ts#BusBatch`
 
 **Check**:
 A reader pulling its pending batch from the bus. CLI verb: `check`.
@@ -84,7 +84,7 @@ comes from the host, not the CLI. Settled with the user 2026-11-11.
 _Avoid_: wake-up, reminder, ping, escalation (that goes to a coordinator about someone
 else)
 _French_: Relance
-_Code_: `src/shared/relance.ts#buildRelance`
+_Code_: `src/shared/nudge.ts#buildNudge`
 
 **Asleep wave**:
 A wave that still has unfinished tasks while nothing can wake anyone in it: no member is
@@ -92,7 +92,7 @@ active, none waits for an answer, and no process of theirs is alive. Never a leg
 wait. Settled with the user 2026-11-11.
 _Avoid_: stalled, stuck, idle (a member waiting on another is idle and fine)
 _French_: Vague endormie
-_Code_: `src/main/vague-endormie.ts#asleepVagues`
+_Code_: `src/main/asleep-wave.ts#asleepWaves`
 
 **Ruling**:
 A decision by the human that binds the fleet, recorded on the bus by the LEAD as the
@@ -168,7 +168,7 @@ snapshot ref, whether its tree was dirty, which commands it killed, which contai
 stopped.
 _Avoid_: pause report, state dump
 _French_: Bilan de pause
-_Code_: `src/main/bus-pause-records.ts#BilanRow`
+_Code_: `src/main/bus-pause-records.ts#PauseRecordRow`
 
 **Auto Pause**:
 A hard pause the host imposes on its own, for one of two motives: a member stops on its
@@ -185,14 +185,14 @@ Lifting a Pause top-down: the host releases coordinators first, each OPS re-disp
 members with a resume brief; nobody restarts on their own.
 _Avoid_: unpause, restart, relaunch
 _French_: Reprise
-_Code_: `src/main/bus-pause.ts#beginReprise`
+_Code_: `src/main/bus-pause.ts#beginResume`
 
 **Resume brief**:
 The message an OPS sends one member at a resume, built from the member's pause record.
 Killed commands are listed, never re-run automatically.
 _Avoid_: resume message (that is the generic usage-limit auto-resume text)
 _French_: Consigne de reprise
-_Code_: `src/shared/pause-lifecycle.ts#ConsigneDeReprise`
+_Code_: `src/shared/pause-lifecycle.ts#ResumeBrief`
 
 **Pause release**:
 During a resume, the act that lets one member start again: the host releases the
@@ -200,14 +200,14 @@ coordinators; a coordinator releases its workers with `orchestra run release`, w
 sends each its resume brief. A member not yet released stays blocked.
 _Avoid_: unblock, wake (a release opens the gate; it does not start anything)
 _French_: Libération
-_Code_: `src/main/pause-reprise.ts#releaseMembers`
+_Code_: `src/main/pause-resume.ts#releaseMembers`
 
 **Resume ack**:
 A member's confirmation (`orchestra run confirm reprise`) that it read its resume brief
 and is back on its feet. Tracking only — it gates nothing; `orchestra bus status` shows
 "N/M repris".
 _French_: Reprise accusé
-_Code_: `src/main/pause-reprise.ts#confirmReprise`
+_Code_: `src/main/pause-resume.ts#confirmResume`
 
 ### Memory
 
@@ -225,7 +225,7 @@ back. Unlike a hibernation, the member does not come back by itself on a wake; u
 archive, it never interrupts a turn.
 _Avoid_: release alone (see **Pause release**), kill, delete
 _French_: Congé
-_Code_: `src/main/conge.ts#giveConge`
+_Code_: `src/main/worker-release.ts#giveWorkerRelease`
 
 **Admission**:
 The host's decision to let a fleet member's process start (spawn, wake from hibernation,
@@ -265,7 +265,7 @@ member: counted in its memory, stopped by a hard pause (listed in the pause reco
 stopped when the member is stopped or deleted. A container is not a leftover.
 _Avoid_: orphan (the reaper's term), zombie, leak
 _French_: Reliquat
-_Code_: `src/shared/pause-reliquats.ts#judgeReliquat`
+_Code_: `src/shared/pause-leftovers.ts#judgeLeftover`
 
 ### Quality
 
@@ -364,7 +364,7 @@ The pane that shows a workspace's agent session (messages, tool cards, diffs, pe
 prompts) rendered from the Claude Agent SDK. The only way to see or drive an agent, and
 the only view of a workspace.
 _Avoid_: structured view, Raw, Terminal (classic), TUI, PTY agent
-_Code_: `src/renderer/components/StructuredView.tsx#StructuredView`
+_Code_: `src/renderer/components/AgentView.tsx#AgentView`
 
 **Terminal**:
 An embedded shell that is not an agent: only the account login. It never shows an agent
@@ -429,6 +429,12 @@ model, a workspace with no pinned effort never follows the setting later.
 _Code_: `src/shared/effort-defaults.ts#EffortDefaults`
 
 ### Agent view
+
+**In-flight message**:
+A message sent to an agent during its turn that the agent reads in that same turn, once
+its running tools have finished; nothing is interrupted.
+_Avoid_: interruption, steering, urgent message
+_French_: Message en vol
 
 **Background task**:
 Work an agent starts and does not wait for — a sub-agent, a backgrounded shell command, or
@@ -580,7 +586,7 @@ its owner. It starts or continues the work of one linked thread. A message by an
 in that thread is context, never a request.
 _Avoid_: task, command, prompt (the prompt is what the agent receives from it)
 _French_: Demande Slack
-_Code_: `src/main/slack-fil-lie.ts#PendingDemande`
+_Code_: `src/main/slack-linked-thread.ts#PendingSlackRequest`
 
 **Linked thread**:
 A Slack thread, in a channel or in the direct messages with the bot, linked to exactly one
@@ -590,7 +596,7 @@ with the user 2026-12-23). The workspace is an ordinary top-level one with its m
 _Avoid_: session (a workspace outlives its sessions), Slack workspace (that is Slack's own
 word for a team)
 _French_: Fil lié
-_Code_: `src/main/slack-fil-lie.ts#FilLie`
+_Code_: `src/main/slack-linked-thread.ts#LinkedThread`
 
 **Slack listening**:
 An existing workspace waiting for named people (or bots) to write in one Slack thread or
@@ -600,7 +606,7 @@ outlives the first answer. Settled with the user 2026-12-23.
 _Avoid_: linked thread (that one is born from a Slack request and is driven by the owner),
 monitor, watcher
 _French_: Écoute Slack
-_Code_: `src/shared/slack-ecoute.ts#SlackEcoute`
+_Code_: `src/shared/slack-listening.ts#SlackListening`
 
 ### Feature report
 
@@ -615,7 +621,7 @@ agent. Reading counts when asked for; a refresh the app does alone never does.
 _Avoid_: usage (that word is the Claude quota: `orchestra app usage`, `orchestra account
 usage`)
 _French_: Emploi
-_Code_: `src/main/feature-store.ts#recordEmploi`
+_Code_: `src/main/feature-store.ts#recordUse`
 
 **Mechanism**:
 A feature the host triggers by itself. It has firings and effects, no uses.

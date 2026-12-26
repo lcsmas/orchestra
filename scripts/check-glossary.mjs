@@ -43,7 +43,7 @@ export function render(terms) {
   return out;
 }
 
-/** `beginRepriseCore` / `slack-fil-lie` / `MAX_LOT` → its lower-case words. */
+/** `beginResumeCore` / `slack-fil-lie` / `MAX_LOT` → its lower-case words. */
 export const wordsOf = (name) => name.normalize('NFD').replace(/\p{M}/gu, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
 export function bannedIn(name, terms) {

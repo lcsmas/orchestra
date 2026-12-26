@@ -63,7 +63,7 @@ test('#756 rule 2 + 3 wiring: `workingByNow` never answers `container` (the moni
 
 test('#756 rule 1 wiring: the Reprise resume turn starts the member behind the SAME Admission gate (no re-entry), journals its outcome, and the lifted-Pause sink is registered with the trap deps', () => {
   const src = read('pause-trap-host.ts');
-  assert.match(src, /setRepriseEndedSink\(\(p\) => journalPauseEnded\(orchestraHome\(\), p\)\)/);
+  assert.match(src, /setResumeEndedSink\(\(p\) => journalPauseEnded\(orchestraHome\(\), p\)\)/);
   assert.match(src, /resumeTurn: async \(\{ run, wsId, text \}\) =>[\s\S]{0,900}wakeHeldForMemory\(ws, deliver, \{ site: 'pause-resume', reenters: false \}\)[\s\S]{0,200}journalResumeTurn\(orchestraHome\(\), run, wsId, out\)/);
   assert.match(read('pause-trap.ts'), /\.\.\.\(deps\.resumeTurn \? \{ resumeTurn: \(i\) => deps\.resumeTurn!\(i\) \} : \{\}\)/);
 });

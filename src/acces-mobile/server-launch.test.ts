@@ -76,7 +76,7 @@ async function rig(opts: { upstream?: Upstream; allowedLogin?: string } = {}): P
 test('launch: relayed to main as exactly {repoPath, prompt, requestId} with a long timeout; the answer comes back', { timeout: 15_000 }, async () => {
   const r = await rig();
   try {
-    const res = await postLaunch(r.port, JSONH, launchBody(1, { prompt: '  fix the typo \n', model: 'opus', branch: 'x', accountId: 'a', parentId: 'p', attachments: [], kind: 'orchestrator' }));
+    const res = await postLaunch(r.port, JSONH, launchBody(1, { prompt: '  fix the typo \n', model: 'opus', branch: 'x', accountId: 'a', parentId: 'p', attachments: [], kind: 'scratch', delegates: true }));
     assert.equal(res.status, 200);
     assert.deepEqual(JSON.parse(res.body), { ok: true, id: 'ws-1' });
     assert.deepEqual(r.calls, [{ route: '/mobile/launch', body: { repoPath: REPO, prompt: 'fix the typo', requestId: rid(1) }, timeoutMs: MOBILE_LAUNCH_TIMEOUT_MS }]);

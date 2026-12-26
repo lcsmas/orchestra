@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { serveRpc } from '../shared/acces-mobile-rpc.ts';
 import { createSlackRoutes, type SlackRoutes } from '../main/slack-routes.ts';
-import { configureFilLie, filLieKey, resolveFilLie } from '../main/slack-fil-lie.ts';
+import { configureLinkedThread, linkedThreadKey, resolveLinkedThread } from '../main/slack-linked-thread.ts';
 import { startFakeSlack, type FakeSlack } from './fake-slack.ts';
 import type { SlackBotHealth, SlackBotSettings } from '../shared/slack-bot.ts';
 
@@ -36,7 +36,7 @@ interface Host {
 
 async function windowlessHost(settings: SlackBotSettings): Promise<Host> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-sidecars-slack-'));
-  configureFilLie(path.join(dir, 'fil-lie.json'));
+  configureLinkedThread(path.join(dir, 'fil-lie.json'));
   const fake = await startFakeSlack(TOKENS);
   const spawns: Host['spawns'] = [];
   const health: SlackBotHealth[] = [];
@@ -55,7 +55,7 @@ async function windowlessHost(settings: SlackBotSettings): Promise<Host> {
     mobileBase: () => 'https://box.tail-net.ts.net:8445',
     apiBase: () => fake.apiBase,
     setHealth: (h) => void health.push(h),
-    onDemande: () => {},
+    onSlackRequest: () => {},
     info: () => {},
   });
   let child: ChildProcess | null = null;
@@ -89,7 +89,7 @@ async function windowlessHost(settings: SlackBotSettings): Promise<Host> {
     async close() {
       await stop();
       await fake.close();
-      configureFilLie(null);
+      configureLinkedThread(null);
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };
@@ -111,7 +111,7 @@ test('criterion 1: with no app, the host answers a fake-Slack demande — a work
     const post = h.fake.posts()[0];
     assert.equal(post.thread_ts, '1700000001.000100', 'answered IN the thread');
     assert.match(post.text, /Both commands passed\./);
-    assert.equal(resolveFilLie(filLieKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' }))?.workspaceId, 'ws-1');
+    assert.equal(resolveLinkedThread(linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: '1700000001.000100' }))?.workspaceId, 'ws-1');
   } finally {
     await h.close();
   }

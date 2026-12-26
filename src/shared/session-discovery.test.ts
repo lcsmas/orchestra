@@ -23,7 +23,7 @@ describe('scopeSessionsToWorktree', () => {
     // dir. A `cwd === worktreePath` filter silently discarded that workspace's
     // only session — its entire history. Scoping is done by the caller's
     // `dir` + `includeWorktrees:false`, not here.
-    const promoted = s('promoted', 5, '/home/u/.orchestra/scratch/orchestrator-clever-spark-3677');
+    const promoted = s('promoted', 5, '/home/u/.orchestra/scratch-clever-spark-3677');
     const out = scopeSessionsToWorktree([promoted], WT);
     assert.deepEqual(
       out.map((x) => x.sessionId),

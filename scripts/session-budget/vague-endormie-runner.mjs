@@ -1,5 +1,5 @@
 // One Vague-endormie rig run (#428), INSIDE the session-budget containment (harness.mjs `runVagueArm`): Orchestra's REAL path — agent-sdk.ts `sdkSend` → the real keeper + real `claude` CLI against the
-// local fake API (zero tokens) — with the PRODUCTION asleep-vague sweep (vague-endormie-host.ts: store + REAL bus roster, kernel-scope census, `deliverRelance` → `sdkStartAndDeliver` behind Admission).
+// local fake API (zero tokens) — with the PRODUCTION asleep-vague sweep (asleep-wave-host.ts: store + REAL bus roster, kernel-scope census, `deliverNudge` → `sdkStartAndDeliver` behind Admission).
 // Five vagues (a coordinator + one member each) run side by side with SHORTENED delays (quiet 10 s, process bound 45 s); the rig observes what the fleet observes: did the COORDINATOR get a turn, which, how
 // many. The kernel scope is the one thing not real (a FAKE cgroup tree fed every 100 ms from a REAL /proc scan of the scripts' sessions). `cfg.vague=false` is the control arm: never started.
 // Last stdout line: `{"vague": {...}}`.
@@ -126,8 +126,8 @@ const sdk = await import(`${REPO}/src/main/agent-sdk.ts`);
 const keeper = await import(`${REPO}/src/main/keeper-client.ts`);
 const sdkDelivery = await import(`${REPO}/src/main/sdk-delivery.ts`);
 const bus = await import(`${REPO}/src/main/bus.ts`);
-const vagueHost = await import(`${REPO}/src/main/vague-endormie-host.ts`);
-const vagueMod = await import(`${REPO}/src/main/vague-endormie.ts`);
+const vagueHost = await import(`${REPO}/src/main/asleep-wave-host.ts`);
+const vagueMod = await import(`${REPO}/src/main/asleep-wave.ts`);
 const { getLastActivity } = await import(`${REPO}/src/main/hibernation-activity.ts`);
 ({ applyAgentEvent: applyEvt } = await import(`${REPO}/src/main/activity.ts`));
 // #847: HOST_ROLE=hostd — this process IS the daemon of the scratch home (the daemon's own entry); the rig's measured sweep is re-seated below
@@ -258,19 +258,19 @@ try {
   // the production deps, with the delivery observed: how long each member had been QUIET when its coordinator was told (the delay is pinned on the real path)
   const deliverAge = {};
   const vagueDeps = {
-    ...vagueHost.productionVagueDeps,
+    ...vagueHost.productionWaveDeps,
     bounds: () => ({ quietMs: QUIET_MS, processMs: PROCESS_MS }),
     rosterTrusted: () => true, // the rig's scratch store is fresh on purpose (production: store.loadedFromDisk)
     deliver: (id, text) => {
       const v = id.replace('ws-ops-', '');
       if (!(v in deliverAge)) deliverAge[v] = lastActAge(`ws-impl-${v}`);
-      return vagueHost.productionVagueDeps.deliver(id, text);
+      return vagueHost.productionWaveDeps.deliver(id, text);
     },
   };
   out.deliverAgeMs = deliverAge;
   // hostd: the daemon's start list already runs the production sweep (10-minute delays) — stop it and re-seat the rig's shortened one (the control arm leaves it stopped); the rest of the daemon's services keep running
-  if (hostRole === 'hostd') { vagueMod.stopVagueEndormie(); vagueMod.__resetVagueEndormieForTests(); }
-  if (vague) vagueMod.startVagueEndormie(vagueDeps, 2_000);
+  if (hostRole === 'hostd') { vagueMod.stopAsleepWave(); vagueMod.__resetAsleepWaveForTests(); }
+  if (vague) vagueMod.startAsleepWave(vagueDeps, 2_000);
   const t0 = Date.now();
   // c: a member turn that stays `running` for 26 s on a slow model reply — no tool in flight
   PLAN.c = { scripts: 0 };
@@ -304,9 +304,9 @@ try {
     // deliveries ATTEMPTED so far (a coordinator's session start takes seconds before its model request exists — a count of requests alone would miss a Relance already on its way)
     delivered: Object.keys(deliverAge),
   };
-  out.aView = vagueMod.asleepVagues().find((x) => x.runId === 'ws-ops-a') ?? null;
+  out.aView = vagueMod.asleepWaves().find((x) => x.runId === 'ws-ops-a') ?? null;
   out.aText = relanceText(vagueTurns('a')[0]);
-  out.gView = vagueMod.asleepVagues().find((x) => x.runId === 'ws-ops-g') ?? null;
+  out.gView = vagueMod.asleepWaves().find((x) => x.runId === 'ws-ops-g') ?? null;
   out.aCoordinatorSessionLive = sdkDelivery.sdkSessionLive('ws-ops-a');
 
   // c's turn ends ⇒ it was active the whole time; THEN it falls quiet ⇒ its coordinator is told
@@ -325,25 +325,25 @@ try {
   // a stays ONE Relance for the whole episode: wait two more delays
   await sleep(2 * QUIET_MS + 3_000);
   out.aBeforeResume = vagueTurns('a').length;
-  out.aEpisodeStillOpen = vagueMod.asleepVagues().some((x) => x.runId === 'ws-ops-a' && x.declaredAt === out.aView?.declaredAt);
+  out.aEpisodeStillOpen = vagueMod.asleepWaves().some((x) => x.runId === 'ws-ops-a' && x.declaredAt === out.aView?.declaredAt);
   // a RESTART of the app (the sweep's module state gone, its file kept): the episode already nudged is not nudged again, whatever the restart does to the clocks
   const declaredAtBefore = out.aView?.declaredAt;
-  vagueMod.stopVagueEndormie();
-  vagueMod.__resetVagueEndormieForTests();
-  vagueMod.startVagueEndormie(vagueDeps, 2_000);
+  vagueMod.stopAsleepWave();
+  vagueMod.__resetAsleepWaveForTests();
+  vagueMod.startAsleepWave(vagueDeps, 2_000);
   await sleep(2 * QUIET_MS + 3_000);
   out.aAfterRestart = vagueTurns('a').length;
-  out.aEpisodeKeptAcrossRestart = vagueMod.asleepVagues().some((x) => x.runId === 'ws-ops-a' && x.declaredAt === declaredAtBefore && x.relance === 'sent');
+  out.aEpisodeKeptAcrossRestart = vagueMod.asleepWaves().some((x) => x.runId === 'ws-ops-a' && x.declaredAt === declaredAtBefore && x.relance === 'sent');
   out.restartRelancesElsewhere = Object.fromEntries(['b', 'c', 'f'].map((v) => [v, vagueTurns(v).length]));
   // a member of a resumes: the episode ENDS; it falls quiet again ⇒ a NEW episode ⇒ the coordinator is told a second time
   await runTurn('ws-impl-a', 'PROMPT-LAUNCH MARK-a again');
   await sleep(2_500);
-  out.aEpisodeEndedByResume = !vagueMod.asleepVagues().some((x) => x.runId === 'ws-ops-a' && x.declaredAt === out.aView?.declaredAt);
+  out.aEpisodeEndedByResume = !vagueMod.asleepWaves().some((x) => x.runId === 'ws-ops-a' && x.declaredAt === out.aView?.declaredAt);
   out.aSecondEpisodeTold = await waitFor(() => vagueTurns('a').length >= 2, QUIET_MS + 30_000);
   await sleep(QUIET_MS + 3_000);
   out.aFinal = vagueTurns('a').length;
   for (const v of VS) out.vagues[v] = { relances: vagueTurns(v).length, coordinatorTurnEnds: coordTurnEnds(v) };
-  out.counters = vagueMod.vagueCounters();
+  out.counters = vagueMod.waveCounters();
   out.finalQuietAgeMs = Object.fromEntries(VS.map((v) => [v, lastActAge(`ws-impl-${v}`)]));
 } catch (e) {
   if (!String(e?.message ?? e).includes('__control_done__')) error = String(e?.stack ?? e);
@@ -352,7 +352,7 @@ try {
 clearInterval(kernel);
 // the daemon is still the host at the end of the run (identity + socket): a daemon stopped mid-rig reads RED here, whatever else the arms saw
 if (daemon) out.daemon = await hostLib.witness(daemon);
-vagueMod.stopVagueEndormie?.();
+vagueMod.stopAsleepWave?.();
 for (const id of wsIds) {
   try { for (const n of fs.readdirSync(dirOf(id))) if (n.startsWith('pid-')) fs.writeFileSync(path.join(dirOf(id), `rel-${n.slice(4)}`), ''); } catch { /* none */ }
 }

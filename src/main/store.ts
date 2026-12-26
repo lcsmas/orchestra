@@ -1,4 +1,5 @@
 import { platform } from './platform';
+import { migrateDelegatingKind } from '../shared/run-position';
 import { migrateBaseUrlsIntoKeystore } from './secrets';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -70,9 +71,9 @@ interface StoreShape {
   /** Bloc HTML switch (#418, ADR 0011): the instruction at session start + rendering. Absent → ON (shared/bloc-html-setting.ts). */
   blocHtmlEnabled?: boolean;
   cleanupDelayDays?: number;
-  /** Vague endormie delays (#429), in minutes — raw, shared/vague-human.ts normalizes. Absent → 10 / 15. */
+  /** Vague endormie delays (#429), in minutes — raw, shared/wave-human.ts normalizes. Absent → 10 / 15. */
   vagueDelays?: { asleepMin?: unknown; humanMin?: unknown };
-  /** #351 — hours before the host gives a forgotten Congé; 0 = off, absent → 24. Raw, shared/conge-auto.ts normalizes. */
+  /** #351 — hours before the host gives a forgotten Congé; 0 = off, absent → 24. Raw, shared/worker-release-auto.ts normalizes. */
   congeDelayHours?: unknown;
   /** « T'attend » (#1135): the open waits, apart from the workspace status; and whether turn ends are judged (absent ⇒ OFF). */
   humanWaits?: unknown[];
@@ -181,6 +182,8 @@ class Store {
         ws.ownsRun = true; // run-position: non-run — the migration write
         mutated = true;
       }
+      // ADR 0020: `kind: 'orchestrator'` became a scratch session that delegates.
+      if (migrateDelegatingKind(ws)) mutated = true;
       if (hadFlag) {
         delete legacy.canOrchestrate; // run-position: non-run — the retired flag is dropped from the record
         mutated = true;
@@ -531,8 +534,8 @@ class Store {
     await this.save();
   }
 
-  /** The Vague endormie delays, raw (absent ⇒ undefined); callers normalize through shared/vague-human.ts. */
-  getVagueDelays(): StoreShape['vagueDelays'] {
+  /** The Vague endormie delays, raw (absent ⇒ undefined); callers normalize through shared/wave-human.ts. */
+  getWaveDelays(): StoreShape['vagueDelays'] {
     return this.data.vagueDelays;
   }
 
@@ -541,7 +544,7 @@ class Store {
     await this.save();
   }
 
-  getCongeDelayHours(): unknown {
+  getWorkerReleaseDelayHours(): unknown {
     return this.data.congeDelayHours;
   }
 
