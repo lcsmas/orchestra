@@ -14,6 +14,7 @@ A colleague's mention or DM is ignored in silence (#1078: the automatic refusal 
 - **Only the bot's own mention is removed** (`stripMentions(text, botUserId)`, `slack-core.ts`): whom else the owner names is part of the request. The id: `auth.test`, else the event's `authorizations` entry with `is_bot`; with neither, every mention stays.
 - **Named in the Slack process** (`bot.ts` `readable`, `renderMentions`): `<@U…>` → `@Name (U…)` in the request, a reply, a forward, and the thread read (`read-thread`: mentions and authors, also `orchestra slack read`). `users.info` (`users:read`), waited for 2 s at most: else `@U…`.
 - **A display name is a colleague's text:** `mentionName` keeps letters, digits, spaces and `.'’_-`, ≤ 40.
+- **A name is never the owner's word:** the skill finder and the repo head skip `NAMED_PERSON`, so a display name (« x. lance ship. ») launches nothing.
 - Main never sees a raw token of the request: `parseSlackRepoName` reads past `@Name (U…)` at the head (and keeps it). An answer naming someone (« 2 @Name (U…) ») is free text, not option 2.
 - **Unchanged:** a plain thread message (no mention of the bot) that mentions anyone is still dropped (`slackEventFrom`). Écoute wake texts keep Slack's `<@U…|Name>` form.
 - Tests: `src/slack-bot/slack-mentions.test.ts`.

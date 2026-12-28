@@ -2,6 +2,7 @@
 // its Skill tool refuses a `disable-model-invocation` skill, so the host finds the names and puts the SKILL.md in the prompt (the owner's
 // explicit invocation). Pure. The ONLY text ever scanned is the owner's own request: never thread context, a forward or a skill body.
 
+import { NAMED_PERSON } from './slack-core.ts';
 import { REQUEST_HEADING } from './slack-thread-prompt.ts';
 
 export type SkillSource = 'project' | 'user' | 'plugin' | 'builtin';
@@ -84,6 +85,7 @@ function ownWords(text: string): string {
     .replace(/`[^`\n]*`/g, ' ~code ')
     .replace(/["“«]\s*[^"“”«»\n]*\S\s+\S[^"“”«»\n]*["”»]/g, ' ~quote ') // a quoted SENTENCE is a citation; one quoted word is a name
     .replace(/<[^<>\n]*>|https?:\/\/\S+/g, ' #0 ') // a link or a mention is a reference, never a name
+    .replace(NAMED_PERSON, ' #0 ') // a mention already named: the display name is not the owner's words
     .replace(/(?<![\w/]):[a-z0-9_+-]+:(?!\w)/gi, ' ')
     .replace(/&gt;/g, '>')
     .replace(/&lt;/g, '<')

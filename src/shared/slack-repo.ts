@@ -3,6 +3,7 @@
 // default Compte, or no repo at all is a refusal: a thread reply, never a workspace.
 
 import { resolveWorkspaceAccountId, type Account } from './accounts.ts';
+import { NAMED_PERSON } from './slack-core.ts';
 import type { RepoEntry } from './types.ts';
 
 /** What the Slack process knows of a registered repo: main projects it (the process never reads the store or the Comptes). */
@@ -21,8 +22,8 @@ export function projectSlackRepos(repos: readonly RepoEntry[], accounts: readonl
     .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
 }
 
-/** People named at the head (`@Name (U123)` / `@U123`, `renderMentions`; the bot's own mention is already gone): read past, and kept. */
-const LEADING_PEOPLE_RE = /^(?:(?:@[^@()\n]+ \([UW][A-Z0-9]+\)|@[UW][A-Z0-9]+)[\s,:]*)*/;
+/** People named at the head (the bot's own mention is already gone): read past, and kept. */
+const LEADING_PEOPLE_RE = new RegExp(`^(?:(?:${NAMED_PERSON.source})[\\s,:]*)*`, 'u');
 /** "in <name>," or "in <name>:" at the head — ONE word then a comma or colon, so "in the morning, …" is never a repo name. */
 const NAMED_REPO_RE = /^in\s+(<[^>|#@]+\|[^>]+>|[^\s,:<>]+)\s*[,:]\s*/i;
 const AUTOLINK_RE = /^<[^>|]+\|([^>]+)>$/;

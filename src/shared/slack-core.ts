@@ -74,6 +74,9 @@ export function mentionName(raw: string | undefined): string | undefined {
   return (raw ?? '').replace(/[^\p{L}\p{M}\p{N}.'’_-]+/gu, ' ').trim().slice(0, 40).trim() || undefined;
 }
 
+/** A person as {@link renderMentions} writes one. Readers of the owner's words skip it: a name is a colleague's text, never his. */
+export const NAMED_PERSON = /@[\p{L}\p{M}\p{N}.'’_ -]{1,40} \([UW][A-Z0-9]{4,}\)|@[UW][A-Z0-9]{4,}/gu;
+
 /** `<@U1>` → `@Name (U1)`; a person with no name known keeps the id (`@U1`), never dropped. */
 export function renderMentions(text: string, names: ReadonlyMap<string, string>): string {
   return text.replace(SLACK_MENTION, (_, id: string, label: string | undefined) => {
