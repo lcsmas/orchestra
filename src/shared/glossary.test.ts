@@ -11,7 +11,7 @@ import { bannedIn, render } from '../../scripts/check-glossary.mjs';
 import { GLOSSARY, type GlossaryTerm } from './glossary.ts';
 
 const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/check-glossary.mjs');
-const TERMS: GlossaryTerm[] = [{ section: 'Bus', name: 'Wake', french: 'Réveil', definition: 'A turn.', code: 'src/a.ts#wake', banned: ['reveil'] }];
+const TERMS: GlossaryTerm[] = [{ section: 'Bus', name: 'Wake', french: 'Réveil', definition: 'A turn.', code: 'src/a.ts#wake', banned: ['reveil'], offScreen: ['sonnerie'] }];
 
 function run(t: { after: (fn: () => void) => void }, o: { source?: string; debt?: string[]; md?: string; file?: string } = {}, ...args: string[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glossary-'));
@@ -36,6 +36,13 @@ test('a stale page, a dead anchor and a new banned identifier each fail', (t) =>
   const named = run(t, { source: 'export function wake() {}\nconst sweepReveilNow = 1;\n' });
   assert.equal(named.status, 1);
   assert.match(named.out, /src\/a\.ts:2: `sweepReveilNow` uses « reveil » — the glossary's word is « Wake »/);
+});
+
+test('a text with a wrong French word fails and names the word the app shows; a comment and a longer word pass', (t) => {
+  const r = run(t, { source: "export function wake() {}\nconst a = 'La sonnerie part';\n" });
+  assert.equal(r.status, 1);
+  assert.match(r.out, /src\/a\.ts:2: a text says « sonnerie » — the app says « Réveil »/);
+  assert.equal(run(t, { source: "export function wake() {} // la sonnerie\nconst a = 'sonneries';\n" }).status, 0);
 });
 
 test('a listed old name passes; once it is gone the list must shrink, and --write shrinks it without ever adding', (t) => {

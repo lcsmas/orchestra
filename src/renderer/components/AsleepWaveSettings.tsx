@@ -62,7 +62,7 @@ export function AsleepWaveSettings({ onClose }: Props) {
       <div className="modal sound-settings vague-settings" role="dialog" aria-label="Vague endormie" data-wave-settings>
         <h2>Vague endormie</h2>
         <div className="sound-hint">
-          Une vague dort quand il lui reste des tâches non terminées et que rien ne peut réveiller personne. <strong>Les changements s'appliquent tout de suite</strong>, sans redémarrage.
+          Une vague est endormie quand il lui reste des tâches non terminées et que rien ne peut réveiller personne. <strong>Les changements s'appliquent tout de suite</strong>, sans redémarrage.
         </div>
         <div className="vague-field">
           <label htmlFor="vague-asleep-min">Déclarée endormie après</label>

@@ -1,8 +1,8 @@
 <!-- GENERATED from src/shared/glossary.ts by `node scripts/check-glossary.mjs --write`. Do not edit. -->
 # Orchestra — glossary
 
-One word per concept, the same in the code, the CLI, the app and the docs (ADR 0020). The French line is
-only what the human may say in conversation. This file is a glossary, never a spec.
+One word per concept, the same in the code, the CLI and the docs (ADR 0020). The French line is
+what the human says, and the word the app shows when it speaks French; never an identifier. This file is a glossary, never a spec.
 
 ## Language
 
@@ -517,7 +517,7 @@ or plain words at the end of its turn. An optional offer after finished work is 
 Reading it does not end it: the human's answer, the agent going on without needing it, or
 « rien à faire » does. Distinct from **unread**.
 _Avoid_: idle, finished, blocked (a held run is something else)
-_French_: En attente
+_French_: T'attend
 _Code_: `src/shared/human-waits.ts#HumanWait`
 
 **Unread**:

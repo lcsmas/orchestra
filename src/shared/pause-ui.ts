@@ -228,7 +228,7 @@ export function explainWorkerRow(verb: 'pause' | 'resume' | 'release', c: Explai
   return {
     tone: 'error',
     title: `${noun} refusée — ${c.actorLabel} est un agent, pas une vague`,
-    why: `Cette action porte sur une vague, pas sur un agent seul : elle se fait depuis la ligne de son orchestrateur${boss ? ` (${c.label(boss)})` : ''}. Rien n'a été écrit.`,
+    why: `Cette action porte sur une vague, pas sur un agent seul : elle se fait depuis la ligne de son coordinateur${boss ? ` (${c.label(boss)})` : ''}. Rien n'a été écrit.`,
     fix: [],
     ...(boss ? { actions: [{ kind: 'goto' as const, wsId: boss, label: `Aller à ${c.label(boss)}` }] } : {}),
   };

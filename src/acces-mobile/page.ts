@@ -144,7 +144,7 @@ export const APP_JS = `(function () {
   var last = [];
   // « T'attend » (#1141): the computer's waits, in its order; what is blocked on the human is THIS list, not a status.
   var waits = [], allWaits = false, waitBusy = Object.create(null), waitErr = Object.create(null), WAITS_SHOWN = 5;
-  var LABEL = { waiting: 'en attente', running: 'en cours', idle: 'inactif', error: 'erreur', stopped: 'arrêté' };
+  var LABEL = { waiting: 't’attend', running: 'en cours', idle: 'inactif', error: 'erreur', stopped: 'arrêté' };
   var GLYPH = { waiting: 'g-wait', running: 'g-run', idle: 'g-idle', error: 'g-err', stopped: 'g-stop' };
   var PV = { question: 'Question', desktop: 'Bureau', status: 'Note' };
 

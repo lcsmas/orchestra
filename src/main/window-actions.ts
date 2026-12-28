@@ -134,7 +134,13 @@ export function windowActions(d: WindowActionDeps): Record<string, Action> {
     out.accountLoginStop = async (ref) => login.accountLoginStop(await account(ref));
     out.accountLoginOpenUrl = async (ref, url) => login.accountLoginOpenUrl(await account(ref), String(url));
   }
-  if (d.openExternal) out.openExternal = (url) => d.openExternal!(String(url));
+  if (d.openExternal) {
+    out.openExternal = (url) => {
+      // the handler drops any other scheme silently: a command must not answer « ok » for nothing opened
+      if (!/^https?:\/\//i.test(String(url))) throw new Error('not a web url');
+      return d.openExternal!(String(url));
+    };
+  }
   if (d.revealLogs) out.revealLogs = () => d.revealLogs!();
   if (d.command) {
     out.windowPrefs = () => order({ kind: 'prefs-get' });

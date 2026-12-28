@@ -107,7 +107,7 @@ export function runRelease(wsId: string, targetWsId: string, carrierRunId: strin
 /** The overview selector every row part uses (one subscription shape). */
 export const selectPauseOverview = (s: { pauseOverview: PauseUiOverview | null }): PauseUiOverview | null => s.pauseOverview;
 
-export const GONE_ROW: PauseUiExplain = { tone: 'info', title: "Cette ligne n'existe plus", why: "L'orchestrateur a été supprimé ou archivé depuis l'affichage de ce message : rien n'a été écrit.", fix: [] };
+export const GONE_ROW: PauseUiExplain = { tone: 'info', title: "Cette ligne n'existe plus", why: "Le coordinateur a été supprimé ou archivé depuis l'affichage de ce message : rien n'a été écrit.", fix: [] };
 
 /** NAVIGATION (spec Q5): select a workspace row — a worker's coordinator, linked from a refusal. Closes the floating panel; writes nothing. False = no such (non-archived) workspace in the store. */
 export function gotoWorkspace(wsId: string): boolean {

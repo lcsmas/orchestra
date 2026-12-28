@@ -167,7 +167,7 @@ test('REFUSAL — a WORKER row (Q5): the UI\'s typed `refused` (nothing written)
   assert.equal(r.actor, null, 'no writer ran: nobody acted');
   assert.equal(r.explain?.tone, 'error');
   assert.match(r.explain!.title, /Pause refusée — worker-1 est un agent, pas une vague/);
-  assert.match(r.explain!.why, /depuis la ligne de son orchestrateur \(wave-ops\)/);
+  assert.match(r.explain!.why, /depuis la ligne de son coordinateur \(wave-ops\)/);
   assert.match(r.explain!.why, /Rien n'a été écrit/);
   assert.doesNotMatch(r.explain!.why, /fleet-lead/, 'no wider shortcut named (Q5)');
   assert.deepEqual(r.explain!.fix, [], 'no remedy text that pauses another row for the human');
@@ -686,7 +686,7 @@ test('R2-4: ⏸ on a CHILD of a plain run-anchoring parent is the UI\'s `refused
     assert.equal(q.outcome, 'refused', 'a worker under a coordinator that has no bus run is still a worker row');
     assert.equal(q.runId, 'Q', 'a coordinator with no bus run is the nearest run-owner, not skipped for a run further up');
     assert.equal(uiPause(db, deps, { wsId: 'Q', mode: 'soft' }).outcome, 'no-run', 'and clicking the coordinator itself is the writer\'s no-run');
-    assert.deepEqual(q.explain!.actions, [{ kind: 'goto', wsId: 'Q', label: 'Aller à Q' }], 'a coordinator with no bus run is still a row to link to (no empty « depuis la ligne de son orchestrateur. » without a name)');
+    assert.deepEqual(q.explain!.actions, [{ kind: 'goto', wsId: 'Q', label: 'Aller à Q' }], 'a coordinator with no bus run is still a row to link to (no empty « depuis la ligne de son coordinateur. » without a name)');
     const succ = uiPause(db, deps, { wsId: 'rs1', mode: 'soft' });
     assert.equal(succ.outcome, 'refused');
     assert.deepEqual(succ.explain!.actions, [{ kind: 'goto', wsId: 'RS', label: 'Aller à RS' }], 'the link is the ROW that holds the control, not the successor coordinator handle RS2');

@@ -28,5 +28,5 @@ export function browserChipOf(view: BrowserLeftoverView | null | undefined, wsId
   const c = view?.byWorkspace?.[wsId];
   if (!c || !(c.stopped > 0)) return null;
   const n = c.stopped;
-  return { count: n, title: `${n} navigateur${n === 1 ? '' : 's'} headless orphelin${n === 1 ? '' : 's'} arrêté${n === 1 ? '' : 's'} depuis le démarrage — dernier à ${fmtTime(c.lastAt)}, profil ${c.lastPrefix} (laissé en place)` };
+  return { count: n, title: `${n} navigateur${n === 1 ? '' : 's'} headless en reliquat arrêté${n === 1 ? '' : 's'} depuis le démarrage — dernier à ${fmtTime(c.lastAt)}, profil ${c.lastPrefix} (laissé en place)` };
 }

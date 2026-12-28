@@ -31,7 +31,7 @@ test('explainPauseOutcome: a success explains nothing; every refusal names what 
   const worker = explainPauseOutcome('refused', ctx)!;
   assert.equal(worker.tone, 'error');
   assert.match(worker.title, /Pause refusée — worker est un agent, pas une vague/);
-  assert.match(worker.why, /depuis la ligne de son orchestrateur \(wave-ops\)/);
+  assert.match(worker.why, /depuis la ligne de son coordinateur \(wave-ops\)/);
   assert.doesNotMatch(worker.why, /fleet-lead/, 'the ancestor is NOT named: no wider shortcut (Q5)');
   assert.match(worker.why, /Rien n'a été écrit/);
   assert.deepEqual(worker.fix, []);

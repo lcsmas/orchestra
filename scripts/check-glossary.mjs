@@ -4,6 +4,7 @@
 //   2. a term's `code` anchor names a file or a declaration that is gone;
 //   3. an identifier or a file name of src/ (tests out) contains a `banned` word and is not in scripts/glossary-debt.json,
 //      or an entry of that list no longer exists in src/ (the list only shrinks).
+//   4. a text of src/ (string, template, JSX) shows an `offScreen` word: the app says the term's `french`.
 //   node scripts/check-glossary.mjs            check
 //   node scripts/check-glossary.mjs --write    rewrite GLOSSARY.md and drop paid debt (never adds debt)
 //   node scripts/check-glossary.mjs --root <dir>
@@ -15,8 +16,8 @@ import ts from 'typescript';
 const HEADER = `<!-- GENERATED from src/shared/glossary.ts by \`node scripts/check-glossary.mjs --write\`. Do not edit. -->
 # Orchestra — glossary
 
-One word per concept, the same in the code, the CLI, the app and the docs (ADR 0020). The French line is
-only what the human may say in conversation. This file is a glossary, never a spec.
+One word per concept, the same in the code, the CLI and the docs (ADR 0020). The French line is
+what the human says, and the word the app shows when it speaks French; never an identifier. This file is a glossary, never a spec.
 
 ## Language
 `;
@@ -52,6 +53,14 @@ export function bannedIn(name, terms) {
   return null;
 }
 
+/** The wrong French words of a text, as [word, term]. */
+export function offScreenIn(text, terms) {
+  const hits = [];
+  for (const t of terms) for (const w of t.offScreen ?? []) if (new RegExp(`(?<![\\p{L}])${w}(?![\\p{L}])`, 'iu').test(text)) hits.push([w, t]);
+  return hits;
+}
+const isText = (n) => ts.isStringLiteralLike(n) || ts.isJsxText(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n);
+
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 const parse = (file, text) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 
@@ -77,7 +86,12 @@ export function check(root, terms, debt) {
     if (!/\.tsx?$/.test(rel) || /\.test\.tsx?$/.test(rel) || rel === 'src/shared/glossary.ts') continue;
     seen(path.basename(rel), rel);
     const sf = parse(rel, fs.readFileSync(abs, 'utf8'));
-    const visit = (n) => { if (ts.isIdentifier(n)) seen(n.text, `${rel}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`); ts.forEachChild(n, visit); };
+    const lineOf = (n) => `${rel}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`;
+    const visit = (n) => {
+      if (ts.isIdentifier(n)) seen(n.text, lineOf(n));
+      else if (isText(n)) for (const [w, t] of offScreenIn(n.text.replace(/\s+/g, ' ').replace(/’/g, "'"), terms)) problems.push(`${lineOf(n)}: a text says « ${w} » — the app says « ${t.french ?? t.name} »`);
+      ts.forEachChild(n, visit);
+    };
     visit(sf);
   }
   const known = new Set(debt);

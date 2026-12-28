@@ -1,5 +1,5 @@
 // The glossary — SOURCE of GLOSSARY.md (generated: `node scripts/check-glossary.mjs --write`). One word per concept, English, in code and docs; `french` is only the
-// word the human may say, never an identifier (ADR 0020). `code` = the declaration that carries the term today; `banned` = words no NEW identifier may contain.
+// word the human says and the app shows, never an identifier (ADR 0020). `code` = the declaration that carries the term today; `banned` = words no NEW identifier may contain.
 
 export interface GlossaryTerm {
   section: string;
@@ -10,6 +10,8 @@ export interface GlossaryTerm {
   avoid?: string;
   /** `<file>#<declared name>`, checked to exist. */
   code?: string;
+  /** Wrong French words for the term, refused in the texts of src/ (an app text says exactly `french`). */
+  offScreen?: readonly string[];
   /** Words (camelCase split, lower case, no accents) refused in new identifiers and file names of src/. */
   banned?: readonly string[];
 }
@@ -119,6 +121,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     avoid: 'stalled, stuck, idle (a member waiting on another is idle and fine)',
     code: 'src/main/asleep-wave.ts#asleepWaves',
     banned: ['endormie'],
+    offScreen: ['vague dort', 'vague en sommeil', 'vague inactive'],
   },
   {
     section: 'Bus',
@@ -175,6 +178,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     definition: 'A Pause where each member finishes its running command, saves its own work, then stops; turns into a hard pause when it overruns its deadline.',
     avoid: 'graceful stop',
     banned: ['douce'],
+    offScreen: ['pause souple', 'pause légère'],
   },
   {
     section: 'Pause',
@@ -190,6 +194,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     definition: 'A Pause the host imposes at once: it snapshots every worktree to a pause ref, records what was running, interrupts the turn, kills the tool process trees and stops (never removes) the containers attributed to its members — never the session itself, which stays resumable. The resume restarts exactly the containers it stopped.',
     avoid: 'kill, sigkill, abort',
     banned: ['dure'],
+    offScreen: ['pause forte', 'pause immédiate'],
   },
   {
     section: 'Pause',
@@ -199,6 +204,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     avoid: 'pause report, state dump',
     code: 'src/main/bus-pause-records.ts#PauseRecordRow',
     banned: ['bilan', 'bilans'],
+    offScreen: ['rapport de pause', 'compte rendu de pause'],
   },
   {
     section: 'Pause',
@@ -250,6 +256,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     definition: "The host stops one idle member's process to free memory; its conversation is kept and it comes back on its next input or wake. Targets one member, is triggered by idleness, and blocks nothing — unlike a Pause.",
     avoid: 'pause, sleep, stop',
     banned: ['veille'],
+    offScreen: ['mise en veille', 'en hibernation'],
   },
   {
     section: 'Memory',
@@ -282,6 +289,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     avoid: 'quota, limit, budget (the session budget suite is a different thing)',
     code: 'src/shared/memory-scope.ts#decideMemoryCap',
     banned: ['plafond'],
+    offScreen: ['limite mémoire', 'plafond de mémoire'],
   },
   {
     section: 'Memory',
@@ -291,6 +299,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     avoid: "orphan (the reaper's term), zombie, leak",
     code: 'src/shared/pause-leftovers.ts#judgeLeftover',
     banned: ['reliquat', 'reliquats'],
+    offScreen: ['orphelin', 'orphelins', 'processus résiduel'],
   },
 
   // Quality
@@ -413,6 +422,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     avoid: 'orchestrator', // run-position: non-run — glossary text
     code: 'src/main/workspaces.ts#createScratchWorkspace',
     banned: ['orchestrator', 'orchestrators'], // run-position: non-run — glossary text
+    offScreen: ['orchestrateur', 'orchestrateurs'],
   },
   {
     section: 'Workspaces',
@@ -533,6 +543,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     definition: "The state of a workspace's browser panel the human took off the main browser profile: scratch storage of its own, gone when the app quits or the workspace is deleted.",
     avoid: 'incognito, private mode',
     code: 'src/shared/browser-profile.ts#EPHEMERAL_CHOICE',
+    offScreen: ['navigation privée'],
   },
 
   // Mobile access
@@ -546,10 +557,11 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
   {
     section: 'Mobile access',
     name: 'Waiting',
-    french: 'En attente',
+    french: "T'attend",
     definition: "A workspace whose agent cannot go on without the human — a question, a validation or an action only the human can do — however it asks: a formal question, a permission request, or plain words at the end of its turn. An optional offer after finished work is not one. Reading it does not end it: the human's answer, the agent going on without needing it, or « rien à faire » does. Distinct from **unread**.",
     avoid: 'idle, finished, blocked (a held run is something else)',
     code: 'src/shared/human-waits.ts#HumanWait',
+    offScreen: ['vous attend'],
   },
   {
     section: 'Mobile access',

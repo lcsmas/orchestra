@@ -171,3 +171,11 @@ test('a window that does not answer a refresh does not fail the change; one it m
   const unknown = await serve(f.actions, 'brandNew');
   assert.ok(!unknown.ok && /update the app/.test(unknown.error));
 });
+
+test('app open-url: a URL that is not a web page is refused, never « ok » for nothing opened', async () => {
+  const f = full();
+  for (const url of ['file:///etc/hostname', 'javascript:alert(1)', 'not-a-url']) assert.deepEqual(await serve(f.actions, 'openExternal', url), { ok: false, error: 'not a web url' }, url);
+  assert.deepEqual(f.calls, []);
+  assert.equal((await serve(f.actions, 'openExternal', 'https://x.test/a')).ok, true);
+  assert.deepEqual(f.calls, ['openExternal(https://x.test/a)']);
+});
