@@ -11,38 +11,38 @@ const WEB: SlackRepoRow = { name: 'web', path: '/r/web', hasAccount: true };
 const BARE: SlackRepoRow = { name: 'bare', path: '/r/bare', hasAccount: false };
 const REPOS = [API, WEB, BARE];
 
-test('parseSlackRepoName: "in <name>," / "in <name>:" names a repo; the bot mention and the head are stripped', () => {
-  assert.deepEqual(parseSlackRepoName('<@UBOT> in api-v2, fix the login'), { name: 'api-v2', text: 'fix the login' });
-  assert.deepEqual(parseSlackRepoName('<@UBOT|orchestra>  In API-V2: run the tests'), { name: 'API-V2', text: 'run the tests' });
+test('parseSlackRepoName: "in <name>," / "in <name>:" names a repo; the head is stripped (the bot mention already is)', () => {
+  assert.deepEqual(parseSlackRepoName('in api-v2, fix the login'), { name: 'api-v2', text: 'fix the login' });
+  assert.deepEqual(parseSlackRepoName('In API-V2: run the tests'), { name: 'API-V2', text: 'run the tests' });
   assert.deepEqual(parseSlackRepoName('in web ,   x'), { name: 'web', text: 'x' });
 });
 
-test('parseSlackRepoName: no head ⇒ no name, the text is only de-mentioned', () => {
-  assert.deepEqual(parseSlackRepoName('<@UBOT> fix the login'), { name: null, text: 'fix the login' });
+test('parseSlackRepoName: no head ⇒ no name, the text is the request', () => {
+  assert.deepEqual(parseSlackRepoName('fix the login'), { name: null, text: 'fix the login' });
   assert.deepEqual(parseSlackRepoName('fix it in api-v2, please'), { name: null, text: 'fix it in api-v2, please' }, 'only a LEADING head names a repo');
 });
 
 test('parseSlackRepoName: "in the morning, …" and "in api-v2 …" (no comma) are prose, not a repo name', () => {
-  assert.equal(parseSlackRepoName('<@UBOT> in the morning, check the logs').name, null);
-  assert.equal(parseSlackRepoName('<@UBOT> in api-v2 fix the login').name, null);
-  assert.equal(parseSlackRepoName('<@UBOT> indexing, please').name, null, '"in" must be a word');
+  assert.equal(parseSlackRepoName('in the morning, check the logs').name, null);
+  assert.equal(parseSlackRepoName('in api-v2 fix the login').name, null);
+  assert.equal(parseSlackRepoName('indexing, please').name, null, '"in" must be a word');
 });
 
 test('parseSlackRepoName: a Slack autolink around a domain-like name gives the label; an empty rest keeps the text', () => {
-  assert.deepEqual(parseSlackRepoName('<@UBOT> in <http://api.v2|api.v2>, go'), { name: 'api.v2', text: 'go' });
-  assert.deepEqual(parseSlackRepoName('<@UBOT> in api-v2,'), { name: 'api-v2', text: 'in api-v2,' });
+  assert.deepEqual(parseSlackRepoName('in <http://api.v2|api.v2>, go'), { name: 'api.v2', text: 'go' });
+  assert.deepEqual(parseSlackRepoName('in api-v2,'), { name: 'api-v2', text: 'in api-v2,' });
 });
 
 test('resolveSlackRepo: the default repo is used when the mention names none', () => {
-  assert.deepEqual(resolveSlackRepo({ text: '<@UBOT> fix it', defaultRepo: WEB.path, repos: REPOS }), { kind: 'use', repoPath: WEB.path, repoName: 'web', text: 'fix it' });
+  assert.deepEqual(resolveSlackRepo({ text: 'fix it', defaultRepo: WEB.path, repos: REPOS }), { kind: 'use', repoPath: WEB.path, repoName: 'web', text: 'fix it' });
 });
 
 test('resolveSlackRepo: a named registered repo wins over the default (case-insensitive)', () => {
-  assert.deepEqual(resolveSlackRepo({ text: '<@UBOT> in API-v2, fix it', defaultRepo: WEB.path, repos: REPOS }), { kind: 'use', repoPath: API.path, repoName: 'api-v2', text: 'fix it' });
+  assert.deepEqual(resolveSlackRepo({ text: 'in API-v2, fix it', defaultRepo: WEB.path, repos: REPOS }), { kind: 'use', repoPath: API.path, repoName: 'api-v2', text: 'fix it' });
 });
 
 test('resolveSlackRepo: an unknown name lists the registered repos and never falls back to the default', () => {
-  const d = resolveSlackRepo({ text: '<@UBOT> in api-v3, fix it', defaultRepo: WEB.path, repos: REPOS });
+  const d = resolveSlackRepo({ text: 'in api-v3, fix it', defaultRepo: WEB.path, repos: REPOS });
   assert.deepEqual(d, { kind: 'unknown-repo', name: 'api-v3', registered: ['api-v2', 'web', 'bare'] });
   const text = formatRepoRefusal(d)!;
   for (const n of ['api-v3', 'api-v2', 'web', 'bare']) assert.ok(text.includes(n), n);
@@ -104,5 +104,10 @@ test('resolveSlackRepo: an exact-case name wins over a case-insensitive twin; a 
   const lower = { ...WEB, name: 'web' };
   const upper = { ...WEB, name: 'Web', path: '/r/Web' };
   assert.equal((resolveSlackRepo({ text: 'in web, x', defaultRepo: undefined, repos: [lower, upper] }) as { repoPath: string }).repoPath, '/r/web');
-  assert.equal(parseSlackRepoName('<@UBOT> in <#C1|dev>, go').name, null);
+  assert.equal(parseSlackRepoName('in <#C1|dev>, go').name, null);
+});
+
+test('parseSlackRepoName: people named at the head are read past for « in <name>, », and stay in the request', () => {
+  assert.deepEqual(parseSlackRepoName('@Quinn L. (U0QUINN01) @U0GONE01: in api-v2, fix it'), { name: 'api-v2', text: '@Quinn L. (U0QUINN01) @U0GONE01: fix it' });
+  assert.deepEqual(parseSlackRepoName('<@U0QUINN01> can you check'), { name: null, text: '<@U0QUINN01> can you check' }, 'nothing here removes a mention');
 });

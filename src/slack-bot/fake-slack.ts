@@ -52,7 +52,7 @@ export interface FakeSlack {
   channelMessage: (m: { user: string; channel: string; text: string; ts: string; threadTs?: string; team?: string; extra?: Record<string, unknown> }) => unknown;
   /** #1076: what `bots.info` returns (an unknown id answers `bot_not_found`). */
   setBots: (bots: { id: string; name: string; user_id?: string }[]) => void;
-  /** #1075: what `users.list` returns. */
+  /** #1075: what `users.list` and `users.info` return. */
   setUsers: (users: { id: string; name?: string; real_name?: string; deleted?: boolean; profile?: { display_name?: string; real_name?: string; bot_id?: string } }[]) => void;
   /** #1075: make `conversations.replies` / `.history` of a channel fail with Slack's code (`not_in_channel` = the bot is not there). */
   setChannelError: (channel: string, error: string | null) => void;
@@ -191,6 +191,10 @@ export async function startFakeSlack(tokens: { bot: string; app: string; user?: 
         return reply({ ok: true, channels: ims.slice(start, end).map((c) => ({ ...c, is_im: true })), response_metadata: { next_cursor: end < ims.length ? String(end) : '' } });
       }
       if (method === 'users.list') return reply({ ok: true, members: users, response_metadata: { next_cursor: '' } });
+      if (method === 'users.info') {
+        const user = (users as { id?: string }[]).find((u) => u.id === body.user);
+        return reply(user ? { ok: true, user } : { ok: false, error: 'user_not_found' });
+      }
       return reply({ ok: true });
     });
   });

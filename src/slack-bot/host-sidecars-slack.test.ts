@@ -104,7 +104,7 @@ test('criterion 1: with no app, the host answers a fake-Slack demande — a work
   try {
     h.start();
     await h.fake.waitFor(() => h.fake.connections() === 1 && h.health.some((x) => x.state === 'connected'), 15000, 'the Slack process to connect');
-    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT0001> run the two commands on main', ts: '1700000001.000100' }));
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> run the two commands on main', ts: '1700000001.000100' }));
     await h.fake.waitFor(() => h.spawns.length === 1, 8000, 'the workspace');
     assert.deepEqual(h.spawns[0], { repoPath: REPO, task: 'run the two commands on main' });
     h.routes.onAgentEvent('ws-1', turnEnd()); // the host's agent:event tap (slack-host.ts → routes.onAgentEvent) with no window to receive it

@@ -21,8 +21,8 @@ export function projectSlackRepos(repos: readonly RepoEntry[], accounts: readonl
     .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
 }
 
-/** `<@U123>` / `<@U123|name>` at the head of the text: the mention of the bot itself. */
-const LEADING_MENTION_RE = /^\s*(?:<@[A-Z0-9]+(?:\|[^>]*)?>[\s,:]*)+/;
+/** People named at the head (`@Name (U123)` / `@U123`, `renderMentions`; the bot's own mention is already gone): read past, and kept. */
+const LEADING_PEOPLE_RE = /^(?:(?:@[^@()\n]+ \([UW][A-Z0-9]+\)|@[UW][A-Z0-9]+)[\s,:]*)*/;
 /** "in <name>," or "in <name>:" at the head — ONE word then a comma or colon, so "in the morning, …" is never a repo name. */
 const NAMED_REPO_RE = /^in\s+(<[^>|#@]+\|[^>]+>|[^\s,:<>]+)\s*[,:]\s*/i;
 const AUTOLINK_RE = /^<[^>|]+\|([^>]+)>$/;
@@ -30,19 +30,20 @@ const AUTOLINK_RE = /^<[^>|]+\|([^>]+)>$/;
 export interface ParsedRepoName {
   /** The name the mention gave, or null when it named none. */
   name: string | null;
-  /** The mention without the bot's own `<@…>` and without the "in <name>," head. Never empty: an empty rest keeps the text. */
+  /** The request without the "in <name>," head. Never empty: an empty rest keeps the text. */
   text: string;
 }
 
 /** Parse the optional repo head of a mention. Slack may wrap a name that looks like a domain (`api.v2`) in a `<url|label>` link: the label is the name. */
 export function parseSlackRepoName(raw: string): ParsedRepoName {
-  const withoutBot = raw.replace(LEADING_MENTION_RE, '').trim();
-  const m = NAMED_REPO_RE.exec(withoutBot);
-  if (!m) return { name: null, text: withoutBot };
+  const text = raw.trim();
+  const people = LEADING_PEOPLE_RE.exec(text)![0];
+  const m = NAMED_REPO_RE.exec(text.slice(people.length));
+  if (!m) return { name: null, text };
   const token = m[1];
   const label = AUTOLINK_RE.exec(token);
-  const rest = withoutBot.slice(m[0].length).trim();
-  return { name: label ? label[1] : token, text: rest || withoutBot };
+  const rest = text.slice(people.length + m[0].length).trim();
+  return { name: label ? label[1] : token, text: rest ? people + rest : text };
 }
 
 export type SlackRepoDecision =

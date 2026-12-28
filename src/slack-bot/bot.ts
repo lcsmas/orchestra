@@ -1,7 +1,7 @@
 // The Slack process's behaviour (#813): an event → the owner check → 👀 → main's `/slack/start` | `/slack/send`; main's reply items
 // → one thread post + the reaction swap. Every decision is `shared/slack-core.ts`; main re-checks everything on its side.
 
-import { decideSlackEvent, eventKey, isGroupDmPayload, parseLinkedThreadKey, slackEventFrom, stripMentions, type SlackCoreSettings, type SlackDecision } from '../shared/slack-core.ts';
+import { decideSlackEvent, eventKey, isGroupDmPayload, mentionName, parseLinkedThreadKey, removeBotMention, renderMentions, slackEventFrom, SLACK_MENTION, stripMentions, type SlackCoreSettings, type SlackDecision } from '../shared/slack-core.ts';
 import { escapeSlackText } from '../shared/slack-core.ts';
 import { slackTextOf } from '../shared/slack-blocks-text.ts';
 import { isSlackTs, sharedTextOf } from '../shared/slack-thread-prompt.ts';
@@ -23,6 +23,8 @@ export interface BotDeps {
   log: (line: string) => void;
   /** #1082: a user token is set, and whose direct messages it may read. */
   private?: { userToken: boolean; ownerId: string };
+  /** How long a demande or a thread read waits for names and the bot's own id (tests shorten it). */
+  nameWaitMs?: number;
 }
 
 const SEEN_MAX = 500;
@@ -33,7 +35,16 @@ const PRIVATE_TRIES = 3;
 const USER_PAGES_MAX = 50;
 /** The people are listed again for an unknown id at most this often. */
 const PEOPLE_RETRY_MS = 10 * 60_000;
+const NAME_WAIT_MS = 2_000;
 const MENTION = /<@([UW][A-Z0-9]+)>/g;
+const mentionedIds = (text: string): string[] => [...text.matchAll(SLACK_MENTION)].map((m) => m[1]);
+
+/** The bot's user id as the event itself names it (`authorizations`): the fallback while `auth.test` has not answered. */
+function authorizedBot(payload: unknown): string | undefined {
+  const list = (payload as { authorizations?: unknown } | null)?.authorizations;
+  const hit = Array.isArray(list) ? (list as { user_id?: unknown; is_bot?: unknown }[]).find((a) => a?.is_bot === true) : undefined;
+  return typeof hit?.user_id === 'string' ? hit.user_id : undefined;
+}
 
 /** #1140: a held message the owner picked « nouvelle demande » for. */
 interface HeldStart {
@@ -47,6 +58,21 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
   const seen = new Set<string>();
   let botUserId: string | undefined;
   let teamId: string | undefined;
+  /** Asked only when something needs it, and again while unknown. */
+  async function knowBot(): Promise<void> {
+    if (botUserId) return;
+    const who = await d.api.call('auth.test', {});
+    if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;
+    else d.log(`auth.test: ${who.error ?? 'no user_id'}`);
+  }
+
+  /** `p`, or nothing after the bound: a demande is never failed or held back by a lookup. */
+  async function soon(p: Promise<unknown>): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([p.catch((e) => d.log(`lookup failed: ${e instanceof Error ? e.message : String(e)}`)), new Promise<void>((r) => (timer = setTimeout(r, d.nameWaitMs ?? NAME_WAIT_MS)))]);
+    clearTimeout(timer);
+  }
+
   /** #1080: the owner's direct conversation with the bot, once found (the id is stable; a failed lookup is asked again). */
   let botDm: { owner: string; channel: string } | undefined;
 
@@ -127,6 +153,31 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     peopleAskedAt = Date.now();
     void listUsers().then((r) => typeof r === 'string' && d.log(r), () => {});
   }
+
+  /** The names of these people, asked one by one for those not known yet. */
+  async function learnNames(ids: string[]): Promise<void> {
+    const unknown = [...new Set(ids)].filter((id) => !people.has(id));
+    if (!unknown.length) return;
+    await soon(
+      Promise.all(
+        unknown.map(async (id) => {
+          const r = await d.api.call('users.info', { user: id });
+          const u = r.user as { name?: unknown; real_name?: unknown; profile?: { display_name?: unknown; real_name?: unknown } } | undefined;
+          if (!r.ok || !u) return d.log(`users.info: ${r.error ?? 'no user'}`);
+          const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+          const label = slackUserLabel({ id, name: str(u.name), realName: str(u.profile?.real_name) ?? str(u.real_name), displayName: str(u.profile?.display_name) });
+          if (label !== id) people.set(id, label.replace(/[<>|]/g, ''));
+        }),
+      ),
+    );
+  }
+
+  /** A text of the owner's as the agent reads it: each mention with the person's name. */
+  async function readable(text: string): Promise<string> {
+    await learnNames(mentionedIds(text));
+    return renderMentions(text, people);
+  }
+
   /** `<@U1>` → `<@U1|Name>`, Slack's own labelled form. */
   const withNames = <T extends { text: string }>(m: T): T => ({
     ...m,
@@ -227,11 +278,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     // In arrival order, beside the demande path: no reaction waits on it.
     if (direct && d.private?.userToken) privateChain = privateChain.then(() => offerPrivate(direct)).catch(() => {});
     // A group DM mention is read out of `message.mpim`, which needs the bot's own id (asked once; without it the message is dropped).
-    if (!botUserId && isGroupDmPayload(payload)) {
-      const who = await d.api.call('auth.test', {});
-      if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;
-      else d.log(`auth.test: ${who.error ?? 'no user_id'}`);
-    }
+    if (!botUserId && isGroupDmPayload(payload)) await knowBot();
     const ev = slackEventFrom(payload, botUserId);
     if (!ev) return;
     const id = `${ev.channel}:${ev.ts}`;
@@ -253,10 +300,14 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       held = looked?.held === true;
       // #1078: a MENTION in a thread one workspace listens to is a later demande of it (main links the thread); a plain message is not.
       linked = looked?.linked === true || (looked?.listener === true && !ev.plain && !ev.dm);
+      // Which mention is the bot's own address. Still unknown after this ⇒ every mention stays in the request.
+      if (!botUserId && !authorizedBot(payload)) await soon(knowBot());
+      settings.botUserId = botUserId ?? authorizedBot(payload);
+      if (!settings.botUserId) d.log('the bot user id is unknown: its own mention stays in the request');
     }
     // #1140: a plain reply under a held mention is the choice (the core would drop it: the thread is linked to nothing).
     if (held && ev.plain && ev.user === settings.slackUserId) {
-      const r = await hold(ev.user, { key: eventKey(ev), channel: ev.channel, ts: ev.ts, prompt: stripMentions(ev.text) }, true, '');
+      const r = await hold(ev.user, { key: eventKey(ev), channel: ev.channel, ts: ev.ts, prompt: await readable(stripMentions(ev.text, settings.botUserId)) }, true, '');
       return typeof r === 'object' ? startHeld(ev.user, settings, r) : undefined;
     }
     const decision = decideSlackEvent({ ...ev, linked }, settings);
@@ -265,6 +316,9 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       if (decision.reason !== 'not-owner' && decision.reason !== 'not-linked' && decision.reason !== 'not-bot-dm') d.log(`event ignored: ${decision.reason}`);
       return;
     }
+    // Names are asked only for what is acted on.
+    if (decision.kind === 'answer') decision.text = await readable(decision.text);
+    else decision.prompt = await readable(decision.prompt);
     if (decision.kind === 'answer') {
       if (decision.fallbackSend) await react('reactions.add', 'eyes', decision.channel, decision.ts);
       let ans: { ok?: boolean; handled?: boolean; error?: string };
@@ -284,7 +338,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     }
     // #1140: a message that would start a demande is first offered to main — held while a sent wait is open, or read as the choice.
     if (decision.kind === 'start') {
-      const r = await hold(ev.user, decision, ev.threadTs !== undefined, sharedTextOf((payload as { event?: unknown }).event));
+      const r = await hold(ev.user, decision, ev.threadTs !== undefined, await readable(sharedTextOf((payload as { event?: unknown }).event)));
       if (r !== 'start') return r === undefined ? undefined : startHeld(ev.user, settings, r);
     }
     return startSlackRequest(ev.user, decision);
@@ -492,10 +546,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
       try {
         const people = (Array.isArray(m.body?.dm) ? (m.body.dm as { user?: unknown; oldest?: unknown }[]) : []).flatMap((p) => (typeof p.user === 'string' && typeof p.oldest === 'string' && isSlackTs(p.oldest) ? [{ user: p.user, oldest: p.oldest }] : []));
         messages.push(...(await readPrivate(team, people)));
-        if (!botUserId) {
-          const who = await d.api.call('auth.test', {});
-          if (who.ok && typeof who.user_id === 'string') botUserId = who.user_id;
-        }
+        await knowBot();
       } catch (e) {
         failed.private = why(e);
       }
@@ -519,9 +570,16 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     const sent = where.threadTs ? { channel: where.channel, ts: where.threadTs, limit: 200 } : { channel: where.channel, limit: 100 };
     const r = await d.api.call(method, sent);
     if (!r.ok || !Array.isArray(r.messages)) return void (await respond({ ok: false, error: slackErrorText(method, r, sent) }));
-    const items = (r.messages as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown }[])
+    const raw = (r.messages as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown }[])
       .filter((x) => typeof x.ts === 'string')
-      .map((x) => ({ ts: x.ts as string, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { bot_id: x.bot_id } : {}), text: slackTextOf(x), ...(sharedTextOf(x) ? { shared: sharedTextOf(x) } : {}) }));
+      .map((x) => ({ ts: x.ts as string, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { bot_id: x.bot_id } : {}), text: slackTextOf(x), shared: sharedTextOf(x) }));
+    // Mentions and authors read as names, as in the request.
+    await Promise.all([soon(knowBot()), learnNames(raw.flatMap((x) => [...mentionedIds(x.text), ...mentionedIds(x.shared), ...(x.user ? [x.user] : [])]))]);
+    const named = (text: string): string => renderMentions(removeBotMention(text, botUserId), people);
+    const items = raw.map(({ shared, ...x }) => {
+      const name = mentionName(x.user ? people.get(x.user) : undefined);
+      return { ...x, text: named(x.text).trim(), ...(name ? { name } : {}), ...(shared ? { shared: named(shared) } : {}) };
+    });
     if (!where.threadTs) items.sort((a, b) => Number(a.ts) - Number(b.ts)); // history is newest-first
     await respond({ ok: true, result: items });
   }

@@ -154,7 +154,7 @@ test('owner mention → one top-level workspace in the default repo, 👀; turn 
   const h = await harness();
   try {
     await connected(h);
-    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT0001> run the two commands on main', ts: '1700000001.000100' }));
+    await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> run the two commands on main', ts: '1700000001.000100' }));
     await h.fake.waitFor(() => h.spawns.length === 1, 8000, 'the workspace');
     assert.deepEqual(h.spawns[0], { repoPath: REPO, task: 'run the two commands on main' });
     await h.fake.waitFor(() => h.fake.reactionsOn(CHAN, '1700000001.000100').includes('eyes'), 8000, '👀');

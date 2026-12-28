@@ -111,7 +111,7 @@ async function harness(): Promise<H> {
 
 const KEY = linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: ROOT });
 async function linked(h: H): Promise<void> {
-  await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT0001> ask me something', ts: ROOT }));
+  await h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: '<@U0BOT> ask me something', ts: ROOT }));
   await h.fake.waitFor(() => resolveLinkedThread(KEY)?.workspaceId === 'ws-1', 8000, 'the fil lié');
 }
 const turnEnd = { type: 'turn-end', seq: 2, at: 2000, isError: false, stopReason: 'end_turn', resultText: 'Used dev as asked.', durationMs: 5000 };

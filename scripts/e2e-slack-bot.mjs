@@ -157,7 +157,7 @@ const shots = [];
 const shotStrip = async (name) => { fs.mkdirSync(OUT, { recursive: true }); const f = path.join(OUT, name); fs.writeFileSync(f, await cdp.shot()); shots.push(f); return f; };
 const wsList = () => cdp.eval(`window.orchestra.listWorkspaces().then((l) => l.map((w) => ({ id: w.id, parentId: w.parentId ?? null, repoPath: w.repoPath, accountId: w.accountId ?? null, sdkPermissionMode: w.sdkPermissionMode ?? null, model: w.model ?? null, archived: !!w.archived, kind: w.kind ?? null })))`);
 const linkedThread = () => { try { return JSON.parse(fs.readFileSync(path.join(world.ohome, 'slack', 'fil-lie.json'), 'utf8')).entries; } catch { return {}; } };
-const mention = (text, ts, user = OWNER, threadTs) => fakeSlack.deliver(fakeSlack.mention({ user, channel: CHAN, team: TEAM, text: `<@U0RIGBOT01> ${text}`, ts, ...(threadTs ? { threadTs } : {}) }));
+const mention = (text, ts, user = OWNER, threadTs) => fakeSlack.deliver(fakeSlack.mention({ user, channel: CHAN, team: TEAM, text: `<@U0BOT> ${text}`, ts, ...(threadTs ? { threadTs } : {}) }));
 
 let cdp, exitCode = 1;
 try {

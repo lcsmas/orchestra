@@ -62,7 +62,7 @@ async function harness(settings: Partial<SlackBotSettings> = {}) {
   return {
     fake, routes, spawns,
     async mention(user: string, text: string, ts: string): Promise<void> {
-      await fake.deliver(fake.mention({ user, channel: CHAN, text: `<@U0BOT0001> ${text}`, ts }));
+      await fake.deliver(fake.mention({ user, channel: CHAN, text: `<@U0BOT> ${text}`, ts }));
     },
     linked: (ts: string) => resolveLinkedThread(linkedThreadKey({ team: 'T0TEAM', channel: CHAN, threadTs: ts })),
     async stop() {

@@ -32,6 +32,8 @@ export interface SlackCoreSettings {
   /** #1080: the channel of the owner's direct conversation with the bot (bot token `conversations.list`, types=im — never `authorizations`,
    *  which a colleague's conversation carries too). Unknown ⇒ every direct message is ignored: fail closed. */
   botDmChannel?: string;
+  /** The bot's own user id: ITS mention is the address, not part of the request. Unknown ⇒ every mention stays. */
+  botUserId?: string;
 }
 
 export type SlackDecision =
@@ -54,9 +56,30 @@ export function parseLinkedThreadKey(key: string): { team: string; channel: stri
   return { team: parts[0], channel: parts[1], ...(parts[2] ? { threadTs: parts[2] } : {}) };
 }
 
-/** The mention tokens (`<@U123>`, `<@U123|name>`) are the bot's address, not part of the request. */
-export function stripMentions(text: string): string {
-  return text.replace(/<@[A-Z0-9]+(?:\|[^>]*)?>/g, ' ').replace(/[ \t]+/g, ' ').replace(/^ +| +$/gm, '').trim();
+/** A user mention as Slack writes it: `<@U123>` or `<@U123|name>`. */
+export const SLACK_MENTION = /<@([UW][A-Z0-9]+)(?:\|([^>]*))?>/g;
+
+/** Removes the BOT's own mention (its address), nothing else: whom else the owner names is part of the request. */
+export function removeBotMention(text: string, botUserId: string | undefined): string {
+  return botUserId ? text.replace(SLACK_MENTION, (all, id: string) => (id === botUserId ? '' : all)) : text;
+}
+
+/** {@link removeBotMention}, with the spaces it leaves tidied: the request's own text. */
+export function stripMentions(text: string, botUserId: string | undefined): string {
+  return removeBotMention(text, botUserId).replace(/[ \t]+/g, ' ').replace(/^ +| +$/gm, '').trim();
+}
+
+/** A display name is a colleague's own text, shown inside the owner's request: letters, digits, spaces and `.'’_-` only, ≤ 40. */
+export function mentionName(raw: string | undefined): string | undefined {
+  return (raw ?? '').replace(/[^\p{L}\p{M}\p{N}.'’_-]+/gu, ' ').trim().slice(0, 40).trim() || undefined;
+}
+
+/** `<@U1>` → `@Name (U1)`; a person with no name known keeps the id (`@U1`), never dropped. */
+export function renderMentions(text: string, names: ReadonlyMap<string, string>): string {
+  return text.replace(SLACK_MENTION, (_, id: string, label: string | undefined) => {
+    const name = mentionName(names.get(id) ?? label);
+    return name ? `@${name} (${id})` : `@${id}`;
+  });
 }
 
 const SLACK_ID = /^[A-Z0-9]{2,32}$/;
@@ -118,7 +141,7 @@ export function decideSlackEvent(event: SlackEvent, settings: SlackCoreSettings)
   if (event.user !== ownerUserId) return { kind: 'ignore', reason: 'not-owner' };
   // #1080: the owner also writes to colleagues: only the conversation with the bot, positively identified, is a demande.
   if (event.dm && (!settings.botDmChannel || event.channel !== settings.botDmChannel)) return { kind: 'ignore', reason: 'not-bot-dm' };
-  const prompt = stripMentions(event.text);
+  const prompt = stripMentions(event.text, settings.botUserId);
   if (!prompt) return { kind: 'ignore', reason: 'empty' };
   // A message at the top of a channel or of the bot's DM opens its own thread: that message IS the thread root.
   const threadTs = event.threadTs ?? event.ts;

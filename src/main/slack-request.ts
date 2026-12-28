@@ -18,9 +18,9 @@ export interface SlackContextDeps {
 export function threadMessagesFrom(raw: unknown): SlackThreadMessage[] {
   if (!Array.isArray(raw)) return [];
   const out: SlackThreadMessage[] = [];
-  for (const x of raw as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown; shared?: unknown }[]) {
+  for (const x of raw as { ts?: unknown; user?: unknown; bot_id?: unknown; text?: unknown; shared?: unknown; name?: unknown }[]) {
     if (!x || typeof x.ts !== 'string') continue;
-    out.push({ ts: x.ts, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { botId: x.bot_id } : {}), text: typeof x.text === 'string' ? x.text : '', ...(typeof x.shared === 'string' && x.shared ? { shared: x.shared } : {}) });
+    out.push({ ts: x.ts, ...(typeof x.user === 'string' ? { user: x.user } : {}), ...(typeof x.bot_id === 'string' ? { botId: x.bot_id } : {}), text: typeof x.text === 'string' ? x.text : '', ...(typeof x.shared === 'string' && x.shared ? { shared: x.shared } : {}), ...(typeof x.name === 'string' && x.name ? { name: x.name } : {}) });
   }
   return out;
 }

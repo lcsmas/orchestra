@@ -30,7 +30,7 @@ const slackRequest = (text: string) => ({ key: 'T1:C1:1700000000.000100', ts: '1
 
 test('control: no repo named ⇒ the default repo starts one workspace, no refusal reply', async () => {
   const w = world('/r/web');
-  const out = await routeStartSlackRequest(slackRequest('<@UBOT> fix the login'), w.ports);
+  const out = await routeStartSlackRequest(slackRequest('fix the login'), w.ports);
   assert.deepEqual(out, { kind: 'started', id: 'ws-1' });
   assert.deepEqual(w.workspaces, [{ key: 'T1:C1:1700000000.000100', repoPath: '/r/web', prompt: 'fix the login', ts: '1700000000.000100' }]);
   assert.deepEqual(w.replies, []);
@@ -38,7 +38,7 @@ test('control: no repo named ⇒ the default repo starts one workspace, no refus
 
 test('control: a named registered repo is used instead of the default, and its head is not in the prompt', async () => {
   const w = world('/r/web');
-  const out = await routeStartSlackRequest(slackRequest('<@UBOT> in api-v2, run the tests'), w.ports);
+  const out = await routeStartSlackRequest(slackRequest('in api-v2, run the tests'), w.ports);
   assert.equal(out.kind, 'started');
   assert.equal(w.workspaces.length, 1);
   assert.equal(w.workspaces[0].repoPath, '/r/api-v2');
@@ -48,7 +48,7 @@ test('control: a named registered repo is used instead of the default, and its h
 
 test('unknown repo name ⇒ one thread reply listing the registered repos, NO workspace', async () => {
   const w = world('/r/web');
-  const out = await routeStartSlackRequest(slackRequest('<@UBOT> in api-v3, run the tests'), w.ports);
+  const out = await routeStartSlackRequest(slackRequest('in api-v3, run the tests'), w.ports);
   assert.equal(out.kind, 'refused');
   assert.equal(w.workspaces.length, 0);
   assert.equal(w.replies.length, 1);
@@ -57,19 +57,19 @@ test('unknown repo name ⇒ one thread reply listing the registered repos, NO wo
 
 test('repo with no default Compte ⇒ one reply naming the repo, NO workspace (named and default)', async () => {
   const named = world('/r/web');
-  assert.equal((await routeStartSlackRequest(slackRequest('<@UBOT> in bare, x'), named.ports)).kind, 'refused');
+  assert.equal((await routeStartSlackRequest(slackRequest('in bare, x'), named.ports)).kind, 'refused');
   assert.equal(named.workspaces.length, 0);
   assert.equal(named.replies.length, 1);
   assert.match(named.replies[0], /`bare`/);
   const dflt = world('/r/bare');
-  assert.equal((await routeStartSlackRequest(slackRequest('<@UBOT> x'), dflt.ports)).kind, 'refused');
+  assert.equal((await routeStartSlackRequest(slackRequest('x'), dflt.ports)).kind, 'refused');
   assert.equal(dflt.workspaces.length, 0);
   assert.match(dflt.replies[0], /`bare`/);
 });
 
 test('no default repo and none named ⇒ a reply that says where to set it, NO workspace', async () => {
   const w = world(undefined);
-  assert.equal((await routeStartSlackRequest(slackRequest('<@UBOT> x'), w.ports)).kind, 'refused');
+  assert.equal((await routeStartSlackRequest(slackRequest('x'), w.ports)).kind, 'refused');
   assert.equal(w.workspaces.length, 0);
   assert.match(w.replies[0], /Settings > Bot Slack/);
 });
@@ -93,6 +93,6 @@ test('a start main refuses after the process chose is reported, not swallowed (a
 
 test('a bare mention (empty prompt) starts nothing', async () => {
   const w = world('/r/web');
-  assert.deepEqual(await routeStartSlackRequest(slackRequest('<@UBOT>'), w.ports), { kind: 'failed', error: 'empty prompt' });
+  assert.deepEqual(await routeStartSlackRequest(slackRequest(''), w.ports), { kind: 'failed', error: 'empty prompt' });
   assert.equal(w.workspaces.length, 0);
 });

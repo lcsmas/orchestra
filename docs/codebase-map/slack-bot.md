@@ -9,6 +9,15 @@ BEFORE a 👀 or a call to main, and main re-checks `body.user` on every `/slack
 no configured owner ⇒ everything ignored; a channel `message` is never a demande (the mention arrives as `app_mention` — acting on both would run it twice); it is only offered to the open écoutes (§ Écoute Slack).
 A colleague's mention or DM is ignored in silence (#1078: the automatic refusal is gone — 👀 means an écoute took the message, nothing means nobody did).
 
+## Mentions in what the agent reads
+
+- **Only the bot's own mention is removed** (`stripMentions(text, botUserId)`, `slack-core.ts`): whom else the owner names is part of the request. The id: `auth.test`, else the event's `authorizations` entry with `is_bot`; with neither, every mention stays.
+- **Named in the Slack process** (`bot.ts` `readable`, `renderMentions`): `<@U…>` → `@Name (U…)` in the request, a reply, a forward, and the thread read (`read-thread`: mentions and authors, also `orchestra slack read`). `users.info` (`users:read`), waited for 2 s at most: else `@U…`.
+- **A display name is a colleague's text:** `mentionName` keeps letters, digits, spaces and `.'’_-`, ≤ 40.
+- Main never sees a raw token of the request: `parseSlackRepoName` reads past `@Name (U…)` at the head (and keeps it). An answer naming someone (« 2 @Name (U…) ») is free text, not option 2.
+- **Unchanged:** a plain thread message (no mention of the bot) that mentions anyone is still dropped (`slackEventFrom`). Écoute wake texts keep Slack's `<@U…|Name>` form.
+- Tests: `src/slack-bot/slack-mentions.test.ts`.
+
 ## An agent asks the owner (#1081, every agent since #1139)
 
 A workspace with NO fil lié, with the direct messages on for it (`mayAskOwner`, `slack-host.ts`: `shouldPostWait` + not started from Slack), posts each question (`AskUserQuestion`, and a parked permission) as the root of a new thread in the owner's direct messages with the bot: `*<space name>* — :question: …`, options included. Orchestra shows it as before; the first answer wins.

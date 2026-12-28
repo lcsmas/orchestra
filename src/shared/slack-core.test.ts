@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { decideSlackEvent, eventKey, formatSlackReply, isGroupDmPayload, slackEventFrom, stripMentions, linkedThreadKeyOf, parseLinkedThreadKey, formatDuration, formatSlackFollowUp, mobileSlackLink, slackMrkdwnFrom, SLACK_REPLY_CLIP, type SlackEvent } from './slack-core.ts';
 import { normalizeSlackBotSettings, patchSlackBotSettings, redactSlackTokens } from './slack-bot.ts';
 
-const S = { slackUserId: 'U0OWNER01', defaultRepo: '/repos/orchestra' };
+const S = { slackUserId: 'U0OWNER01', defaultRepo: '/repos/orchestra', botUserId: 'U0BOT' };
 const ev = (o: Partial<SlackEvent> = {}): SlackEvent => ({ type: 'app_mention', team: 'T0TEAM', channel: 'C0CHAN', user: 'U0OWNER01', ts: '1700000001.000100', text: '<@U0BOT> do it', dm: false, ...o });
 
 test('owner mention at the top of a channel starts; the message is the thread root', () => {
@@ -51,7 +51,7 @@ test("an owner's plain thread message / DM in a bound fil lié is an answer; a D
   assert.equal((dm as { threadTs: string }).threadTs, '1700000000.000100');
 });
 test('empty text is ignored with a reason; an unset default repo still starts (the repo step answers, #816)', () => {
-  assert.equal(decideSlackEvent(ev({ text: '<@U0BOT>  ' }), S).kind, 'ignore');
+  assert.equal(decideSlackEvent(ev({ text: '<@U0BOT>  ' }), { ...S, botUserId: 'U0BOT' }).kind, 'ignore');
   assert.equal((decideSlackEvent(ev(), { ...S, defaultRepo: '' }) as { repoPath: string }).repoPath, '');
 });
 test('slackEventFrom keeps app_mention and a DM; drops bots, edits, channel messages, junk', () => {
@@ -80,7 +80,8 @@ test('slackEventFrom keeps app_mention and a DM; drops bots, edits, channel mess
   assert.equal(slackEventFrom({ team_id: 'T0TEAM' }), null);
 });
 test('stripMentions removes the bot address only', () => {
-  assert.equal(stripMentions('<@U0BOT> hi <@U0ZZZ|bob> there'), 'hi there');
+  assert.equal(stripMentions('<@U0BOT|orchestra> hi <@U0ZZZ|bob> there <@U0BOT2>', 'U0BOT'), 'hi <@U0ZZZ|bob> there <@U0BOT2>');
+  assert.equal(stripMentions('<@U0BOT> hi', undefined), '<@U0BOT> hi', 'bot id unknown: nothing is taken for the address');
 });
 test('fil lié key round trip', () => {
   assert.equal(linkedThreadKeyOf({ team: 'T1', channel: 'D1' }), 'T1:D1');

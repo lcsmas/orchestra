@@ -10,6 +10,8 @@ export interface SlackThreadMessage {
   ts: string;
   /** Slack user id of the author (absent on a bot / app message). */
   user?: string;
+  /** The author's display name, when the Slack process resolved it. */
+  name?: string;
   /** Slack `bot_id` — an app or integration message. */
   botId?: string;
   text: string;
@@ -110,7 +112,7 @@ export function roleOf(m: SlackThreadMessage, ownerId: string): ThreadRole {
 export function toItem(m: SlackThreadMessage, ownerId: string, names?: Readonly<Record<string, string>>): ThreadItem {
   const c = clip(replaceMentions([m.text ?? '', m.shared ?? ''].filter(Boolean).join('\n\n'), names));
   const authorId = m.botId ? `bot:${m.botId}` : (m.user ?? 'unknown');
-  const name = cleanName(names?.[authorId]);
+  const name = cleanName(m.name ?? names?.[authorId]);
   return { ts: m.ts, role: roleOf(m, ownerId), authorId, ...(name ? { name } : {}), text: c.text, clipped: c.clipped };
 }
 
@@ -124,11 +126,6 @@ export function cleanName(raw: string | undefined): string | undefined {
 export function replaceMentions(text: string, names?: Readonly<Record<string, string>>): string {
   if (!names) return text;
   return text.replace(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g, (m, id: string) => (cleanName(names[id]) ? `@${cleanName(names[id])}` : m));
-}
-
-/** The owner's request text: Slack's leading `<@Ubot>` address token is not part of the request. */
-export function requestText(text: string, names?: Readonly<Record<string, string>>): string {
-  return replaceMentions(text.replace(/^\s*<@[UW][A-Z0-9]+(?:\|[^>]*)?>[\s,:]*/, ''), names).trim();
 }
 
 /**
@@ -254,7 +251,7 @@ export function buildSlackRequestPrompt(p: {
     const f = fenceFor(c.text);
     parts.push(`${FORWARDED_LABEL}\n${f}text\n${c.text}${c.clipped ? '\n[… message clipped]' : ''}\n${f}`);
   }
-  parts.push(`${REQUEST_HEADING}${requestText(p.request, p.names) || '(empty message)'}`);
+  parts.push(`${REQUEST_HEADING}${replaceMentions(p.request, p.names).trim() || '(empty message)'}`);
   return parts.join('\n\n');
 }
 

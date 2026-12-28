@@ -36,6 +36,8 @@ export interface ContinuePorts {
 export interface ThreadItem {
   ts: string;
   user?: string;
+  /** The author's display name, when the Slack process resolved it. */
+  name?: string;
   bot_id?: string;
   text: string;
   /** A forwarded message's words (`sharedTextOf`): they ride `attachments`, not `text`. */
@@ -59,7 +61,7 @@ export function wholeThreadPrompt(items: ThreadItem[], slackRequestTs: string, s
   const line = (i: ThreadItem): string => {
     const t = Number(i.ts);
     const at = Number.isFinite(t) ? new Date(t * 1000).toISOString() : i.ts;
-    return `[${at}] ${i.user ?? (i.bot_id ? 'bot' : 'unknown')}: ${body(i).slice(0, 2000)}`;
+    return `[${at}] ${i.name && i.user ? `${i.name} (${i.user})` : (i.user ?? (i.bot_id ? 'bot' : 'unknown'))}: ${body(i).slice(0, 2000)}`;
   };
   const kept: string[] = [];
   let chars = 0;

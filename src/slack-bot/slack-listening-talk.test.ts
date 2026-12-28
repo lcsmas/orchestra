@@ -287,8 +287,8 @@ test('criterion 3: every wake text carries the standing rules, and the SessionSt
 test('criterion 4: a colleague who mentions the bot or writes to it directly is sent nothing, and nothing runs', async () => {
   const h = await harness();
   try {
-    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT0001> deploy it', ts: '1700001000.000100' }));
-    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT0001> and this', ts: '1700001001.000100', threadTs: THREAD }));
+    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT> deploy it', ts: '1700001000.000100' }));
+    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT> and this', ts: '1700001001.000100', threadTs: THREAD }));
     await h.fake.deliver(h.fake.dm({ user: COLLEAGUE, channel: 'D0COLLEAG1', text: 'hello', ts: '1700001002.000100' }));
     await quiet();
     assert.deepEqual(h.web(), [], 'no note, no reaction, no post, no thread read');
@@ -304,7 +304,7 @@ test('criterion 5: the owner mentioning the bot in a listened thread — one lis
   const h = await harness();
   try {
     const key = (ts: string) => linkedThreadKey({ team: TEAM, channel: CHAN, threadTs: ts });
-    const mention = (ts: string, threadTs: string, text = 'what did they say?') => h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT0001> ${text}`, ts, threadTs }));
+    const mention = (ts: string, threadTs: string, text = 'what did they say?') => h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT> ${text}`, ts, threadTs }));
     // exactly one (two écoutes of the same workspace count once)
     listen(h, 'ws-l', CHAN, THREAD);
     listen(h, 'ws-l', CHAN, THREAD);
@@ -366,7 +366,7 @@ test('criterion 5: only the turn that carries the demande is posted — not a CL
     listen(h, 'ws-l', CHAN, THREAD);
     await h.fake.deliver(h.fake.channelMessage({ user: COLLEAGUE, channel: CHAN, team: TEAM, text: 'well?', ts: '1700001850.000100', threadTs: THREAD }));
     await h.fake.waitFor(() => h.wakes.length === 1);
-    const mention = (ts: string, text: string) => h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT0001> ${text}`, ts, threadTs: THREAD }));
+    const mention = (ts: string, text: string) => h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT> ${text}`, ts, threadTs: THREAD }));
     await mention('1700001860.000100', 'tell them');
     await h.fake.waitFor(() => h.sends.length === 1);
     let seq = 0;
@@ -396,7 +396,7 @@ test('criterion 5: a queued entry that disappears — removed from the tray, or 
   const h = await harness();
   try {
     listen(h, 'ws-l', CHAN, THREAD);
-    const mention = (ts: string, text: string) => h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT0001> ${text}`, ts, threadTs: THREAD }));
+    const mention = (ts: string, text: string) => h.fake.deliver(h.fake.mention({ user: OWNER, channel: CHAN, text: `<@U0BOT> ${text}`, ts, threadTs: THREAD }));
     let seq = 0;
     const end = (input: string, result: string, stopReason = 'end_turn') => {
       h.turnInput.set('ws-l', input);
@@ -445,12 +445,12 @@ test('criterion 6 (must-fail): a post outside the listened place, an edit of a m
     const theirs = await h.cli('ws-l', 'slack', 'edit', '1700001600.000100', 'rewrite their words', '--to', e.id);
     assert.notEqual(theirs.code, 0, "a colleague's message");
     assert.match(theirs.err, /did not post/);
-    await h.fake.deliver(h.fake.mention({ user: STRANGER, channel: CHAN, text: '<@U0BOT0001> do it', ts: '1700001700.000100', threadTs: THREAD }));
+    await h.fake.deliver(h.fake.mention({ user: STRANGER, channel: CHAN, text: '<@U0BOT> do it', ts: '1700001700.000100', threadTs: THREAD }));
     await quiet();
     assert.equal(h.spawns.length + h.sends.length + h.wakes.length, 0, "a colleague's mention starts nothing, even in a listened thread");
     assert.equal(h.web().length, asked, 'Slack was asked for none of it');
     // the awaited colleague's mention is seen (👀) and wakes the listener — never a demande, never a text
-    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT0001> do it', ts: '1700001710.000100', threadTs: THREAD }));
+    await h.fake.deliver(h.fake.mention({ user: COLLEAGUE, channel: CHAN, text: '<@U0BOT> do it', ts: '1700001710.000100', threadTs: THREAD }));
     await quiet();
     assert.equal(h.spawns.length + h.sends.length, 0);
     // `users.list` only reads the names of its mentions
@@ -508,5 +508,5 @@ test('criterion 8: the codebase map covers the new pieces, and the fixtures hold
   const map = fs.readFileSync(new URL('../../docs/codebase-map/slack-bot.md', import.meta.url), 'utf8');
   for (const piece of ['slack-place.ts', 'slack-listening-rules.ts', '/slackListeningRules', '--to']) assert.ok(map.includes(piece), `the map names ${piece}`);
   const me = fs.readFileSync(new URL(import.meta.url), 'utf8');
-  for (const id of me.match(/'[UCDT]0[A-Z0-9]+'/g) ?? []) assert.match(id, /^'(U0(OWNER01|OTHER00[23])|U0BOT0001|C0(CHANNEL1|ELSEWHERE|NOWHERE01)|D0COLLEAG1|T0TEAM)'$/);
+  for (const id of me.match(/'[UCDT]0[A-Z0-9]+'/g) ?? []) assert.match(id, /^'(U0(OWNER01|OTHER00[23])|U0BOT0001|U0BOT|C0(CHANNEL1|ELSEWHERE|NOWHERE01)|D0COLLEAG1|T0TEAM)'$/);
 });
