@@ -38,8 +38,14 @@ export const MUTANTS = {
   // The handed text no longer starts with the slash: the CLI reads a command as text, mid-turn.
   'if-slash-as-text': {
     file: '/src/main/agent-sdk.ts',
-    find: /      return w \? namingPdfFiles\(session\.wsId, msg, w\.images\) : msg;\n/g,
-    replace: "      const out = w ? namingPdfFiles(session.wsId, msg, w.images) : msg;\n      if (typeof out.message.content === 'string' && out.message.content.startsWith('/')) out.message = { ...out.message, content: ' ' + out.message.content };\n      return out;\n",
+    find: /      return w \? forRunningTurn\(session, msg, w\) : msg;\n/g,
+    replace: "      const out = w ? forRunningTurn(session, msg, w) : msg;\n      if (typeof out.message.content === 'string' && out.message.content.startsWith('/')) out.message = { ...out.message, content: ' ' + out.message.content };\n      return out;\n",
+  },
+  // #1228: a path-led message is handed as typed: the CLI holds it as a command until the turn ends.
+  'if-path-as-command': {
+    file: '/src/main/agent-sdk.ts',
+    find: / \? \{ \.\.\.out, client_composed: true \} : out;\n/g,
+    replace: ' ? out : out;\n',
   },
   // The gate is not kept for the turn the CLI opens for a message it has not read.
   'if-no-prearm': {

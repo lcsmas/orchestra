@@ -47,3 +47,10 @@ export function attachmentLabel(mediaTypes: readonly string[]): string {
   const images = mediaTypes.length - pdfs;
   return [images ? (images === 1 ? '(image)' : `(${images} images)`) : '', pdfs ? (pdfs === 1 ? '(PDF)' : `(${pdfs} PDF)`) : ''].filter(Boolean).join(' ');
 }
+
+/** The text opens with a file path (`/home/me/a.ts is broken`), not a command: its first word holds a second `/` and names none of the
+ *  CLI's `commands` (a skill of a sub-directory is `apps/web:deploy`). `/tmp` alone cannot be told from a command: false. */
+export function opensWithPath(text: string, commands: readonly string[] = []): boolean {
+  const word = /^\s*\/(\S*)/.exec(text)?.[1];
+  return !!word?.includes('/') && !commands.some((c) => c.replace(/^\//, '') === word);
+}

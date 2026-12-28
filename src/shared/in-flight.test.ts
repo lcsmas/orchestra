@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attachmentLabel, openerAmong, pdfNote, readBy, stripPdfNotes, takeBackOrder, type Waiting } from './in-flight.ts';
+import { opensWithPath, attachmentLabel, openerAmong, pdfNote, readBy, stripPdfNotes, takeBackOrder, type Waiting } from './in-flight.ts';
 import { transcriptToEvents } from './agent-transcript.ts';
 
 const w = (id: string, handed = true): Waiting => ({ id, uuid: `cli-${id}`, text: id, handed, byPerson: true, msg: null });
@@ -41,4 +41,10 @@ test('history shows what the human wrote, not the note Orchestra added for a PDF
   const line = JSON.stringify({ type: 'attachment', uuid: 'a', timestamp: '2026-01-01T00:00:00Z', attachment: { type: 'queued_command', source_uuid: 's', prompt: [{ type: 'text', text: `look at this\n\n${note}` }] } });
   const shown = transcriptToEvents(line, { seq: 0 }).flatMap((e) => (e.type === 'user-message' ? [e.text] : []));
   assert.deepEqual(shown, ['look at this']);
+});
+
+test('#1228 opensWithPath: a file path is text, a command (even a sub-directory skill) is not', () => {
+  for (const t of ['/home/me/file.ts is broken', '  /etc/hosts', '/src/a.ts:12 fails', '/home/me/\nlook']) assert.equal(opensWithPath(t, ['ship']), true, t);
+  for (const t of ['/ship', '/ship a/b', '/slack:standup x', '/tmp is full', 'see /home/me/a.ts', '', '/']) assert.equal(opensWithPath(t, ['ship']), false, t);
+  assert.equal(opensWithPath('/apps/web:deploy now', ['/apps/web:deploy']), false);
 });

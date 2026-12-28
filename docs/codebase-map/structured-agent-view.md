@@ -660,6 +660,8 @@ closed these gaps — the regression guards live in `agent-events.test.ts`:
   reorder are gone (tray, IPC, CLI verbs). `sdkRestart` carries a person's unread messages to the new session
   (`takeWaiting` / `giveWaiting`); `sdkStop` takes them back first so the dying CLI cannot run them. A PDF of a message read
   mid-turn is dropped by the CLI (measured, 2.1.355): `namingPdfFiles` writes it to `.orchestra/attachments/` and names it.
+  A message opening with a file path is sent with `client_composed` (`forRunningTurn`, `opensWithPath`, #1228): the CLI would
+  hold it as a slash command. With Ctrl/Cmd+Enter it is read when the running tools finish, not at once (CLI 2.1.355 waits).
   Pure decisions: `src/shared/in-flight.ts`. Rigs: `pnpm run test:in-flight` (real CLI + fake API, one clause per behaviour,
   mutant arms per family — a person's messages, automatic ones) and `test:in-flight-app` (built app, local only).
 - **Agents' and host messages in flight (#1216).** **Pause**: `sdkPauseTakeBack` cancels every handed message that is not a

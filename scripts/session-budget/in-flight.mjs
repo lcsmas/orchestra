@@ -20,6 +20,8 @@ export const CLAUSES = {
   // 2: during a reply with no tool call it opens the next turn; a slash command runs when the turn ends.
   'next-turn': ['text', (r) => r.notInFirst && r.opensNext && r.rewindable],
   'slash': ['slash', (r) => r.notFolded && r.ranAsCommand && r.turns === 2],
+  // #1228: a message opening with a file path is no command: read in the same turn.
+  'path': ['path', (r) => r.folded && r.turns === 1],
   // 4: cancel — never received; too late, the human is told (false).
   'cancel': ['cancel', (r) => r.removed === true && JSON.stringify(r.trayAfter) === '["Y-KEEP me"]' && r.never && r.keptOther && r.lateRemove === false],
   // 5: edit — only the new text, order kept; too late, false and nothing sent twice.
@@ -129,6 +131,7 @@ export const PROOF = {
   'if-no-take-back': ['cancel', 'edit', 'relaunch-edit-attachments'],
   'if-resend-same-uuid': ['edit', 'relaunch-edit-attachments'],
   'if-slash-as-text': ['slash'],
+  'if-path-as-command': ['path'],
   'if-no-prearm': ['next-turn', 'clock-next-turn'],
   'if-read-restarts-clock': ['read-on-name', 'clock-same-turn'],
   'if-no-carry': ['restart'],

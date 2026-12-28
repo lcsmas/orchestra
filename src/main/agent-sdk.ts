@@ -34,7 +34,7 @@ import { agentIsCalling } from './call-author.ts';
 import { isLocalCommand } from '../shared/wait-judge.ts';
 import { getAccountApiCredentials } from './secrets';
 import { log, scoped } from './logger';
-import { attachmentLabel, openerAmong, pdfNote, readBy, takeBackOrder, type Waiting } from '../shared/in-flight.ts';
+import { attachmentLabel, openerAmong, opensWithPath, pdfNote, readBy, takeBackOrder, type Waiting } from '../shared/in-flight.ts';
 import { decideGateRelease, isProofOfLifeMessage, namedTurnUuids, resultEndsAnotherTurn, shouldRedriveInbox } from '../shared/session-wedge.ts';
 import { awaitingCount, readInput, splitAtResult, turnIsHuman, turnUuids, type TurnMessages } from '../shared/turn-messages.ts';
 import { resolveLaunchModel } from '../shared/model-defaults.ts';
@@ -1342,6 +1342,13 @@ function namingPdfFiles(wsId: string, msg: SDKUserMessage, images: AgentImage[] 
   return copy;
 }
 
+/** What the CLI gets for a message it may read mid-turn. It holds any text opening with `/` until the turn ends, as a command: a file
+ *  path is sent as literal text (#1228). Only here: at a turn's opening the flag also drops the context the CLI attaches. */
+function forRunningTurn(session: Session, msg: SDKUserMessage, w: WaitingEntry): SDKUserMessage {
+  const out = namingPdfFiles(session.wsId, msg, w.images);
+  return opensWithPath(queueEntryText(out), session.slashCommands) ? { ...out, client_composed: true } : out;
+}
+
 /** The CLI holds it now. Recorded on its pending prompt, attachments included: the CLI's keeper outlives the app (`restoreHanded`). */
 function markHanded(session: Session, w: WaitingEntry): void {
   w.handed = true;
@@ -1501,7 +1508,7 @@ async function* promptStream(session: Session): AsyncGenerator<SDKUserMessage> {
     if (w && midCliTurn) {
       markHanded(session, w);
       if (msg.priority === 'now') noteReadNow(session, msg); // #1215: it cuts a CLI-started turn
-      msg = { ...namingPdfFiles(session.wsId, msg, w.images), priority: msg.priority ?? 'next' };
+      msg = { ...forRunningTurn(session, msg, w), priority: msg.priority ?? 'next' };
     } else if (w) {
       // A waiting message that opens a turn is read as it goes (an idle CLI takes it at once).
       showRead(session, w, true);
@@ -1567,7 +1574,7 @@ async function nextForRunningTurn(session: Session, turnEnded: Promise<void>): P
       if (w) markHanded(session, w);
       joinRunningTurn(session, msg, msg.uuid!);
       if (msg.priority === 'now') noteReadNow(session, msg); // #1215
-      return w ? namingPdfFiles(session.wsId, msg, w.images) : msg;
+      return w ? forRunningTurn(session, msg, w) : msg;
     }
     await Promise.race([
       turnEnded,

@@ -580,6 +580,16 @@ const scenarios = {
       turns: of(ws, 'turn-end').length,
     };
   },
+  // #1228: a message opening with a file path, sent during a turn.
+  async path() {
+    const ws = await workspace('ws-if-path');
+    await send(ws, 'P3P RUN-TOOL3');
+    await waitTool(ws);
+    await send(ws, '/home/me/file.ts PATH-LED is broken');
+    await waitTurns(ws, 1);
+    await sleep(1500);
+    return { folded: JSON.stringify(toolResultRequest('P3P RUN-TOOL3')?.messages ?? []).includes('PATH-LED'), turns: of(ws, 'turn-end').length };
+  },
   // Criterion 4.
   async cancel() {
     const ws = await workspace('ws-if-cancel');
