@@ -120,7 +120,7 @@ export function judge(res, scenarios) {
 
 /** Each mutant removes one behaviour (mutants.mjs `if-*`) and must fail exactly these clauses. */
 export const PROOF = {
-  'if-hold-until-turn-end': ['same-turn', 'read-on-name', 'edit', 'attachments', 'question', 'clock-same-turn', 'relaunch', 'relaunch-read-away', 'relaunch-edit-attachments'],
+  'if-hold-until-turn-end': ['same-turn', 'path', 'read-on-name', 'edit', 'attachments', 'question', 'clock-same-turn', 'relaunch', 'relaunch-read-away', 'relaunch-edit-attachments'],
   'if-no-parts': ['joined-parts'],
   'if-no-opener-reset': ['cli-turn-opener'],
   'if-no-restore': ['relaunch', 'relaunch-read-away', 'relaunch-edit-attachments'],
@@ -131,7 +131,6 @@ export const PROOF = {
   'if-no-take-back': ['cancel', 'edit', 'relaunch-edit-attachments'],
   'if-resend-same-uuid': ['edit', 'relaunch-edit-attachments'],
   'if-slash-as-text': ['slash'],
-  'if-path-as-command': ['path'],
   'if-no-prearm': ['next-turn', 'clock-next-turn'],
   'if-read-restarts-clock': ['read-on-name', 'clock-same-turn'],
   'if-no-carry': ['restart'],
@@ -145,8 +144,9 @@ export const PROOF = {
   'if-pause-no-reattach': ['pause-relaunch-soft'],
 };
 
-/** #1215's mutants (mutants.mjs), each run on the scenarios of the clauses it must fail. */
+/** #1215's mutants (mutants.mjs) and #1228's, each run on the scenarios of the clauses it must fail. */
 const NOW_PROOF = {
+  'if-path-as-command': ['path'],
   'if-now-is-next': ['ctrl-enter-background'],
   'if-cut-is-error': ['ctrl-enter-cut'],
   'if-cut-drops-turn': ['ctrl-enter-cut-turn'],
