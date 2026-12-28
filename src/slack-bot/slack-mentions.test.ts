@@ -29,12 +29,13 @@ const CHAN = 'C0CHANNEL1';
 const TOKENS = { bot: 'xoxb-1111-secret-bot-token-AAAA', app: 'xapp-1-secret-app-token-BBBB' };
 const here = path.dirname(new URL(import.meta.url).pathname);
 
-async function harness(): Promise<{ fake: FakeSlack; tasks: string[]; stop(): Promise<void> }> {
+async function harness(): Promise<{ fake: FakeSlack; tasks: string[]; answers: string[]; stop(): Promise<void> }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-mentions-test-'));
   configureLinkedThread(path.join(dir, 'fil-lie.json'));
   const fake = await startFakeSlack(TOKENS);
   fake.setUsers([{ id: QUINN, name: 'quinn', profile: { display_name: 'Quinn' } }, { id: SACHA, name: 'sacha.k', real_name: 'Sacha K', profile: { display_name: '' } }]);
   const tasks: string[] = [];
+  const answers: string[] = [];
   const states = new Map<string, WorkspaceState>();
   let connectedNow = false;
   const routes = createSlackRoutes({
@@ -43,6 +44,7 @@ async function harness(): Promise<{ fake: FakeSlack; tasks: string[]; stop(): Pr
     repos: () => [{ name: 'a', path: '/repos/a', hasAccount: true }, { name: 'b', path: '/repos/b', hasAccount: true }],
     spawn: async (i) => (tasks.push(`${i.repoPath} ${i.task}`), states.set(`ws-${tasks.length}`, 'live'), { ok: true, id: `ws-${tasks.length}` }),
     send: async () => {},
+    answerFromSlack: (i) => (answers.push(i.text), { handled: true }),
     workspaceState: (id) => states.get(id) ?? 'gone',
     unarchive: async () => {},
     mobileBase: () => '',
@@ -61,6 +63,7 @@ async function harness(): Promise<{ fake: FakeSlack; tasks: string[]; stop(): Pr
   return {
     fake,
     tasks,
+    answers,
     async stop() {
       child.stdin!.end();
       child.kill('SIGTERM');
@@ -169,4 +172,19 @@ test('a display name is not the owner’s words: it launches no skill', () => {
   assert.deepEqual(findSkillRequests(request, ship).launch, []);
   const owners = renderMentions(`<@${QUINN}> lance ship`, new Map([[QUINN, 'Quinn']]));
   assert.deepEqual(findSkillRequests(owners, ship).launch.map((l) => l.name), ['ship'], 'control: the owner’s own order still launches');
+});
+
+test('a plain reply in the thread that names someone is taken; one that opens on a mention talks to that person', async () => {
+  const h = await harness();
+  try {
+    const root = '1700000020.000100';
+    await demande(h, `<@${BOT}> prépare la release`, root);
+    const reply = (text: string, ts: string): Promise<void> => h.fake.deliver(h.fake.channelMessage({ user: OWNER, channel: CHAN, threadTs: root, text, ts }));
+    await reply(`<@${SACHA}> tu en penses quoi ?`, '1700000021.000100');
+    await reply(`oui, avec <@${SACHA}>`, '1700000022.000100');
+    await h.fake.waitFor(() => h.answers.length > 0, 8000, 'the answer');
+    assert.deepEqual(h.answers, [`oui, avec @Sacha K (${SACHA})`]);
+  } finally {
+    await h.stop();
+  }
 });

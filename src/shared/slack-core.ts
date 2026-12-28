@@ -120,13 +120,14 @@ export function slackEventFrom(payload: unknown, botUserId?: string): SlackEvent
     if (str(e.channel_type) === 'im') return { type, team, channel, user, ts, ...(threadTs ? { threadTs } : {}), text, dm: true };
     // A group DM: Slack documents no `app_mention` there, so a `message.mpim` that mentions THE BOT is the mention (if both arrive, the
     // process's seen-set runs it once). Without the bot's id nothing is a mention: fail closed.
-    if (str(e.channel_type) === 'mpim' && /<@[A-Z0-9]+/.test(text)) {
-      if (!botUserId || !new RegExp(`<@${botUserId}(?:\\|[^>]*)?>`).test(text)) return null;
-      return { type: 'app_mention', team, channel, user, ts, ...(threadTs ? { threadTs } : {}), text, dm: false };
-    }
-    // A plain message INSIDE a thread (message.channels / message.groups / message.mpim). One that carries a mention is dropped: it also arrives as `app_mention`,
-    // and acting on both would run the demande twice. A top-level channel message is never ours.
-    if (threadTs && !/<@[A-Z0-9]+/.test(text)) return { type, team, channel, user, ts, threadTs, text, dm: false, plain: true };
+    const mentionsBot = !!botUserId && new RegExp(`<@${botUserId}(?:\\|[^>]*)?>`).test(text);
+    if (str(e.channel_type) === 'mpim' && mentionsBot) return { type: 'app_mention', team, channel, user, ts, ...(threadTs ? { threadTs } : {}), text, dm: false };
+    // A plain message INSIDE a thread (message.channels / message.groups / message.mpim). A top-level channel message is never ours, and one
+    // that mentions the bot is dropped: it also arrives as `app_mention`, and acting on both would run the demande twice.
+    if (!threadTs || mentionsBot) return null;
+    // Someone else's mention: the bot's id must be known (it could be the bot's), and a message OPENING on one talks to that person.
+    if (/<@[A-Z0-9]+/.test(text) && (!botUserId || /^\s*<@/.test(text))) return null;
+    return { type, team, channel, user, ts, threadTs, text, dm: false, plain: true };
   }
   return null;
 }

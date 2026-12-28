@@ -68,6 +68,12 @@ test('slackEventFrom keeps app_mention and a DM; drops bots, edits, channel mess
   assert.equal(slackEventFrom(p({ ...g, text: '<@U0OTHER> hi' }), 'U0BOT'), null, 'a mention of another member');
   assert.equal(slackEventFrom(p({ ...g, text: '<@U0BOT2> hi' }), 'U0BOT'), null, 'an id that only starts like the bot');
   assert.equal(slackEventFrom(p({ ...g, text: '<@U0BOT> hi' })), null, 'no bot id known: fail closed');
+  const reply = (text: string, bot?: string) => slackEventFrom(p({ type: 'message', channel_type: 'channel', thread_ts: '1700000000.000100', text }), bot)?.plain;
+  assert.equal(reply('oui, avec <@U0OTHER>', 'U0BOT'), true, 'naming someone does not lose a reply');
+  assert.equal(reply('<@U0OTHER> tu en penses quoi ?', 'U0BOT'), undefined, 'opening on a mention talks to that person');
+  assert.equal(reply('oui <@U0BOT>', 'U0BOT'), undefined, 'it arrives as app_mention');
+  assert.equal(reply('oui, avec <@U0OTHER>'), undefined, 'bot id unknown: it could be the bot');
+  assert.equal(slackEventFrom(p({ ...g, thread_ts: '1700000000.000100', text: 'oui <@U0OTHER>' }), 'U0BOT')?.plain, true, 'group DM thread too');
   assert.equal(slackEventFrom(p({ ...g, text: 'hi' }), 'U0BOT'), null, 'a top-level group message without a mention');
   assert.equal(slackEventFrom(p({ ...g, text: 'hi', thread_ts: '1700000000.000100' }), 'U0BOT')?.plain, true);
   assert.equal(isGroupDmPayload(p(g)), true);

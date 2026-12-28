@@ -279,7 +279,7 @@ export function createBot(d: BotDeps): { start(): Promise<void>; onEvent(payload
     if (direct && d.private?.userToken) privateChain = privateChain.then(() => offerPrivate(direct)).catch(() => {});
     // A group DM mention is read out of `message.mpim`, which needs the bot's own id (asked once; without it the message is dropped).
     if (!botUserId && isGroupDmPayload(payload)) await knowBot();
-    const ev = slackEventFrom(payload, botUserId);
+    const ev = slackEventFrom(payload, botUserId ?? authorizedBot(payload));
     if (!ev) return;
     const id = `${ev.channel}:${ev.ts}`;
     if (seen.has(id)) return; // Slack redelivers an unacked envelope; a demande runs once
