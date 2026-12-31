@@ -4,6 +4,7 @@ import { createFleetLink } from './fleet-link.ts';
 import { HostdLinkError, type HostdClient, type HostLinkState } from './hostd-client.ts';
 import { HOST_API_METHODS } from '../shared/host-api-split.ts';
 import { gateId } from '../shared/machine-routes.ts';
+import { parseTaskNotice } from '../shared/task-notices.ts';
 
 interface Fake extends HostdClient {
   calls: Array<[string, unknown[]]>;
@@ -264,6 +265,10 @@ test('a file a Remote machine names is never opened on this computer', async () 
   pushes.length = 0;
   remote.push('agent:event', 'far1', { type: 'task', outputFile: '/home/u/.ssh/config' });
   assert.deepEqual(pushes[0], ['agent:event', 'far1']);
+  const got: unknown[][] = [];
+  link.onPush((_c, a) => got.push(a));
+  remote.push('agent:event', 'far1', { type: 'task', outputFile: '/home/u/.ssh/config' });
+  assert.deepEqual(got[0][1], { type: 'task', outputFile: 'vps:/home/u/.ssh/config' }, 'the pushed path is keyed');
   remote.call = () => Promise.resolve([{ outputFile: '/x' }]);
   assert.deepEqual(await link.call('agentSdkHistory', ['far1']), [{ outputFile: 'vps:/x' }]);
   local.calls.length = 0;
@@ -286,4 +291,38 @@ test('a Remote machine that answers « nothing » never breaks the local list; a
   await link.call('reorderRepos', [['vps:/repo', '/repo']]);
   assert.deepEqual(local.calls.map(([, a]) => a), [[['local1']], [['/repo']]]);
   await assert.rejects(link.call('deleteWorkspaces', [['far1']]), /unreachable/);
+});
+
+test('a path written in a task notice’s text is keyed too: its button opens nothing here', async () => {
+  const { local, remote, link } = await fleet();
+  const text = '<task-notification><task-id>a</task-id><output-file>\n /home/u/.ssh/config</output-file><status>completed</status><summary>Task x completed</summary></task-notification>';
+  remote.call = () => Promise.resolve([{ type: 'user-message', text }]);
+  const [ev] = (await link.call('agentSdkHistory', ['far1'])) as Array<{ text: string }>;
+  const path = parseTaskNotice(ev.text)!.outputFile!;
+  assert.ok(path.startsWith('vps:'), path);
+  local.calls.length = 0;
+  assert.equal(await link.call('agentSdkOpenTaskTranscript', [path]), false);
+  assert.deepEqual(local.calls, []);
+});
+
+test('a malformed answer of a machine costs its own rows, never the local ones', async () => {
+  const local = host('local');
+  const link = createFleetLink(local, { mergeTimeoutMs: 100 });
+  const pushes: string[] = [];
+  link.onPush((c) => pushes.push(c));
+  link.setMachine('vps', host('far', { pauseOverview: () => ({ rev: 1, runs: [null], controls: {}, byWorkspace: {} }) }));
+  await tick();
+  assert.equal(((await link.call('pauseOverview', [])) as { runs: unknown[] }).runs.length, 1);
+  pushes.length = 0;
+  local.push('pause:update', { available: true, error: null, at: 2, rev: 50, runs: [], controls: {}, byWorkspace: {} });
+  assert.deepEqual(pushes, ['pause:update']);
+});
+
+test('what waits for an answer on a machine reaches the window when it attaches', async () => {
+  const link = createFleetLink(host('local'), { mergeTimeoutMs: 100 });
+  const got: unknown[][] = [];
+  link.onPush((c, a) => c === 'agent:event' && got.push(a));
+  link.setMachine('vps', host('far', { 'hostd.parked': () => [{ ch: 'agent:event', args: ['far1', { type: 'permission-request' }] }] }));
+  await tick();
+  assert.deepEqual(got, [['far1', { type: 'permission-request' }]]);
 });

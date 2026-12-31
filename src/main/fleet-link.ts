@@ -43,8 +43,10 @@ const SNAPSHOTS: ReadonlyArray<{ channel: string; method: string; read: (payload
 const BY_WORKSPACE: ReadonlySet<string> = new Set(['agent:event', 'agent:tool', 'agent:context', 'agent:finished', 'agent:needs-input', 'workspace:focus']);
 const PAUSE_WRITES: ReadonlySet<string> = new Set(['pausePause', 'pauseResume', 'pauseRelease']);
 
-/** Every `outputFile` (a path the window offers to open) keyed by its machine, so it is never opened here. Unchanged values are returned as they are. */
+/** Every path the window offers to open — an `outputFile` property, or an `<output-file>` tag in a task notice's text — keyed by its machine, so it is
+ *  never opened here. Unchanged values are returned as they are. */
 function keyPaths(machine: string, v: any, depth = 0): any {
+  if (typeof v === 'string') return v.includes('<output-file>') ? v.replaceAll('<output-file>', `<output-file>${machine}:`) : v;
   if (!v || typeof v !== 'object' || depth > 32) return v;
   let out: any = v;
   for (const k of Object.keys(v)) {
@@ -162,7 +164,14 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
 
   /** Join the local value and every machine's. */
   const join = (method: string, mine: any): any => {
-    const others = [...remotes.values()].map((m) => sift(method, m.name, m.cache.get(method))).filter((p) => p != null);
+    const part = (m: Remote): any => {
+      try {
+        return sift(method, m.name, m.cache.get(method));
+      } catch {
+        return undefined; // a malformed answer of a machine costs its own rows, never the local ones
+      }
+    };
+    const others = [...remotes.values()].map(part).filter((p) => p != null);
     switch (method) {
       case 'getWorkspaceAccounts':
         return Object.assign({}, mine, ...others);
@@ -238,17 +247,16 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
 
   const replaced = (args: unknown[], i: number, v: unknown): unknown[] => args.map((a, j) => (j === i ? v : a));
 
+  /** The requests parked on a machine — only those of its own agents: the window would act on any channel named there. */
+  const parkedOf = async (m: Remote): Promise<Array<{ ch: string; args: unknown[] }>> => {
+    const c = reachable(m);
+    const list = c ? ((await withTimeout(c.call(PARKED_METHOD, [])).catch(() => [])) as Array<{ ch: string; args: unknown[] }>) : [];
+    return (Array.isArray(list) ? list : []).filter((p) => p?.ch === 'agent:event' && owned(m.name, p.args?.[0])).map((p) => ({ ch: p.ch, args: [p.args[0], keyPaths(m.name, p.args[1])] }));
+  };
+
   const call = async (method: string, args: unknown[]): Promise<unknown> => {
     if (method === PARKED_METHOD) {
-      const [mine, ...others] = (await Promise.all([
-        local.call(method, args),
-        ...[...remotes.values()].map(async (m) => {
-          const c = reachable(m);
-          const list = c ? ((await withTimeout(c.call(method, args)).catch(() => [])) as Array<{ ch: string; args: unknown[] }>) : [];
-          // only the parked requests of its own agents: the window would act on any channel named here
-          return (list ?? []).filter((p) => p?.ch === 'agent:event' && owned(m.name, p.args?.[0])).map((p) => ({ ch: p.ch, args: [p.args[0], keyPaths(m.name, p.args[1])] }));
-        }),
-      ])) as unknown[][];
+      const [mine, ...others] = (await Promise.all([local.call(method, args), ...[...remotes.values()].map(parkedOf)])) as unknown[][];
       return [...(mine ?? []), ...others.flat()];
     }
     const route = ROUTES.get(method) ?? { kind: 'local' as const };
@@ -258,8 +266,8 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
       case 'merge':
         return merge(method, args);
       case 'path':
-        // a path keyed by its machine is a file over there: nothing here to open
-        return parseRepoKey(args[route.arg]) ? false : local.call(method, args);
+        // a local file is an absolute path; anything else names a file over there (`<machine>:…`): nothing here to open
+        return String(args[route.arg]).startsWith('/') ? local.call(method, args) : false;
       case 'workspace': {
         const name = ownerOf(args[route.arg]);
         if (method === 'setWorkspaceParent' && args[1] != null && ownerOf(args[1]) !== name) throw new Error('a workspace and its parent live on the same machine');
@@ -368,6 +376,8 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
       release(gone);
     }
     for (const w of list) emit('workspace:update', [w]);
+    // what waits for an answer over there: a replay sent before these workspaces were claimed was dropped
+    for (const p of await parkedOf(m)) if (current()) emit(p.ch, p.args);
     for (const s of rest) await announce(s);
     await pull(m, 'listRepoSyncStates', []);
     if (current()) for (const s of (m.cache.get('listRepoSyncStates') ?? []) as unknown[]) emit('repo:syncState', [s]);
