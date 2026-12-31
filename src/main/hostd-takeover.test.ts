@@ -113,6 +113,8 @@ test('attachIdentity: one id per home, kept in an owner-only file, `since` = whe
   const a = attachIdentity(home);
   const b = attachIdentity(home);
   assert.match(a.clientId ?? '', /^[0-9a-f-]{36}$/);
+  // `since` is what tells the newer of two processes of one install: a constant would let them steal the link from each other
+  assert.ok(Math.abs(a.since - (Date.now() - process.uptime() * 1000)) < 5000, `since=${a.since}`);
   assert.equal(b.clientId, a.clientId);
   assert.ok(Math.abs(b.since - a.since) < 1000 && a.since <= Date.now());
   assert.equal(fs.statSync(path.join(home, 'attach-client-id')).mode & 0o777, 0o600);

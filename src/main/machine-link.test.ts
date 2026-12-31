@@ -4,11 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createAttachServer, type AttachServer } from './hostd-server.ts';
-import type { HostdClient } from './hostd-client.ts';
-import { serverHandshake } from './hostd-handshake-wiring.ts';
+import { attachHostdClient, type HostdClient } from './hostd-client.ts';
+import { clientHandshake, serverHandshake } from './hostd-handshake-wiring.ts';
 import { createMachineLink } from './machine-link.ts';
 import { openSshTunnel, probeCommand, type Tunnel } from './machine-tunnel.ts';
 import type { MachineStatus } from '../shared/machines.ts';
@@ -118,4 +119,38 @@ test('openSshTunnel: ssh’s own reason is reported; a host that is not running 
   await assert.rejects(openSshTunnel({ name: 'vps', ssh: '-oProxyCommand=true' }, { dir, ssh: fakeSsh() }), /ssh destination/);
   assert.match(probeCommand('/a/b'), /^d='\/a\/b'; /);
   assert.match(probeCommand(), /^d="\$\{ORCHESTRA_HOME:-\$HOME\/\.orchestra\}"; /);
+});
+
+test('a link that falls silent is dropped by the remote host; one that beats stays; a local client is never dropped', async () => {
+  const home = path.join(tmp, 'beat');
+  fs.mkdirSync(home, { recursive: true });
+  let detached = 0;
+  const server = await createAttachServer({ socketPath: path.join(home, 's.sock'), hostVersion: '1', methods: new Map([['listWorkspaces', () => []]]), subscribe: () => () => {}, answerHello: serverHandshake('1'), onDetach: () => detached++ });
+  open.push(server);
+  const raw = (hello: Record<string, unknown>) => {
+    const s = net.createConnection(server.socketPath);
+    s.on('error', () => {});
+    open.push({ close: () => s.destroy() });
+    s.once('connect', () => s.write(`${JSON.stringify({ hello: { build: '1', protocol: 1 }, pid: 1, ...hello })}\n`));
+    return s;
+  };
+  // a laptop that vanished: it announced a beat and says nothing more
+  raw({ clientId: 'laptop', since: 1, beatMs: 40 });
+  await until(() => server.clientCount() === 1, 4000, 'attached');
+  await until(() => detached === 1, 4000, 'dropped');
+  assert.equal(server.clientCount(), 0, 'no longer « attached »: notifications are queued, not sent into the void');
+  // no beat announced (a local app, an older one): silence is normal
+  const quiet = raw({ clientId: 'laptop', since: 2 });
+  await until(() => server.clientCount() === 1, 4000, 'attached');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(server.clientCount(), 1);
+  quiet.destroy();
+  await until(() => server.clientCount() === 0, 4000, 'gone');
+  // the real client with a beat stays attached well past three of them
+  const before = detached;
+  const c = await attachHostdClient({ socketPath: server.socketPath, heartbeatMs: 40, ...clientHandshake('1', process.pid, undefined, { clientId: 'laptop', since: 3, beatMs: 40 }) });
+  open.push(c);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(detached, before);
+  assert.deepEqual(await c.call('listWorkspaces', []), []);
 });

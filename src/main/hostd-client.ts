@@ -51,6 +51,8 @@ export interface AttachOpts {
   firstAttachWindowMs?: number;
   /** Told of each failed first-attach try (logged by the caller). */
   onFirstAttachRetry?: (err: Error, elapsedMs: number) => void;
+  /** A link to a Remote machine: send a ping this often. The hello must announce the same `beatMs`, so the daemon watches for it. */
+  heartbeatMs?: number;
   /** The app's pid as the lock sees it (default process.pid): the same pid reconnecting replaces its stale socket, another pid is refused. Overridable for tests. */
   pid?: number;
   /** The attach token (default: read from `<home>/hostd-attach.token`). */
@@ -154,6 +156,10 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
     new Promise((resolve, reject) => {
       const s = net.createConnection(socketPath);
       let acked = false;
+      let beat: NodeJS.Timeout | null = null;
+      const startBeat = (): void => {
+        if (opts.heartbeatMs) beat = setInterval(() => !s.destroyed && s.write(encodeLine({ t: 'ping' })), opts.heartbeatMs);
+      };
       const timer = setTimeout(() => {
         s.destroy();
         reject(new HostdLinkError('the daemon did not answer the attach in time', 'down'));
@@ -187,6 +193,7 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
               return;
             }
             acked = true;
+            startBeat();
             opts.onDaemonBuild?.(d.build ?? null);
             resolve({ s, hostPid: d.hostPid ?? 0, hostVersion: d.build ?? '' });
             return;
@@ -206,6 +213,7 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
           if (!acked) {
             if (m.t === 'helloAck') {
               acked = true;
+              startBeat();
               clearTimeout(timer);
               resolve({ s, hostPid: m.hostPid, hostVersion: m.hostVersion });
             } else if (m.t === 'refused') {
@@ -245,7 +253,7 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
           }
           s.write(`${line}\n`);
         } else {
-          s.write(encodeLine({ t: 'hello', protocol: HOSTD_PROTOCOL, pid: opts.pid ?? process.pid, appVersion: opts.appVersion ?? '', hostPid: lastHostPid, ...(token ? { token } : {}) }));
+          s.write(encodeLine({ t: 'hello', protocol: HOSTD_PROTOCOL, pid: opts.pid ?? process.pid, appVersion: opts.appVersion ?? '', hostPid: lastHostPid, ...(token ? { token } : {}), ...(opts.heartbeatMs ? { beatMs: opts.heartbeatMs } : {}) }));
         }
       });
       s.on('error', (e) => {
@@ -254,6 +262,7 @@ export async function attachHostdClient(opts: AttachOpts = {}): Promise<HostdCli
       });
       s.on('close', () => {
         clearTimeout(timer);
+        if (beat) clearInterval(beat);
         if (acked) onLost(s);
         else reject(new HostdLinkError('the daemon closed the attach', 'down'));
       });

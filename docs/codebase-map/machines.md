@@ -17,6 +17,7 @@ Nothing calls `createFleetLink` / `createMachineLink` yet (the app wiring is the
 - **No machine configured = today's app**: `createFleetLink` passes every call and push straight to the local link until a first `setMachine` (`fleet-link.test.ts`).
 - **A new host method needs a route** (`machine-routes.test.ts`): first argument a workspace id → `workspace`; a repository path → `repo`; a list of everything → `merge` (+ a `join` case if it is not an array).
 - **A new push channel is dropped from a Remote machine** unless listed (`REMOTE_PASS`) or a snapshot (`SNAPSHOTS`, re-made from every machine's last value).
+- A machine link beats (`heartbeatMs`, announced as `beatMs` in the hello); the remote host drops a client silent for three beats, so a vanished laptop stops counting as attached (notifications queue instead of being lost). A client that announced none (the local app) is never dropped.
 - A Remote machine's requests to the app (`{rq, …}`) are answered « refused »; its `host:open` is dropped.
 - Merged calls wait 4 s for a machine, then use its last answer: a dead link never holds the local list.
 - The attach client's own reconnect is not used for a machine (its token changes at each host start): `machine-link.ts` rebuilds.

@@ -13,10 +13,12 @@ export const HOSTD_ATTACH_SOCKET_NAME = 'hostd-attach.sock';
 /** The 0600 file next to the socket holding the daemon's attach token (a fresh random value per daemon start): whoever can read it is the owner. */
 export const HOSTD_ATTACH_TOKEN_NAME = 'hostd-attach.token';
 export const HOSTD_HELLO_TIMEOUT_MS = 5000;
+/** A client that announced a heartbeat is gone after this many beats with nothing received. */
+export const HOSTD_BEATS_MISSED = 3;
 /** A composer send carries a base64 PDF/image (a 32 MB PDF is ~43 MB of base64): one line may be this long, never more — an over-cap line is REFUSED by id, never buffered without bound. */
 export const HOSTD_LINE_MAX = 96 * 1_048_576;
 
-export interface HelloMsg { t: 'hello'; protocol: number; pid: number; appVersion: string; hostPid: number | null; token?: string; clientId?: string; since?: number }
+export interface HelloMsg { t: 'hello'; protocol: number; pid: number; appVersion: string; hostPid: number | null; token?: string; clientId?: string; since?: number; beatMs?: number }
 
 /** Who an attached client is: `clientId` names the INSTALL (same across restarts), `since` the start of this process. A pid names neither on another machine. */
 export interface AttachPeer { pid: number; clientId?: string; since?: number }
@@ -29,11 +31,13 @@ export function isSameClient(held: AttachPeer, next: AttachPeer): boolean {
 }
 export interface HelloAckMsg { t: 'helloAck'; protocol: number; hostPid: number; hostVersion: string }
 export interface RefusedMsg { t: 'refused'; reason: 'client-attached' | 'protocol' | 'not-hello' | 'auth'; message: string; holderPid?: number }
+/** Sent every `beatMs` by a client that announced it in its hello (a link to a Remote machine): the daemon drops one that falls silent. */
+export interface PingMsg { t: 'ping' }
 export interface ReqMsg { t: 'req'; id: number; m: string; args: unknown[] }
 export interface ResOk { t: 'res'; id: number; ok: true; result: unknown }
 export interface ResErr { t: 'res'; id: number; ok: false; error: string; failed?: boolean }
 export interface PushMsg { t: 'push'; ch: string; args: unknown[] }
-export type ClientMsg = HelloMsg | ReqMsg;
+export type ClientMsg = HelloMsg | ReqMsg | PingMsg;
 export type HostMsg = HelloAckMsg | RefusedMsg | ResOk | ResErr | PushMsg;
 
 /** The state of the app's link to the daemon — pushed to the renderer on `hostd:link` (OrchestraAPI.onHostLink). */

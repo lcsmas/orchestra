@@ -14,6 +14,8 @@ export interface MachineLinkDeps {
   onStatus: (status: MachineStatus) => void;
   retryMinMs?: number;
   retryMaxMs?: number;
+  /** How often the link says it is alive; the remote host drops it after three missed. */
+  heartbeatMs?: number;
 }
 
 export function createMachineLink(machine: Machine, deps: MachineLinkDeps): { close(): void } {
@@ -40,11 +42,13 @@ export function createMachineLink(machine: Machine, deps: MachineLinkDeps): { cl
     try {
       tunnel = await deps.openTunnel(machine);
       let version = '';
-      const hs = clientHandshake(deps.appVersion, process.pid, undefined, deps.identity);
+      const beatMs = deps.heartbeatMs ?? 10_000;
+      const hs = clientHandshake(deps.appVersion, process.pid, undefined, { ...deps.identity, beatMs });
       client = await attachHostdClient({
         socketPath: tunnel.socketPath,
         token: tunnel.token,
         appVersion: deps.appVersion,
+        heartbeatMs: beatMs,
         ...hs,
         onDaemonBuild: (b) => (version = b ?? version),
         // a Remote machine asks this computer for nothing (its browser, its pages): every request of its host is refused

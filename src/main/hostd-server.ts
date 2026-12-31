@@ -15,6 +15,7 @@ import {
   type ClientMsg,
   type HostMsg,
   PARKED_METHOD,
+  HOSTD_BEATS_MISSED,
   isSameClient,
   type AttachPeer,
 } from '../shared/hostd-protocol.ts';
@@ -37,7 +38,7 @@ export interface AttachServerOpts {
   /** #846 handshake seam: answer the FIRST line of a connection (the reply line is written as is; `ok:false` ends the connection). Default: the built-in hello / helloAck. */
   /** The attach token (see HOSTD_ATTACH_TOKEN_NAME): every hello must carry it, or the connection is refused before anything is served. */
   token?: string;
-  answerHello?: (line: string) => { ok: boolean; reply: string; pid?: number; build?: string; clientId?: string; since?: number };
+  answerHello?: (line: string) => { ok: boolean; reply: string; pid?: number; build?: string; clientId?: string; since?: number; beatMs?: number };
   /** #843 reverse-call seam: any client line that is not a `req` (e.g. `{rp}` replies) goes here with a writer to that client. */
   onClientFrame?: (frame: unknown, write: (frame: unknown) => void) => void;
   /** The attached client's socket closed (or was replaced): `detach()` of the reverse-call link. */
@@ -131,7 +132,25 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
       if (!helloDone) sock.destroy();
     }, HOSTD_HELLO_TIMEOUT_MS);
     sock.on('error', () => {});
+    // A link over SSH dies without a word: a client that announced a heartbeat and falls silent is dropped, so nothing is sent into the void.
+    let lastHeard = Date.now();
+    let beatTimer: NodeJS.Timeout | null = null;
+    const watchBeat = (beatMs: unknown): void => {
+      if (typeof beatMs !== 'number' || !(beatMs > 0)) return;
+      const every = Math.min(60_000, Math.max(20, beatMs));
+      let checked = Date.now();
+      lastHeard = checked;
+      beatTimer = setInterval(() => {
+        const now = Date.now();
+        const stalled = now - checked > 2 * every; // THIS process was not running: what arrived meanwhile is not read yet
+        checked = now;
+        if (stalled || now - lastHeard <= HOSTD_BEATS_MISSED * every) return;
+        log(`hostd: client silent for ${now - lastHeard} ms — dropped`);
+        sock.destroy();
+      }, every);
+    };
     sock.on('close', () => {
+      if (beatTimer) clearInterval(beatTimer);
       clearTimeout(helloTimer);
       if (mine && attached?.sock === sock) {
         attached = null;
@@ -209,6 +228,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
           attached = { sock, ...peer, build: r.build ?? null };
           opts.onAttach?.(rawWrite(sock));
           mine = true;
+          watchBeat(r.beatMs);
           sock.write(`${r.reply}\n`);
           try {
             for (const p of opts.parked?.() ?? []) write(sock, { t: 'push', ch: p.ch, args: p.args });
@@ -257,6 +277,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
           attached = { sock, ...peer, build: m.appVersion || null };
           opts.onAttach?.(rawWrite(sock));
           mine = true;
+          watchBeat(m.beatMs);
           write(sock, { t: 'helloAck', protocol: HOSTD_PROTOCOL, hostPid, hostVersion: opts.hostVersion });
           log(`hostd: client attached (pid ${m.pid})`);
           // re-raise what is parked in the host, once, right behind the ack
@@ -268,10 +289,14 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
           return;
         }
         if (m.t === 'req') handleReq(m);
+        else if (m.t === 'ping') return;
         else if (mine && attached?.sock === sock) opts.onClientFrame?.(m, rawWrite(sock));
       },
     });
-    sock.on('data', (chunk) => reader.push(chunk));
+    sock.on('data', (chunk) => {
+      lastHeard = Date.now();
+      reader.push(chunk);
+    });
   });
 
   await new Promise<void>((resolve, reject) => {
