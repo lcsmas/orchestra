@@ -11,7 +11,10 @@ Terms: `GLOSSARY.md` § Machines. The host and the single-machine attach transpo
 | `src/main/machine-link.ts` | `createMachineLink`: tunnel + attach for one machine, both rebuilt on any loss, retried until `close()` |
 | `src/main/machine-tunnel.ts` | `openSshTunnel`: reads the remote home + token over SSH, `ssh -N -L <local.sock>:<remote hostd-attach.sock>`; `ORCHESTRA_SSH`-style binary override via `opts.ssh` |
 
-Nothing calls `createFleetLink` / `createMachineLink` yet (the app wiring is the next slice).
+| `src/main/machines-store.ts` | the list, `<ORCHESTRA_HOME>/machines.json`, written by the local host (`listMachines` / `addMachine` / `removeMachine`, `orchestra machine list\|add\|remove`); its own file, so an older build and the store are untouched |
+| `src/main/machines-app.ts` | `createAppMachines`: one machine link per entry, kept in step on the host's `machines:config` push; per-machine focus / open workspace / notifications (`<title> · <machine>`), status push `machines:status`; a removal reloads the window (the renderer remembers removed ids for good) |
+
+`index.ts` `createClientWindow` gives the window `fleet` (forwarders, pushes, parked replay); what is this computer's own (terminals, profiles, relaunch, update strip) stays on the local link. `ORCHESTRA_SSH` replaces the ssh binary (rigs).
 
 ## Rules to keep
 - **No machine configured = today's app**: `createFleetLink` passes every call and push straight to the local link until a first `setMachine` (`fleet-link.test.ts`).
