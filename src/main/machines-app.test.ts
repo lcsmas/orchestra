@@ -102,6 +102,9 @@ test('a machine added then removed while the app runs: its workspaces come, are 
   local.push(MACHINES_CONFIG_CHANNEL);
   await until(() => a.pushes.some(([c, v]) => c === 'workspace:update' && v.id === 'far1'), 'the remote workspace reaches the window');
   assert.deepEqual(a.machines.statuses(), [{ name: 'vps', state: 'up', version: '1.0.0' }]);
+  // the remote host must hear that this app listens, else it queues its notifications and holds its « T'attend » sends
+  await until(() => far.calls.some(([m]) => m === 'notificationsReady'), 'notificationsReady reaches the machine');
+  assert.ok(far.calls.some(([m]) => m === 'setFocus'));
 
   await a.machines.link.call('agentSdkSend', ['far1', 'hi']);
   assert.ok(far.calls.some(([m, args]) => m === 'agentSdkSend' && args[0] === 'far1'));
