@@ -15,6 +15,8 @@ import {
   type ClientMsg,
   type HostMsg,
   PARKED_METHOD,
+  isSameClient,
+  type AttachPeer,
 } from '../shared/hostd-protocol.ts';
 
 /** What a host method answers with: a registrar handler `(event, ...args)` captured off ipcMain, or an api-handlers entry wrapped the same way. */
@@ -35,7 +37,7 @@ export interface AttachServerOpts {
   /** #846 handshake seam: answer the FIRST line of a connection (the reply line is written as is; `ok:false` ends the connection). Default: the built-in hello / helloAck. */
   /** The attach token (see HOSTD_ATTACH_TOKEN_NAME): every hello must carry it, or the connection is refused before anything is served. */
   token?: string;
-  answerHello?: (line: string) => { ok: boolean; reply: string; pid?: number; build?: string };
+  answerHello?: (line: string) => { ok: boolean; reply: string; pid?: number; build?: string; clientId?: string; since?: number };
   /** #843 reverse-call seam: any client line that is not a `req` (e.g. `{rp}` replies) goes here with a writer to that client. */
   onClientFrame?: (frame: unknown, write: (frame: unknown) => void) => void;
   /** The attached client's socket closed (or was replaced): `detach()` of the reverse-call link. */
@@ -93,7 +95,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
     if (typeof t !== 'string' || !opts.token || t.length !== opts.token.length) return false;
     return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(opts.token));
   };
-  let attached: { sock: net.Socket; pid: number; build: string | null } | null = null;
+  let attached: (AttachPeer & { sock: net.Socket; build: string | null }) | null = null;
   const write = (sock: net.Socket, m: HostMsg): void => {
     if (sock.destroyed) return;
     try {
@@ -192,7 +194,8 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
             sock.end();
             return;
           }
-          if (attached && !attached.sock.destroyed && r.pid && attached.pid === r.pid) {
+          const peer: AttachPeer = { pid: r.pid ?? 0, clientId: r.clientId, since: r.since };
+          if (attached && !attached.sock.destroyed && isSameClient(attached, peer)) {
             const old = attached.sock;
             attached = null;
             opts.onDetach?.();
@@ -203,7 +206,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
             sock.end();
             return;
           }
-          attached = { sock, pid: r.pid ?? 0, build: r.build ?? null };
+          attached = { sock, ...peer, build: r.build ?? null };
           opts.onAttach?.(rawWrite(sock));
           mine = true;
           sock.write(`${r.reply}\n`);
@@ -238,8 +241,9 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
             sock.end();
             return;
           }
-          if (attached && !attached.sock.destroyed && attached.pid === m.pid) {
-            // the SAME app reconnecting (its old socket is half-open on our side): the newest attach replaces it; another app's pid is still refused
+          const peer: AttachPeer = { pid: m.pid, clientId: m.clientId, since: m.since };
+          if (attached && !attached.sock.destroyed && isSameClient(attached, peer)) {
+            // the SAME app again (its old socket is half-open on our side): the newest attach replaces it; another app is still refused
             const old = attached.sock;
             attached = null;
             opts.onDetach?.();
@@ -250,7 +254,7 @@ export async function createAttachServer(opts: AttachServerOpts): Promise<Attach
             sock.end();
             return;
           }
-          attached = { sock, pid: m.pid, build: m.appVersion || null };
+          attached = { sock, ...peer, build: m.appVersion || null };
           opts.onAttach?.(rawWrite(sock));
           mine = true;
           write(sock, { t: 'helloAck', protocol: HOSTD_PROTOCOL, hostPid, hostVersion: opts.hostVersion });

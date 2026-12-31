@@ -16,7 +16,17 @@ export const HOSTD_HELLO_TIMEOUT_MS = 5000;
 /** A composer send carries a base64 PDF/image (a 32 MB PDF is ~43 MB of base64): one line may be this long, never more — an over-cap line is REFUSED by id, never buffered without bound. */
 export const HOSTD_LINE_MAX = 96 * 1_048_576;
 
-export interface HelloMsg { t: 'hello'; protocol: number; pid: number; appVersion: string; hostPid: number | null; token?: string }
+export interface HelloMsg { t: 'hello'; protocol: number; pid: number; appVersion: string; hostPid: number | null; token?: string; clientId?: string; since?: number }
+
+/** Who an attached client is: `clientId` names the INSTALL (same across restarts), `since` the start of this process. A pid names neither on another machine. */
+export interface AttachPeer { pid: number; clientId?: string; since?: number }
+
+/** May `next` take the client lock over from `held`? Only the same app again: its own reconnect, or its restart while the daemon still holds the half-open
+ *  old link. An OLDER process of the same install never takes it back (no ping-pong). With no identity on either side, the pid decides as before. */
+export function isSameClient(held: AttachPeer, next: AttachPeer): boolean {
+  if (held.clientId && next.clientId) return held.clientId === next.clientId && (next.since ?? 0) >= (held.since ?? 0);
+  return next.pid !== 0 && held.pid === next.pid;
+}
 export interface HelloAckMsg { t: 'helloAck'; protocol: number; hostPid: number; hostVersion: string }
 export interface RefusedMsg { t: 'refused'; reason: 'client-attached' | 'protocol' | 'not-hello' | 'auth'; message: string; holderPid?: number }
 export interface ReqMsg { t: 'req'; id: number; m: string; args: unknown[] }

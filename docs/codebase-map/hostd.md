@@ -192,6 +192,9 @@ Verify `file:line` against live source — anchors drift.
 
 - Security (#843 point): the socket is created under umask 077 + chmod 0600, and every hello must carry the daemon's token (`hostd-attach.token`, 0600, fresh random per daemon start, written by `hostd-host.ts`); a missing/wrong token is `refused: auth` before anything is served (also checked on an injected #846 hello). A refused socket can run no request. `hostd.parked` (`PARKED_METHOD`): the app pulls what is parked after each `did-finish-load` (the attach-time replay lands before a window listens).
 
+### One client, and who may take its place (`isSameClient`, `hostd-protocol.ts`)
+A second client is refused. The SAME app takes the lock back: its hello carries `clientId` (`<home>/attach-client-id`, `attachIdentity`) and `since` (start of its process), so a restart replaces the half-open link a remote daemon still holds (SSH drops silently). An older process of the same install is refused (no ping-pong); another install is refused even with the same pid; a client with no identity keeps the pid rule. Test `src/main/hostd-takeover.test.ts`.
+
 ### Split (`src/shared/host-api-split.ts`)
 `HOST_API_METHODS` (forwarded) / `FRONTEND_ONLY_API_METHODS` (ptyWrite/ptyResize, 17 `browser*`, voice, bloc guard, dialogs, openExternal, revealLogs, getAppVersion, terminal starts) + push lists. `HOST_REGISTRAR_CHANNELS` = the 20 members whose channel is owned by a registrar (bus-pane, pause-ui-host, memory-banner, vague-endormie, app-update, claude-code-update, watchers, `bus:setSwitches`, `bus:resolveHumanGate`). Pinned by `host-api-split.test.ts` (a new `OrchestraAPI` member in neither list fails).
 

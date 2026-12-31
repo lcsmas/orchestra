@@ -1,5 +1,6 @@
 // #457 (B2a, ADR 0013) — the app's side of the daemon transport (frozen v1: `attachHostdClient`). One NDJSON socket, `call(method, args)` for a host method, `onPush` for the host's pushes,
 // reconnect on its own with a backoff when the daemon restarts. Pure node (no electron import).
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -62,6 +63,26 @@ export interface AttachOpts {
   onDaemonBuild?: (build: string | null) => void;
   /** #843 reverse-call seam: a daemon frame this client does not know (`{rq,method,payload}`) goes here with a writer back to the daemon (→ `answerHostRequest`). */
   onUnknownFrame?: (frame: unknown, write: (frame: unknown) => void) => void;
+}
+
+/** This install's attach identity (`isSameClient`): an id kept in `<home>/attach-client-id`, and when this process started. No id file = no identity (the pid rule). */
+export function attachIdentity(home: string): { clientId?: string; since: number } {
+  const since = Math.round(Date.now() - process.uptime() * 1000);
+  const file = path.join(home, 'attach-client-id');
+  try {
+    const held = fs.readFileSync(file, 'utf8').trim();
+    if (held) return { clientId: held, since };
+  } catch {
+    /* first run */
+  }
+  try {
+    const clientId = randomUUID();
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(file, `${clientId}\n`, { mode: 0o600 });
+    return { clientId, since };
+  } catch {
+    return { since };
+  }
 }
 
 /** The daemon's attach token, read from its 0600 file (null when absent/unreadable → the daemon is then refusing us or is not there). */

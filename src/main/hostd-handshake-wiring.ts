@@ -10,11 +10,11 @@ export function bindDaemonBuild(fn: (build: string | null) => void): void {
   daemonBuildSink = fn;
 }
 
-/** The client's three seams. `pid` rides on the hello so a reconnecting app replaces its own stale socket (transport lock); the daemon's pid comes back as `hostPid` (restart detection). */
-export function clientHandshake(build: string, pid: number = process.pid, protocol: number = HOSTD_PROTOCOL) {
+/** The client's three seams. `pid` and `identity` ride on the hello so an app replaces its own stale link (`isSameClient`); the daemon's pid comes back as `hostPid` (restart detection). */
+export function clientHandshake(build: string, pid: number = process.pid, protocol: number = HOSTD_PROTOCOL, identity: { clientId?: string; since?: number } = {}) {
   const me = { build, protocol };
   return {
-    helloLine: (): string => JSON.stringify({ ...(JSON.parse(helloLine(me)) as object), pid }),
+    helloLine: (): string => JSON.stringify({ ...(JSON.parse(helloLine(me)) as object), pid, ...identity }),
     checkReply: (line: string): { ok: true; build?: string; hostPid?: number } | { ok: false; message: string } => {
       const { decision, daemon } = checkHelloReply(line, me);
       if (!decision.ok) return { ok: false, message: decision.message };
@@ -34,15 +34,19 @@ export function clientHandshake(build: string, pid: number = process.pid, protoc
 /** The daemon's `answerHello` for `createAttachServer`: #846's reply (attach / refused with the side to restart) plus the daemon's pid; `pid` of the hello feeds the same-pid replacement. */
 export function serverHandshake(build: string, hostPid: number = process.pid, protocol: number = HOSTD_PROTOCOL) {
   const daemon = { build, protocol };
-  return (line: string): { ok: boolean; reply: string; pid?: number; build?: string } => {
+  return (line: string): { ok: boolean; reply: string; pid?: number; build?: string; clientId?: string; since?: number } => {
     const r = answerHello(line, daemon);
     let pid: number | undefined;
+    let clientId: string | undefined;
+    let since: number | undefined;
     try {
-      const p = (JSON.parse(line) as { pid?: unknown }).pid;
-      if (typeof p === 'number') pid = p;
+      const h = JSON.parse(line) as { pid?: unknown; clientId?: unknown; since?: unknown };
+      if (typeof h.pid === 'number') pid = h.pid;
+      if (typeof h.clientId === 'string') clientId = h.clientId;
+      if (typeof h.since === 'number') since = h.since;
     } catch {
       /* a non-JSON first line is a protocol-0 client: refused by answerHello */
     }
-    return { ok: r.attach, reply: JSON.stringify({ ...(JSON.parse(r.reply) as object), hostPid }), pid, build: r.client?.build };
+    return { ok: r.attach, reply: JSON.stringify({ ...(JSON.parse(r.reply) as object), hostPid }), pid, build: r.client?.build, clientId, since };
   };
 }
