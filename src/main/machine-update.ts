@@ -127,7 +127,10 @@ say "restarting the host (its agents and loops keep running)…"
 restart
 if answers "$ver"; then rm -f "$marker"; say "updated \${cur:+from v$cur }to v$ver"; exit 0; fi
 [ -f "$app.previous" ] || die 6 "v$ver does not answer and there is no previous file to go back to: the host there is DOWN"
-mv -f "$app.previous" "$app"
+back="$app.back"
+rm -f "$back"
+ln "$app.previous" "$back" 2>/dev/null || cp -p "$app.previous" "$back"
+mv -f "$back" "$app"
 restart
 if answers "$cur"; then rm -f "$marker"; die 6 "v$ver did not answer within ${wait} s: the previous version is back and answers (see 'journalctl --user -u orchestra-hostd' there)"; fi
 die 6 "v$ver did not answer; the previous file was put back but the host there is DOWN: run 'systemctl --user status orchestra-hostd' on it"
@@ -171,9 +174,10 @@ export async function updateMachine(machine: Machine, version: string, allowOlde
     child.on('error', reject);
     child.on('close', resolve);
   });
-  if (code === 0) return out.trim();
+  if (code === 0 && !child.killed) return out.trim();
   // our ssh gone = the script there goes on by itself and ends checked or rolled back
-  throw new Error(`${machine.name}: ${err.trim().split('\n').pop() || (code === null ? 'the link was given up; the update goes on there: run this again in a few minutes to see its state' : `ssh ended (${code})`)}`);
+  const why = child.killed ? 'the link was given up after too long; the update goes on there: run this again in a few minutes to see its state' : err.trim().split('\n').pop() || `ssh ended (${code})`;
+  throw new Error(`${machine.name}: ${why}`);
 }
 
 /** Which side is behind, for the banner: the machine, this computer, or neither. */
