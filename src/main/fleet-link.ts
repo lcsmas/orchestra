@@ -115,7 +115,8 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
   const present = (name: string, w: Workspace): Workspace => {
     const key = familyKey(name, w.id);
     const link = family.get(key);
-    const parentId = link && localLive.has(link.parentId) ? link.parentId : w.parentId && !localIds.has(w.parentId) ? w.parentId : undefined;
+    // a parent it names may only be its own: never a local row, never another machine's
+    const parentId = link && localLive.has(link.parentId) ? link.parentId : w.parentId && !localIds.has(w.parentId) && (owners.get(w.parentId) ?? name) === name ? w.parentId : undefined;
     return parentId === w.parentId && !everLinked.has(key) ? w : { ...w, parentId };
   };
   const reemit = (keys: Iterable<string>): void => {
@@ -487,10 +488,7 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
     close: () => local.close(),
     machineOf: (id) => ownerOf(id),
     onMachine: onRemote,
-    setFamily(links) {
-      merged = true;
-      setFamily(links);
-    },
+    setFamily,
     setMachine(name, client) {
       merged = true;
       const m = remotes.get(name) ?? { name, slot: nextSlot++, client: null, unpush: null, cache: new Map() };

@@ -4,6 +4,7 @@
 import { startWaitFigures, stopWaitFigures } from './wait-figures.ts';
 import { startFeatureMechanisms, stopFeatureMechanisms } from './feature-mechanisms.ts';
 import { startFanoutLoopReaper } from './fanout-acceptance-wiring.ts';
+import { startMachineWatch, stopMachineWatch } from './machine-watch-host';
 import { platform } from './platform';
 import { reencryptInBackground } from './secrets';
 import { store } from './store';
@@ -160,6 +161,7 @@ export async function startHostServices(): Promise<void> {
     if (store.loadedFromDisk) await startRunsForOwnerWorkspaces().catch((e) => log.warn('bus: owner run migration failed', e));
     if (store.loadedFromDisk) try { reconcileRunClosureAtStart(); } catch (e) { log.warn('bus: run closure reconcile failed', e); } // #437
     try { startFanoutLoopReaper(); } catch (e) { log.warn('fanout: the dead-loop reaper did not start', e); } // #788: a loop killed without its own release is ended by the host (at start, then every 10 min)
+    startMachineWatch(); // ADR 0021: the end of a linked loop on another machine is told to its parent here
   } catch (e) {
     log.error(`bus: FAILED to open ${busPath()} — the fleet bus is unavailable`, e);
     // Best-effort surface for the renderer; never let the notification itself
@@ -513,6 +515,7 @@ export function stopHostServices(): void {
   stopPauseUiWatcher();
   stopSessionWatchdog();
   stopResourceMonitor();
+  stopMachineWatch();
   stopDockerSweep();
   stopAdmission();
   stopDockerHold();

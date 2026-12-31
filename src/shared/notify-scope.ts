@@ -6,10 +6,11 @@ import type { Workspace } from './types.ts';
 /** A child for notification purposes = its parent still exists and is not archived — the same rule that
  *  nests it in the sidebar's spawn tree (an orphan or an archived parent's child renders as a root). */
 export function hasLiveParent(
-  ws: Pick<Workspace, 'parentId'>,
-  lookup: (id: string) => Pick<Workspace, 'archived'> | undefined | null,
+  ws: Pick<Workspace, 'parentId' | 'machine'>,
+  lookup: (id: string) => Pick<Workspace, 'archived' | 'machine'> | undefined | null,
 ): boolean {
   if (!ws.parentId) return false;
   const p = lookup(ws.parentId);
-  return !!p && !p.archived;
+  // ADR 0021: a parent on another machine is never told of this one's turns, so the human still is
+  return !!p && !p.archived && p.machine === ws.machine;
 }

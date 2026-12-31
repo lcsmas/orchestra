@@ -754,6 +754,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
   const pauseOverview = useStore((s) => s.pauseOverview);
   const vagueMarks = useStore((s) => s.vagueMarks);
   const machines = useStore((s) => s.machines);
+  // ADR 0021: a row filed under a parent of another machine keeps its unseen mark (nobody else is told of its turns)
+  const linkedAcross = (w: Workspace): boolean => !!w.parentId && workspaces.find((p) => p.id === w.parentId)?.machine !== w.machine;
   // #762: `orchestra accounts login <account>` — the host asks this window to open the account's login terminal.
   const [accountLoginRequest, setAccountLoginRequest] = useState<string | null>(null);
   useEffect(
@@ -1521,7 +1523,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
               status={(rolled?.status ?? w.status) as WorkspaceStatus}
               hibernated={!rolled && w.hibernatedAt !== undefined}
               unread={!!w.markedUnread}
-              autoUnread={!isChild && !!w.autoUnread}
+              autoUnread={(!isChild || linkedAcross(w)) && !!w.autoUnread}
               looping={!!w.loopingSince}
               stopReason={!rolled && isActionableStopReason(w.lastStopReason) ? w.lastStopReason : undefined}
               title={rolled ? rollupTitle(statusGlyphTitle(w, tools[w.id]), rolled) : statusGlyphTitle(w, tools[w.id])}
@@ -2125,7 +2127,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
                     status={(rolled?.status ?? w.status) as WorkspaceStatus}
                     hibernated={!rolled && w.hibernatedAt !== undefined}
                     unread={!!w.markedUnread}
-                    autoUnread={!isChild && !!w.autoUnread}
+                    autoUnread={(!isChild || linkedAcross(w)) && !!w.autoUnread}
                     looping={!!w.loopingSince}
                     stopReason={!rolled && isActionableStopReason(w.lastStopReason) ? w.lastStopReason : undefined}
                     title={rolled ? rollupTitle(statusGlyphTitle(w, tools[w.id]), rolled) : statusGlyphTitle(w, tools[w.id])}

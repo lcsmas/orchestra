@@ -10,6 +10,8 @@ import { createFleetLink } from './fleet-link.ts';
 import type { HostdClient, HostLinkState } from './hostd-client.ts';
 import { readFamily, setFamily } from './machine-family.ts';
 import { findOnMachines } from './machine-lookup.ts';
+import { attachElsewhere, fileUnder, type AttachDeps } from './machine-attach-core.ts';
+import { hasLiveParent } from '../shared/notify-scope.ts';
 import { addMachine } from './machines-store.ts';
 import { agentsUnder } from '../shared/pause-ui-view.ts';
 import { launcherOfSpawn, spawned } from '../cli/remote-machine.ts';
@@ -185,6 +187,10 @@ test('the built CLI: a spawn on a machine is filed here under the caller, with a
     posted.length = 0;
     await run(['--machine', 'vps', 'workspace', 'spawn', '--name', 'y', '--task', 't', '--detached']);
     assert.deepEqual(posted, [], '--detached keeps the top level');
+    fs.writeFileSync(ssh, '#!/bin/sh\necho "Spawned 0b6a1c2e-1111-2222-3333-444455556666 on branch boucle-x | x"\nexit 1\n', { mode: 0o755 });
+    const failed = await run(['--machine', 'vps', 'workspace', 'spawn', '--name', 'z', '--task', 't']);
+    assert.equal(failed.code, 1);
+    assert.deepEqual(posted, [], 'a spawn that failed there records nothing');
   } finally {
     server.close();
   }
@@ -193,4 +199,94 @@ test('the built CLI: a spawn on a machine is filed here under the caller, with a
 test('wiring: attach of a workspace not held here goes to the machines before anything else', () => {
   const src = fs.readFileSync(path.join(import.meta.dirname, 'workspaces.ts'), 'utf8');
   assert.match(src, /const ws = store\.getWorkspace\(id\);\s*const rawParent = [^\n]*\n\s*if \(!ws\) return attachElsewhere\(id, rawParent\);/);
+});
+
+// ── review of #1289 ──
+
+function attachDeps(over: Partial<AttachDeps> = {}) {
+  const saved: Array<{ machine: string; childId: string; parentId: string | null }> = [];
+  let links: MachineChild[] = [];
+  const asked: string[] = [];
+  const d: AttachDeps = {
+    machines: () => [{ name: 'vps', ssh: 'u@h' }],
+    links: () => links,
+    workspace: (id) => ({ boss: { branch: 'main-boss' }, old: { branch: 'old', archived: true } })[id as 'boss' | 'old'],
+    localBranch: (ref) => ref === 'fix-login',
+    save: (l) => (saved.push(l), links),
+    find: async (_m, ref) => (asked.push(ref), { machine: 'vps', id: 'far-id', branch: ref }),
+    ...over,
+  };
+  return { d, saved, asked, set: (l: MachineChild[]) => (links = l) };
+}
+
+test('a link is filed only under a live local workspace, for a known machine and a workspace that is not local', () => {
+  const t = attachDeps();
+  assert.throws(() => fileUnder(t.d, 'nope', 'far-id', 'boss'), /no machine named/);
+  assert.throws(() => fileUnder(t.d, 'vps', 'boss', 'boss'), /not a workspace of another machine/);
+  assert.throws(() => fileUnder(t.d, 'vps', 'a b', 'boss'), /not a workspace of another machine/);
+  assert.throws(() => fileUnder(t.d, 'vps', 'far-id', 'ghost'), /unknown parent/);
+  assert.throws(() => fileUnder(t.d, 'vps', 'far-id', 'old'), /archived/);
+  assert.deepEqual(t.saved, []);
+  fileUnder(t.d, 'vps', 'far-id', 'boss');
+  fileUnder(t.d, 'gone', 'far-id', null); // taking out needs nothing but the link
+  assert.deepEqual(t.saved.map((l) => [l.machine, l.parentId]), [['vps', 'boss'], ['gone', null]]);
+});
+
+test('attach / detach by the branch of a LOCAL workspace never reaches a remote one', async () => {
+  const t = attachDeps();
+  t.set([{ machine: 'vps', childId: 'far-id', parentId: 'boss', branch: 'fix-login' }]);
+  for (const parent of ['boss', '']) assert.deepEqual(await attachElsewhere(t.d, 'fix-login', parent), { ok: false, error: 'unknown workspace: fix-login' });
+  assert.deepEqual([t.saved, t.asked], [[], []]);
+  assert.equal((await attachElsewhere(t.d, 'far-id', '')).ok, true, 'by its id it can');
+});
+
+test('detach takes out what is recorded, and refuses a branch two links share', async () => {
+  const t = attachDeps();
+  t.set([
+    { machine: 'vps', childId: 'a', parentId: 'boss', branch: 'twin' },
+    { machine: 'vps', childId: 'b', parentId: 'boss', branch: 'twin' },
+  ]);
+  const both = await attachElsewhere(t.d, 'twin', '');
+  assert.match(both.error ?? '', /names 2 attached workspaces.*use the id/);
+  assert.deepEqual(t.saved, []);
+  assert.deepEqual(await attachElsewhere(t.d, 'b', ''), { ok: true, id: 'b', parentId: null, branch: 'twin' });
+  assert.deepEqual(t.saved, [{ machine: 'vps', childId: 'b', parentId: null, branch: undefined }]);
+  assert.deepEqual(await attachElsewhere(t.d, 'ghost', ''), { ok: false, error: 'unknown workspace: ghost' });
+  assert.deepEqual(t.asked, [], 'detach asks no machine');
+});
+
+test('with no machine configured, links alone change nothing for the window', async () => {
+  const answer = Promise.resolve({ rev: 5, available: true });
+  const local = fake({});
+  local.call = () => answer;
+  const link = createFleetLink(local);
+  link.setFamily([]);
+  link.setFamily([LINK]);
+  assert.equal(link.call('pauseOverview', []), answer, 'the local answer itself');
+  assert.equal(link.call('agentSdkOpenTaskTranscript', ['relative']), answer);
+});
+
+test('a machine cannot file its row under a row of another machine', async () => {
+  const { link, lastRow, remote } = await fleet();
+  const other = fake({ listWorkspaces: () => [row('theirs')] });
+  link.setMachine('two', other);
+  await tick();
+  remote.push('workspace:update', row('loop', { parentId: 'theirs' }));
+  assert.equal(lastRow('loop').parentId, undefined);
+  remote.push('workspace:update', row('member', { parentId: 'loop' }));
+  assert.equal(lastRow('member').parentId, 'loop');
+});
+
+test('a row under a parent of another machine still chimes and keeps its unseen mark: nobody else is told', () => {
+  const at = (machine?: string) => () => ({ archived: false, machine });
+  assert.equal(hasLiveParent({ parentId: 'p', machine: 'vps' }, at(undefined)), false);
+  assert.equal(hasLiveParent({ parentId: 'p', machine: 'vps' }, at('vps')), true);
+  assert.equal(hasLiveParent({ parentId: 'p' }, at(undefined)), true, 'the local rule is unchanged');
+});
+
+test('wiring: the host methods write through the guarded filing, and the sidebar keeps the unseen mark across machines', () => {
+  const read = (p: string) => fs.readFileSync(path.join(import.meta.dirname, p), 'utf8');
+  assert.match(read('api-handlers.ts'), /setMachineParent: async \(machine, childId, parent, branch\) => fileUnder\(machine, childId, parent, branch\),/);
+  assert.match(read('machine-attach.ts'), /core\.fileUnder\(deps\(\), machine, childId, parentId, branch\)/);
+  assert.match(read('../renderer/components/Sidebar.tsx'), /autoUnread=\{\(!isChild \|\| linkedAcross\(w\)\) && !!w\.autoUnread\}/);
 });

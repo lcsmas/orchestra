@@ -44,3 +44,16 @@ export function setFamily(home: string, link: { machine: string; childId: string
   fs.renameSync(`${file}.tmp`, file);
   return rest;
 }
+
+/** Record what the end-notice watch saw of a link — only while it is still the same link (not moved or removed meanwhile). */
+export function patchLink(home: string, link: MachineChild, patch: Partial<MachineChild>): void {
+  const file = path.join(home, FAMILY_FILE);
+  const list = readFamily(home);
+  const i = list.findIndex((l) => l.machine === link.machine && l.childId === link.childId && l.parentId === link.parentId && l.at === link.at);
+  if (i < 0) return;
+  const next = { ...list[i], ...patch };
+  if (JSON.stringify(next) === JSON.stringify(list[i])) return;
+  list[i] = next;
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ links: list }, null, 2)}\n`, { mode: 0o600 });
+  fs.renameSync(`${file}.tmp`, file);
+}

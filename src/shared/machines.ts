@@ -100,4 +100,8 @@ export interface MachineChild {
   /** To name it again (`detach <branch>`). */
   branch?: string;
   at?: number;
+  /** The end notice (`machine-watch.ts`): seen running, told at (epoch ms), looks in a row that found a plain command ended. */
+  seenRunning?: boolean;
+  told?: number;
+  quiet?: number;
 }
