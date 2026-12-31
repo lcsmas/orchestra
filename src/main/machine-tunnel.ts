@@ -25,8 +25,8 @@ export interface TunnelOpts {
   readyMs?: number;
 }
 
-// BatchMode: never a password prompt. ControlMaster/Path: a forward multiplexed on the user's master would exit at once. ServerAlive: a silent cut ends ssh in ~9 s.
-export const SSH_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ControlMaster=no', '-o', 'ControlPath=none'];
+// BatchMode: never a password prompt. -a -x: the far machine gets neither our SSH agent nor our display. ControlMaster/Path: a forward multiplexed on the user's master would exit at once. ServerAlive: a silent cut ends ssh in ~9 s.
+export const SSH_OPTS = ['-a', '-x', '-o', 'BatchMode=yes', '-o', 'RemoteCommand=none', '-o', 'ConnectTimeout=10', '-o', 'ControlMaster=no', '-o', 'ControlPath=none'];
 const FORWARD_OPTS = ['-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=3', '-o', 'ServerAliveCountMax=3', '-o', 'StreamLocalBindUnlink=yes'];
 
 /** What runs on the Remote machine: print its Orchestra home, then the token. `home` passed `machineProblem` (no quote or space in it). */

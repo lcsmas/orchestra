@@ -18,6 +18,8 @@ export type Route =
   | { kind: 'gate' }
   /** argument 0 is a « T'attend » wait id. */
   | { kind: 'wait' }
+  /** argument `arg` is a file path: a Remote machine's is keyed `<machine>:<path>` and never opened here. */
+  | { kind: 'path'; arg: number }
   /** the open workspace: its machine is told, every other one is told « none ». */
   | { kind: 'active' }
   | { kind: 'local' };
@@ -54,13 +56,14 @@ export const ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
   ['resolveHumanGate', { kind: 'gate' }],
   ['settleHumanWait', { kind: 'wait' }],
   ['setActiveWorkspace', { kind: 'active' }],
+  ['agentSdkOpenTaskTranscript', { kind: 'path', arg: 0 }],
   // this computer's: its settings, accounts, tickets, Slack, phone access, resources, logs, and what is added or opened here
   ...group(local, `
     addRepo getEnvStatus getBusDivergence getLinearKeySource checkLinearKey saveLinearKey clearLinearKey getUsage busListRuns busSwitches
     busCapSummary setBusSwitches memoryBanner appUpdateState relaunchInstalled claudeCodeUpdateState runClaudeCodeUpdate ackClaudeCodeUpdate
     watchersStatus listAccounts setAccounts isSecretStorageEncrypted getSecretsState listAccountApiKeyIds saveAccountApiKey
     listAccountBaseUrlIds saveAccountBaseUrl clearAccountApiKey getAccountUsage getAllAccountUsage refreshAccounts listGlobalInheritables
-    logPath logLevel log createScratchWorkspace agentSdkOpenTaskTranscript sampleResources listTickets modelDefaults setModelDefaults
+    logPath logLevel log createScratchWorkspace sampleResources listTickets modelDefaults setModelDefaults
     effortDefaults setEffortDefaults blocHtmlEnabled setBlocHtmlEnabled vagueDelays setVagueDelays congeDelayHours setCongeDelayHours
     waitJudgeModel setWaitJudgeModel memoryGuard setMemoryGuard cleanupDelayDays setCleanupDelayDays workspaceCleanupReport accesMobile
     setAccesMobile regenerateAccesMobileToken slackBot setSlackBot setSlackBotToken slackEcoutes stopSlackEcoute waitJudgeEnabled

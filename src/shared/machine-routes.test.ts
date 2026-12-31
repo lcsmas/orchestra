@@ -21,12 +21,16 @@ test('every host method has a route and every route names a host method', () => 
   assert.deepEqual([...ROUTES.keys()].filter((m) => !HOST_API_METHODS.includes(m)), []);
 });
 
+/** Their `id` is not a workspace's. */
+const OTHER_IDS = new Set(['stopSlackEcoute', 'settleHumanWait']);
+
 test('a method routed by workspace names a workspace at that argument; a method that takes one is routed by it', () => {
   const ID = new Set(['wsId', 'id', 'workspaceId', 'runId']);
   for (const [method, route] of ROUTES) {
     const { params } = signature(method);
     if (route.kind === 'workspace') assert.ok(ID.has(params[route.arg]), `${method}: argument ${route.arg} is « ${params[route.arg]} »`);
-    else if (params[0] === 'wsId') assert.fail(`${method} takes a workspace id and is routed « ${route.kind} »`);
+    // `id` too: `archiveWorkspace(id)` routed « local » would act on nothing over there. The exceptions name something that is not a workspace.
+    else if (route.kind !== 'active' && ID.has(params[0]) && !OTHER_IDS.has(method)) assert.fail(`${method} takes « ${params[0]} » and is routed « ${route.kind} »`);
     if (route.kind === 'repo') assert.match(params[route.arg] ?? '', /path/i, `${method}: argument ${route.arg} is not a repository`);
     else if (route.kind === 'local' && method !== 'addRepo') assert.ok(!params.some((p) => /repoPath/i.test(p)), `${method} takes a repository and is routed « local »`);
   }

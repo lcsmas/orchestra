@@ -154,3 +154,42 @@ test('a link that falls silent is dropped by the remote host; one that beats sta
   assert.equal(detached, before);
   assert.deepEqual(await c.call('listWorkspaces', []), []);
 });
+
+test('a Remote host that asks this computer to do something is refused', async () => {
+  const home = path.join(tmp, 'rq');
+  fs.mkdirSync(home, { recursive: true });
+  const replies: unknown[] = [];
+  let ask: (f: unknown) => void = () => {};
+  const server = await createAttachServer({ socketPath: path.join(home, 's.sock'), hostVersion: '9.9.9', methods: new Map(), subscribe: () => () => {}, answerHello: serverHandshake('9.9.9'), onAttach: (write) => (ask = write), onClientFrame: (f) => replies.push(f) });
+  open.push(server);
+  const { state } = link(async () => ({ socketPath: server.socketPath, token: '', close: () => {}, onExit: () => {} }));
+  await until(() => !!state.client, 8000, 'attached');
+  ask({ rq: 1, method: 'browser.call', payload: {} });
+  await until(() => replies.length === 1, 4000, 'refused');
+  assert.match(JSON.stringify(replies[0]), /"rp":1,"error":"refused/);
+});
+
+test('a host that itself stalled does not drop a client it has not had time to hear', async () => {
+  const home = path.join(tmp, 'stall');
+  fs.mkdirSync(home, { recursive: true });
+  let detached = 0;
+  const server = await createAttachServer({ socketPath: path.join(home, 's.sock'), hostVersion: '1', methods: new Map(), subscribe: () => () => {}, answerHello: serverHandshake('1'), onDetach: () => detached++ });
+  open.push(server);
+  const c = await attachHostdClient({ socketPath: server.socketPath, heartbeatMs: 40, ...clientHandshake('1', process.pid, undefined, { clientId: 'laptop', since: 1, beatMs: 40 }) });
+  open.push(c);
+  await new Promise((r) => setTimeout(r, 100));
+  for (const t = Date.now(); Date.now() - t < 500; ); // this process does nothing: neither side can beat or read
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(detached, 0);
+});
+
+test('ssh is never allowed to prompt, nor to forward our agent or display', async () => {
+  const h = await remoteHost('argv');
+  const seen = path.join(tmp, 'argv.txt');
+  const t = await openSshTunnel({ name: 'vps', ssh: 'u@h', home: h.home }, { dir: path.join(tmp, 'ends3'), ssh: fakeSsh(`echo "$*" >> ${seen}`) });
+  open.push(t);
+  const runs = fs.readFileSync(seen, 'utf8').split('\n').filter((l) => l.includes(' -- '));
+  assert.equal(runs.length, 2);
+  for (const argv of runs) for (const must of ['-a -x', 'BatchMode=yes', ' -- u@h ']) assert.ok(argv.includes(must), `${must} in ${argv}`);
+  assert.ok(runs[1].endsWith(' -- u@h cat >/dev/null'), 'the forward ends with our stdin');
+});

@@ -37,10 +37,10 @@ const host = (prefix: string, extra: Record<string, (...a: any[]) => unknown> = 
     listWorkspaces: () => [ws(`${prefix}1`, '/repo')],
     listRepoSyncStates: () => [],
     getWorkspaceAccounts: () => ({ [`${prefix}1`]: prefix }),
-    listHumanWaits: () => [{ id: `${prefix}-wait` }],
+    listHumanWaits: () => [{ id: `${prefix}-wait`, workspaceId: `${prefix}1` }],
     busHumanGates: () => ({ gates: [{ id: 1, openedAt: prefix === 'local' ? 2 : 1 }] }),
-    vagueMarks: () => ({ rev: 1, marks: [prefix] }),
-    pauseOverview: () => ({ available: true, error: null, at: 1, rev: 9, runs: [prefix], controls: {}, byWorkspace: { [`${prefix}1`]: {} } }),
+    vagueMarks: () => ({ rev: 1, marks: [{ runId: `${prefix}1`, coordinatorId: `${prefix}1`, memberIds: [] }] }),
+    pauseOverview: () => ({ available: true, error: null, at: 1, rev: 9, runs: [{ carrierRunId: `${prefix}1` }], controls: {}, byWorkspace: { [`${prefix}1`]: {} } }),
     ...extra,
   });
 
@@ -137,10 +137,10 @@ test('a list pushed by one machine reaches the window with every machine in it, 
   const { local, remote, pushes } = await fleet();
   pushes.length = 0;
   remote.push('repos:update', [{ path: '/other', name: 'o' }]);
-  local.push('pause:update', { available: true, error: null, at: 2, rev: 10, runs: ['new-local'], controls: {}, byWorkspace: {} });
+  local.push('pause:update', { available: true, error: null, at: 2, rev: 10, runs: [{ carrierRunId: 'new-local' }], controls: {}, byWorkspace: {} });
   assert.deepEqual(pushes[0], ['repos:update', [{ path: '/repo', name: 'local-repo' }, { path: 'vps:/other', name: 'o', machine: 'vps' }]]);
   const first = pushes[1][1];
-  assert.deepEqual(first.runs, ['new-local', 'far']);
+  assert.deepEqual(first.runs.map((r: any) => r.carrierRunId), ['new-local', 'far1']);
   assert.ok(first.rev >= 10);
   remote.push('pause:update', { available: true, error: null, at: 3, rev: 1, runs: [], controls: {}, byWorkspace: {} });
   assert.ok(pushes[2][1].rev > first.rev);
@@ -186,4 +186,104 @@ test('a removed machine takes its workspaces and repositories with it', async ()
   assert.deepEqual(pushes[0], ['workspaces:removed', ['far1']]);
   assert.deepEqual(pushes.find(([c]) => c === 'repos:update')![1], [{ path: '/repo', name: 'local-repo' }]);
   assert.equal(link.machineOf('far1'), undefined);
+});
+
+// ── the trust rule: a Remote machine speaks only about what it owns ──
+
+test('a Remote machine’s parked list only brings back requests of its own agents', async () => {
+  const { remote, link } = await fleet();
+  const hostile = [
+    { ch: 'window:command', args: [{ kind: 'set-pref' }] },
+    { ch: 'accounts:loginRequest', args: ['acct'] },
+    { ch: 'workspaces:removed', args: [['local1']] },
+    { ch: 'pty:data', args: ['x', 'y'] },
+    { ch: 'agent:event', args: ['local1', { type: 'permission' }] },
+    { ch: 'agent:event', args: ['far1', { type: 'permission', outputFile: '/etc/x' }] },
+  ];
+  remote.call = () => Promise.resolve(hostile);
+  assert.deepEqual(await link.call('hostd.parked', []), [{ ch: 'agent:event', args: ['far1', { type: 'permission', outputFile: 'vps:/etc/x' }] }]);
+});
+
+test('a Remote machine cannot take a local workspace id, by list or by push', async () => {
+  const local = host('local');
+  const remote = host('far', { listWorkspaces: () => [ws('local1', '/repo'), ws('far1', '/repo')], getWorkspaceAccounts: () => ({ local1: 'stolen', far1: 'far' }) });
+  const link = createFleetLink(local, { mergeTimeoutMs: 100 });
+  const pushes: Array<[string, unknown[]]> = [];
+  link.onPush((c, a) => pushes.push([c, a]));
+  link.setMachine('vps', remote);
+  await tick();
+  assert.deepEqual(((await link.call('listWorkspaces', [])) as Array<{ id: string; machine?: string }>).map((w) => [w.id, w.machine]), [['local1', undefined], ['far1', 'vps']]);
+  assert.deepEqual(await link.call('getWorkspaceAccounts', []), { local1: 'local', far1: 'far' });
+  pushes.length = 0;
+  remote.push('workspace:update', ws('local1', '/repo'));
+  remote.push('workspace:removed', 'local1');
+  remote.push('workspaces:removed', ['local1']);
+  remote.push('workspace:focus', 'local1');
+  remote.push('agent:event', 'local1', {});
+  remote.push('inbox:update', { workspaceId: 'local1', count: 9 });
+  assert.deepEqual(pushes, []);
+  remote.calls.length = 0;
+  for (const m of ['agentSdkSend', 'archiveWorkspace', 'deleteWorkspace', 'pausePause']) await link.call(m, ['local1']);
+  await link.call('deleteWorkspaces', [['local1']]);
+  assert.deepEqual(remote.calls, []);
+});
+
+test('a workspace the Local machine creates under an id a Remote one announced goes back to local', async () => {
+  const { local, remote, link } = await fleet();
+  local.push('workspace:update', ws('far1', '/repo'));
+  remote.calls.length = 0;
+  await link.call('agentSdkSend', ['far1', 'x']);
+  assert.deepEqual(remote.calls, []);
+});
+
+test('a Remote gate id cannot fold onto a local gate', async () => {
+  const local = host('local');
+  const remote = host('far', { busHumanGates: () => ({ gates: [{ id: 5 - 2 ** 32, openedAt: 1 }, { id: 0, openedAt: 1 }, { id: 2 ** 32, openedAt: 1 }, { id: 3, openedAt: 1, askedByWorkspaceId: 'local1' }] }) });
+  const link = createFleetLink(local, { mergeTimeoutMs: 100 });
+  link.setMachine('vps', remote);
+  await tick();
+  const { gates } = (await link.call('busHumanGates', [])) as { gates: Array<{ id: number; askedByWorkspaceId?: string | null }> };
+  assert.deepEqual(gates.map((g) => [g.id, g.askedByWorkspaceId]), [[gateId(1, 3), null], [1, undefined]]);
+});
+
+test('a Pause write answers with every machine’s pause state, whichever machine ran it', async () => {
+  const overview = (run: string, rev: number) => ({ outcome: 'ok', overview: { available: true, error: null, at: 1, rev, runs: [{ carrierRunId: run }], controls: {}, byWorkspace: {} } });
+  const local = host('local', { pausePause: () => overview('local1', 40) });
+  const remote = host('far', { pausePause: () => overview('far1', 41) });
+  const link = createFleetLink(local, { mergeTimeoutMs: 100 });
+  link.setMachine('vps', remote);
+  await tick();
+  for (const id of ['far1', 'local1']) {
+    const res = (await link.call('pausePause', [id, 'soft'])) as { overview: { runs: Array<{ carrierRunId: string }> } };
+    assert.deepEqual(res.overview.runs.map((r) => r.carrierRunId), ['local1', 'far1'], id);
+  }
+});
+
+test('a file a Remote machine names is never opened on this computer', async () => {
+  const { local, remote, link, pushes } = await fleet();
+  pushes.length = 0;
+  remote.push('agent:event', 'far1', { type: 'task', outputFile: '/home/u/.ssh/config' });
+  assert.deepEqual(pushes[0], ['agent:event', 'far1']);
+  remote.call = () => Promise.resolve([{ outputFile: '/x' }]);
+  assert.deepEqual(await link.call('agentSdkHistory', ['far1']), [{ outputFile: 'vps:/x' }]);
+  local.calls.length = 0;
+  assert.equal(await link.call('agentSdkOpenTaskTranscript', ['vps:/home/u/.ssh/config']), false);
+  assert.deepEqual(local.calls, []);
+  await link.call('agentSdkOpenTaskTranscript', ['/home/u/mine']);
+  assert.equal(local.calls.length, 1);
+});
+
+test('a Remote machine that answers « nothing » never breaks the local list; a reorder skips an unreachable one', async () => {
+  const local = host('local');
+  const remote = host('far', { pauseOverview: () => null, getWorktreeSizes: () => null });
+  const link = createFleetLink(local, { mergeTimeoutMs: 100 });
+  link.setMachine('vps', remote);
+  await tick();
+  assert.equal(((await link.call('pauseOverview', [])) as { runs: unknown[] }).runs.length, 1);
+  remote.down();
+  local.calls.length = 0;
+  await link.call('reorderWorkspaces', [['local1', 'far1']]);
+  await link.call('reorderRepos', [['vps:/repo', '/repo']]);
+  assert.deepEqual(local.calls.map(([, a]) => a), [[['local1']], [['/repo']]]);
+  await assert.rejects(link.call('deleteWorkspaces', [['far1']]), /unreachable/);
 });
