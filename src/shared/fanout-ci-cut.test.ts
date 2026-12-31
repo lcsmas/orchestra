@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cutKindOf, readCutByTime, readRequiredChecks, type CutGh } from './fanout-ci-cut.ts';
+import { cutKindOf, cutKinds, readCutByTime, readRequiredChecks, type CutGh } from './fanout-ci-cut.ts';
 import { decideDelivery, type DeliverCheck } from './fanout-deliver.ts';
 import { createLiveForge } from './fanout-loop-live-forge.ts';
 import { parseScenario, runDummyLoop, type Scenario } from './fanout-loop-dummy.ts';
@@ -27,7 +27,7 @@ const run = async (sc: unknown) => {
   const told = (t: string) => r.world.events.filter((e) => e.ev === 'ci-told' && e.ticket === t).length;
   const corrections = (t: string) => events.filter((e) => e.kind === 'order' && e.ticket === t && String(e.order).startsWith('ci')).length;
   const reruns = (t: string) => events.filter((e) => e.kind === 'ci-rerun' && e.ticket === t).map((e) => e.reason);
-  return { ...r, events, told, corrections, reruns };
+  return { ...r, events, told, corrections, reruns, log: r.log };
 };
 /** one ticket, `ci` its runs in order, `required` what GitHub declares */
 const one = (ci: string[], required: string[] | null) => ({ version: 1, run: 'one', repo: { tickets: [{ id: 'T1', dependsOn: [], spec: 'spec/T1.md' }] }, requiredChecks: required, ci: { T1: ci } });
@@ -68,6 +68,82 @@ test('nothing declared: a cut that stays is never merged', async () => {
   const r = await run(one(['cut:build', 'cut:build', 'cut:build', 'cut:build'], []));
   assert.deepEqual(r.result.report.merged, []);
   assert.deepEqual(r.violations, []);
+});
+
+/** `ci-ok` needs every job of its run and is the only check GitHub requires (mobile-club/verdict#941) */
+const behind = (ci: string[], extra: Record<string, unknown> = {}) => ({ ...one(ci, ['ci-ok']), aggregate: 'ci-ok', ...extra });
+const saidBoth = (r: Awaited<ReturnType<typeof run>>) => r.log.some((l) => /nothing to fix/.test(l)) && r.log.some((l) => /not deliverable — ci-red/.test(l));
+
+test('a job cut behind the red required aggregate: both re-run once, nothing asked of the agent, then merged', async () => {
+  const r = await run(behind(['cut:test', 'green']));
+  assert.deepEqual(r.reruns('T1'), ['time-limit']);
+  assert.deepEqual(r.events.find((e) => e.kind === 'ci-rerun')?.checks, ['ci-ok', 'test']);
+  assert.equal(r.corrections('T1') + r.told('T1'), 0);
+  assert.ok(!r.log.some((l) => /nothing to fix|ci-red/.test(l)), r.log.filter((l) => /ci-red|nothing to fix/.test(l)).join(' | '));
+  assert.deepEqual([r.result.report.merged, r.violations, r.result.report.unproven], [['T1'], [], undefined]);
+});
+
+test('while the re-run has not started, the approved head reads as cut — the delivery orders nobody and never says « red »', async () => {
+  const r = await run(behind(['cut:test', 'green'], { faults: { rerunStartsAfterMs: 8 * 60_000 } }));
+  assert.ok(r.log.some((l) => /not delivered — red: ci-ok: cut by the job time limit, the CI step re-runs it once/.test(l)), r.log.filter((l) => /deliver/.test(l)).join(' | '));
+  assert.ok(!r.log.some((l) => /not deliverable — ci-red/.test(l)));
+  assert.equal(r.corrections('T1') + r.told('T1'), 0);
+  assert.deepEqual([r.result.report.merged, r.violations], [['T1'], []]);
+});
+
+test('behind the aggregate, cut twice: parked, never merged, never told', async () => {
+  const r = await run(behind(['cut:test', 'cut:test']));
+  assert.deepEqual(r.reruns('T1'), ['time-limit']);
+  assert.deepEqual(r.result.report.parked.map((p) => [p.ticket, p.cause]), [['T1', 'ci']]);
+  assert.match(r.result.report.parked[0].reason, /required check "test" \(behind the red ci-ok\) cut by the job time limit twice/);
+  assert.equal(r.corrections('T1') + r.told('T1'), 0);
+  assert.deepEqual([r.result.report.merged, r.violations], [[], []]);
+});
+
+test('a real failure beside the cut, in the same run: the author gets it, as before', async () => {
+  const r = await run(behind(['cut:test+red:build', 'green']));
+  assert.deepEqual(r.reruns('T1'), ['red-first-time']);
+  assert.equal(r.told('T1'), 1);
+  assert.deepEqual(r.events.find((e) => e.kind === 'order' && e.order === 'ci')?.checks, ['build', 'ci-ok']);
+  assert.ok(!saidBoth(r));
+});
+
+test('a cut job of another workflow run stays optional: no re-run, merged without it', async () => {
+  const r = await run(behind(['cut:mutation'], { otherRun: ['mutation'] }));
+  assert.deepEqual(r.reruns('T1'), []);
+  assert.deepEqual([r.result.report.merged, r.violations], [['T1'], []]);
+  assert.deepEqual(r.result.report.unproven?.map((u) => u.check), ['mutation']);
+});
+
+test('who counts as the aggregate: required, same run, started once the cuts had ended, and no other ordinary red there', () => {
+  const at = (s: number) => new Date(Date.parse('2026-12-31T10:00:00Z') + s * 1000).toISOString();
+  const shard = { name: 'shard', timedOut: true, run: '1', startedAt: at(0), at: at(490) };
+  const agg = { name: 'ci-ok', run: '1', startedAt: at(505), at: at(510) };
+  const kinds = (list: Array<Parameters<typeof cutKinds>[0][number]>, required: string[] | null = ['ci-ok']) => list.map((c) => cutKinds(list, required).get(c) ?? 'red');
+  assert.deepEqual(kinds([shard, agg]), ['required', 'carrier']);
+  assert.deepEqual(kinds([shard, agg, { name: 'lint', run: '1', startedAt: at(0), at: at(60) }]), ['optional', 'red', 'red'], 'a real failure that is not required');
+  assert.deepEqual(kinds([shard, { ...agg, startedAt: at(0) }]), ['optional', 'red'], 'a required check that ran beside the cut is a real failure');
+  assert.deepEqual(kinds([shard, { ...agg, run: '2' }]), ['optional', 'red'], 'another run');
+  assert.deepEqual(kinds([{ ...shard, run: undefined }, { ...agg, run: undefined }]), ['optional', 'red'], 'no run read: as before');
+  assert.deepEqual(kinds([shard, { ...agg, startedAt: undefined }]), ['optional', 'red'], 'no start read: as before');
+  assert.deepEqual(kinds([shard, agg], null), ['red', 'red']);
+});
+
+test('the aggregate is red: its run is over, so it is re-run while another workflow of the head is still going', async () => {
+  let state = applyTicketPatch(newState('r', { now: '2026-12-31T10:00:00.000Z' }), 'T1', { status: 'started', branch: 'b', pr: 1, head }, '2026-12-31T10:00:00.000Z');
+  const reruns: string[][] = [];
+  const lines: string[] = [];
+  let slow: 'pending' | 'green' = 'pending';
+  await stepCi({ state, update: (m) => (state = m(state)), deps: {
+    run: 'r', now: () => '2026-12-31T11:00:00.000Z', sleep: async () => {}, log: (l: string) => lines.push(l), options: {}, fleet: { live: () => true, wake: async () => { throw new Error('nothing to tell an agent'); } },
+    git: { head: async () => null, tree: async () => null, isMerged: async () => false } as unknown as GitPort,
+    forge: { requiredChecks: async () => ['ci-ok'], rerun: async (_n: number, names: string[]) => { reruns.push(names); }, checks: async () => [
+      { name: 'shard', status: 'red', jobId: '1', timedOut: true, run: '1', startedAt: '2026-12-31T10:34:00Z', at: '2026-12-31T10:42:38Z' },
+      { name: 'ci-ok', status: 'red', jobId: '2', run: '1', startedAt: '2026-12-31T10:42:51Z', at: '2026-12-31T10:42:58Z' },
+      { name: 'mutation', status: slow, jobId: '3', run: '2', startedAt: '2026-12-31T10:35:00Z' },
+    ] } as unknown as ForgePort,
+  } });
+  assert.deepEqual([reruns, lines.filter((l) => /author told|nothing to fix/.test(l))], [[['ci-ok', 'shard']], []]);
 });
 
 const check = (name: string, state: DeliverCheck['state'], extra: Partial<DeliverCheck> = {}): DeliverCheck => ({ name, state, steps: state === 'success' ? 3 : null, ...extra });
@@ -129,6 +205,7 @@ test('live forge: a cancelled job is marked cut only with its annotation; the an
     return { code: 0, stdout: '', stderr: '' };
   } });
   assert.deepEqual((await forge.checks(1, head)).map((c) => [c.name, c.status, c.timedOut ?? false]), [['slow', 'red', true], ['superseded', 'red', false]]);
+  assert.deepEqual((await forge.checks(1, head)).map((c) => c.run), ['1', '1'], 'the run of each job, read from its url');
   await forge.checks(1, head);
   assert.equal(calls.filter((c) => c.includes('annotations')).length, 2);
 });

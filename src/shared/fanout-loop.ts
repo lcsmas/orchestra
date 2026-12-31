@@ -36,7 +36,7 @@ import { portsOf, prLabel, reopenKey, runReposOf, targetOfTicket, type RunRepos 
 import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile, type StatePort } from './fanout-relaunch.ts';
 import { cascadeEvents } from './fanout-cascade-events.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
-import { cutKindOf } from './fanout-ci-cut.ts';
+import { cutKinds } from './fanout-ci-cut.ts';
 import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
 import { countsThrough, recordedVerdictOf, rereadOpen, reviewOn } from './fanout-record.ts';
 import { interdiffOf, stepCarry } from './fanout-loop-carry.ts';
@@ -965,7 +965,8 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
       waitedMs: 0, noChecksGraceMs: Number.MAX_SAFE_INTEGER, stable, requiredChecks: deps.options.requiredChecks ?? [], verdictSameTree, headSameTree, treesDiffer: !loopSameSha(pr.head, t.head) && !!prTree && !headSameTree, githubRequired,
     });
     if (dec.action === 'wait') { ctx.waitOn(`ci:${id}:${t.head}`, deps.options.stallMs); return; } // a CI running / registering is work under way (bounded)
-    if (dec.action === 'refuse' && dec.reason === 'ci-red' && checks.every((c) => c.status !== 'red' || cutKindOf(c, githubRequired))) { // only checks cut by time are red: the CI step re-runs or parks, no agent has anything to fix
+    const cutReds = cutKinds(checks.filter((c) => c.status === 'red'), githubRequired); // the CI step's own reading: a cut job's red aggregate is the cut's, never « nothing to fix » AND « red »
+    if (dec.action === 'refuse' && dec.reason === 'ci-red' && checks.every((c) => c.status !== 'red' || cutReds.has(c))) { // only checks cut by time are red: the CI step re-runs or parks, no agent has anything to fix
       ctx.note(`${id}: not delivered — ${dec.detail}: cut by the job time limit, the CI step re-runs it once`, { kind: 'skip', ticket: id, reason: 'ci-cut-required', head: head12(t.head) });
       ctx.waitOn(`ci:${id}:${t.head}`, deps.options.stallMs);
       return;

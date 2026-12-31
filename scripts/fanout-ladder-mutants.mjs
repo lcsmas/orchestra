@@ -36,7 +36,7 @@ export const MUTANTS = [
   // #823 — the CI's own moves reach the clock, a red is the implementer's, a frozen CI never parks
   ['W01-the-ci-is-never-read-by-the-ladder', LD, [["await readCiLife(ctx, id, t0.pr, t0.head); } // #823", "void readCiLife; } // #823"]]],
   ['W02-a-job-that-finished-is-no-move', LD, [["checks.map((c) => `${c.name}=${c.status}:${c.jobId ?? ''}`).sort().join(',')", "checks.map((c) => c.name).sort().join(',')"]]],
-  ['W03-the-red-checks-are-not-recorded', LD, [["const red = checks.filter((c) => c.status === 'red' && !cutKindOf(c, required)).map((c) => c.name).sort();", "const red: string[] = [];"]]],
+  ['W03-the-red-checks-are-not-recorded', LD, [["const red = reds.filter((c) => !cut.has(c)).map((c) => c.name).sort();", "const red: string[] = [];"]]],
   ['W04-a-red-is-never-the-implementers', LP, [["if (cr && cr.head === t.head && cr.red.length) return at('ci-red',", "if (false as boolean && cr) return at('ci-red',"]]],
   ['W05-a-ci-parks-like-the-loop', LD, [["ci: { actor: 'ci', weight: 3, rungs: 'ci',", "ci: { actor: 'ci', weight: 3, rungs: 'loop',"]]],
   ['W06-a-red-is-the-loops-to-park', LD, [["'ci-red': { actor: 'implementer', weight: 1.5, rungs: 'agent',", "'ci-red': { actor: 'implementer', weight: 1.5, rungs: 'loop',"]]],
