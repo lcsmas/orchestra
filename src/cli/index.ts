@@ -146,7 +146,7 @@ import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memb
 import { runOpenPoint } from './fanout-open-point.ts';
 import { runNounCommand } from './settings-cmd.ts';
 import { noteCliOutcome, startUse } from './feature-count.ts';
-import { runOnMachine, splitMachine } from './remote-machine.ts';
+import { namesAMachine, runOnMachine, splitMachine } from './remote-machine.ts';
 import { runFeatureCommand } from './feature-cmd.ts';
 
 // Standalone Node.js CLI client for the Orchestra Electron app. It speaks plain
@@ -1202,8 +1202,13 @@ const DISPATCH_TABLES: DispatchTables = { registry: CLI_REGISTRY, routes: VERB_R
 const isGrammarNounOrRoute = (w: string): boolean => registryNounSet(CLI_REGISTRY).has(w) || ROUTE_NOUNS.includes(w);
 
 async function main(rawArgv: string[]): Promise<void> {
-  // ADR 0021: `--machine <name>` in front = the same command, run by that machine's own CLI over ssh.
-  const elsewhere = splitMachine(rawArgv);
+  // ADR 0021: `--machine <name>`, wherever it stands, = the same command run by that machine's own CLI over ssh. FIRST: no verb below may see it.
+  let elsewhere: ReturnType<typeof splitMachine> = null;
+  try {
+    elsewhere = splitMachine(rawArgv);
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+  }
   if (elsewhere) {
     const code = await runOnMachine(elsewhere.name, elsewhere.rest).catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
     if (code) throw new CliExit(code);
@@ -3140,7 +3145,7 @@ async function main(rawArgv: string[]): Promise<void> {
  * place and the shipped AppImage and a raw `node cli.js` behave identically.
  */
 export async function runCli(argv: string[]): Promise<void> {
-  const emploi = startUse(argv); // #1045: a command is counted here and nowhere else
+  const emploi = startUse(namesAMachine(argv) ? [] : argv); // #1045: a command is counted here and nowhere else (one sent to a machine counts there)
   try {
     await main(argv);
     emploi.finish(0, 'none');

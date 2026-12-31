@@ -6,11 +6,30 @@ import path from 'node:path';
 import { readMachines } from '../main/machines-store.ts';
 import { SSH_OPTS } from '../main/machine-tunnel.ts';
 
-/** `--machine <name>` or `--machine=<name>` in FRONT of the command (further on it belongs to the command): the name and what is left, else null. */
+/** Anything a person could mean by the flag (`--machines`, `-machine`, an autocorrected dash): a command holding one is never run here by accident. */
+const LOOKS_LIKE_MACHINE = /^(-{1,2}|[–—])machine/i;
+
+/** Should this command line be counted as a command of THIS computer? Not when it names a machine. */
+export const namesAMachine = (argv: readonly string[]): boolean => argv.some((a) => LOOKS_LIKE_MACHINE.test(a));
+
+/**
+ * `--machine <name>` / `--machine=<name>`, ANYWHERE on the line (before `--`): the name and the command without it; null when no argument looks like the
+ * flag. Honoured or refused, never ignored: a verb that does not read it would act on THIS computer (`hostd stop --machine vps` stopped the local host).
+ */
 export function splitMachine(argv: readonly string[]): { name: string; rest: string[] } | null {
-  if (argv[0] === '--machine') return { name: argv[1] ?? '', rest: argv.slice(2) };
-  if (argv[0]?.startsWith('--machine=')) return { name: argv[0].slice('--machine='.length), rest: argv.slice(1) };
-  return null;
+  const at = argv.flatMap((a, i) => (LOOKS_LIKE_MACHINE.test(a) ? [i] : []));
+  if (!at.length) return null;
+  const [i] = at;
+  const flag = argv[i];
+  const exact = flag === '--machine' || flag.startsWith('--machine=');
+  if (!exact) throw new Error(`« ${flag} » is not a flag: write --machine <name>. Nothing was run.`);
+  const name = flag === '--machine' ? (argv[i + 1] ?? '') : flag.slice('--machine='.length);
+  const width = flag === '--machine' ? 2 : 1;
+  if (!name || name.startsWith('-')) throw new Error('--machine needs a machine name (orchestra machine list). Nothing was run.');
+  if (at.some((j) => j >= i + width)) throw new Error('--machine is given twice. Nothing was run.');
+  const end = argv.indexOf('--');
+  if (end >= 0 && i > end) throw new Error('--machine after `--` is read as text: write it before `--`. Nothing was run.');
+  return { name, rest: [...argv.slice(0, i), ...argv.slice(i + width)] };
 }
 
 const quote = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;

@@ -796,7 +796,7 @@ export function overview(registry: readonly CliRegistryEntry[] = CLI_REGISTRY): 
   return `Orchestra CLI — talk to a running Orchestra app over its Unix socket.
 
 usage: orchestra <noun> <verb> [target] [--flags]
-       orchestra --machine <name> <noun> <verb> …   the same on a Remote machine, over ssh ('orchestra machine list'): paths are that machine's
+       orchestra <noun> <verb> … --machine <name>   the same on a Remote machine, over ssh ('orchestra machine list'): paths are that machine's
 ${renderNounsLine(registry, [...ROUTE_NOUNS, ...ownNounVerbs()])}
 (a verb that is its own noun — ${ownNounVerbs().join(', ')} — has no noun in front.)
 

@@ -62,6 +62,10 @@ export interface HostdCmdResult {
 export async function runHostdCmd(args: string[], env: NodeJS.ProcessEnv = process.env): Promise<HostdCmdResult> {
   const [verb, ...rest] = args;
   const flag = (f: string): boolean => rest.includes(f);
+  // these take nothing: an argument they would ignore was meant for something else (`hostd stop vps` must not stop THIS host)
+  if (rest.length && ['uninstall', 'start', 'stop', 'restart', 'status', 'run'].includes(verb ?? '')) {
+    return { stderr: `orchestra hostd ${verb} takes no argument: « ${rest.join(' ')} ». Nothing was done.\n${HOSTD_USAGE}`, exit: 2 };
+  }
   switch (verb) {
     case 'print-unit': {
       const o = unitOptsFromEnv(env);
