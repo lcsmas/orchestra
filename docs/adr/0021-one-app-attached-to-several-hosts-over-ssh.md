@@ -17,6 +17,8 @@ The merge is in the app (`src/main/fleet-link.ts`):
 
 Decided with the user on 2026-12-31: a workspace and its whole run live on one machine; a Pause covers one machine (a control for all machines is separate, later); agents of a Remote machine do not drive the browser here; updating a Remote machine is one command and nothing is automatic.
 
+`orchestra --machine <name> …` runs that machine's CLI over SSH. Nothing of the calling session goes with it: over there the caller is the **human** (no self-approval refusal, no paused-run refusal), and nothing records which agent asked. The role guard denies it to every fleet role but the coordinator.
+
 ## Considered options
 
 - **The sandbox path** (a container and a shim over WebSocket): only the agent process moves; the loop stays on the Local machine and stops with it. It is paused and needs a network port.

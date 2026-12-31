@@ -48,7 +48,7 @@ export interface MachineStatus {
 }
 
 // ssh's words when nobody is there. A Remote machine that is off (it may stop itself when idle) is a normal state, not a fault.
-const NOBODY_THERE = /no route to host|timed out|connection refused|network is unreachable|host is down|ssh failed|ssh ended|did not (answer|open the link) in time|the daemon went away/i;
+const NOBODY_THERE = /no route to host|timed out|connection refused|network is unreachable|host is down|ssh failed \(timeout\)|ssh ended|did not (answer|open the link) in time|the daemon went away/i;
 export const isMachineOff = (error: string | undefined): boolean => !!error && NOBODY_THERE.test(error);
 
 /** What the window says of a machine, or null when there is nothing to say (up, same version). `version` = this app's. */
@@ -77,3 +77,11 @@ export const cameBack = (prev: readonly MachineStatus[], next: readonly MachineS
 /** The sidebar row's class while its machine is unreachable. */
 export const machineDownClass = (machines: readonly MachineStatus[], machine: string | undefined): string =>
   machine && machines.find((m) => m.name === machine)?.state !== 'up' ? ' machine-down' : '';
+
+/** Where « + New » creates: the picked machine while it is reachable, else the Local one (''). */
+export const newTarget = (machines: readonly MachineStatus[], picked: string): string =>
+  machines.find((m) => m.name === picked && m.state === 'up')?.name ?? '';
+
+/** The key a typed path of a Remote machine is registered under, or why it cannot be (a relative one would read as a LOCAL path). */
+export const typedRepoKey = (machine: string, dir: string): { key: string } | { problem: string } =>
+  dir.startsWith('/') ? { key: repoKey(machine, dir) } : { problem: `Give the absolute path of the repository on ${machine} (it starts with /).` };

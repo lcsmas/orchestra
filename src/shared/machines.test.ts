@@ -35,11 +35,11 @@ test('a row is greyed only while its machine is not up', () => {
 });
 
 test('a machine that is off is said calmly; a refusal or a broken set-up stays a warning', () => {
-  for (const off of ['ssh: connect to host x port 22: No route to host', 'ssh: connect to host x port 22: Connection timed out', 'ssh: connect to host x port 22: Connection refused', 'ssh ended (255)', 'the daemon went away']) {
+  for (const off of ['ssh: connect to host x port 22: No route to host', 'ssh: connect to host x port 22: Connection timed out', 'ssh: connect to host x port 22: Connection refused', 'ssh ended (255)', 'ssh failed (timeout)', 'the daemon went away']) {
     const c = bannerCopy({ name: 'vps', state: 'down', error: off }, '1')!;
     assert.deepEqual([c.tone, c.title], ['info', 'vps : machine éteinte ou hors réseau'], off);
   }
-  for (const fault of ['Permission denied (publickey).', 'Host key verification failed.', 'no Orchestra host is running there (orchestra hostd start)', 'another Orchestra window (pid 1) is already attached to the daemon', 'ssh: Could not resolve hostname vsp: Name or service not known']) {
+  for (const fault of ['Permission denied (publickey).', 'Host key verification failed.', 'no Orchestra host is running there (orchestra hostd start)', 'another Orchestra window (pid 1) is already attached to the daemon', 'ssh: Could not resolve hostname vsp: Name or service not known', 'ssh failed (ENOENT)']) {
     assert.equal(bannerCopy({ name: 'vps', state: 'down', error: fault }, '1')!.tone, 'warn', fault);
   }
 });

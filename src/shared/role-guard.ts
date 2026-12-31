@@ -31,6 +31,8 @@ const G = '((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+)*';
 const PUSH = `${B}${GIT}[[:space:]]+${G}push([[:space:]]|$)`;
 const GH_MERGE = `${B}${GHR}pr[[:space:]]+merge([[:space:]]|$)|${B}${GH}[[:space:]]+api[[:space:]][^;&|]*pulls/[0-9]+/merge`;
 const ORCH_DELETE = `${B}orchestra[[:space:]]+(workspace[[:space:]]+)?(delete|archive)([[:space:]]|$)`;
+// ADR 0021: `orchestra … --machine x …` acts on another computer as the HUMAN. The words before the flag carry no quote, so a text that merely mentions it passes.
+const ORCH_MACHINE = `${B}orchestra[[:space:]]+([^[:space:];&|"'\\\\]+[[:space:]]+)*(--machine([=[:space:];&|)]|$)|(\\\\)?["']--machine((\\\\)?["']|=))`;
 // #473: `fanout deliver` merges a PR through gh internally (invisible to GH_MERGE); `fanout state init|set` writes the coordinator's state file.
 const FANOUT_DELIVER = `${B}orchestra[[:space:]]+fanout[[:space:]]+deliver([[:space:];&|)"'\\]|$)`;
 // #479: `fanout open` opens the PR at nomination (the flag form `deliver --open-only` is already FANOUT_DELIVER's).
@@ -122,13 +124,14 @@ const NO_ACCEPTANCE_WRITE: Rule = { re: FANOUT_ACCEPTANCE_WRITE, why: "orchestra
 const NO_ACCEPTANCE_ADMIN: Rule = { re: FANOUT_ACCEPTANCE_ADMIN, why: "orchestra fanout acceptance amend|waive|spawn is the coordinator's alone — the test writer only freezes its OWN ticket's tests (`acceptance freeze`); report the gap to the coordinator" };
 const NO_PROTECT: Rule = { re: PROTECT_RE, why: "the role guard's own wiring (.orchestra/role, role-guard.sh, .claude/settings*.json) is never written by a fleet role" };
 const NO_DELETE: Rule = { re: ORCH_DELETE, why: 'deleting/archiving a workspace belongs to the coordinator that owns it' };
+const NO_MACHINE: Rule = { re: ORCH_MACHINE, why: "orchestra --machine acts on another computer as the human, with none of your role's limits — report what you need there to your coordinator" };
 
 /** Rules this module adds on top of the role table's `bashDeny` (the table is the frozen #465 interface; the ticket's classes are ours). */
 function extraRules(role: FleetRole): Rule[] {
   if (role === 'coordinator') return [NO_PROTECT];
-  if (role === 'scribe') return [NO_MERGE, NO_DELIVER, NO_OPEN, NO_STATE_INIT, NO_ACCEPT_MERGED, NO_ACCEPTANCE_WRITE, NO_DELETE, NO_PROTECT]; // #476: a scribe relays the coordinator's `state set` lines
-  if (role === 'acceptor') return [NO_MERGE, NO_DELIVER, NO_OPEN, NO_STATE_WRITE, NO_ACCEPTANCE_ADMIN, NO_DELETE, NO_PROTECT]; // #515: freezes its own ticket, nothing else of the fanout verbs
-  return [NO_MERGE, NO_DELIVER, NO_OPEN, NO_STATE_WRITE, NO_ACCEPTANCE_WRITE, NO_DELETE, NO_PROTECT];
+  if (role === 'scribe') return [NO_MERGE, NO_DELIVER, NO_OPEN, NO_STATE_INIT, NO_ACCEPT_MERGED, NO_ACCEPTANCE_WRITE, NO_DELETE, NO_MACHINE, NO_PROTECT]; // #476: a scribe relays the coordinator's `state set` lines
+  if (role === 'acceptor') return [NO_MERGE, NO_DELIVER, NO_OPEN, NO_STATE_WRITE, NO_ACCEPTANCE_ADMIN, NO_DELETE, NO_MACHINE, NO_PROTECT]; // #515: freezes its own ticket, nothing else of the fanout verbs
+  return [NO_MERGE, NO_DELIVER, NO_OPEN, NO_STATE_WRITE, NO_ACCEPTANCE_WRITE, NO_DELETE, NO_MACHINE, NO_PROTECT];
 }
 
 const WHY_TABLE = 'a command the fleet-roles table denies this role (push of the target branch / commit-class git act)';

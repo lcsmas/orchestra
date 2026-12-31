@@ -10,7 +10,7 @@ import { scoped } from './log';
 const slog = scoped('store');
 
 import type { HostLinkState } from '../shared/hostd-protocol';
-import { cameBack, nextStatuses, repoKey, type MachineStatus } from '../shared/machines';
+import { cameBack, nextStatuses, typedRepoKey, type MachineStatus } from '../shared/machines';
 import type {
   Account,
   AccountUsageStatus,
@@ -601,9 +601,10 @@ export const useStore = create<State>((set, get) => ({
   addRemoteRepo: async (machine) => {
     const dir = await dialog.prompt({ title: `Add a repository of ${machine}`, message: `Absolute path of the git repository on ${machine}:`, placeholder: '/home/…/project' });
     if (!dir) return;
-    if (!dir.startsWith('/')) return void dialog.error('Could not add repo', `Give the absolute path of the repository on ${machine} (it starts with /).`);
+    const typed = typedRepoKey(machine, dir);
+    if ('problem' in typed) return void dialog.error('Could not add repo', typed.problem);
     try {
-      await window.orchestra.addRepo(repoKey(machine, dir));
+      await window.orchestra.addRepo(typed.key);
       set({ repos: await window.orchestra.listRepos() });
     } catch (e) {
       void dialog.error('Could not add repo', (e as Error).message);

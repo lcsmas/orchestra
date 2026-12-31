@@ -53,7 +53,8 @@ export async function runOnMachine(name: string, args: readonly string[], deps: 
   if (!machine) throw new Error(`no machine named « ${name} » (${machines.length ? `known: ${machines.map((m) => m.name).join(', ')}` : 'none configured: orchestra machine add <name> <user@host>'})`);
   if (!args.length) throw new Error('usage: orchestra --machine <name> <noun> <verb> [target] [--flags]');
   const ssh = deps.ssh ?? (process.env.ORCHESTRA_SSH || 'ssh');
-  const child = spawn(ssh, [...SSH_OPTS, '--', machine.ssh, remoteCommand(args, machine.home)], { stdio: 'inherit' });
+  // a silent cut (suspend, hard stop) must end a `watch` or an `agent wait`, not hang it
+  const child = spawn(ssh, [...SSH_OPTS, '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '--', machine.ssh, remoteCommand(args, machine.home)], { stdio: 'inherit' });
   return new Promise((resolve, reject) => {
     child.on('error', reject);
     child.on('exit', (code) => resolve(code ?? 1));

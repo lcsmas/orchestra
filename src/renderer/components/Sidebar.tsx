@@ -51,7 +51,7 @@ import { WatchersStrip } from './WatchersStrip';
 import { ClaudeCodeUpdateStrip } from './ClaudeCodeUpdateStrip';
 import { SlackBotStrip } from './SlackBotStrip';
 import { MachineMark, MachinePicker } from './Machines';
-import { machineDownClass, parseRepoKey } from '../../shared/machines';
+import { machineDownClass, newTarget, parseRepoKey } from '../../shared/machines';
 import { PauseMenuHost } from './pause/PauseMenu';
 import { pauseDimClass } from '../../shared/pause-ui-view';
 import { waveDimClass } from '../../shared/wave-human';
@@ -774,6 +774,10 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
   // ADR 0021: where « + New » creates; '' = the Local machine. A machine that went away falls back to it.
   const [pickedMachine, setPickedMachine] = useState('');
   const addRemoteRepo = useStore((s) => s.addRemoteRepo);
+  // the choice lasts one opening of the menu: kept, a machine that went away and came back would be picked again unnoticed
+  useEffect(() => {
+    if (!newMenuOpen) setPickedMachine('');
+  }, [newMenuOpen]);
   // Row action buttons live in a portal anchored beside the hovered row, not
   // inside it — see RowActionsPopover for why.
   const rowActions = useRowActionsPopover();
@@ -1625,7 +1629,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
       );
     });
 
-  const target = machines.find((m) => m.name === pickedMachine && m.state === 'up')?.name;
+  const target = newTarget(machines, pickedMachine) || undefined;
 
   return (
     <aside className="sidebar" style={densityVars(density) as React.CSSProperties}>

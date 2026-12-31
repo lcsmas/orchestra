@@ -131,3 +131,12 @@ test('a mistyped flag runs nothing, here or there; a hostd verb refuses an argum
   assert.equal(fs.existsSync(touched), false);
   assert.equal(fs.existsSync(s.seen), false, 'ssh was not called either');
 });
+
+test('ssh gets the machine’s own home, no agent or display forwarding, and notices a dead link', () => {
+  const s = setup();
+  addMachine(s.home, 'elsewhere', 'u@e', '/srv/orch');
+  const r = run(['repo', 'list', '--machine', 'elsewhere'], { ORCHESTRA_HOME: s.home, ORCHESTRA_SSH: s.ssh });
+  assert.equal(r.status, 7, r.stderr);
+  const argv = fs.readFileSync(s.seen, 'utf8');
+  for (const must of ['-a -x', 'BatchMode=yes', 'ServerAliveInterval=15', 'ServerAliveCountMax=3', `-- u@e ORCHESTRA_HOME='/srv/orch' "$HOME/.local/bin/orchestra" 'repo' 'list'`]) assert.ok(argv.includes(must), `${must} in ${argv}`);
+});
