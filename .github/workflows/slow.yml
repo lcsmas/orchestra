@@ -1,0 +1,6 @@
+name: probe-slow
+on: { push: { branches: [impl-boucles-sur-le-vps] } }
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    steps: [{ run: sleep 420 }]

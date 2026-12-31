@@ -1,0 +1,15 @@
+name: probe-cut
+on: { push: { branches: [impl-boucles-sur-le-vps] } }
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps: [{ run: sleep 150 }]
+  fine:
+    runs-on: ubuntu-latest
+    steps: [{ run: "true" }]
+  ci-ok:
+    runs-on: ubuntu-latest
+    needs: [shard, fine]
+    if: always()
+    steps: [{ run: "test \"${{ needs.shard.result }}\" = success" }]
