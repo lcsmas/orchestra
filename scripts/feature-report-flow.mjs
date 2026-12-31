@@ -256,7 +256,7 @@ await step('never_used', async () => {
   const zero = ['7', '30', '90'].every((w) => fork.windows[w].ok + fork.windows[w].refused + fork.windows[w].failed === 0);
   const text = (await cli(['feature', 'report'])).stdout;
   const veille = rep.features.find((f) => f.id === 'veille'); // nothing counts it yet: never claimed as counted
-  clause('never_used', rep.features.length === 55 && zero && fork.lastUse === null && fork.countedSince === today && veille.countedSince === null
+  clause('never_used', rep.features.length === 56 && zero && fork.lastUse === null && fork.countedSince === today && veille.countedSince === null
     && /Veille \[veille\] — 0 ok, 0 refused, 0 failed \(7\/30\/90d\), never used, not counted yet/.test(text)
     && new RegExp(`Fork \\[fork\\] — 0 ok, 0 refused, 0 failed \\(7/30/90d\\), never used, counted since ${today}`).test(text), { n: rep.features.length, countedSince: fork.countedSince });
 });
