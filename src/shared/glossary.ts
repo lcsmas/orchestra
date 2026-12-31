@@ -156,11 +156,42 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     avoid: 'issue, ticket (the GitHub-issue form is one rendering of it)',
   },
 
+  // Machines
+  {
+    section: 'Machines',
+    name: 'Machine',
+    french: 'Machine',
+    definition: 'A computer that runs its own Orchestra host and its own workspaces. A workspace belongs to one machine, and a run with all its members lives on one machine (settled with the user 2026-12-31, ADR 0021).',
+    avoid: 'node, server, VPS, sandbox',
+    code: 'src/shared/machines.ts#Machine',
+  },
+  {
+    section: 'Machines',
+    name: 'Host',
+    french: 'Hôte',
+    definition: 'The one windowless process of a machine that runs its fleet. One machine, one host.',
+    avoid: 'host for the computer (that is a Machine)',
+    code: 'src/shared/host-role.ts#decideHostRole',
+  },
+  {
+    section: 'Machines',
+    name: 'Local machine',
+    definition: 'The machine where the app window is open.',
+    avoid: 'the laptop, this computer (in identifiers)',
+  },
+  {
+    section: 'Machines',
+    name: 'Remote machine',
+    definition: 'Any other machine the app is attached to, over SSH.',
+    avoid: 'sandbox, VPS, node',
+    code: 'src/main/machine-link.ts#createMachineLink',
+  },
+
   // Pause
   {
     section: 'Pause',
     name: 'Pause',
-    definition: 'A run and all its descendant runs frozen by the host: no wake, no new turn, no liveness escalation, until a resume. Has two modes that end in the same state. The whole fleet is paused by pausing each root run.',
+    definition: 'A run and all its descendant runs frozen by the host: no wake, no new turn, no liveness escalation, until a resume. Has two modes that end in the same state. A Pause covers one machine: its fleet is paused by pausing each of its root runs; pausing every machine is a separate control (settled with the user 2026-12-31).',
     avoid: 'hold (today: liveness-only silence, now one effect of a Pause), stop, freeze',
     code: 'src/main/bus-pause.ts#activePauseFor',
   },

@@ -122,12 +122,38 @@ The human-readable projection of a mission or wave built from the bus; not a sou
 truth.
 _Avoid_: issue, ticket (the GitHub-issue form is one rendering of it)
 
+### Machines
+
+**Machine**:
+A computer that runs its own Orchestra host and its own workspaces. A workspace belongs to
+one machine, and a run with all its members lives on one machine (settled with the user
+2026-12-31, ADR 0021).
+_Avoid_: node, server, VPS, sandbox
+_French_: Machine
+_Code_: `src/shared/machines.ts#Machine`
+
+**Host**:
+The one windowless process of a machine that runs its fleet. One machine, one host.
+_Avoid_: host for the computer (that is a Machine)
+_French_: Hôte
+_Code_: `src/shared/host-role.ts#decideHostRole`
+
+**Local machine**:
+The machine where the app window is open.
+_Avoid_: the laptop, this computer (in identifiers)
+
+**Remote machine**:
+Any other machine the app is attached to, over SSH.
+_Avoid_: sandbox, VPS, node
+_Code_: `src/main/machine-link.ts#createMachineLink`
+
 ### Pause
 
 **Pause**:
 A run and all its descendant runs frozen by the host: no wake, no new turn, no liveness
-escalation, until a resume. Has two modes that end in the same state. The whole fleet is
-paused by pausing each root run.
+escalation, until a resume. Has two modes that end in the same state. A Pause covers one
+machine: its fleet is paused by pausing each of its root runs; pausing every machine is a
+separate control (settled with the user 2026-12-31).
 _Avoid_: hold (today: liveness-only silence, now one effect of a Pause), stop, freeze
 _Code_: `src/main/bus-pause.ts#activePauseFor`
 

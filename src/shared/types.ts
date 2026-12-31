@@ -88,6 +88,8 @@ export interface WorkerRelease {
 }
 
 export interface Workspace {
+  /** The Remote machine this workspace lives on; set by the app attached to it, never stored (ADR 0021). Absent = the Local machine. */
+  machine?: string;
   id: string;
   name: string;
   /** Workspace kind. `'worktree'` (the default, and what every pre-existing
@@ -676,6 +678,8 @@ export interface RepoScripts {
 }
 
 export interface RepoEntry {
+  /** The Remote machine this repository lives on; set by the app attached to it, never stored (ADR 0021). Absent = the Local machine. */
+  machine?: string;
   path: string;
   name: string;
   /** Base branch new workspaces are cut from (and the branch the sidebar sync
