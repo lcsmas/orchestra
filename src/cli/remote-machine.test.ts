@@ -32,11 +32,22 @@ test('the flag is honoured wherever it stands, or refused; it is never left to a
 test('every argument arrives as written, whatever it holds', () => {
   const awkward = ['a b', "it's", '$HOME', '; rm -rf x', '`id`', '"q"', '', 'two\nlines'];
   const far = path.join(tmp, 'far');
-  fs.mkdirSync(path.join(far, '.local', 'bin'), { recursive: true });
-  fs.writeFileSync(path.join(far, '.local', 'bin', 'orchestra'), '#!/bin/sh\nprintf "%s\\0" "$ORCHESTRA_HOME" "$@"\n', { mode: 0o755 });
-  const r = spawnSync('sh', ['-c', remoteCommand(awkward, '/srv/orch')], { env: { HOME: far, PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(r.stdout.split('\0').slice(0, -1), ['/srv/orch', ...awkward]);
+  const cliAt = (dir: string, body: string) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'orchestra'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  };
+  const said = 'printf "%s\\0" "$ORCHESTRA_HOME" "$@"';
+  // a foreign `orchestra` where a user's commands live, and on PATH: never the one that runs
+  cliAt(path.join(far, '.local', 'bin'), 'echo "unknown command" >&2; exit 2');
+  const home = path.join(far, 'orch');
+  cliAt(path.join(home, 'bin'), said);
+  cliAt(path.join(far, '.orchestra', 'bin'), said);
+  const env = { HOME: far, PATH: `${path.join(far, '.local', 'bin')}:/usr/bin:/bin` };
+  for (const [command, expected] of [[remoteCommand(awkward, home), home], [remoteCommand(awkward), '']] as const) {
+    const r = spawnSync('sh', ['-c', command], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.stdout.split('\0').slice(0, -1), [expected, ...awkward], command.slice(0, 60));
+  }
 });
 
 function setup(): { home: string; ssh: string; seen: string } {
@@ -58,7 +69,7 @@ test('the built CLI runs the command over ssh: its input, output and exit code a
   assert.equal(r.stdout, 'far says from-stdin\n');
   assert.equal(r.stderr, 'oops\n');
   const argv = fs.readFileSync(s.seen, 'utf8');
-  assert.match(argv, /BatchMode=yes .*-- u@h "\$HOME\/\.local\/bin\/orchestra" 'workspace' 'spawn' '--name' 'boucle-x'$/m);
+  assert.match(argv, /BatchMode=yes .*-- u@h "\$\{ORCHESTRA_HOME:-\$HOME\/\.orchestra\}\/bin\/orchestra" 'workspace' 'spawn' '--name' 'boucle-x'$/m);
   assert.ok(!argv.includes('ws-of-the-caller'));
 });
 
@@ -138,7 +149,7 @@ test('ssh gets the machine’s own home, no agent or display forwarding, and not
   const r = run(['repo', 'list', '--machine', 'elsewhere'], { ORCHESTRA_HOME: s.home, ORCHESTRA_SSH: s.ssh });
   assert.equal(r.status, 7, r.stderr);
   const argv = fs.readFileSync(s.seen, 'utf8');
-  for (const must of ['-a -x', 'BatchMode=yes', 'ServerAliveInterval=15', 'ServerAliveCountMax=3', `-- u@e ORCHESTRA_HOME='/srv/orch' "$HOME/.local/bin/orchestra" 'repo' 'list'`]) assert.ok(argv.includes(must), `${must} in ${argv}`);
+  for (const must of ['-a -x', 'BatchMode=yes', 'ServerAliveInterval=15', 'ServerAliveCountMax=3', `-- u@e ORCHESTRA_HOME='/srv/orch' '/srv/orch/bin/orchestra' 'repo' 'list'`]) assert.ok(argv.includes(must), `${must} in ${argv}`);
 });
 
 test('the CLI itself refuses another machine to a fleet worker, whatever stands before the flag; a human and a coordinator pass', () => {

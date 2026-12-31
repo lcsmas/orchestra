@@ -4,7 +4,7 @@
 // or a build that exhausts the unit's start limit cannot leave an unchecked file behind. Nothing is automatic. Pure node.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { machineProblem, type Machine } from '../shared/machines.ts';
+import { hostCliWord, machineProblem, type Machine } from '../shared/machines.ts';
 import { compareVersions } from '../shared/app-update.ts';
 import { SSH_OPTS } from './machine-tunnel.ts';
 
@@ -58,6 +58,7 @@ main() {
 trap '' HUP PIPE
 ver='${p.version}'
 ${p.home ? `export ORCHESTRA_HOME='${p.home}'\n` : ''}export XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+cli=${hostCliWord(p.home)}
 say() { echo "$1" 2>/dev/null || :; }
 die() { echo "$2" >&2 || :; exit "$1"; }
 ${p.self ? `[ "$(cat /etc/machine-id 2>/dev/null)" != '${p.self}' ] || die 3 "that machine is this computer: nothing was changed"\n` : ''}case "$(uname -m)" in
@@ -97,9 +98,17 @@ restart() {
   systemctl --user reset-failed orchestra-hostd.service 9>&- 2>/dev/null || :
   systemctl --user restart orchestra-hostd.service 9>&- || :
 }
+# what \`orchestra --machine\` will run there: a host that answers while its CLI does not is not a success
+check_cli() {
+  end=$(($(date +%s) + ${wait}))
+  while ! ORCHESTRA_NO_AUTOSTART=1 timeout 20 "$cli" app update --json 9>&- 2>/dev/null | grep -q '"daemon"'; do
+    [ "$(date +%s)" -lt "$end" ] || die 7 "$1, but its command line does not answer ($cli): 'orchestra --machine' will not work there"
+    sleep 1
+  done
+}
 cur="$(running)"
 marker="$app.unverified"
-if [ "$cur" = "$ver" ] && [ ! -f "$marker" ]; then say "already at v$ver"; exit 0; fi
+if [ "$cur" = "$ver" ] && [ ! -f "$marker" ]; then check_cli "already at v$ver"; say "already at v$ver"; exit 0; fi
 ${p.allowOlder ? '' : `[ ! -f "$unit" ] || [ -n "$cur" ] || die 3 "the host there does not answer, so its version is unknown: name the version (--to $ver) to install it anyway"
 if [ -n "$cur" ] && [ "$cur" != "$ver" ] && [ "$(printf '%s\\n%s\\n' "$cur" "$ver" | sort -V | tail -n 1)" = "$cur" ]; then die 3 "that machine runs v$cur, newer than v$ver: update THIS computer, or name the version with --to $ver"; fi
 `}new="$(mktemp "$app.XXXXXX")"
@@ -118,6 +127,7 @@ if [ ! -f "$unit" ]; then
   say "installing the host service…"
   "$app" cli hostd install 9>&- || die 5 "the AppImage is at $app but the service could not be installed"
   answers "$ver" || die 6 "v$ver is installed but the host does not answer (see 'journalctl --user -u orchestra-hostd' there)"
+  check_cli "v$ver is installed"
   say "installed v$ver"
   exit 0
 fi
@@ -125,7 +135,7 @@ fi
 mv -f "$new" "$app"
 say "restarting the host (its agents and loops keep running)…"
 restart
-if answers "$ver"; then rm -f "$marker"; say "updated \${cur:+from v$cur }to v$ver"; exit 0; fi
+if answers "$ver"; then rm -f "$marker"; check_cli "updated to v$ver"; say "updated \${cur:+from v$cur }to v$ver"; exit 0; fi
 [ -f "$app.previous" ] || die 6 "v$ver does not answer and there is no previous file to go back to: the host there is DOWN"
 back="$app.back"
 rm -f "$back"

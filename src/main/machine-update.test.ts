@@ -30,7 +30,7 @@ interface Far {
   calls: () => string;
 }
 let n = 0;
-function machine(opts: { running?: string | null; unit?: boolean; killMode?: string; exec?: string; download?: string; curlFails?: boolean; arch?: string; slow?: boolean; unmarked?: boolean } = {}): Far {
+function machine(opts: { running?: string | null; unit?: boolean; killMode?: string; exec?: string; download?: string; curlFails?: boolean; arch?: string; slow?: boolean; unmarked?: boolean; noCli?: boolean } = {}): Far {
   const root = path.join(tmp, `m${n++}`);
   const home = path.join(root, 'home');
   const bin = path.join(root, 'bin');
@@ -43,6 +43,11 @@ function machine(opts: { running?: string | null; unit?: boolean; killMode?: str
     fs.writeFileSync(path.join(home, '.config/systemd/user/orchestra-hostd.service'), `${opts.unmarked ? '' : `${HOSTD_UNIT_MARKER}\n`}[Service]\nExecStart="${opts.exec ?? app}" "--ozone-platform=headless"\nKillMode=${opts.killMode ?? 'process'}\n`);
   }
   fs.writeFileSync(path.join(root, 'download'), opts.download ?? appImage('1.1.0'));
+  // the CLI the host writes at its start; and a foreign leftover in ~/.local/bin that must play no part
+  for (const [dir, body] of [['.orchestra/bin', opts.noCli ? 'echo "unknown command" >&2; exit 2' : `[ -f "$HOME/daemon-version" ] && printf '{"running":{"daemon":"%s"}}' "$(cat "$HOME/daemon-version")"`], ['.local/bin', 'echo "unknown command" >&2; exit 2']]) {
+    fs.mkdirSync(path.join(home, dir), { recursive: true });
+    fs.writeFileSync(path.join(home, dir, 'orchestra'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  }
   const stub = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   stub('uname', `echo ${opts.arch ?? 'x86_64'}`);
   stub('curl', opts.curlFails ? 'exit 22' : `${opts.slow ? 'sleep 1; ' : ''}while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) echo "curl $1" >> "$HOME/calls" ;; esac; shift; done; cat ${root}/download > "$out"`);
@@ -209,8 +214,11 @@ test('a service Orchestra did not write is left alone; an AppImage already there
 
 test('the machine’s own home and processor are honoured; a destination ssh would read as an option, or this computer, is refused', async () => {
   const far = machine();
-  await run(far, '1.1.0', { home: '/srv/orch' });
-  assert.match(far.calls(), /home=\/srv\/orch\n/);
+  const own = path.join(far.home, 'orch');
+  fs.mkdirSync(path.join(own, 'bin'), { recursive: true });
+  fs.copyFileSync(path.join(far.home, '.orchestra/bin/orchestra'), path.join(own, 'bin/orchestra'));
+  await run(far, '1.1.0', { home: own });
+  assert.ok(far.calls().includes(`home=${own}\n`), far.calls());
   const arm = machine({ arch: 'aarch64' });
   await assert.rejects(run(arm), /does not match the release checksum/); // the x64 sum must not do
   await updateMachine({ name: 'vps', ssh: 'u@h' }, '1.1.0', false, { ssh: arm.ssh, release: async () => ({ x64: sha('other'), arm64: sha(appImage('1.1.0')) }), waitSeconds: 2, self: null });
@@ -219,9 +227,9 @@ test('the machine’s own home and processor are honoured; a destination ssh wou
   await assert.rejects(updateMachine({ name: 'vps', ssh: '-oProxyCommand=x' }, '1.1.0', false, { release: async () => ((asked = true), { x64: sha('a'), arm64: sha('b') }) }), /ssh destination/);
   assert.equal(asked, false);
   const here = machine();
-  const own = read('/etc/machine-id').trim();
+  const mine = read('/etc/machine-id').trim();
   await assert.rejects(updateMachine({ name: 'vps', ssh: 'u@h' }, '1.1.0', false, { ssh: here.ssh, release: release(appImage('1.1.0')), waitSeconds: 2 }), /is this computer/);
-  assert.match(updateScript({ version: '1.2.3', digests: { x64: 'a'.repeat(64), arm64: 'b'.repeat(64) }, allowOlder: false, self: own }), new RegExp(own));
+  assert.match(updateScript({ version: '1.2.3', digests: { x64: 'a'.repeat(64), arm64: 'b'.repeat(64) }, allowOlder: false, self: mine }), new RegExp(mine));
 });
 
 test('wiring: only a version named by hand allows going back', () => {
@@ -244,4 +252,11 @@ test('after « DOWN », the next update still has the good file to go back to', 
 test('a link given up after too long says the update goes on there', async () => {
   const far = machine({ slow: true });
   await assert.rejects(updateMachine({ name: 'vps', ssh: 'u@h' }, '1.1.0', false, { ssh: far.ssh, release: release(appImage('1.1.0')), timeoutMs: 300, waitSeconds: 2, self: null }), /goes on there/);
+});
+
+test('a host that answers while its command line does not is not a success', async () => {
+  for (const far of [machine({ noCli: true }), machine({ noCli: true, running: '1.1.0' })]) {
+    await assert.rejects(run(far), /(updated to|already at) v1\.1\.0, but its command line does not answer \(.*\.orchestra\/bin\/orchestra\)/);
+    assert.equal(fs.existsSync(`${far.app}.unverified`), false, 'the host itself was checked');
+  }
 });

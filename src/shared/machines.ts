@@ -87,3 +87,7 @@ export const newTarget = (machines: readonly MachineStatus[], picked: string): s
 /** The key a typed path of a Remote machine is registered under, or why it cannot be (a relative one would read as a LOCAL path). */
 export const typedRepoKey = (machine: string, dir: string): { key: string } | { problem: string } =>
   dir.startsWith('/') ? { key: repoKey(machine, dir) } : { problem: `Give the absolute path of the repository on ${machine} (it starts with /).` };
+
+/** The CLI a Remote machine's commands go through, as a shell word: the one its host writes at each start (`<ORCHESTRA_HOME>/bin/orchestra`), never
+ *  whatever `orchestra` its PATH or `~/.local/bin` holds (a foreign leftover there answered « unknown command »). `home` passed `machineProblem`. */
+export const hostCliWord = (home?: string): string => (home ? `'${home}/bin/orchestra'` : '"\${ORCHESTRA_HOME:-$HOME/.orchestra}/bin/orchestra"');

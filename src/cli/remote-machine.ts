@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readMachines } from '../main/machines-store.ts';
+import { hostCliWord } from '../shared/machines.ts';
 import { SSH_OPTS } from '../main/machine-tunnel.ts';
 
 /** Anything a person could mean by the flag (`--machines`, `-machine`, an autocorrected dash): a command holding one is never run here by accident. */
@@ -52,10 +53,10 @@ export function machineRefusal(argv: readonly string[], env: NodeJS.ProcessEnv =
 
 const quote = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;
 
-/** The line the far shell runs. `$HOME/.local/bin` is where its host installs the CLI; a non-interactive ssh does not have it on PATH. */
+/** The line the far shell runs, through the CLI of that machine's host (`hostCliWord`). */
 export function remoteCommand(args: readonly string[], home?: string): string {
   const env = home ? `ORCHESTRA_HOME=${quote(home)} ` : '';
-  return `${env}"$HOME/.local/bin/orchestra" ${args.map(quote).join(' ')}`;
+  return `${env}${hostCliWord(home)} ${args.map(quote).join(' ')}`;
 }
 
 export interface RemoteDeps {
