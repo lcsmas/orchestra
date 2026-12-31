@@ -20,6 +20,7 @@
   "src/shared/fanout-role-texts.test.ts"
  ],
  "tests": [
+  "src/main/machine-update.test.ts",
   "src/renderer/machine-choice.test.ts",
   "src/shared/machine-routes.test.ts",
     "src/shared/rig-electron-check.test.ts",
