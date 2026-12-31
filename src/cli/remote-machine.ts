@@ -1,13 +1,14 @@
 // ADR 0021 — `orchestra --machine <name> <command…>`: the command runs with that machine's own CLI, over SSH. Nothing of this session is sent: over
 // there the caller is the human, and every path is that machine's.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readMachines } from '../main/machines-store.ts';
 import { SSH_OPTS } from '../main/machine-tunnel.ts';
 
 /** Anything a person could mean by the flag (`--machines`, `-machine`, an autocorrected dash): a command holding one is never run here by accident. */
-const LOOKS_LIKE_MACHINE = /^(-{1,2}|[–—])machine/i;
+const LOOKS_LIKE_MACHINE = /^[-–—]+mach/i;
 
 /** Should this command line be counted as a command of THIS computer? Not when it names a machine. */
 export const namesAMachine = (argv: readonly string[]): boolean => argv.some((a) => LOOKS_LIKE_MACHINE.test(a));
@@ -30,6 +31,23 @@ export function splitMachine(argv: readonly string[]): { name: string; rest: str
   const end = argv.indexOf('--');
   if (end >= 0 && i > end) throw new Error('--machine after `--` is read as text: write it before `--`. Nothing was run.');
   return { name, rest: [...argv.slice(0, i), ...argv.slice(i + width)] };
+}
+
+/** A fleet member that is not a coordinator may not act on another computer: there it would be the human, with none of its role's limits. The role is
+ *  the one its worktree holds (`.orchestra/role`, as the role guard reads it). This sees the real argv, which the guard's pattern cannot. */
+export function machineRefusal(argv: readonly string[], env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): string | null {
+  const reaches = namesAMachine(argv) || (argv[0] === 'machine' && argv[1] === 'update');
+  // asking what a command does reaches nothing
+  const help = argv[0] === 'help' || (!namesAMachine(argv) && (argv.includes('--help') || argv.includes('-h')));
+  if (!reaches || help) return null;
+  let role = '';
+  try {
+    role = fs.readFileSync(path.join(env.ORCHESTRA_WORKTREE || cwd, '.orchestra', 'role'), 'utf8').trim();
+  } catch {
+    return null; // no role: a human, the LEAD, a plain agent
+  }
+  if (!role || role === 'coordinator') return null;
+  return `orchestra: a ${role} does not act on another machine (there it would be the human). Report what you need there to your coordinator. Nothing was run.`;
 }
 
 const quote = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;

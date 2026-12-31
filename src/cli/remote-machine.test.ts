@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { remoteCommand, splitMachine } from './remote-machine.ts';
+import { machineRefusal, remoteCommand, splitMachine } from './remote-machine.ts';
 import { addMachine } from '../main/machines-store.ts';
 import { COMMANDS } from './help.ts';
 import { CLI_REGISTRY } from '../shared/cli-registry.ts';
@@ -24,7 +24,7 @@ test('the flag is honoured wherever it stands, or refused; it is never left to a
   assert.equal(splitMachine(['hostd', 'stop']), null);
   assert.equal(splitMachine(['bus', 'send', 'x', 'say --machine vps in words']), null, 'inside a text it is text');
   for (const bad of [['hostd', 'stop', '--machine'], ['hostd', 'stop', '--machine='], ['hostd', 'stop', '--machine', '--help'], ['hostd', 'stop', '-machine', 'vps'], ['hostd', 'stop', '--machines=vps'],
-    ['hostd', 'stop', '—machine', 'vps'], ['hostd', 'stop', '--Machine', 'vps'], ['--machine', 'a', 'hostd', 'stop', '--machine', 'b'], ['bus', 'send', '--', '--machine', 'vps']]) {
+    ['hostd', 'stop', '—machine', 'vps'], ['hostd', 'stop', '--Machine', 'vps'], ['hostd', 'stop', '---machine', 'vps'], ['hostd', 'stop', '--mach', 'vps'], ['hostd', 'stop', '--machin=vps'], ['--machine', 'a', 'hostd', 'stop', '--machine', 'b'], ['bus', 'send', '--', '--machine', 'vps']]) {
     assert.throws(() => splitMachine(bad), /Nothing was run/, bad.join(' '));
   }
 });
@@ -48,7 +48,7 @@ function setup(): { home: string; ssh: string; seen: string } {
   fs.writeFileSync(ssh, `#!/bin/sh\necho "$*" > ${seen}\nwhile [ "$1" != "--" ]; do shift; done\nshift 2\necho "far says $(cat)"\necho "oops" >&2\nexit 7\n`, { mode: 0o755 });
   return { home, ssh, seen };
 }
-const run = (args: string[], env: Record<string, string>) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', input: 'from-stdin', env: { PATH: process.env.PATH ?? '', HOME: tmp, ORCHESTRA_NO_AUTOSTART: '1', ORCHESTRA_WS_ID: 'ws-of-the-caller', ...env }, timeout: 30_000 });
+const run = (args: string[], env: Record<string, string>) => spawnSync(process.execPath, [cli, ...args], { cwd: tmp, encoding: 'utf8', input: 'from-stdin', env: { PATH: process.env.PATH ?? '', HOME: tmp, ORCHESTRA_NO_AUTOSTART: '1', ORCHESTRA_WS_ID: 'ws-of-the-caller', ...env }, timeout: 30_000 });
 
 test('the built CLI runs the command over ssh: its input, output and exit code are ours, nothing of the session goes', () => {
   assert.ok(fs.existsSync(cli), 'dist-electron/cli.js missing — run `pnpm run build:cli`');
@@ -96,7 +96,7 @@ test('EVERY verb of the grammar, with the flag after it, goes to the machine and
   for (const known of ['hostd stop', 'hostd restart', 'workspace delete', 'agent send', 'machine remove', 'app relaunch']) assert.ok(verbs.some((v) => v.join(' ') === known), known);
   const one = (argv: string[]) =>
     new Promise<string | null>((resolve) => {
-      const child = spawn(process.execPath, [cli, ...argv, '--machine', 'vps', 'tail'], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
+      const child = spawn(process.execPath, [cli, ...argv, '--machine', 'vps', 'tail'], { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 });
       let out = '';
       let err = '';
       child.stdout.on('data', (d) => (out += d));
@@ -139,4 +139,29 @@ test('ssh gets the machine’s own home, no agent or display forwarding, and not
   assert.equal(r.status, 7, r.stderr);
   const argv = fs.readFileSync(s.seen, 'utf8');
   for (const must of ['-a -x', 'BatchMode=yes', 'ServerAliveInterval=15', 'ServerAliveCountMax=3', `-- u@e ORCHESTRA_HOME='/srv/orch' "$HOME/.local/bin/orchestra" 'repo' 'list'`]) assert.ok(argv.includes(must), `${must} in ${argv}`);
+});
+
+test('the CLI itself refuses another machine to a fleet worker, whatever stands before the flag; a human and a coordinator pass', () => {
+  const s = setup();
+  const wt = (role: string | null): string => {
+    const dir = path.join(tmp, `wt-${role}`);
+    fs.mkdirSync(path.join(dir, '.orchestra'), { recursive: true });
+    if (role) fs.writeFileSync(path.join(dir, '.orchestra', 'role'), `${role}\n`);
+    return dir;
+  };
+  fs.rmSync(s.seen, { force: true });
+  for (const argv of [['gate', 'resolve', '3', 'yes, do it', '--machine', 'vps'], ['workspace', 'spawn', '--task', 'a "b" c', '--machine=vps'], ['machine', 'update', 'vps']]) {
+    for (const role of ['implementer', 'reviewer', 'verifier', 'scribe']) {
+      const r = run(argv, { ORCHESTRA_HOME: s.home, ORCHESTRA_SSH: s.ssh, ORCHESTRA_WORKTREE: wt(role) });
+      assert.equal(r.status, 1, `${role}: ${argv.join(' ')}`);
+      assert.match(r.stderr, new RegExp(`a ${role} does not act on another machine.*Nothing was run`), argv.join(' '));
+    }
+  }
+  assert.equal(fs.existsSync(s.seen), false, 'ssh was never called');
+  for (const role of ['coordinator', null]) assert.equal(machineRefusal(['repo', 'list', '--machine', 'vps'], { ORCHESTRA_WORKTREE: wt(role) }), null, String(role));
+  assert.equal(machineRefusal(['repo', 'list'], { ORCHESTRA_WORKTREE: wt('implementer') }), null, 'nothing of another machine in it');
+  assert.equal(machineRefusal(['machine', 'update', '--help'], { ORCHESTRA_WORKTREE: wt('implementer') }), null, 'asking for help reaches nothing');
+  assert.match(machineRefusal(['repo', 'list', '--help', '--machine', 'vps'], { ORCHESTRA_WORKTREE: wt('implementer') }) ?? '', /implementer/, 'help asked OF another machine does reach it');
+  // no ORCHESTRA_WORKTREE: the current directory, as the role guard reads it
+  assert.match(machineRefusal(['repo', 'list', '--machine', 'vps'], {}, wt('implementer')) ?? '', /implementer/);
 });

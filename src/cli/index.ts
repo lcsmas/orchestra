@@ -146,7 +146,7 @@ import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memb
 import { runOpenPoint } from './fanout-open-point.ts';
 import { runNounCommand } from './settings-cmd.ts';
 import { noteCliOutcome, startUse } from './feature-count.ts';
-import { namesAMachine, runOnMachine, splitMachine } from './remote-machine.ts';
+import { machineRefusal, namesAMachine, runOnMachine, splitMachine } from './remote-machine.ts';
 import { runFeatureCommand } from './feature-cmd.ts';
 
 // Standalone Node.js CLI client for the Orchestra Electron app. It speaks plain
@@ -1203,6 +1203,8 @@ const isGrammarNounOrRoute = (w: string): boolean => registryNounSet(CLI_REGISTR
 
 async function main(rawArgv: string[]): Promise<void> {
   // ADR 0021: `--machine <name>`, wherever it stands, = the same command run by that machine's own CLI over ssh. FIRST: no verb below may see it.
+  const refused = machineRefusal(rawArgv);
+  if (refused) fail(refused);
   let elsewhere: ReturnType<typeof splitMachine> = null;
   try {
     elsewhere = splitMachine(rawArgv);

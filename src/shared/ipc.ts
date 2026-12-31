@@ -267,6 +267,8 @@ export interface OrchestraAPI {
   listMachines: () => Promise<Machine[]>;
   addMachine: (name: string, ssh: string, home?: string | null) => Promise<Machine[]>;
   removeMachine: (name: string) => Promise<Machine[]>;
+  /** ADR 0021 — put a Remote machine's host on a released version (default: this computer's). Takes a few minutes; resolves with what was done. */
+  updateMachine: (name: string, to?: string | null) => Promise<string>;
   /** ADR 0021 — « + New » on a Remote machine (from a shell: `orchestra --machine <name> workspace create-scratch`). */
   createScratchOnMachine: (machine: string, delegates?: boolean) => Promise<Workspace>;
   /** ADR 0021 — every Remote machine's state, pushed by the app when one changes. */

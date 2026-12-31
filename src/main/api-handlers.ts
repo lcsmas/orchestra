@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { orchestraHome, platform } from './platform';
 import { addMachine, readMachines, removeMachine } from './machines-store';
 import { MACHINES_CONFIG_CHANNEL } from './machines-app';
+import { updateMachine } from './machine-update';
 import { openOnClient } from './host-clients';
 import { store } from './store';
 import {
@@ -307,6 +308,7 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   listMachines: 'machines:list',
   addMachine: 'machines:add',
   removeMachine: 'machines:remove',
+  updateMachine: 'machines:update',
   migrateWorkspaceAccount: 'workspaces:migrateAccount',
   getAccountUsage: 'accounts:usage',
   getAllAccountUsage: 'accounts:usageAll',
@@ -643,6 +645,11 @@ export const apiHandlers: ApiHandlerTable = {
     const list = removeMachine(orchestraHome(), name);
     platform.broadcast(MACHINES_CONFIG_CHANNEL);
     return list;
+  },
+  updateMachine: async (name, to) => {
+    const machine = readMachines(orchestraHome()).find((m) => m.name === name);
+    if (!machine) throw new Error(`no machine named « ${name} »`);
+    return updateMachine(machine, to || platform.getAppVersion(), !!to);
   },
 
   setRepoSlackWaitMessages: async (repoPath, on) => {

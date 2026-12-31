@@ -61,7 +61,7 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   fanout: 'The fanout loop',
   resources: 'CPU, memory, disk, watchers',
   hostd: 'The daemon host',
-  machine: 'Other computers the app attaches to over SSH: list, add, remove',
+  machine: 'Other computers the app attaches to over SSH: list, add, remove, update',
   app: 'The app: update state, relaunch, Claude Code update, environment, usage, open a URL',
   log: 'The host log and the call journal',
   profile: 'Browser profiles: list, create, rename, delete, attach',

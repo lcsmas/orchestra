@@ -59,7 +59,7 @@ export const ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
   ['agentSdkOpenTaskTranscript', { kind: 'path', arg: 0 }],
   // this computer's: its settings, accounts, tickets, Slack, phone access, resources, logs, and what is added or opened here
   ...group(local, `
-    listMachines addMachine removeMachine getEnvStatus getBusDivergence getLinearKeySource checkLinearKey saveLinearKey clearLinearKey getUsage busListRuns busSwitches
+    listMachines addMachine removeMachine updateMachine getEnvStatus getBusDivergence getLinearKeySource checkLinearKey saveLinearKey clearLinearKey getUsage busListRuns busSwitches
     busCapSummary setBusSwitches memoryBanner appUpdateState relaunchInstalled claudeCodeUpdateState runClaudeCodeUpdate ackClaudeCodeUpdate
     watchersStatus listAccounts setAccounts isSecretStorageEncrypted getSecretsState listAccountApiKeyIds saveAccountApiKey
     listAccountBaseUrlIds saveAccountBaseUrl clearAccountApiKey getAccountUsage getAllAccountUsage refreshAccounts listGlobalInheritables

@@ -10,7 +10,8 @@ test('the banner says nothing of a machine that is up and on the same version', 
 });
 
 test('it names both versions when they differ, and the reason when the machine is unreachable', () => {
-  assert.match(bannerCopy(up('1.2.0'), '1.2.3')!.sub, /v1\.2\.0.*v1\.2\.3/);
+  assert.match(bannerCopy(up('1.2.0'), '1.2.3')!.sub, /v1\.2\.0.*v1\.2\.3.*orchestra machine update vps/);
+  assert.match(bannerCopy(up('1.3.0'), '1.2.3')!.sub, /Relancez Orchestra sur cet ordinateur/, 'the machine is ahead: nothing to update there');
   const down = bannerCopy({ name: 'vps', state: 'down', error: 'Permission denied (publickey).' }, '1.2.3')!;
   assert.equal(down.title, 'vps injoignable');
   assert.equal(down.tone, 'warn');

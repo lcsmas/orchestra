@@ -120,6 +120,7 @@ const api: OrchestraAPI = {
   listMachines: () => ipcRenderer.invoke('machines:list'),
   addMachine: (name, ssh, home) => ipcRenderer.invoke('machines:add', name, ssh, home),
   removeMachine: (name) => ipcRenderer.invoke('machines:remove', name),
+  updateMachine: (name, to) => ipcRenderer.invoke('machines:update', name, to),
   createScratchOnMachine: (machine, delegates) => ipcRenderer.invoke('machines:createScratch', machine, delegates),
   onMachinesStatus: (cb) => {
     const listener = (_e: unknown, machines: unknown) => cb(machines as never);

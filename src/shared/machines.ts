@@ -1,4 +1,5 @@
 // A remote machine the app attaches to over SSH (ADR 0021). Pure: no node / electron import.
+import { compareVersions } from './app-update.ts';
 
 export interface Machine {
   /** Short name shown on every row of that machine. */
@@ -55,7 +56,8 @@ export const isMachineOff = (error: string | undefined): boolean => !!error && N
 export function bannerCopy(m: MachineStatus, version: string): { tone: 'warn' | 'info'; title: string; sub: string } | null {
   if (m.state === 'up') {
     if (!m.version || !version || m.version === version) return null;
-    return { tone: 'info', title: `${m.name} n’a pas la même version`, sub: `${m.name} : v${m.version}, cet ordinateur : v${version}. Mettez la machine à jour.` };
+    const todo = compareVersions(m.version, version) === 1 ? 'Relancez Orchestra sur cet ordinateur.' : `Mettez-la à jour : orchestra machine update ${m.name}`;
+    return { tone: 'info', title: `${m.name} n’a pas la même version`, sub: `${m.name} : v${m.version}, cet ordinateur : v${version}. ${todo}` };
   }
   if (m.state === 'connecting' && !m.error) return { tone: 'info', title: `Connexion à ${m.name}…`, sub: 'Ses espaces apparaissent dès qu’elle répond.' };
   if (isMachineOff(m.error)) return { tone: 'info', title: `${m.name} : machine éteinte ou hors réseau`, sub: 'Ses espaces reviennent dès qu’elle répond ; le travail local continue.' };
