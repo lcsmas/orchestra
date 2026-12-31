@@ -34,6 +34,8 @@ const DENIED = [
   'orchestra "--machine" vps repo list',
   'orchestra --machine "vps" repo list',
   'cd x && orchestra --machine vps hostd stop',
+  'orchestra machine update vps',
+  'orchestra machine update vps --to 0.5.1',
   'ssh other "orchestra --machine vps repo list"',
 ];
 /** Never a call to another machine: every role may type these (the first two are orchestra's own). */

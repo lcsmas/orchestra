@@ -6,7 +6,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { behind, readRelease, updateMachine, updateScript } from './machine-update.ts';
+import { HOSTD_UNIT_MARKER } from './hostd-unit.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mu-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -14,7 +16,8 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 /** A stand-in AppImage of a version: it answers as the running host would, from the file the « service » wrote. */
 const appImage = (version: string, broken = false): string => `#!/bin/sh
 # VERSION=${version}${broken ? ' BROKEN' : ''}
-[ "$1 $2 $3" = "cli hostd install" ] && { echo installed >> "$HOME/calls"; exit 0; }
+[ -z "$ORCHESTRA_HOME" ] || echo "home=$ORCHESTRA_HOME" >> "$HOME/calls"
+[ "$1 $2 $3" = "cli hostd install" ] && { echo installed >> "$HOME/calls"; ${broken ? '' : `printf %s ${version} > "$HOME/daemon-version"; `}exit 0; }
 [ -f "$HOME/daemon-version" ] || exit 1
 printf '{"kind":"none","running":{"daemon":"%s","window":null}}\\n' "$(cat "$HOME/daemon-version")"
 `;
@@ -27,7 +30,7 @@ interface Far {
   calls: () => string;
 }
 let n = 0;
-function machine(opts: { running?: string | null; unit?: boolean; killMode?: string; exec?: string; download?: string; curlFails?: boolean } = {}): Far {
+function machine(opts: { running?: string | null; unit?: boolean; killMode?: string; exec?: string; download?: string; curlFails?: boolean; arch?: string; slow?: boolean; unmarked?: boolean } = {}): Far {
   const root = path.join(tmp, `m${n++}`);
   const home = path.join(root, 'home');
   const bin = path.join(root, 'bin');
@@ -37,22 +40,28 @@ function machine(opts: { running?: string | null; unit?: boolean; killMode?: str
   if (running) fs.writeFileSync(path.join(home, 'daemon-version'), running);
   if (opts.unit !== false) {
     fs.writeFileSync(app, appImage(running ?? '1.0.0'), { mode: 0o755 });
-    fs.writeFileSync(path.join(home, '.config/systemd/user/orchestra-hostd.service'), `[Service]\nExecStart="${opts.exec ?? app}" "--ozone-platform=headless"\nKillMode=${opts.killMode ?? 'process'}\n`);
+    fs.writeFileSync(path.join(home, '.config/systemd/user/orchestra-hostd.service'), `${opts.unmarked ? '' : `${HOSTD_UNIT_MARKER}\n`}[Service]\nExecStart="${opts.exec ?? app}" "--ozone-platform=headless"\nKillMode=${opts.killMode ?? 'process'}\n`);
   }
   fs.writeFileSync(path.join(root, 'download'), opts.download ?? appImage('1.1.0'));
   const stub = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-  stub('uname', 'echo x86_64');
-  stub('curl', opts.curlFails ? 'exit 22' : `while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) echo "curl $1" >> "$HOME/calls" ;; esac; shift; done; cat ${root}/download > "$out"`);
-  // « restart » = the host now runs what the file is; a BROKEN release never answers
-  stub('systemctl', `echo "systemctl $*" >> "$HOME/calls"; line="$(grep -m 1 '^# VERSION=' '${app}')"; case "$line" in *BROKEN*) rm -f "$HOME/daemon-version" ;; *) printf %s "\${line#*=}" > "$HOME/daemon-version" ;; esac`);
+  stub('uname', `echo ${opts.arch ?? 'x86_64'}`);
+  stub('curl', opts.curlFails ? 'exit 22' : `${opts.slow ? 'sleep 1; ' : ''}while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) echo "curl $1" >> "$HOME/calls" ;; esac; shift; done; cat ${root}/download > "$out"`);
+  // « restart » = the host now runs what the file is. A BROKEN release dies at start until the unit is FAILED (systemd's start limit): every
+  // further restart is then refused until `reset-failed`
+  stub('systemctl', `echo "systemctl $*" >> "$HOME/calls"
+case "$*" in *reset-failed*) rm -f "$HOME/unit-failed"; exit 0 ;; esac
+[ -f "$HOME/unit-failed" ] && { echo "start request repeated too quickly" >&2; exit 1; }
+line="$(grep -m 1 '^# VERSION=' '${app}')"
+case "$line" in *BROKEN*) rm -f "$HOME/daemon-version"; : > "$HOME/unit-failed" ;; *) printf %s "\${line#*=}" > "$HOME/daemon-version" ;; esac`);
   const ssh = path.join(root, 'ssh');
   fs.writeFileSync(ssh, `#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift 2\nexec env -i HOME='${home}' PATH='${bin}:/usr/bin:/bin' XDG_RUNTIME_DIR='${root}/run' sh -c "$1"\n`, { mode: 0o755 });
   return { home, app, ssh, calls: () => (fs.existsSync(path.join(home, 'calls')) ? fs.readFileSync(path.join(home, 'calls'), 'utf8') : '') };
 }
 const release = (content: string) => async () => ({ x64: sha(content), arm64: sha('other') });
-const run = (far: Far, to = '1.1.0', o: { older?: boolean; content?: string } = {}) =>
-  updateMachine({ name: 'vps', ssh: 'u@h' }, to, !!o.older, { ssh: far.ssh, release: release(o.content ?? appImage('1.1.0')), waitSeconds: 2 });
-const leftovers = (far: Far): string[] => fs.readdirSync(path.dirname(far.app)).filter((f) => f !== 'Orchestra.AppImage' && f !== 'Orchestra.AppImage.previous');
+const run = (far: Far, to = '1.1.0', o: { older?: boolean; content?: string; home?: string } = {}) =>
+  updateMachine({ name: 'vps', ssh: 'u@h', ...(o.home ? { home: o.home } : {}) }, to, !!o.older, { ssh: far.ssh, release: release(o.content ?? appImage('1.1.0')), waitSeconds: 2, self: null });
+const leftovers = (far: Far): string[] => fs.readdirSync(path.dirname(far.app)).filter((f) => !['Orchestra.AppImage', 'Orchestra.AppImage.previous', 'Orchestra.AppImage.lock'].includes(f));
+const read = (p: string): string => fs.readFileSync(p, 'utf8');
 
 test('it replaces the AppImage the service starts, restarts the service, and keeps the previous file', async () => {
   const far = machine();
@@ -73,9 +82,11 @@ test('already on that version: nothing is downloaded or restarted', async () => 
 test('a new version that does not answer: the previous one is put back and restarted', async () => {
   const broken = appImage('1.1.0', true);
   const far = machine({ download: broken });
-  await assert.rejects(run(far, '1.1.0', { content: broken }), /did not answer .*previous version is back/);
+  await assert.rejects(run(far, '1.1.0', { content: broken }), /did not answer .*previous version is back and answers/);
   assert.equal(fs.readFileSync(far.app, 'utf8'), appImage('1.0.0'));
   assert.equal(far.calls().match(/systemctl --user restart/g)!.length, 2);
+  assert.equal(far.calls().match(/systemctl --user reset-failed/g)!.length, 2, 'the failed unit is cleared before each restart');
+  assert.deepEqual(leftovers(far), []);
   assert.equal(fs.readFileSync(path.join(far.home, 'daemon-version'), 'utf8'), '1.0.0');
 });
 
@@ -126,4 +137,89 @@ test('which side is behind', () => {
   assert.equal(behind('1.0.0', '1.0.1'), 'machine');
   assert.equal(behind('1.1.0', '1.0.1'), 'app');
   assert.equal(behind('1.0.0', '1.0.0'), null);
+});
+
+test('when the previous version does not come back either, it says the host is down', async () => {
+  const broken = appImage('1.1.0', true);
+  const far = machine({ download: broken });
+  fs.writeFileSync(far.app, appImage('1.0.0', true), { mode: 0o755 }); // the running host is fine, its file is not
+  await assert.rejects(run(far, '1.1.0', { content: broken }), /the host there is DOWN/);
+});
+
+test('a link cut during the download does not stop the update between the swap and its check', async () => {
+  const far = machine({ slow: true });
+  const cut = `${far.ssh}-cut`;
+  fs.writeFileSync(cut, `#!/bin/sh\n'${far.ssh}' "$@" 2>&1 | true\n`, { mode: 0o755 });
+  await updateMachine({ name: 'vps', ssh: 'u@h' }, '1.1.0', false, { ssh: cut, release: release(appImage('1.1.0')), waitSeconds: 2, self: null });
+  assert.equal(read(far.app), appImage('1.1.0'));
+  assert.match(far.calls(), /systemctl --user restart/, 'it went on to restart and check');
+  assert.equal(fs.existsSync(`${far.app}.unverified`), false, 'and ended checked');
+});
+
+test('a second run while one is going is refused', async () => {
+  const far = machine();
+  const holder = spawn('flock', [`${far.app}.lock`, 'sleep', '5']);
+  await new Promise((r) => setTimeout(r, 500));
+  await assert.rejects(run(far), /already running/);
+  assert.equal(far.calls(), '');
+  holder.kill();
+});
+
+test('a run after an unverified swap never takes the unchecked file as the one to go back to', async () => {
+  const broken = appImage('1.1.0', true);
+  const far = machine({ download: broken });
+  fs.copyFileSync(far.app, `${far.app}.previous`); // the good one
+  fs.writeFileSync(far.app, appImage('1.0.5', true), { mode: 0o755 }); // swapped, never checked
+  fs.writeFileSync(`${far.app}.unverified`, '');
+  await assert.rejects(run(far, '1.1.0', { content: broken }), /previous version is back and answers/);
+  assert.equal(read(far.app), appImage('1.0.0'));
+  // with the marker, « already at » is not believed: the file on disk may be another one
+  const same = machine({ running: '1.1.0' });
+  fs.writeFileSync(`${same.app}.unverified`, '');
+  assert.match(await run(same), /updated/);
+});
+
+test('a host that does not answer: refused unless the version is named, and its file does not replace an older copy', async () => {
+  const far = machine({ running: null });
+  await assert.rejects(run(far), /does not answer, so its version is unknown/);
+  assert.equal(far.calls(), '');
+  fs.writeFileSync(`${far.app}.previous`, appImage('0.9.0'), { mode: 0o755 });
+  assert.match(await run(far, '1.1.0', { older: true }), /updated to v1\.1\.0/);
+  assert.equal(read(`${far.app}.previous`), appImage('0.9.0'));
+});
+
+test('a service Orchestra did not write is left alone; an AppImage already there with no service is kept as the previous one', async () => {
+  const foreign = machine({ unmarked: true });
+  await assert.rejects(run(foreign), /not written by Orchestra/);
+  assert.equal(foreign.calls(), '');
+  const bare = machine({ unit: false, running: null });
+  const there = path.join(bare.home, 'Applications/orchestra/Orchestra.AppImage');
+  fs.mkdirSync(path.dirname(there), { recursive: true });
+  fs.writeFileSync(there, 'mine');
+  assert.match(await run(bare), /installed v1\.1\.0/);
+  assert.equal(read(`${there}.previous`), 'mine');
+  const dead = appImage('1.1.0', true);
+  await assert.rejects(run(machine({ unit: false, running: null, download: dead }), '1.1.0', { content: dead }), /installed but the host does not answer/);
+});
+
+test('the machine’s own home and processor are honoured; a destination ssh would read as an option, or this computer, is refused', async () => {
+  const far = machine();
+  await run(far, '1.1.0', { home: '/srv/orch' });
+  assert.match(far.calls(), /home=\/srv\/orch\n/);
+  const arm = machine({ arch: 'aarch64' });
+  await assert.rejects(run(arm), /does not match the release checksum/); // the x64 sum must not do
+  await updateMachine({ name: 'vps', ssh: 'u@h' }, '1.1.0', false, { ssh: arm.ssh, release: async () => ({ x64: sha('other'), arm64: sha(appImage('1.1.0')) }), waitSeconds: 2, self: null });
+  assert.match(arm.calls(), /Orchestra-arm64\.AppImage/);
+  let asked = false;
+  await assert.rejects(updateMachine({ name: 'vps', ssh: '-oProxyCommand=x' }, '1.1.0', false, { release: async () => ((asked = true), { x64: sha('a'), arm64: sha('b') }) }), /ssh destination/);
+  assert.equal(asked, false);
+  const here = machine();
+  const own = read('/etc/machine-id').trim();
+  await assert.rejects(updateMachine({ name: 'vps', ssh: 'u@h' }, '1.1.0', false, { ssh: here.ssh, release: release(appImage('1.1.0')), waitSeconds: 2 }), /is this computer/);
+  assert.match(updateScript({ version: '1.2.3', digests: { x64: 'a'.repeat(64), arm64: 'b'.repeat(64) }, allowOlder: false, self: own }), new RegExp(own));
+});
+
+test('wiring: only a version named by hand allows going back', () => {
+  const handlers = read(path.join(import.meta.dirname, 'api-handlers.ts'));
+  assert.match(handlers, /return updateMachine\(machine, to \|\| platform\.getAppVersion\(\), !!to\);/);
 });

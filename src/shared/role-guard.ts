@@ -124,7 +124,7 @@ const NO_ACCEPTANCE_WRITE: Rule = { re: FANOUT_ACCEPTANCE_WRITE, why: "orchestra
 const NO_ACCEPTANCE_ADMIN: Rule = { re: FANOUT_ACCEPTANCE_ADMIN, why: "orchestra fanout acceptance amend|waive|spawn is the coordinator's alone — the test writer only freezes its OWN ticket's tests (`acceptance freeze`); report the gap to the coordinator" };
 const NO_PROTECT: Rule = { re: PROTECT_RE, why: "the role guard's own wiring (.orchestra/role, role-guard.sh, .claude/settings*.json) is never written by a fleet role" };
 const NO_DELETE: Rule = { re: ORCH_DELETE, why: 'deleting/archiving a workspace belongs to the coordinator that owns it' };
-const NO_MACHINE: Rule = { re: ORCH_MACHINE, why: "orchestra --machine acts on another computer as the human, with none of your role's limits — report what you need there to your coordinator" };
+const NO_MACHINE: Rule = { re: `${ORCH_MACHINE}|${B}orchestra[[:space:]]+machine[[:space:]]+update([[:space:];&|)"'\\\\]|$)`, why: "orchestra --machine acts on another computer as the human, with none of your role's limits — report what you need there to your coordinator" };
 
 /** Rules this module adds on top of the role table's `bashDeny` (the table is the frozen #465 interface; the ticket's classes are ours). */
 function extraRules(role: FleetRole): Rule[] {
