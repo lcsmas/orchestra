@@ -440,6 +440,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
     identity: attachIdentity(orchestraHome()),
     window: { port: focusWindow, toast: showToast },
     onStatus: (all) => mainWindow?.webContents.send(MACHINES_STATUS_CHANNEL, all),
+    onRemoved: () => mainWindow?.webContents.reload(),
     log: (m) => log.info(m),
   });
   const fleet = appMachines.link;

@@ -61,6 +61,7 @@ async function app(local: Host, remote: Host) {
   const clicks: Array<() => void> = [];
   const windowOn: Array<() => void> = [];
   let tunnels = 0;
+  const removed = { n: 0 };
   const machines: AppMachines = createAppMachines({
     local: link,
     appVersion: '1.0.0',
@@ -68,12 +69,13 @@ async function app(local: Host, remote: Host) {
     identity: { clientId: 'laptop', since: Date.now() },
     window: { port: { isFocused: () => true, on: (_e, h) => void windowOn.push(h), reveal: () => {} }, toast: (t, click) => (toasts.push(t.title), clicks.push(click)) },
     onStatus: (s) => statuses.push(s),
+    onRemoved: () => void removed.n++,
     openTunnel: async () => (tunnels++, { socketPath: remote.server.socketPath, token: '', close: () => {}, onExit: () => {} }),
   });
   open.push(machines);
   const pushes: Array<[string, any]> = [];
   machines.link.onPush((c, a) => pushes.push([c, a[0]]));
-  return { link, machines, statuses, toasts, clicks, windowOn, pushes, tunnels: () => tunnels };
+  return { link, machines, statuses, toasts, clicks, windowOn, pushes, removed, tunnels: () => tunnels };
 }
 
 test('no machine configured: no tunnel, no status, and the window’s calls and pushes are the local link’s', async () => {
@@ -120,6 +122,7 @@ test('a machine added then removed while the app runs: its workspaces come, are 
   local.push(MACHINES_CONFIG_CHANNEL);
   await until(() => a.pushes.some(([c]) => c === 'workspaces:removed'), 'removed');
   assert.deepEqual(a.machines.statuses(), []);
+  assert.equal(a.removed.n, 1, 'the window is told to start over');
 });
 
 test('machines.json: its own file, validated, duplicates refused, an unreadable one reads as none', () => {

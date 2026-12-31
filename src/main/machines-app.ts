@@ -23,6 +23,8 @@ export interface AppMachinesDeps {
   /** The window: each machine's host is told its focus and open workspace, and its notifications are shown here, named after it. */
   window?: { port: FocusWindowPort; toast: (n: UiNotification, onClick: () => void) => void };
   onStatus: (all: MachineStatus[]) => void;
+  /** A machine was taken off the list: the window remembers removed workspaces for good, so it must start over to show them again if it is re-added. */
+  onRemoved?: () => void;
   log?: (m: string) => void;
   /** Tests replace the tunnel. */
   openTunnel?: MachineLinkDeps['openTunnel'];
@@ -72,6 +74,7 @@ export function createAppMachines(deps: AppMachinesDeps): AppMachines {
     status.delete(name);
     bindFocus(name, null);
     link.removeMachine(name);
+    deps.onRemoved?.();
   };
 
   const apply = (machines: Machine[]): void => {
