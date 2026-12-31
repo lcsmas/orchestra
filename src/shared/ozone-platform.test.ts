@@ -37,3 +37,12 @@ test('the app\'s own arguments start past dev\'s `.` and the platform flag', () 
 test('the platform flag replaces any other and goes first, before a `--`', () => {
   assert.deepEqual(withOzone(['--ozone-platform=x11', 'cli', '--', 'a'], 'headless'), ['--ozone-platform=headless', 'cli', '--', 'a']);
 });
+
+test('the order AppRun gives where user namespaces are refused: its --no-sandbox comes before our arguments', () => {
+  const args = ['--no-sandbox', '--ozone-platform=headless', 'cli', 'repo', 'list'];
+  assert.equal(userArgStart(args), 2, 'the CLI is recognised, not started as a window');
+  assert.equal(userArgStart(['--no-sandbox', 'cli']), 1);
+  // the flag survives a CLI process running itself again, and a restart on another platform
+  assert.deepEqual(selfCliPrefix(['/app/orchestra', ...args]), ['--no-sandbox', '--ozone-platform=headless', 'cli']);
+  assert.deepEqual(withOzone(['--no-sandbox', 'cli'], 'headless'), ['--ozone-platform=headless', '--no-sandbox', 'cli']);
+});

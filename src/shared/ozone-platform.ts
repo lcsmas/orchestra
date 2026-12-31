@@ -8,10 +8,11 @@ export const OZONE_FLAG = '--ozone-platform=';
 /** The flag a display-less CLI start needs (without it: "Missing X server or $DISPLAY", exit 1). */
 export const HEADLESS_OZONE_FLAG = `${OZONE_FLAG}headless`;
 
-/** Index of the first of the app's own arguments in `args` (= process.argv.slice(1)): past dev's `.` and any leading platform flag. */
+/** Index of the first of the app's own arguments in `args` (= process.argv.slice(1)): past dev's `.`, any leading platform flag and the
+ *  `--no-sandbox` the AppImage's AppRun puts first where unprivileged user namespaces are refused (Ubuntu 24.04 AppArmor). */
 export function userArgStart(args: readonly string[]): number {
   let i = 0;
-  while (i < args.length && (args[i] === '.' || args[i].startsWith(OZONE_FLAG))) i++;
+  while (i < args.length && (args[i] === '.' || args[i] === '--no-sandbox' || args[i].startsWith(OZONE_FLAG))) i++;
   return i;
 }
 
