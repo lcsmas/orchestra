@@ -1,4 +1,4 @@
-// #1045 (spec #1044) — the ONE list of Orchestra's 55 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
+// #1045 (spec #1044) — the ONE list of Orchestra's 56 features and of the parts (host / frontend methods, CLI verbs, phone and Slack operations) that make each one.
 // `act` = a deliberate use, counted; `background` = never counted (a method that serves both a gesture and a refresh is background); `plumbing` = no feature, left out of the report.
 // feature-catalogue.test.ts fails when a method, a verb or an operation belongs to none. See docs/codebase-map/feature-report.md.
 
@@ -172,6 +172,10 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(57, 'waiting-list', 'T\'attend',
     { host: 'settleHumanWait setWaitJudgeEnabled setJudgingExcluded markMissedWait setWaitJudgeModel', cli: 'wait settle, wait missed, settings set-wait-judge, settings set-wait-judge-model, workspace exclude-judging', phone: '/mobile/wait-done' },
     { host: 'listHumanWaits waitJudgeEnabled waitJudgeModel', cli: 'wait list, settings wait-judge, settings wait-judge-model, watch human-waits-update' }),
+  // ADR 0021: added after the spec's 55.
+  feature(58, 'machines', 'Remote machines',
+    { host: 'addMachine removeMachine', cli: 'machine add, machine remove' },
+    { host: 'listMachines', cli: 'machine list' }),
   // ── Mécanismes: firings and effects, never an emploi — every part here is background
   feature(45, 'veille', 'Veille'),
   feature(46, 'reveil', 'Réveil'),

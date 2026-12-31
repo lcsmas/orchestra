@@ -84,9 +84,9 @@ test('the catalogue names only real members, each once', () => {
   assert.deepEqual(declared.filter((d, i) => declared.indexOf(d) !== i), []);
 });
 
-test('55 features; a mécanisme has no `act` part; filets de sécurité are mécanismes', () => {
-  assert.equal(FEATURE_CATALOGUE.length, 55);
-  assert.equal(new Set(FEATURE_CATALOGUE.map((f) => f.id)).size, 55);
+test('56 features; a mécanisme has no `act` part; filets de sécurité are mécanismes', () => {
+  assert.equal(FEATURE_CATALOGUE.length, 56);
+  assert.equal(new Set(FEATURE_CATALOGUE.map((f) => f.id)).size, 56);
   assert.equal(FEATURE_CATALOGUE.filter((f) => f.mechanism).length, 11);
   assert.equal(FEATURE_CATALOGUE.filter((f) => f.safetyNet).length, 4);
   for (const f of FEATURE_CATALOGUE.filter((x) => x.mechanism)) assert.deepEqual(f.parts.filter((p) => p.kind === 'act'), [], f.id);

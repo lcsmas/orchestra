@@ -357,7 +357,7 @@ test('wiring: the daemon platform, the attach server and the app window are boun
   const index = code('index.ts');
   assert.match(index, /ROLE === 'hostd' \? \{ \.\.\.createElectronPlatform\(\(\) => null\), \.\.\.hostdFocusPlatform \}/, 'the daemon platform takes isFocused + notify from the attached client');
   assert.match(index, /bindHostdFocusClient\(\s*link,/, 'the app window reports its focus to the daemon and shows its notifications');
-  assert.match(index, /ipcMain\.handle\(METHOD_IPC_CHANNELS\.setActiveWorkspace, [^)]*\) => \{\s*focusBinding\.noteActive\(id\);\s*return link\.call\('setActiveWorkspace', \[id\]\)/, 'the renderer\'s open workspace reaches the daemon and the binding');
+  assert.match(index, /ipcMain\.handle\(METHOD_IPC_CHANNELS\.setActiveWorkspace, [^)]*\) => \{\s*focusBinding\.noteActive\(appMachines!\.noteActive\(id\)\);\s*return fleet\.call\('setActiveWorkspace', \[id\]\)/, 'the renderer\'s open workspace reaches the daemon and the binding');
   const host = code('hostd-host.ts');
   assert.match(host, /\.\.\.focusHostMethods\(\)/, 'setFocus / notificationClick / notificationsReady are served');
   assert.match(host, /withFocusSeams\(\{ \.\.\.reverseServerSeams\(\) \}\)/, 'the client\'s attach / detach open / close its focus state');

@@ -36,6 +36,7 @@ let attachAsClient = false;
 let ownedDaemon: import('node:child_process').ChildProcess | null = null; // #462: the foreground daemon of a rig / dev home, stopped when this app quits (a default home's daemon outlives the app)
 let noDaemonReason: string | null = null; // #462: set when the app found no daemon and could not start one — it hosts nothing, whenReady says so and exits
 let hostdLink: HostdClient | null = null;
+let appMachines: AppMachines | null = null; // ADR 0021: the links to the Remote machines, app side
 let hostdBoot: typeof import('./hostd') | null = null; // the daemon role's module, loaded only for ORCHESTRA_ROLE=hostd (#462)
 
 if (ORCHESTRA_CLI_MODE) {
@@ -222,6 +223,7 @@ import { acquireClientLock, acquireHostRole, releaseClientLock, releaseHostLock,
 import { PARKED_METHOD } from '../shared/hostd-protocol';
 import { isFrontendOnlyMethod } from '../shared/host-api-split';
 import { attachHostdClient, attachIdentity, HostdLinkError, type HostdClient } from './hostd-client';
+import { createAppMachines, MACHINES_STATUS_CHANNEL, type AppMachines } from './machines-app';
 import { recordHostChannels } from './host-method-table';
 import { captureIpcHandle, installForwarders, runHostOpen, DAEMON_PUSH_DROPPED, HOST_LINK_CHANNEL, HOST_OPEN_CHANNEL } from './hostd-methods';
 import { bindHostdFocusClient, hostdFocusPlatform } from './hostd-focus';
@@ -419,32 +421,42 @@ async function createClientWindow(link: HostdClient): Promise<void> {
     pathDelimiter: path.delimiter,
     envPath: process.env.PATH ?? '',
   });
+  const focusWindow = { isFocused: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(), on: (ev: 'focus' | 'blur', h: () => void) => void (ev === 'focus' ? mainWindow?.on('focus', h) : mainWindow?.on('blur', h)), reveal: () => { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); } } };
+  const showToast = (n: { title: string; body: string }, onClick: () => void) => {
+    try {
+      const toast = new Notification({ title: n.title, body: n.body, silent: true });
+      toast.on('click', onClick);
+      toast.show();
+    } catch {
+      /* notifications unsupported on this platform */
+    }
+  };
+  // ADR 0021: `fleet` is `link` until a Remote machine is configured; what is this computer's own (terminals, profiles, relaunch) stays on `link`
+  appMachines?.close();
+  appMachines = createAppMachines({
+    local: link,
+    appVersion: app.getVersion(),
+    home: orchestraHome(),
+    identity: attachIdentity(orchestraHome()),
+    window: { port: focusWindow, toast: showToast },
+    onStatus: (all) => mainWindow?.webContents.send(MACHINES_STATUS_CHANNEL, all),
+    log: (m) => log.info(m),
+  });
+  const fleet = appMachines.link;
   // #846: « Nouvelle version installée » answers about THIS app (vs the daemon's build from the hello); « Relancer » restarts the daemon unit, then relaunches THIS app
   const appLocal: Record<string, (...args: any[]) => unknown> = { appUpdateState: () => appUpdateState(), relaunchInstalled: () => relaunchAppAndDaemon({ updateKind: () => appUpdateState().kind, callDaemon: () => link.call('relaunchInstalled', []), relaunchLocal: relaunchInstalled, log: (m) => log.info(m) }) };
   watchInstalledApp();
-  const { forwarded, local } = installForwarders(ipcMain, link, METHOD_IPC_CHANNELS, { ...terminals, ...appLocal });
+  const { forwarded, local } = installForwarders(ipcMain, fleet, METHOD_IPC_CHANNELS, { ...terminals, ...appLocal });
   addHostRequestHandlers({ [WINDOW_RELAUNCH_METHOD]: relaunchThisWindow }); // #1206: the daemon's « Relancer » (phone, CLI)
   log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${local.length} terminal channel(s) run in the app`);
   // #1187: the window verbs the daemon forwards (`orchestra profile …`, `panel …`)
   if (frontend) initWindowActions({ ...frontend, commands: windowCommands, login: terminals as unknown as import('./window-actions').LoginActions, accounts: () => link.call('listAccounts', []) as Promise<Array<{ id: string; label?: string }>> });
   // #842: the window's focus + open workspace go to the daemon (its « seen »); the daemon's notifications are shown here and a click goes back through it
-  const focusBinding = bindHostdFocusClient(
-    link,
-    { isFocused: () => !win.isDestroyed() && win.isFocused(), on: (ev, h) => void (ev === 'focus' ? win.on('focus', h) : win.on('blur', h)), reveal: () => { if (!win.isDestroyed()) { win.show(); win.focus(); } } },
-    (n, onClick) => {
-      try {
-        const toast = new Notification({ title: n.title, body: n.body, silent: true });
-        toast.on('click', onClick);
-        toast.show();
-      } catch {
-        /* notifications unsupported on this platform */
-      }
-    },
-  );
+  const focusBinding = bindHostdFocusClient(link, focusWindow, showToast);
   ipcMain.removeHandler(METHOD_IPC_CHANNELS.setActiveWorkspace);
   ipcMain.handle(METHOD_IPC_CHANNELS.setActiveWorkspace, (_e, id: string | null) => {
-    focusBinding.noteActive(id);
-    return link.call('setActiveWorkspace', [id]);
+    focusBinding.noteActive(appMachines!.noteActive(id));
+    return fleet.call('setActiveWorkspace', [id]);
   });
   // #462: the profils navigateur records are the daemon's — the panel + the service read a mirror of them (refreshed on every (re)attach, kept by the pushes)
   const profiles = createProfilesMirror((m, a) => link.call(m, a));
@@ -452,8 +464,8 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   await profiles.refresh().catch((e) => log.warn('browser profiles: could not read the daemon\'s records', e));
   // #1161: the synchro Chrome writes into the profil principal's partition, which lives here. Not awaited: it never holds the window back.
   startChromeSync({ principal: () => effectiveProfileId(undefined, profiles.getProfiles()) }); // no recorded choice = the profil principal (#1160)
-  link.onPush((channel, args) => {
-    profiles.onPush(channel, args);
+  link.onPush((channel, args) => profiles.onPush(channel, args)); // the profiles are this computer's: its own host's records only
+  fleet.onPush((channel, args) => {
     // #458: the daemon has no display — it asks THIS app to open a URL / path / login window on its own
     if (channel === HOST_OPEN_CHANNEL) {
       runHostOpen(args, { openUrl: (u) => openUrlExternally(u, 'host-open'), openPath: (p) => openLocal({ kind: 'path', path: p }), openLogin: (id, u, l) => openLocal({ kind: 'account-login', accountId: id, url: u, label: l }), reveal: (p) => openLocal({ kind: 'reveal', path: p }) });
@@ -479,7 +491,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   });
   // The window is loaded: re-send what is parked in the host (permission / AskUserQuestion) — the attach-time replay lands before any window listens, and a reload wipes it. The renderer de-dupes by requestId.
   const replayParked = () =>
-    void link.call(PARKED_METHOD, []).then(
+    void fleet.call(PARKED_METHOD, []).then(
       (list) => {
         for (const p of list as Array<{ ch: string; args: unknown[] }>) send(p.ch, ...p.args);
       },
@@ -487,6 +499,7 @@ async function createClientWindow(link: HostdClient): Promise<void> {
     );
   win.webContents.on('did-finish-load', () => {
     send(HOST_LINK_CHANNEL, link.link());
+    send(MACHINES_STATUS_CHANNEL, appMachines!.statuses());
     replayParked();
     setTimeout(replayParked, 1500); // the renderer's store subscribes at module load; a slow first paint gets a second chance
   });
@@ -832,6 +845,7 @@ if (!ORCHESTRA_CLI_MODE) {
       try { ownedDaemon.kill('SIGTERM'); } catch { /* already gone */ } // keepers detach on a daemon stop (they outlive it)
       ownedDaemon = null;
     }
+    appMachines?.close();
     if (hostdLink) {
       stopAppUpdate();
       hostdLink.close();

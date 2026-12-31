@@ -103,6 +103,6 @@ test('pty-stubs — a link clicked in the login terminal: a Claude auth page in 
 test('pty-stubs — the app wires it: setReadOnly at the role decision, createClientTerminals into installForwarders (no stubs)', () => {
   const src = fs.readFileSync(path.join(REPO, 'src', 'main', 'index.ts'), 'utf8');
   assert.match(src, /attachAsClient = true;[^]*?store\.setReadOnly\(/);
-  assert.match(src, /installForwarders\(ipcMain, link, METHOD_IPC_CHANNELS, \{ \.\.\.terminals, \.\.\.appLocal \}\)/);
+  assert.match(src, /installForwarders\(ipcMain, fleet, METHOD_IPC_CHANNELS, \{ \.\.\.terminals, \.\.\.appLocal \}\)/);
   assert.ok(!/TERMINAL_STUBS/.test(fs.readFileSync(path.join(REPO, 'src', 'main', 'hostd-methods.ts'), 'utf8')));
 });

@@ -39,6 +39,13 @@ export const REPO_ENTRIES: readonly CliRegistryEntry[] = [
   row('repo', 'setup-log', 'readSetupLog', "The captured output of the workspace's last setup-script run", { target: true }),
 ];
 
+// ADR 0021: the Remote machines the app attaches to
+export const MACHINE_ENTRIES: readonly CliRegistryEntry[] = [
+  row('machine', 'list', 'listMachines', 'The Remote machines the app attaches to over SSH'),
+  row('machine', 'add', 'addMachine', 'Attach the app to another computer that runs an Orchestra host: a short name and its ssh destination (user@host); --home when its Orchestra home is not ~/.orchestra', { args: [arg('name', 'string'), arg('ssh', 'string'), flag('home')], writes: true }),
+  row('machine', 'remove', 'removeMachine', 'Stop attaching to a Remote machine (nothing is changed on it)', { args: [arg('name', 'string')], writes: true }),
+];
+
 export const REVIEW_ENTRIES: readonly CliRegistryEntry[] = [
   row('review', 'stats', 'getDiffStats', "Additions / deletions / files of the workspace's diff against its base", { target: true }),
   row('review', 'sizes', 'getWorktreeSizes', 'On-disk size of every workspace worktree'),

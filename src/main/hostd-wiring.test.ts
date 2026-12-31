@@ -36,9 +36,11 @@ test('#457/#462 — the app ATTACHES to the daemon (started when none runs) and 
   assert.match(index, /if \(hostdLink\) \{\n\s*stopAppUpdate\(\);\n\s*hostdLink\.close\(\);\n\s*shutdownFrontend\(\);\n\s*\} else shutdownSubsystems\(\)/);
   const at = index.indexOf('async function createClientWindow');
   const fn = index.slice(at, index.indexOf('\n}\n', at));
-  assert.match(fn, /installForwarders\(ipcMain, link, METHOD_IPC_CHANNELS, \{ \.\.\.terminals, \.\.\.appLocal \}\)/);
-  assert.match(fn, /link\.onPush\(\(channel, args\) => \{[\s\S]{0,500}runHostOpen\([\s\S]{0,1200}send\(channel, \.\.\.args\);/);
-  assert.match(fn, /link\.call\(PARKED_METHOD, \[\]\)/, 'parked requests are pulled once the window has loaded');
+  // ADR 0021: the window talks to `fleet`, which IS the local link until a Remote machine is configured (fleet-link.test.ts)
+  assert.match(fn, /appMachines = createAppMachines\(\{\s*local: link,[\s\S]{0,400}const fleet = appMachines\.link;/);
+  assert.match(fn, /installForwarders\(ipcMain, fleet, METHOD_IPC_CHANNELS, \{ \.\.\.terminals, \.\.\.appLocal \}\)/);
+  assert.match(fn, /fleet\.onPush\(\(channel, args\) => \{[\s\S]{0,500}runHostOpen\([\s\S]{0,1200}send\(channel, \.\.\.args\);/);
+  assert.match(fn, /fleet\.call\(PARKED_METHOD, \[\]\)/, 'parked requests are pulled once the window has loaded');
   assert.match(fn, /webContents\.reload\(\)/, 'a reattach reloads the window so every slice is re-pulled');
   assert.doesNotMatch(fn, /store\.|startHooksServer|initBus|startHostServices/);
 });

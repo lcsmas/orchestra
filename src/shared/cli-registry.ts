@@ -2,7 +2,7 @@
 // One entry per host method / push subscription (`HOST_API_METHODS` / `HOST_PUSH_SUBSCRIPTIONS`, host-api-split.ts) and per window action
 // (`FRONTEND_ONLY_COMMANDS`, #1187: served by the attached app); help, parsing and the host's `/call` route (src/main/call-route-host.ts) all read it.
 // cli-registry.test.ts: every host member and every window action is registered (no pending list, #903), and no entry names a plumbing member.
-import { TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
+import { MACHINE_ENTRIES, TOOLS_REGISTRY_ENTRIES } from './cli-registry-tools.ts'; // #900
 
 import { AGENT_REGISTRY_ENTRIES } from './cli-registry-agent.ts';
 import { CLOSURE_REGISTRY_ENTRIES } from './cli-registry-closure.ts';
@@ -61,6 +61,7 @@ export const NOUN_HELP: Readonly<Record<string, string>> = {
   fanout: 'The fanout loop',
   resources: 'CPU, memory, disk, watchers',
   hostd: 'The daemon host',
+  machine: 'Other computers the app attaches to over SSH: list, add, remove',
   app: 'The app: update state, relaunch, Claude Code update, environment, usage, open a URL',
   log: 'The host log and the call journal',
   profile: 'Browser profiles: list, create, rename, delete, attach',
@@ -155,6 +156,7 @@ export const CLI_REGISTRY: readonly CliRegistryEntry[] = [
   ...WATCH_REGISTRY_ENTRIES, // #898: one `watch <word>` per host push subscription (run by `/watch`, not `/call`)
   ...AGENT_ANSWER_ENTRIES, // #897: answering for the human
   ...TOOLS_REGISTRY_ENTRIES, // #900: repo / review / ticket
+  ...MACHINE_ENTRIES, // ADR 0021: the Remote machines
   ...CLOSURE_REGISTRY_ENTRIES, // #903: the last host members no other ticket claimed
   ...WINDOW_REGISTRY_ENTRIES, // #1187: the window's own actions
 ];

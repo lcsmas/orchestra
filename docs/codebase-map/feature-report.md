@@ -4,7 +4,7 @@ Which features are used, by whom, which fail — counted on this computer only; 
 
 | Piece | Where |
 |---|---|
-| The 55 features (53 of the spec, « Insights » and Neovim removed, + Écoute Slack, #1075, + T'attend, #1135) and their parts (`act` / `background` / plumbing), `partOf(surface, name)` | `src/shared/feature-catalogue.ts` |
+| The 56 features (53 of the spec, « Insights » and Neovim removed, + Écoute Slack, #1075, + T'attend, #1135, + Remote machines, ADR 0021) and their parts (`act` / `background` / plumbing), `partOf(surface, name)` | `src/shared/feature-catalogue.ts` |
 | Store rows → report (7 / 30 / 90 days, by source, durations, gaps) | `src/shared/feature-report.ts` |
 | Verdicts (#1049): `judgeFeature` (the rules) and `buildJudgedReport` (report rows → facts) | `src/shared/feature-verdicts.ts` |
 | The verdict flow (one test per criterion, days shifted by a clock preload) | `scripts/feature-verdicts-flow.mjs`, `src/cli/feature-verdicts-rig.test.ts` |

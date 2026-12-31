@@ -1,6 +1,8 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { platform } from './platform';
+import { orchestraHome, platform } from './platform';
+import { addMachine, readMachines, removeMachine } from './machines-store';
+import { MACHINES_CONFIG_CHANNEL } from './machines-app';
 import { openOnClient } from './host-clients';
 import { store } from './store';
 import {
@@ -301,6 +303,9 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   clearAccountApiKey: 'accounts:clearApiKey',
   setRepoAccount: 'repos:setAccount',
   setRepoSlackWaitMessages: 'repos:setSlackWaitMessages',
+  listMachines: 'machines:list',
+  addMachine: 'machines:add',
+  removeMachine: 'machines:remove',
   migrateWorkspaceAccount: 'workspaces:migrateAccount',
   getAccountUsage: 'accounts:usage',
   getAllAccountUsage: 'accounts:usageAll',
@@ -625,6 +630,18 @@ export const apiHandlers: ApiHandlerTable = {
   clearAccountApiKey: async (accountId) => {
     await clearAccountApiKeySecret(accountId);
     void refreshAccountsNow();
+  },
+
+  listMachines: async () => readMachines(orchestraHome()),
+  addMachine: async (name, ssh, home) => {
+    const list = addMachine(orchestraHome(), name, ssh, home);
+    platform.broadcast(MACHINES_CONFIG_CHANNEL);
+    return list;
+  },
+  removeMachine: async (name) => {
+    const list = removeMachine(orchestraHome(), name);
+    platform.broadcast(MACHINES_CONFIG_CHANNEL);
+    return list;
   },
 
   setRepoSlackWaitMessages: async (repoPath, on) => {

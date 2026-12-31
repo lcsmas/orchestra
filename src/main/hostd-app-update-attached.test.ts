@@ -95,7 +95,7 @@ test('F2 (must-FAIL arm): an app that never binds the sink keeps a strip blind t
 
 test('index.ts wires it: app-local members override the forwarders, the monitor starts in the client, the daemon\'s own strip push is dropped; both members are HOST methods (so the override is needed)', () => {
   const index = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
-  assert.match(index, /installForwarders\(ipcMain, link, METHOD_IPC_CHANNELS, \{ \.\.\.terminals, \.\.\.appLocal \}\)/);
+  assert.match(index, /installForwarders\(ipcMain, fleet, METHOD_IPC_CHANNELS, \{ \.\.\.terminals, \.\.\.appLocal \}\)/);
   assert.match(index, /appLocal[^\n]*appUpdateState: \(\) => appUpdateState\(\), relaunchInstalled: \(\) => relaunchAppAndDaemon\(\{[^\n]*callDaemon: \(\) => link\.call\('relaunchInstalled', \[\]\), relaunchLocal: relaunchInstalled,/);
   assert.match(index, /watchInstalledApp\(\);\n[^\n]*installForwarders/);
   assert.match(index, /if \(DAEMON_PUSH_DROPPED\.includes\(channel\)\) return;/);
