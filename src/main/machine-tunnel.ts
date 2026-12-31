@@ -59,7 +59,9 @@ export async function openSshTunnel(machine: Machine, opts: TunnelOpts): Promise
   fs.chmodSync(opts.dir, 0o700);
   const socketPath = path.join(opts.dir, `${machine.name}.sock`);
   fs.rmSync(socketPath, { force: true });
-  const child = spawn(ssh, [...SSH_OPTS, ...FORWARD_OPTS, '-N', '-L', `${socketPath}:${path.posix.join(home, HOSTD_ATTACH_SOCKET_NAME)}`, '--', machine.ssh], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // not `-N`: the remote `cat` ends with our stdin, so a killed app never leaves its ssh behind
+  const child = spawn(ssh, [...SSH_OPTS, ...FORWARD_OPTS, '-L', `${socketPath}:${path.posix.join(home, HOSTD_ATTACH_SOCKET_NAME)}`, '--', machine.ssh, 'cat >/dev/null'], { stdio: ['pipe', 'ignore', 'pipe'] });
+  child.stdin?.on('error', () => {});
   let stderr = '';
   let exited: string | null = null;
   let closed = false;
