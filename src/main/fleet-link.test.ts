@@ -105,7 +105,7 @@ test('a call goes to the machine that owns what it names', async () => {
 
 test('a parent and its workspace never sit on two machines', async () => {
   const { link } = await fleet();
-  await assert.rejects(link.call('setWorkspaceParent', ['local1', 'far1']), /same machine/);
+  await assert.rejects(link.call('setWorkspaceParent', ['local1', 'far1']), /local workspace cannot sit under/);
   await assert.rejects(link.call('createWorkspace', [{ repoPath: 'vps:/repo', parentId: 'local1' }]), /same machine/);
   await assert.rejects(link.call('createWorkspace', [{ repoPath: '/repo', parentId: 'far1' }]), /same machine/);
 });

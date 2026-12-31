@@ -9,6 +9,7 @@ import { PARKED_METHOD } from '../shared/hostd-protocol.ts';
 import { GATE_SPAN, RESULT_KIND, ROUTES, gateId, gateOwner, tagRepo, tagWorkspace } from '../shared/machine-routes.ts';
 import { parseRepoKey, repoKey } from '../shared/machines.ts';
 import type { RepoEntry, Workspace } from '../shared/types.ts';
+import type { MachineChild } from '../shared/machines.ts';
 
 export interface FleetLink extends HostdClient {
   /** A machine appears, comes back (`client`) or goes unreachable (`null`: what it last showed stays). */
@@ -18,6 +19,8 @@ export interface FleetLink extends HostdClient {
   machineOf(workspaceId: string): string | undefined;
   /** A call that names its machine itself (nothing in its arguments would): what it answers is tagged like any other. */
   onMachine(machine: string, method: string, args: unknown[]): Promise<unknown>;
+  /** The links of this computer: which Remote rows sit under which of its workspaces. */
+  setFamily(links: MachineChild[]): void;
 }
 
 interface Remote {
@@ -65,6 +68,9 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
   const mergeTimeout = opts.mergeTimeoutMs ?? 4000;
   const remotes = new Map<string, Remote>();
   const localIds = new Set<string>(); // what the Local machine holds: never a Remote one's
+  const localLive = new Set<string>(); // of those, the ones not archived: only they can show a Remote child
+  const family = new Map<string, MachineChild>(); // by `machine childId`
+  const everLinked = new Set<string>(); // their rows say `parentId` even when it is none, so the window forgets an old one
   let localKnown = false; // until the local list is read, no Remote machine can claim an id
   const localWaits = new Set<string>();
   const owners = new Map<string, string>(); // id of a Remote machine → machine
@@ -102,11 +108,49 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
     for (const id of ids) localIds.add(id);
     release(ids);
   };
+  // ── the family: a Remote row under a workspace of this computer ──
+  const familyKey = (name: string, id: string): string => `${name} ${id}`;
+  /** A Remote row as the window shows it: under its linked local parent while that one is live, else where its own machine puts it. It can never
+   *  put itself under a local row: a `parentId` it sends that names one is dropped. */
+  const present = (name: string, w: Workspace): Workspace => {
+    const key = familyKey(name, w.id);
+    const link = family.get(key);
+    const parentId = link && localLive.has(link.parentId) ? link.parentId : w.parentId && !localIds.has(w.parentId) ? w.parentId : undefined;
+    return parentId === w.parentId && !everLinked.has(key) ? w : { ...w, parentId };
+  };
+  const reemit = (keys: Iterable<string>): void => {
+    for (const key of keys) {
+      const [name, id] = key.split(' ');
+      const w = ((remotes.get(name)?.cache.get('listWorkspaces') ?? []) as Workspace[]).find((x) => x.id === id);
+      if (w && owned(name, id)) emit('workspace:update', [present(name, w)]);
+    }
+  };
+  /** A local workspace appeared, was archived or left: the rows linked under it move. */
+  const liveness = (id: string, live: boolean): void => {
+    if (localLive.has(id) === live) return;
+    if (live) localLive.add(id);
+    else localLive.delete(id);
+    reemit([...family].filter(([, l]) => l.parentId === id).map(([key]) => key));
+  };
+  const setFamily = (links: MachineChild[]): void => {
+    const next = new Map(links.map((l) => [familyKey(l.machine, l.childId), l]));
+    const changed = [...new Set([...family.keys(), ...next.keys()])].filter((key) => family.get(key)?.parentId !== next.get(key)?.parentId);
+    family.clear();
+    for (const [key, l] of next) {
+      family.set(key, l);
+      everLinked.add(key);
+    }
+    reemit(changed);
+  };
+
   /** Read what names local ids out of a local answer. */
   const observeLocal = (method: string, value: any): void => {
     if (method === 'listWorkspaces' && Array.isArray(value)) {
       localKnown = true;
       learnLocal(value.map((w: Workspace) => w.id));
+      const live = new Set(value.filter((w: Workspace) => !w.archived).map((w: Workspace) => w.id));
+      for (const id of [...localLive]) if (!live.has(id)) liveness(id, false);
+      for (const id of live) liveness(id as string, true);
     }
     if (method === 'listHumanWaits' && Array.isArray(value)) for (const w of value) localWaits.add(w.id);
   };
@@ -142,7 +186,7 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
     const mine = <T>(record: Record<string, T> | undefined): Record<string, T> => Object.fromEntries(Object.entries(record ?? {}).filter(([id]) => owned(name, id)));
     switch (method) {
       case 'listWorkspaces':
-        return (v as Workspace[]).filter((w) => claim(name, w.id));
+        return (v as Workspace[]).filter((w) => claim(name, w.id)).map((w) => present(name, w));
       case 'getWorkspaceAccounts':
         return mine(v);
       case 'getWorktreeSizes':
@@ -236,7 +280,7 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
     if (!kind || !result || typeof result !== 'object') return result;
     if (kind === 'repo') return tagRepo(name, result);
     if (!claim(name, result.id)) throw new Error(`the machine « ${name} » answered with a workspace that is not its own`);
-    return tagWorkspace(name, result);
+    return present(name, tagWorkspace(name, result));
   };
 
   /** A Pause write answers with the whole overview of ITS machine: the window gets the joined one. */
@@ -256,7 +300,31 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
     return (Array.isArray(list) ? list : []).filter((p) => p?.ch === 'agent:event' && owned(m.name, p.args?.[0])).map((p) => ({ ch: p.ch, args: [p.args[0], keyPaths(m.name, p.args[1])] }));
   };
 
+  /** `setWorkspaceParent` between two machines is a link HERE, never a write over there. Returns undefined when it is an ordinary call. */
+  const reparentAcross = async (args: unknown[]): Promise<{ row: Workspace | undefined } | undefined> => {
+    const [child, parent] = args as [string, string | null];
+    const name = ownerOf(child);
+    if (!name) {
+      if (parent && ownerOf(parent)) throw new Error('a local workspace cannot sit under a workspace of another machine');
+      return undefined;
+    }
+    const linked = family.get(familyKey(name, child));
+    const underLocal = !!parent && localIds.has(parent);
+    if (!underLocal && !(parent === null && linked)) {
+      if (parent && ownerOf(parent) !== name) throw new Error('a workspace sits under one of its own machine, or of this computer');
+      if (linked) setFamily((await local.call('setMachineParent', [name, child, null])) as MachineChild[]); // it moves over there: the link here would hide that
+      return undefined;
+    }
+    const row = ((remotes.get(name)?.cache.get('listWorkspaces') ?? []) as Workspace[]).find((w) => w.id === child);
+    setFamily((await local.call('setMachineParent', [name, child, parent, row?.branch])) as MachineChild[]);
+    return { row: row && present(name, row) };
+  };
+
   const call = async (method: string, args: unknown[]): Promise<unknown> => {
+    if (method === 'setWorkspaceParent') {
+      const across = await reparentAcross(args);
+      if (across) return across.row;
+    }
     if (method === PARKED_METHOD) {
       const [mine, ...others] = (await Promise.all([local.call(method, args), ...[...remotes.values()].map(parkedOf)])) as unknown[][];
       return [...(mine ?? []), ...others.flat()];
@@ -272,7 +340,6 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
         return String(args[route.arg]).startsWith('/') ? local.call(method, args) : false;
       case 'workspace': {
         const name = ownerOf(args[route.arg]);
-        if (method === 'setWorkspaceParent' && args[1] != null && ownerOf(args[1]) !== name) throw new Error('a workspace and its parent live on the same machine');
         const result = await (name ? onRemote(name, method, args) : local.call(method, args));
         return PAUSE_WRITES.has(method) ? rejoined(result, name) : result;
       }
@@ -332,7 +399,7 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
       const w = tagWorkspace(m.name, args[0] as Workspace);
       if (!claim(m.name, w?.id)) return;
       m.cache.set('listWorkspaces', list.some((x) => x.id === w.id) ? list.map((x) => (x.id === w.id ? { ...x, ...w } : x)) : [...list, w]);
-      emit(channel, [w]);
+      emit(channel, [present(m.name, w)]);
     } else if (channel === 'workspace:removed' || channel === 'workspaces:removed') {
       const ids = (channel === 'workspace:removed' ? [args[0]] : ((args[0] ?? []) as unknown[])).filter((id): id is string => owned(m.name, id));
       if (!ids.length) return;
@@ -387,9 +454,20 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
 
   local.onPush((channel, args) => {
     if (!merged) return emit(channel, args);
-    if (channel === 'workspace:update') learnLocal([(args[0] as { id: string }).id]);
-    else if (channel === 'workspace:removed') localIds.delete(args[0] as string);
-    else if (channel === 'workspaces:removed') for (const id of args[0] as string[]) localIds.delete(id);
+    if (channel === 'workspace:update') {
+      const w = args[0] as { id: string; archived?: boolean };
+      learnLocal([w.id]);
+      emit(channel, args); // the parent first, then the rows that move under or away from it
+      return liveness(w.id, !w.archived);
+    }
+    if (channel === 'workspace:removed' || channel === 'workspaces:removed') {
+      emit(channel, args);
+      for (const id of channel === 'workspace:removed' ? [args[0] as string] : (args[0] as string[])) {
+        localIds.delete(id);
+        liveness(id, false);
+      }
+      return;
+    }
     const snap = SNAPSHOTS.find((s) => s.channel === channel);
     if (!snap) return emit(channel, args);
     const value = snap.read(args[0]);
@@ -409,6 +487,10 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
     close: () => local.close(),
     machineOf: (id) => ownerOf(id),
     onMachine: onRemote,
+    setFamily(links) {
+      merged = true;
+      setFamily(links);
+    },
     setMachine(name, client) {
       merged = true;
       const m = remotes.get(name) ?? { name, slot: nextSlot++, client: null, unpush: null, cache: new Map() };

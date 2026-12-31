@@ -242,9 +242,10 @@ export function rowNoteText(run: PauseUiRun, now: number): { tone: PauseTone; te
 }
 
 /** How many agents a pause on `wsId` concerns: itself + every descendant on the live `parentId` tree (what the menu says before the click). */
-export function agentsUnder(wsId: string, workspaces: ReadonlyArray<{ id: string; parentId?: string; archived?: boolean }>): number {
+export function agentsUnder(wsId: string, workspaces: ReadonlyArray<{ id: string; parentId?: string; archived?: boolean; machine?: string }>): number {
   const kids = new Map<string, string[]>();
-  for (const w of workspaces) if (!w.archived && w.parentId) kids.set(w.parentId, [...(kids.get(w.parentId) ?? []), w.id]);
+  const machine = workspaces.find((w) => w.id === wsId)?.machine; // ADR 0021: a Pause covers one machine
+  for (const w of workspaces) if (!w.archived && w.parentId && w.machine === machine) kids.set(w.parentId, [...(kids.get(w.parentId) ?? []), w.id]);
   const seen = new Set<string>([wsId]);
   const queue = [wsId];
   while (queue.length) for (const k of kids.get(queue.shift()!) ?? []) if (!seen.has(k)) { seen.add(k); queue.push(k); }

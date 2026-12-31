@@ -91,3 +91,13 @@ export const typedRepoKey = (machine: string, dir: string): { key: string } | { 
 /** The CLI a Remote machine's commands go through, as a shell word: the one its host writes at each start (`<ORCHESTRA_HOME>/bin/orchestra`), never
  *  whatever `orchestra` its PATH or `~/.local/bin` holds (a foreign leftover there answered « unknown command »). `home` passed `machineProblem`. */
 export const hostCliWord = (home?: string): string => (home ? `'${home}/bin/orchestra'` : '"\${ORCHESTRA_HOME:-$HOME/.orchestra}/bin/orchestra"');
+
+/** A workspace of a Remote machine that was launched (or attached) under a workspace of the Local machine. Kept on the Local machine only. */
+export interface MachineChild {
+  machine: string;
+  childId: string;
+  parentId: string;
+  /** To name it again (`detach <branch>`). */
+  branch?: string;
+  at?: number;
+}

@@ -4,6 +4,8 @@ import { orchestraHome, platform } from './platform';
 import { addMachine, readMachines, removeMachine } from './machines-store';
 import { MACHINES_CONFIG_CHANNEL } from './machines-app';
 import { updateMachine } from './machine-update';
+import { readFamily } from './machine-family';
+import { fileUnder } from './machine-attach';
 import { openOnClient } from './host-clients';
 import { store } from './store';
 import {
@@ -309,6 +311,8 @@ export const METHOD_IPC_CHANNELS: Record<keyof ApiHandlerTable, string> = {
   addMachine: 'machines:add',
   removeMachine: 'machines:remove',
   updateMachine: 'machines:update',
+  listMachineFamily: 'machines:family',
+  setMachineParent: 'machines:setParent',
   migrateWorkspaceAccount: 'workspaces:migrateAccount',
   getAccountUsage: 'accounts:usage',
   getAllAccountUsage: 'accounts:usageAll',
@@ -651,6 +655,8 @@ export const apiHandlers: ApiHandlerTable = {
     if (!machine) throw new Error(`no machine named « ${name} »`);
     return updateMachine(machine, to || platform.getAppVersion(), !!to);
   },
+  listMachineFamily: async () => readFamily(orchestraHome()),
+  setMachineParent: async (machine, childId, parent, branch) => fileUnder(machine, childId, parent, branch),
 
   setRepoSlackWaitMessages: async (repoPath, on) => {
     if (!store.repos.some((r) => r.path === repoPath)) throw new Error('unknown repo');

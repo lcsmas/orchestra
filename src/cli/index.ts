@@ -146,7 +146,7 @@ import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memb
 import { runOpenPoint } from './fanout-open-point.ts';
 import { runNounCommand } from './settings-cmd.ts';
 import { noteCliOutcome, startUse } from './feature-count.ts';
-import { machineRefusal, namesAMachine, runOnMachine, splitMachine } from './remote-machine.ts';
+import { launcherOfSpawn, machineRefusal, namesAMachine, runOnMachine, spawned, splitMachine } from './remote-machine.ts';
 import { runFeatureCommand } from './feature-cmd.ts';
 
 // Standalone Node.js CLI client for the Orchestra Electron app. It speaks plain
@@ -1212,7 +1212,15 @@ async function main(rawArgv: string[]): Promise<void> {
     fail(e instanceof Error ? e.message : String(e));
   }
   if (elsewhere) {
-    const code = await runOnMachine(elsewhere.name, elsewhere.rest).catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
+    const launcher = launcherOfSpawn(elsewhere.rest);
+    let printed = '';
+    const code = await runOnMachine(elsewhere.name, elsewhere.rest, launcher ? { onStdout: (d) => void (printed += d) } : {}).catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
+    const child = launcher && !code ? spawned(printed) : null;
+    if (child) {
+      // ADR 0021: filed under its launcher HERE — the other machine never gets an id of this computer
+      const why = await request('/call', { id: launcher, key: process.env.ORCHESTRA_SESSION_KEY ?? '', method: 'setMachineParent', args: [elsewhere.name, child.id, launcher, child.branch] }).then((r) => (r.ok ? null : (r.error ?? 'refused')), (e: unknown) => (e instanceof Error ? e.message : String(e)));
+      if (why) process.stderr.write(`orchestra: spawned there, but not filed under you here (${why}). Run: orchestra workspace attach ${child.id} ${launcher}\n`);
+    }
     if (code) throw new CliExit(code);
     return;
   }

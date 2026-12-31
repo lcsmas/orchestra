@@ -62,6 +62,8 @@ export function remoteCommand(args: readonly string[], home?: string): string {
 export interface RemoteDeps {
   home?: string;
   ssh?: string;
+  /** Read what the command prints there (still printed here as it comes). */
+  onStdout?: (chunk: string) => void;
 }
 
 /** Run it there with our stdin / stdout / stderr; its exit code. Throws when there is no such machine or nothing to run. */
@@ -73,9 +75,27 @@ export async function runOnMachine(name: string, args: readonly string[], deps: 
   if (!args.length) throw new Error('usage: orchestra --machine <name> <noun> <verb> [target] [--flags]');
   const ssh = deps.ssh ?? (process.env.ORCHESTRA_SSH || 'ssh');
   // a silent cut (suspend, hard stop) must end a `watch` or an `agent wait`, not hang it
-  const child = spawn(ssh, [...SSH_OPTS, '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '--', machine.ssh, remoteCommand(args, machine.home)], { stdio: 'inherit' });
+  const child = spawn(ssh, [...SSH_OPTS, '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '--', machine.ssh, remoteCommand(args, machine.home)], { stdio: ['inherit', deps.onStdout ? 'pipe' : 'inherit', 'inherit'] });
+  child.stdout?.on('data', (d) => {
+    process.stdout.write(d);
+    deps.onStdout?.(String(d));
+  });
   return new Promise((resolve, reject) => {
     child.on('error', reject);
-    child.on('exit', (code) => resolve(code ?? 1));
+    child.on('close', (code) => resolve(code ?? 1));
   });
+}
+
+/** The workspace here that launches something there: a `workspace spawn` typed in a workspace, not `--detached`. */
+export function launcherOfSpawn(args: readonly string[], env: NodeJS.ProcessEnv = process.env): string | null {
+  const end = args.indexOf('--');
+  const own = end < 0 ? args : args.slice(0, end);
+  if (own[0] !== 'workspace' || own[1] !== 'spawn' || own.includes('--detached') || own.includes('--help') || own.includes('-h')) return null;
+  return env.ORCHESTRA_WS_ID?.trim() || null;
+}
+
+/** What `workspace spawn` printed there, or null. */
+export function spawned(output: string): { id: string; branch: string } | null {
+  const m = /^Spawned ([0-9a-f-]{36}) on branch ([^\s|]+)/m.exec(output);
+  return m ? { id: m[1], branch: m[2] } : null;
 }

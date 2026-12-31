@@ -1,3 +1,4 @@
+import { attachElsewhere } from './machine-attach';
 import { GRAMMAR_NOTICE } from '../shared/cli-verb-routes.ts';
 import { brokeFlag } from '../shared/feature-report.ts';
 import path from 'node:path';
@@ -2140,10 +2141,9 @@ export async function dispatchAttachRequest(input: {
   const id = input.id?.trim();
   if (!id) return { ok: false, error: 'missing id' };
   const ws = store.getWorkspace(id);
-  if (!ws) return { ok: false, error: `unknown workspace: ${id}` };
-  const noRestart = input.noRestart === true;
-
   const rawParent = typeof input.parentId === 'string' ? input.parentId.trim() : '';
+  if (!ws) return attachElsewhere(id, rawParent); // ADR 0021: it may live on a Remote machine
+  const noRestart = input.noRestart === true;
 
   // Detach: no parent given → clear `parentId`. A dangling parent (deleted
   // coordinator) still clears here; only an already-rootless workspace is a

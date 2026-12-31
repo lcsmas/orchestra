@@ -44,6 +44,8 @@ export const MACHINE_ENTRIES: readonly CliRegistryEntry[] = [
   row('machine', 'list', 'listMachines', 'The Remote machines the app attaches to over SSH'),
   row('machine', 'add', 'addMachine', 'Attach the app to another computer that runs an Orchestra host: a short name and its ssh destination (user@host); --home when its Orchestra home is not ~/.orchestra', { args: [arg('name', 'string'), arg('ssh', 'string'), flag('home')], writes: true }),
   row('machine', 'remove', 'removeMachine', 'Stop attaching to a Remote machine (nothing is changed on it)', { args: [arg('name', 'string')], writes: true }),
+  row('machine', 'family', 'listMachineFamily', 'The workspaces of Remote machines filed under a workspace here'),
+  row('machine', 'nest', 'setMachineParent', "File a workspace of a Remote machine under --parent (a workspace here), or take it out (no --parent). Display and end notices only: it gives no authority. 'workspace attach' and 'detach' do the same by id or branch", { args: [arg('machine', 'string'), arg('childId', 'string'), { name: 'parent', type: 'workspace', required: false, positional: false, default: null }, flag('branch')], writes: true }),
   row('machine', 'update', 'updateMachine', "Put a Remote machine on this computer's version (or --to x.y.z), over ssh: downloads the release there and restarts its host — agents and loops keep running; the previous version comes back if the new one does not answer. Takes a few minutes", { args: [arg('name', 'string'), flag('to')], writes: true }),
 ];
 

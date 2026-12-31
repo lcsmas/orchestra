@@ -51,6 +51,8 @@ export const HOST_API_METHODS: readonly string[] = [
   'addMachine',
   'removeMachine',
   'updateMachine',
+  'listMachineFamily',
+  'setMachineParent',
   'migrateWorkspaceAccount',
   'getAccountUsage',
   'getAllAccountUsage',

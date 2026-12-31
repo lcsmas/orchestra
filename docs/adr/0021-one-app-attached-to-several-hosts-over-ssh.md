@@ -19,6 +19,8 @@ Decided with the user on 2026-12-31: a workspace and its whole run live on one m
 
 `orchestra --machine <name> …` runs that machine's CLI over SSH. Nothing of the calling session goes with it: over there the caller is the **human** (no self-approval refusal, no paused-run refusal), and nothing records which agent asked. Every fleet role but the coordinator is refused it, and `machine update`: by the CLI itself (it reads the worktree's role and sees the real arguments) and by the role guard. Neither is a sandbox: who holds the SSH key can reach the machine without the CLI.
 
+**A workspace's family crosses the machines** (2026-12-31). A workspace of a Remote machine launched from a workspace here shows under it, with its machine's mark, and counts in it like a local child. The link is kept on the Local machine only (`machine-family.json`): the other machine never gets an id of this one, and a `parentId` it sends can only name a row of its own. The link is a **display fact and a notice address**, no authority: a run stays on one machine, a Pause covers one machine, an archive or delete here never reaches over there. A parent that is archived, deleted or unknown leaves the row at the top level; nothing is lost.
+
 ## Considered options
 
 - **The sandbox path** (a container and a shim over WebSocket): only the agent process moves; the loop stays on the Local machine and stops with it. It is paused and needs a network port.

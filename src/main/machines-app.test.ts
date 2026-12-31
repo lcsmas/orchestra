@@ -30,6 +30,7 @@ interface Host {
   calls: Array<[string, unknown[]]>;
   push(channel: string, ...args: unknown[]): void;
   machines: Machine[];
+  family?: Array<{ machine: string; childId: string; parentId: string }>;
 }
 let n = 0;
 async function host(prefix: string, machines: Machine[] = []): Promise<Host> {
@@ -38,10 +39,11 @@ async function host(prefix: string, machines: Machine[] = []): Promise<Host> {
   const h = { calls, machines, push: (c: string, ...a: unknown[]) => tap(c, a) } as Host;
   const answers: Record<string, () => unknown> = {
     listMachines: () => h.machines,
+    listMachineFamily: () => h.family ?? [],
     listWorkspaces: () => [{ id: `${prefix}1`, repoPath: '/r' }],
     listRepos: () => [{ path: '/r', name: prefix }],
   };
-  const names = ['listMachines', 'listWorkspaces', 'listRepos', 'listRepoSyncStates', 'getWorkspaceAccounts', 'listHumanWaits', 'busHumanGates', 'vagueMarks', 'pauseOverview', 'setActiveWorkspace', 'setFocus', 'notificationsReady', 'notificationClick', 'agentSdkSend'];
+  const names = ['listMachines', 'listMachineFamily', 'listWorkspaces', 'listRepos', 'listRepoSyncStates', 'getWorkspaceAccounts', 'listHumanWaits', 'busHumanGates', 'vagueMarks', 'pauseOverview', 'setActiveWorkspace', 'setFocus', 'notificationsReady', 'notificationClick', 'agentSdkSend'];
   h.server = await createAttachServer({
     socketPath: path.join(tmp, `${prefix}-${n++}.sock`),
     methods: new Map(names.map((m) => [m, (_e: unknown, ...args: unknown[]) => (calls.push([m, args]), answers[m]?.() ?? null)])),
@@ -199,4 +201,16 @@ test('the list is read again when the local host comes back', async () => {
   const again = await createAttachServer({ socketPath, methods: new Map([['listMachines', () => local.machines]]), hostVersion: '1.0.0', answerHello: serverHandshake('1.0.0'), subscribe: () => () => {} });
   open.push(again);
   await until(() => a.machines.statuses().some((s) => s.name === 'vps' && s.state === 'up'), 'linked');
+});
+
+test('the links of this computer are read with the machine list, and again when they change', async () => {
+  const local = await host('local', [{ name: 'vps', ssh: 'u@h' }]);
+  local.family = [{ machine: 'vps', childId: 'far1', parentId: 'local1' }];
+  const far = await host('far');
+  const a = await app(local, far);
+  const last = () => a.pushes.filter(([c, v]) => c === 'workspace:update' && v.id === 'far1').at(-1)?.[1];
+  await until(() => last()?.parentId === 'local1', 'filed under its local parent');
+  local.family = [];
+  local.push(MACHINES_CONFIG_CHANNEL);
+  await until(() => !!last() && last().parentId === undefined, 'taken out');
 });

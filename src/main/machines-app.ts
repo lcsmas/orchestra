@@ -7,7 +7,7 @@ import { createMachineLink, type MachineLinkDeps } from './machine-link.ts';
 import { bindHostdFocusClient, type FocusWindowPort } from './hostd-focus.ts';
 import { openSshTunnel } from './machine-tunnel.ts';
 import { homeHash } from '../shared/host-socket-name.ts';
-import type { Machine, MachineStatus } from '../shared/machines.ts';
+import type { Machine, MachineChild, MachineStatus } from '../shared/machines.ts';
 import type { UiNotification } from './platform/index.ts';
 
 /** The local host's push when its machine list changed. */
@@ -107,8 +107,9 @@ export function createAppMachines(deps: AppMachinesDeps): AppMachines {
     tell();
   };
 
+  // the links first: a machine that connects then shows its rows where they belong. A host older than this app has none
   const reload = (): Promise<void> =>
-    deps.local.call('listMachines', []).then(
+    deps.local.call('listMachineFamily', []).then((links) => void (Array.isArray(links) && links.length ? link.setFamily(links as MachineChild[]) : links && link.setFamily([])), () => {}).then(() => deps.local.call('listMachines', [])).then(
       (list) => apply((list ?? []) as Machine[]),
       (e) => deps.log?.(`machines: could not read the list (${e instanceof Error ? e.message : String(e)})`), // a host older than this app has none
     );

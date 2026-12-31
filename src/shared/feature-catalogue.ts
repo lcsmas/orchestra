@@ -174,8 +174,8 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
     { host: 'listHumanWaits waitJudgeEnabled waitJudgeModel', cli: 'wait list, settings wait-judge, settings wait-judge-model, watch human-waits-update' }),
   // ADR 0021: added after the spec's 55.
   feature(58, 'machines', 'Remote machines',
-    { host: 'addMachine removeMachine updateMachine', cli: 'machine add, machine remove, machine update' },
-    { host: 'listMachines', cli: 'machine list' }),
+    { host: 'addMachine removeMachine updateMachine setMachineParent', cli: 'machine add, machine remove, machine update, machine nest' },
+    { host: 'listMachines listMachineFamily', cli: 'machine list, machine family' }),
   // ── Mécanismes: firings and effects, never an emploi — every part here is background
   feature(45, 'veille', 'Veille'),
   feature(46, 'reveil', 'Réveil'),
