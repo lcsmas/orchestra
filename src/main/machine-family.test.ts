@@ -288,5 +288,7 @@ test('wiring: the host methods write through the guarded filing, and the sidebar
   const read = (p: string) => fs.readFileSync(path.join(import.meta.dirname, p), 'utf8');
   assert.match(read('api-handlers.ts'), /setMachineParent: async \(machine, childId, parent, branch\) => fileUnder\(machine, childId, parent, branch\),/);
   assert.match(read('machine-attach.ts'), /core\.fileUnder\(deps\(\), machine, childId, parentId, branch\)/);
-  assert.match(read('../renderer/components/Sidebar.tsx'), /autoUnread=\{\(!isChild \|\| linkedAcross\(w\)\) && !!w\.autoUnread\}/);
+  const sidebar = read('../renderer/components/Sidebar.tsx');
+  assert.equal(sidebar.match(/autoUnread=\{\(!isChild \|\| linkedAcross\(w\)\) && !!w\.autoUnread\}/g)?.length, 2, 'both row paths');
+  assert.doesNotMatch(sidebar, /autoUnread=\{!isChild/);
 });

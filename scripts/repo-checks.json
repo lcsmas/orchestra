@@ -21,6 +21,7 @@
  ],
  "tests": [
   "src/main/machine-family.test.ts",
+  "src/main/machine-watch.test.ts",
   "src/main/machine-update.test.ts",
   "src/renderer/machine-choice.test.ts",
   "src/shared/machine-routes.test.ts",

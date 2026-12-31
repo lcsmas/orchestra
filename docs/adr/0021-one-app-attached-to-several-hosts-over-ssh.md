@@ -30,6 +30,6 @@ Decided with the user on 2026-12-31: a workspace and its whole run live on one m
 
 ## Consequences
 
-- Agents of two machines share no bus: they cannot message each other, and a Boucle started on another machine sends no end notice back.
+- Agents of two machines share no bus: they cannot message each other, and a Boucle started on another machine cannot mail its launcher itself: the Local host looks for its end (see above).
 - The two machines may run different builds; the attach protocol number is the gate (#846), and a method the older side lacks fails on its own.
 - A silent SSH cut leaves the remote host holding the old link: the app's identity in the hello takes it back (`isSameClient`).
