@@ -53,7 +53,7 @@ export interface FleetPort {
   replaceReviewer?(ticket: string): Promise<void>;
 }
 
-export interface ForgeCheck { name: string; status: 'pending' | 'green' | 'red'; /** Interface log v1.1: MUST change on a re-run (#607's one-re-run-per-ticket rule reads it) */ jobId?: string; /** MAJOR-2: job step count when the forge knows it; 0 = a green that ran nothing (refused), absent = unknown (refused too: nothing proves it ran) */ steps?: number; logExtract?: string; /** additive: ISO time the check reached its status (the loop's readiness order reads it) */ at?: string; /** a red the forge PROVES was cut by its job time limit (fanout-ci-cut.ts) */ timedOut?: true }
+export interface ForgeCheck { name: string; status: 'pending' | 'green' | 'red'; /** Interface log v1.1: MUST change on a re-run (#607's one-re-run-per-ticket rule reads it) */ jobId?: string; /** MAJOR-2: job step count when the forge knows it; 0 = a green that ran nothing (refused), absent = unknown (refused too: nothing proves it ran) */ steps?: number; logExtract?: string; /** additive: ISO time the check reached its status (the loop's readiness order reads it) */ at?: string; /** a red the forge PROVES was cut by its job time limit (fanout-ci-cut.ts) */ timedOut?: true; /** the Actions run of the job, and when it started (absent = unknown): what ties a cut job to the red aggregate that `needs:` it */ run?: string; startedAt?: string }
 
 /** #794 — one Actions job of a head as the LOOP reads it (never what a reviewer says of it): its state only; what ran is in the head's JUnit reports (#929). */
 export interface CiJobLog { name: string; jobId: string; status: 'pending' | 'green' | 'red' | 'skipped'; /** ISO time the job finished */ doneAt?: string }

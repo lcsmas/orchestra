@@ -71,6 +71,10 @@ export interface Scenario {
   agents?: Record<string, { /** #731: the FIRST implementer's session takes NO turn on a message (not delivered / broken session): case `no-turn` */ deaf?: boolean; /** #731: the first N messages to the FIRST implementer start a turn that ends having read them and done nothing: case `ended-without-action` */ ignores?: number; /** #747 case 3: the FIRST implementer's turn ended waiting on a background job (a test run, a container) that runs this long from its spawn — its session reads idle, the host sees it working, and it acts on an order only once the job ends */ workingMs?: number; /** #753 rule 2: the FIRST implementer holds this many containers from its spawn (the host counts them: `FleetPort.containersOf`) */ containers?: number; /** #753 rule 2: it never stops them when asked (a member that ignores the order) */ keepsContainers?: boolean; /** #756 rule 2: the host COUNTS the containers as work (the pre-#756 `workingBy` = `container`) — the loop must read the member idle anyway */ hostCountsContainers?: boolean; /** #756 rule 3: the host reads the FIRST implementer idle through a stale `running` row (`idleVia` = `ended-running`) */ endedRunning?: boolean; implementer?: Step[]; /** the script of the 2nd+ implementer of the ticket (a respawn); default = `implementer` */ respawn?: Step[]; reviewer?: Step[] }>;
   /** ticket → the result of each CI run of its PR, in order: `green` | `red:<check>` | `cut:<check>` (cancelled by its time limit) | `cancelled:<check>` (cancelled by concurrency / a human) */
   ci?: Record<string, string[]>;
+  /** a check of the CI run that `needs:` all the others of its run: red when one of them is not green, started once they ended. `ci` entries may then join several with `+` */
+  aggregate?: string;
+  /** check names that belong to a SECOND workflow run of the head, outside the aggregate */
+  otherRun?: string[];
   /** what GitHub requires on the target ([] = none declared, null = unreadable); absent = a forge that cannot say */
   requiredChecks?: string[] | null;
   /** #607's start check: what the checks of the EMPTY probe PR say — `green` (default) | `red:<check>` | `missing` (no check at all) */
@@ -766,8 +770,18 @@ export class DummyWorld {
     const lint: ForgeCheck = { name: 'lint', jobId: `job-${p.n}-${p.runs.indexOf(run)}-lint`, status: 'green', steps, at: this.iso(run.startedAt) };
     if (late !== undefined && this.t < run.startedAt + late) return [lint]; // the workflow has not registered its other checks yet
     if (this.t < run.doneAt) return DUMMY_CHECK_NAMES.map((name) => (name === 'lint' ? lint : { name, jobId: `job-${p.n}-${p.runs.indexOf(run)}-${name}`, status: 'pending' as const }));
-    const [, how, red = null] = /^(red|cut|cancelled):(.+)$/.exec(run.result) ?? [];
-    return DUMMY_CHECK_NAMES.map((name) => ({ name, jobId: `job-${p.n}-${p.runs.indexOf(run)}-${name}`, steps, status: name === red || (red && !DUMMY_CHECK_NAMES.includes(red) && name === 'test') ? ('red' as const) : ('green' as const), at: this.iso(run.doneAt), ...(name === red ? { logExtract: `FAIL ${name}` } : {}), ...(name === red && how === 'cut' ? { timedOut: true as const } : {}) }));
+    const reds = new Map(run.result === 'green' ? [] : run.result.split('+').map((x) => { const [, how, name] = /^(red|cut|cancelled):(.+)$/.exec(x)!; return [name, how] as const; }));
+    const other = this.sc.otherRun ?? [];
+    const known = [...DUMMY_CHECK_NAMES, ...other];
+    const grouped = !!this.sc.aggregate || other.length > 0;
+    const runId = `run-${p.n}-${p.runs.indexOf(run)}`;
+    const jobs: ForgeCheck[] = known.map((name) => {
+      const how = reds.get(name) ?? (name === 'test' ? [...reds].find(([n]) => !known.includes(n))?.[1] : undefined);
+      return { name, jobId: `job-${p.n}-${p.runs.indexOf(run)}-${name}`, steps, status: how ? ('red' as const) : ('green' as const), at: this.iso(run.doneAt), ...(reds.has(name) ? { logExtract: `FAIL ${name}` } : {}), ...(how === 'cut' && reds.has(name) ? { timedOut: true as const } : {}), ...(grouped ? { run: other.includes(name) ? `${runId}-other` : runId, startedAt: this.iso(run.startedAt) } : {}) };
+    });
+    if (!this.sc.aggregate) return jobs;
+    const red = jobs.some((j) => j.run === runId && j.status === 'red');
+    return [...jobs, { name: this.sc.aggregate, jobId: `job-${p.n}-${p.runs.indexOf(run)}-${this.sc.aggregate}`, steps, status: red ? 'red' : 'green', at: this.iso(run.doneAt), startedAt: this.iso(run.doneAt), run: runId }];
   }
   /** #715: reopen a PR closed without merging — refused when its branch is gone or the scenario says the forge refuses (`reopenRefused`) */
   reopenPr(n: number): void {
@@ -793,7 +807,7 @@ export class DummyWorld {
     p.state = 'merged';
     p.mergedHead = head;
     const cut = /^cut:(.+)$/.exec(ci)?.[1]; // a check cut by time that the scenario's GitHub does not require: the judge reads the rest as green
-    const unproven = cut && this.sc.requiredChecks?.length && !this.sc.requiredChecks.includes(cut) ? cut : undefined;
+    const unproven = cut && this.sc.requiredChecks?.length && !this.sc.requiredChecks.includes(cut) && (!this.sc.aggregate || !!this.sc.otherRun?.includes(cut)) ? cut : undefined; // behind the aggregate, a cut is never merged past
     this.ev('merge', p.ticket, { n, head, tree: this.commits.get(head)?.tree, ci: unproven ? 'green' : ci, ...(unproven ? { unproven } : {}), commit: c });
     return { ok: true };
   }

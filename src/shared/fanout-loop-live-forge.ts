@@ -226,7 +226,9 @@ export function createLiveForge(deps: LiveForgeDeps): ForgePort & { /** the red-
         const extract = status === 'red' ? await logExtract(r, unfinished) : undefined;
         const cut = status === 'red' && await timedOut(r);
         const steps = status === 'green' ? await stepsOf(r) : undefined;
-        return { name: nameOf(r), status, ...(jobId ? { jobId } : {}), ...(steps !== undefined ? { steps } : {}), ...(extract ? { logExtract: extract } : {}), ...(at ? { at } : {}), ...(cut ? { timedOut: true as const } : {}) };
+        const run = parseActionsJobUrl(r.detailsUrl ?? r.targetUrl)?.run;
+        const startedAt = r.startedAt && !r.startedAt.startsWith('0001') ? r.startedAt : undefined;
+        return { name: nameOf(r), status, ...(jobId ? { jobId } : {}), ...(steps !== undefined ? { steps } : {}), ...(extract ? { logExtract: extract } : {}), ...(at ? { at } : {}), ...(cut ? { timedOut: true as const } : {}), ...(run ? { run } : {}), ...(startedAt ? { startedAt } : {}) };
       }));
       });
     },

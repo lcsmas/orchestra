@@ -67,3 +67,25 @@ export function cutKindOf(check: { name: string; timedOut?: boolean }, required:
   if (!check.timedOut || !required || required.length === 0) return null;
   return required.includes(check.name) ? 'required' : 'optional';
 }
+
+export interface CutCheck { name: string; timedOut?: boolean; /** the Actions run of the job (absent = unknown) */ run?: string; startedAt?: string; /** when it ended */ at?: string }
+
+/** What each RED check of one head is to the rule (absent = an ordinary red). A job cut behind a required aggregate (`needs:`) is not required by name: it counts
+ *  as `required`, and the aggregate as its `carrier`, when every other red of the same workflow run is a required check that STARTED once the cuts had ended. */
+export function cutKinds<T extends CutCheck>(reds: readonly T[], required: readonly string[] | null | undefined): Map<T, 'required' | 'optional' | 'carrier'> {
+  const out = new Map<T, 'required' | 'optional' | 'carrier'>();
+  for (const c of reds) {
+    const k = cutKindOf(c, required);
+    if (k) out.set(c, k);
+  }
+  if (!required?.length) return out;
+  for (const run of new Set(reds.filter((c) => c.timedOut && c.run).map((c) => c.run))) {
+    const cuts = reds.filter((c) => c.run === run && c.timedOut);
+    const rest = reds.filter((c) => c.run === run && !c.timedOut);
+    // GitHub starts a job after the ones it `needs:` have ended: a red that started earlier cannot be the cut's aggregate (an unread time is NaN: never a carrier)
+    if (!rest.length || !rest.every((c) => required.includes(c.name) && cuts.every((x) => Date.parse(c.startedAt ?? '') >= Date.parse(x.at ?? '')))) continue;
+    for (const x of cuts) out.set(x, 'required');
+    for (const x of rest) out.set(x, 'carrier');
+  }
+  return out;
+}
