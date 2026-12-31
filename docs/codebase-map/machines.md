@@ -25,3 +25,6 @@ Terms: `GLOSSARY.md` § Machines. The host and the single-machine attach transpo
 - Merged calls wait 4 s for a machine, then use its last answer: a dead link never holds the local list.
 - The attach client's own reconnect is not used for a machine (its token changes at each host start): `machine-link.ts` rebuilds.
 - `machine` on `Workspace` / `RepoEntry` is added by the app and never stored.
+
+## What the window shows
+`components/Machines.tsx`: `MachineMark` on each row and repository header of a Remote machine, `MachinesBanner` (unreachable, or another version — `bannerCopy`, `shared/machines.ts`). Rows of an unreachable machine are greyed (`machine-down`) and stay listed. A machine that comes back has its folded conversations read again (`store.ts` `onMachinesStatus`). Its workspaces have no Browser pane (that browser is this computer's) and a dropped non-image file is refused (its path means nothing there).
