@@ -16,7 +16,12 @@ Terms: `GLOSSARY.md` § Machines. The host and the single-machine attach transpo
 
 `index.ts` `createClientWindow` gives the window `fleet` (forwarders, pushes, parked replay); what is this computer's own (terminals, profiles, relaunch, update strip) stays on the local link. `ORCHESTRA_SSH` replaces the ssh binary (rigs).
 
+## Choosing the machine (T2)
+- **From a shell:** `orchestra --machine <name> <command…>` (`src/cli/remote-machine.ts`) runs the command with that machine's own CLI over ssh (`$HOME/.local/bin/orchestra`, `ORCHESTRA_HOME` when the machine has a `home`). Nothing of the calling session is sent: over there the caller is the human, and paths are that machine's. A loop is started with `orchestra --machine <name> workspace spawn --no-agent … --repo <path there> --detached`.
+- **In the window:** « + New » shows a machine picker (`MachinePicker`) when a machine is configured. A repository is typed as a path and sent as its key (`addRepo('<machine>:<path>')`, route `repo`); a scratch session goes through `createScratchOnMachine` (the app's own channel `machines:createScratch`, `FleetLink.onMachine`). The « + » of a remote repository already creates there.
+
 ## Rules to keep
+- **A machine that is off is not an error** (it may stop itself when idle): `isMachineOff` turns ssh's « nobody there » answers into a calm banner; a refusal or a broken set-up (key, host key, no host running) stays a warning. The app log says a change, not every retry.
 - **Each machine link attaches as its own client** (`<clientId>:<machine>`): a « machine » that is this computer, or two entries for one host, is refused instead of evicting the link already there (they would take it back without end).
 - A `machines.json` that does not parse, or holds an invalid entry, is never written over (`machine add` / `remove` refuse).
 - **No machine configured = today's app**: `createFleetLink` passes every call and push straight to the local link until a first `setMachine` (`fleet-link.test.ts`).

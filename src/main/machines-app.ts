@@ -82,6 +82,7 @@ export function createAppMachines(deps: AppMachinesDeps): AppMachines {
     for (const [name, r] of running) if (wanted.get(name) !== r.key) stop(name);
     for (const m of machines) {
       if (running.has(m.name)) continue;
+      let logged = '';
       link.setMachine(m.name, null); // known from now on: its calls are « unreachable », never sent here
       const l = createMachineLink(m, {
         openTunnel,
@@ -94,9 +95,10 @@ export function createAppMachines(deps: AppMachinesDeps): AppMachines {
           bindFocus(m.name, client);
         },
         onStatus: (s) => {
-          const was = status.get(m.name);
           status.set(m.name, s);
-          if (s.state !== was?.state) deps.log?.(`machine ${m.name}: ${s.state}${s.error ? ` (${s.error})` : ''}${s.version ? ` v${s.version}` : ''}`);
+          // a machine that stays off is retried for hours: log a change, not every attempt
+          const said = s.state === 'connecting' ? null : `${s.state} ${s.error ?? ''}`;
+          if (said && said !== logged) (logged = said), deps.log?.(`machine ${m.name}: ${s.state}${s.error ? ` (${s.error})` : ''}${s.version ? ` v${s.version}` : ''}`);
           tell();
         },
       });

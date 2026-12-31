@@ -326,3 +326,20 @@ test('what waits for an answer on a machine reaches the window when it attaches'
   await tick();
   assert.deepEqual(got, [['far1', { type: 'permission-request' }]]);
 });
+
+test('a repository is opened on the machine its key names; a scratch session on the machine asked for', async () => {
+  const { local, remote, link } = await fleet();
+  remote.call = (m, a) => {
+    remote.calls.push([m, a]);
+    return Promise.resolve(m === 'addRepo' ? { path: '/srv/x', name: 'x' } : { id: 'far-new', repoPath: '' });
+  };
+  remote.calls.length = 0;
+  local.calls.length = 0;
+  assert.deepEqual(await link.call('addRepo', ['vps:/srv/x']), { path: 'vps:/srv/x', name: 'x', machine: 'vps' });
+  assert.deepEqual(await link.onMachine('vps', 'createScratchWorkspace', [true]), { id: 'far-new', repoPath: '', machine: 'vps' });
+  assert.equal(link.machineOf('far-new'), 'vps');
+  assert.deepEqual(remote.calls, [['addRepo', ['/srv/x']], ['createScratchWorkspace', [true]]]);
+  await link.call('addRepo', ['/here']);
+  assert.deepEqual(local.calls, [['addRepo', ['/here']]]);
+  await assert.rejects(link.onMachine('gone', 'createScratchWorkspace', [false]), /unreachable/);
+});

@@ -83,7 +83,7 @@ test('#457 C1 — every HOST member has an ipcMain channel (METHOD_IPC_CHANNELS 
 const HAND_WRITTEN = ['orchestra account login', 'orchestra account check', 'orchestra browser sign-in'];
 
 /** The members whose action another member's command already does. */
-const SAME_AS: Readonly<Record<string, string>> = { pickDirectory: 'addRepo', getAppVersion: 'appUpdateState' };
+const SAME_AS: Readonly<Record<string, string>> = { pickDirectory: 'addRepo', getAppVersion: 'appUpdateState', createScratchOnMachine: 'createScratchWorkspace' };
 
 /** What is wrong with a window member's command: it must be a registry entry (naming that member when the member is a method) or a hand-written command that exists. */
 function commandProblems(commands: Readonly<Record<string, string>>, methods: boolean): string[] {

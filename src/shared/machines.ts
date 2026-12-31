@@ -47,6 +47,10 @@ export interface MachineStatus {
   version?: string;
 }
 
+// ssh's words when nobody is there. A Remote machine that is off (it may stop itself when idle) is a normal state, not a fault.
+const NOBODY_THERE = /no route to host|timed out|connection refused|network is unreachable|host is down|ssh failed|ssh ended|did not (answer|open the link) in time|the daemon went away/i;
+export const isMachineOff = (error: string | undefined): boolean => !!error && NOBODY_THERE.test(error);
+
 /** What the window says of a machine, or null when there is nothing to say (up, same version). `version` = this app's. */
 export function bannerCopy(m: MachineStatus, version: string): { tone: 'warn' | 'info'; title: string; sub: string } | null {
   if (m.state === 'up') {
@@ -54,6 +58,7 @@ export function bannerCopy(m: MachineStatus, version: string): { tone: 'warn' | 
     return { tone: 'info', title: `${m.name} n’a pas la même version`, sub: `${m.name} : v${m.version}, cet ordinateur : v${version}. Mettez la machine à jour.` };
   }
   if (m.state === 'connecting' && !m.error) return { tone: 'info', title: `Connexion à ${m.name}…`, sub: 'Ses espaces apparaissent dès qu’elle répond.' };
+  if (isMachineOff(m.error)) return { tone: 'info', title: `${m.name} : machine éteinte ou hors réseau`, sub: 'Ses espaces reviennent dès qu’elle répond ; le travail local continue.' };
   return { tone: 'warn', title: `${m.name} injoignable`, sub: `Le travail local continue ; la vue revient toute seule. ${m.error ?? ''}`.trim() };
 }
 

@@ -18,3 +18,29 @@
 .ws-item.machine-down {
   opacity: 0.5;
 }
+.machine-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 4px 8px;
+  border-bottom: 1px solid var(--border, #3a3f4b);
+  margin-bottom: 4px;
+}
+.machine-picker button {
+  padding: 2px 8px;
+  border: 1px solid var(--border, #3a3f4b);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.machine-picker button.picked {
+  background: var(--accent, #3b6fd4);
+  border-color: transparent;
+  color: #fff;
+}
+.machine-picker button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

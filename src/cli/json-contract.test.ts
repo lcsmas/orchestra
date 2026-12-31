@@ -214,3 +214,15 @@ test('#967: verify-landed --json prints ONE JSON object — NOT LANDED (exit 2, 
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test('a host older than the command says « relaunch », not « unknown method »', async () => {
+  const { runGrammarCommand } = await import('./grammar-cmd.ts');
+  const post = async () => ({ ok: false, error: 'unknown method "addMachine" — not a CLI registry entry (orchestra --help lists the grammar)' });
+  const out = await runGrammarCommand('machine', ['add', 'vps', 'u@h'], { post, env: {}, home: '', now: () => 0 } as never);
+  assert.equal(out.exit, 1);
+  assert.match(out.stderr, /older than this command — relaunch Orchestra/);
+  assert.doesNotMatch(out.stderr, /unknown method/);
+  // another refusal is passed through as it is
+  const other = await runGrammarCommand('machine', ['add', 'vps', 'u@h'], { post: async () => ({ ok: false, error: 'a machine named « vps » exists already' }), env: {}, home: '', now: () => 0 } as never);
+  assert.match(other.stderr, /exists already/);
+});

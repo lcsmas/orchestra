@@ -177,6 +177,7 @@ export const HOST_API_METHODS: readonly string[] = [
 export const FRONTEND_ONLY_COMMANDS: Readonly<Record<string, string>> = {
   pickDirectory: 'orchestra repo add',
   getAppVersion: 'orchestra app update',
+  createScratchOnMachine: 'orchestra workspace create-scratch', // with --machine <name> in front
   openExternal: 'orchestra app open-url',
   revealLogs: 'orchestra log reveal',
   blocNavigationPending: 'orchestra bloc pending',
@@ -303,6 +304,7 @@ export const HOST_REGISTRAR_CHANNELS: Readonly<Record<string, string>> = {
 /** The ipcMain channels the app registers ITSELF with no forwarding (the registrars of frontend-only features, not the table). */
 export const FRONTEND_ONLY_IPC_CHANNELS: readonly string[] = [
   'dialog:pickDir',
+  'machines:createScratch',
   'voice:available',
   'voice:start',
   'voice:pcm',

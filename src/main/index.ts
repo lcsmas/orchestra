@@ -448,6 +448,8 @@ async function createClientWindow(link: HostdClient): Promise<void> {
   const appLocal: Record<string, (...args: any[]) => unknown> = { appUpdateState: () => appUpdateState(), relaunchInstalled: () => relaunchAppAndDaemon({ updateKind: () => appUpdateState().kind, callDaemon: () => link.call('relaunchInstalled', []), relaunchLocal: relaunchInstalled, log: (m) => log.info(m) }) };
   watchInstalledApp();
   const { forwarded, local } = installForwarders(ipcMain, fleet, METHOD_IPC_CHANNELS, { ...terminals, ...appLocal });
+  ipcMain.removeHandler('machines:createScratch');
+  ipcMain.handle('machines:createScratch', (_e, machine: string, delegates?: boolean) => fleet.onMachine(machine, 'createScratchWorkspace', [delegates]));
   addHostRequestHandlers({ [WINDOW_RELAUNCH_METHOD]: relaunchThisWindow }); // #1206: the daemon's « Relancer » (phone, CLI)
   log.info(`attached to the daemon: ${forwarded.length} host channel(s) forwarded, ${local.length} terminal channel(s) run in the app`);
   // #1187: the window verbs the daemon forwards (`orchestra profile …`, `panel …`)

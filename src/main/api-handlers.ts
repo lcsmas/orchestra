@@ -198,6 +198,7 @@ type ApiMethodName = {
 type ServableApi = Omit<
   Pick<OrchestraAPI, ApiMethodName>,
   | 'pickDirectory'
+  | 'createScratchOnMachine' // the app's own: it goes to another machine's host (ADR 0021), registered in index.ts
   | 'pathForFile'
   | 'voiceAvailable'
   | 'voiceStart'

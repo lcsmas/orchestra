@@ -146,6 +146,7 @@ import { fanoutCoordinatorOf, inboxAdmits, isLoopRun, journalMemberRefusal, memb
 import { runOpenPoint } from './fanout-open-point.ts';
 import { runNounCommand } from './settings-cmd.ts';
 import { noteCliOutcome, startUse } from './feature-count.ts';
+import { runOnMachine, splitMachine } from './remote-machine.ts';
 import { runFeatureCommand } from './feature-cmd.ts';
 
 // Standalone Node.js CLI client for the Orchestra Electron app. It speaks plain
@@ -1201,6 +1202,13 @@ const DISPATCH_TABLES: DispatchTables = { registry: CLI_REGISTRY, routes: VERB_R
 const isGrammarNounOrRoute = (w: string): boolean => registryNounSet(CLI_REGISTRY).has(w) || ROUTE_NOUNS.includes(w);
 
 async function main(rawArgv: string[]): Promise<void> {
+  // ADR 0021: `--machine <name>` in front = the same command, run by that machine's own CLI over ssh.
+  const elsewhere = splitMachine(rawArgv);
+  if (elsewhere) {
+    const code = await runOnMachine(elsewhere.name, elsewhere.rest).catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
+    if (code) throw new CliExit(code);
+    return;
+  }
   // `help <noun> <verb>` of a registry verb = `<noun> <verb> --help`.
   if (rawArgv[0] === 'help' && rawArgv.length === 3 && routeInvocation(rawArgv.slice(1), DISPATCH_TABLES).route === 'registry') return main([rawArgv[1], rawArgv[2], '--help']);
   // #902 / #905 / ADR 0016: `orchestra <noun> <verb>` is the one spelling; an old top-level name (`spawn`, `check`…) is an unknown command naming the new form.

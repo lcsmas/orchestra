@@ -16,6 +16,8 @@ export interface FleetLink extends HostdClient {
   /** A machine is taken out of the list: what it showed disappears. */
   removeMachine(name: string): void;
   machineOf(workspaceId: string): string | undefined;
+  /** A call that names its machine itself (nothing in its arguments would): what it answers is tagged like any other. */
+  onMachine(machine: string, method: string, args: unknown[]): Promise<unknown>;
 }
 
 interface Remote {
@@ -406,6 +408,7 @@ export function createFleetLink(local: HostdClient, opts: { mergeTimeoutMs?: num
     link: () => local.link(),
     close: () => local.close(),
     machineOf: (id) => ownerOf(id),
+    onMachine: onRemote,
     setMachine(name, client) {
       merged = true;
       const m = remotes.get(name) ?? { name, slot: nextSlot++, client: null, unpush: null, cache: new Map() };

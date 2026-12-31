@@ -38,3 +38,19 @@ export function MachinesBanner() {
     </>
   );
 }
+
+/** « + New »: which machine to create on. Nothing with no Remote machine. */
+export function MachinePicker({ picked, onPick }: { picked: string; onPick: (machine: string) => void }) {
+  const machines = useStore((s) => s.machines);
+  if (!machines.length) return null;
+  const current = machines.some((m) => m.name === picked && m.state === 'up') ? picked : '';
+  return (
+    <div className="machine-picker" role="radiogroup" aria-label="Machine">
+      {[{ name: '', label: 'Local', up: true }, ...machines.map((m) => ({ name: m.name, label: m.name, up: m.state === 'up' }))].map((m) => (
+        <button key={m.name} type="button" role="radio" aria-checked={current === m.name} disabled={!m.up} title={m.up ? undefined : `${m.label} : injoignable`} data-machine={m.name} className={current === m.name ? 'picked' : ''} onClick={() => onPick(m.name)}>
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+}

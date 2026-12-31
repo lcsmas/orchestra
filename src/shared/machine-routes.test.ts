@@ -32,7 +32,7 @@ test('a method routed by workspace names a workspace at that argument; a method 
     // `id` too: `archiveWorkspace(id)` routed « local » would act on nothing over there. The exceptions name something that is not a workspace.
     else if (route.kind !== 'active' && ID.has(params[0]) && !OTHER_IDS.has(method)) assert.fail(`${method} takes « ${params[0]} » and is routed « ${route.kind} »`);
     if (route.kind === 'repo') assert.match(params[route.arg] ?? '', /path/i, `${method}: argument ${route.arg} is not a repository`);
-    else if (route.kind === 'local' && method !== 'addRepo') assert.ok(!params.some((p) => /repoPath/i.test(p)), `${method} takes a repository and is routed « local »`);
+    else if (route.kind === 'local') assert.ok(!params.some((p) => /repoPath/i.test(p)), `${method} takes a repository and is routed « local »`);
   }
 });
 

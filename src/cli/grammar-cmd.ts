@@ -48,7 +48,9 @@ export async function runGrammarCommand(noun: string, argv: readonly string[], d
     return { exit: 1, stdout: '', stderr: `orchestra ${noun} ${parsed.entry.verb}: ${e instanceof Error ? e.message : String(e)}\n` };
   }
   if (!reply.ok) {
-    const why = reply.error ?? 'this Orchestra host does not serve the generated grammar (an older build answers unknown routes with an empty reply) — update the app';
+    // the command is in THIS CLI's registry, so a host that does not know it is an older Orchestra still running (seen on the real VPS test: `machine add`)
+    const older = reply.error?.startsWith(`unknown method "${parsed.entry.method}"`);
+    const why = older ? 'the Orchestra that is running is older than this command — relaunch Orchestra (« Relancer » in the app, or `orchestra app relaunch`)' : reply.error ?? 'this Orchestra host does not serve the generated grammar (an older build answers unknown routes with an empty reply) — update the app';
     return { exit: 1, stdout: '', stderr: `orchestra ${noun} ${parsed.entry.verb}: ${why}\n` };
   }
   const value = reply.result === undefined ? null : reply.result;

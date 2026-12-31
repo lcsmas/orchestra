@@ -1,5 +1,7 @@
 // Registered repos whose sidebar section would have no row, as ONE folded line under the sections
 // (variant A of branch prototype/empty-repos, picked 2026-12-22). Which repos: `splitEmptyRepos` (sidebar-tree.ts).
+import { MachineMark } from './Machines';
+import { parseRepoKey } from '../../shared/machines';
 import type React from 'react';
 import { GearIcon, GitHubIcon } from './icons';
 
@@ -37,6 +39,7 @@ export function EmptyReposFold({ repos, open, onToggle, onAdd, onPickBase, onCon
       {open && repos.map((r) => (
         <div key={r.path} className="empty-repos-row" title={r.path}>
           <span className="empty-repos-name" style={{ color: r.color }}>{r.name}</span>
+          <MachineMark machine={parseRepoKey(r.path)?.machine} />
           {r.nested > 0 && (
             <small title={`${r.nested} agent${r.nested === 1 ? '' : 's'} on this repo, shown under their parent in another section`}>
               {r.nested} nested

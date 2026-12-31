@@ -62,7 +62,7 @@ export const FEATURE_CATALOGUE: readonly Feature[] = [
   feature(1, 'create-workspace', 'Create a workspace',
     { host: 'createWorkspace addRepo', cli: 'workspace create, repo add', phone: '/mobile/launch', slack: '/slack/start' },
     { frontend: 'pickDirectory pathForFile', phone: '/mobile/repos', slack: '/slack/repos' }),
-  feature(2, 'scratch-workspace', 'Scratch workspace', { host: 'createScratchWorkspace', cli: 'workspace create-scratch' }),
+  feature(2, 'scratch-workspace', 'Scratch workspace', { host: 'createScratchWorkspace', frontend: 'createScratchOnMachine', cli: 'workspace create-scratch' }),
   feature(3, 'scratch-repo', 'Repo of a scratch session', { cli: 'workspace adopt-repo, workspace set-repo' }),
   feature(4, 'archive-delete', 'Archive / delete',
     { host: 'archiveWorkspace unarchiveWorkspace releaseWorkspace deleteWorkspace deleteWorkspaces removeRepo setCleanupDelayDays setCongeDelayHours', cli: 'workspace archive, workspace unarchive, workspace release, workspace delete, workspace delete-many, repo remove, settings set-cleanup-delay, settings conge-delay, settings set-conge-delay', phone: '/mobile/archive' },

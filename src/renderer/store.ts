@@ -10,7 +10,7 @@ import { scoped } from './log';
 const slog = scoped('store');
 
 import type { HostLinkState } from '../shared/hostd-protocol';
-import { cameBack, nextStatuses, type MachineStatus } from '../shared/machines';
+import { cameBack, nextStatuses, repoKey, type MachineStatus } from '../shared/machines';
 import type {
   Account,
   AccountUsageStatus,
@@ -258,8 +258,10 @@ interface State {
   addRepo: () => Promise<RepoEntry | null>;
   removeRepo: (repoPath: string) => Promise<void>;
   createWorkspace: (input: CreateWorkspaceInput) => Promise<void>;
-  createScratchWorkspace: (delegates?: boolean) => Promise<void>;
+  createScratchWorkspace: (delegates?: boolean, machine?: string) => Promise<void>;
   addRepoOnly: () => Promise<void>;
+  /** ADR 0021: register a repository that lives on a Remote machine (its path there is typed: no folder picker reaches it). */
+  addRemoteRepo: (machine: string) => Promise<void>;
   archive: (id: string) => Promise<void>;
   unarchive: (id: string) => Promise<void>;
   /** Toggle the manual "unread" tag (come-back-later bookmark) on a workspace. */
@@ -582,9 +584,9 @@ export const useStore = create<State>((set, get) => ({
     }));
   },
 
-  createScratchWorkspace: async (delegates) => {
+  createScratchWorkspace: async (delegates, machine) => {
     try {
-      const ws = await window.orchestra.createScratchWorkspace(delegates);
+      const ws = await (machine ? window.orchestra.createScratchOnMachine(machine, delegates) : window.orchestra.createScratchWorkspace(delegates));
       set((s) => ({
         workspaces: s.workspaces.some((x) => x.id === ws.id)
           ? s.workspaces.map((x) => (x.id === ws.id ? { ...x, ...ws } : x))
@@ -593,6 +595,18 @@ export const useStore = create<State>((set, get) => ({
       }));
     } catch (e) {
       void dialog.error('Could not create scratch session', (e as Error).message);
+    }
+  },
+
+  addRemoteRepo: async (machine) => {
+    const dir = await dialog.prompt({ title: `Add a repository of ${machine}`, message: `Absolute path of the git repository on ${machine}:`, placeholder: '/home/…/project' });
+    if (!dir) return;
+    if (!dir.startsWith('/')) return void dialog.error('Could not add repo', `Give the absolute path of the repository on ${machine} (it starts with /).`);
+    try {
+      await window.orchestra.addRepo(repoKey(machine, dir));
+      set({ repos: await window.orchestra.listRepos() });
+    } catch (e) {
+      void dialog.error('Could not add repo', (e as Error).message);
     }
   },
 

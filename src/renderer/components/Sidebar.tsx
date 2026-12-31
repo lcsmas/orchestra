@@ -50,7 +50,7 @@ import { PauseAwareGlyph, PauseRowActions, PauseRowBadge, PauseRowBar, PauseRowN
 import { WatchersStrip } from './WatchersStrip';
 import { ClaudeCodeUpdateStrip } from './ClaudeCodeUpdateStrip';
 import { SlackBotStrip } from './SlackBotStrip';
-import { MachineMark } from './Machines';
+import { MachineMark, MachinePicker } from './Machines';
 import { machineDownClass, parseRepoKey } from '../../shared/machines';
 import { PauseMenuHost } from './pause/PauseMenu';
 import { pauseDimClass } from '../../shared/pause-ui-view';
@@ -62,7 +62,7 @@ import { withExLabel } from '../../shared/former-branch';
 
 interface Props {
   onNewFromRepo: () => void;
-  onNewScratch: (delegates?: boolean) => void;
+  onNewScratch: (delegates?: boolean, machine?: string) => void;
 }
 
 /** Orca's repo identity chip (6px colour square + 10px lowercase name), on a spawned child whose repo its
@@ -771,6 +771,9 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
   // any kind (repo workspace / scratch). Closes on outside
   // click or Escape.
   const [newMenuOpen, setNewMenuOpen] = useState(false);
+  // ADR 0021: where « + New » creates; '' = the Local machine. A machine that went away falls back to it.
+  const [pickedMachine, setPickedMachine] = useState('');
+  const addRemoteRepo = useStore((s) => s.addRemoteRepo);
   // Row action buttons live in a portal anchored beside the hovered row, not
   // inside it — see RowActionsPopover for why.
   const rowActions = useRowActionsPopover();
@@ -1622,6 +1625,8 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
       );
     });
 
+  const target = machines.find((m) => m.name === pickedMachine && m.state === 'up')?.name;
+
   return (
     <aside className="sidebar" style={densityVars(density) as React.CSSProperties}>
       <div className="sidebar-header">
@@ -1650,12 +1655,14 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
             </button>
             {newMenuOpen && (
               <div className="new-menu-popover" role="menu" aria-label="New session">
+                <MachinePicker picked={pickedMachine} onPick={setPickedMachine} />
                 <button
                   role="menuitem"
                   className="new-menu-item"
                   onClick={() => {
                     setNewMenuOpen(false);
-                    onNewFromRepo();
+                    if (target) void addRemoteRepo(target);
+                    else onNewFromRepo();
                   }}
                 >
                   <span className="new-menu-item-icon repo" aria-hidden="true">
@@ -1671,7 +1678,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
                   className="new-menu-item"
                   onClick={() => {
                     setNewMenuOpen(false);
-                    onNewScratch();
+                    onNewScratch(false, target);
                   }}
                 >
                   <span className="new-menu-item-icon scratch" aria-hidden="true">
@@ -1687,7 +1694,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
                   className="new-menu-item"
                   onClick={() => {
                     setNewMenuOpen(false);
-                    onNewScratch(true);
+                    onNewScratch(true, target);
                   }}
                 >
                   <span className="new-menu-item-icon delegates" aria-hidden="true">

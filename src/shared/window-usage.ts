@@ -62,6 +62,7 @@ export const FRONTEND_CHANNEL_MEMBERS: Readonly<Record<string, string>> = {
   'window:prefs': 'windowPrefs',
   'window:setPref': 'setWindowPref',
   'window:commandReply': 'windowCommandReply',
+  'machines:createScratch': 'createScratchOnMachine',
 };
 
 /** channel → member over every table the app registers from. */
