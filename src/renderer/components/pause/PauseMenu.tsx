@@ -5,6 +5,7 @@ import { spaceLabel } from '../../../shared/space-name';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../../store';
+import { MachineMark } from '../Machines';
 import { agentsUnder } from '../../../shared/pause-ui-view';
 import { PauseExplain, PauseIcon } from './PauseBlocks';
 import { gotoWorkspace, runPause, runReleaseMany, selectPauseOverview, usePausePanel } from './pause-actions';
@@ -44,7 +45,7 @@ export function PauseMenuHost() {
     <div className="pause-panel" data-pause-panel={panel.kind} data-pause-for={panel.wsId} style={{ left, top, width: PANEL_W }} role="dialog" aria-label={panel.kind === 'choose' ? `Mettre ${name} en pause` : 'Pause — résultat'}>
       {panel.kind === 'choose' ? (
         <>
-          <div className="pause-panel-h">{name} · {agentsUnder(panel.wsId, workspaces)} agents</div>
+          <div className="pause-panel-h">{name} · {agentsUnder(panel.wsId, workspaces)} agents <MachineMark machine={ws?.machine} /></div>
           <button type="button" className="pause-panel-item" data-pause-action="soft" data-pause-for={panel.wsId} onClick={() => void runPause(panel.wsId, 'soft', panel.anchor)}>
             <span className="pause-panel-icon pause-t-pausing"><PauseIcon kind="clock" size={14} /></span>
             <span><b>Pause douce</b><small>3 min pour finir, committer et pousser</small></span>

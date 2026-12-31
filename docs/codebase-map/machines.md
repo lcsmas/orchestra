@@ -17,6 +17,8 @@ Terms: `GLOSSARY.md` § Machines. The host and the single-machine attach transpo
 `index.ts` `createClientWindow` gives the window `fleet` (forwarders, pushes, parked replay); what is this computer's own (terminals, profiles, relaunch, update strip) stays on the local link. `ORCHESTRA_SSH` replaces the ssh binary (rigs).
 
 ## Rules to keep
+- **Each machine link attaches as its own client** (`<clientId>:<machine>`): a « machine » that is this computer, or two entries for one host, is refused instead of evicting the link already there (they would take it back without end).
+- A `machines.json` that does not parse, or holds an invalid entry, is never written over (`machine add` / `remove` refuse).
 - **No machine configured = today's app**: `createFleetLink` passes every call and push straight to the local link until a first `setMachine` (`fleet-link.test.ts`).
 - **A new host method needs a route** (`machine-routes.test.ts`): first argument a workspace id → `workspace`; a repository path → `repo`; a list of everything → `merge` (+ a `join` case if it is not an array).
 - **The trust rule** (`fleet-link.ts` header): an id the Local machine holds stays local; a Remote machine's rows, pushes, keys and parked requests naming an id that is not its own are dropped; gate ids outside `[1, 2^32)` are dropped; its `outputFile` paths are keyed `<machine>:<path>` and never opened here. A new push channel is DROPPED unless handled in `onRemotePush` / `SNAPSHOTS`.
@@ -27,4 +29,4 @@ Terms: `GLOSSARY.md` § Machines. The host and the single-machine attach transpo
 - `machine` on `Workspace` / `RepoEntry` is added by the app and never stored.
 
 ## What the window shows
-`components/Machines.tsx`: `MachineMark` on each row and repository header of a Remote machine, `MachinesBanner` (unreachable, or another version — `bannerCopy`, `shared/machines.ts`). Rows of an unreachable machine are greyed (`machine-down`) and stay listed. A machine that comes back has its folded conversations read again (`store.ts` `onMachinesStatus`). Its workspaces have no Browser pane (that browser is this computer's) and a dropped non-image file is refused (its path means nothing there).
+`components/Machines.tsx`: `MachineMark` on each row and repository header of a Remote machine (and on its Pause card and panel), `MachinesBanner` (unreachable, or another version — `bannerCopy`, `shared/machines.ts`). Rows of an unreachable machine are greyed (`machine-down`) and stay listed. A machine that comes back has its folded conversations read again (`store.ts` `onMachinesStatus`). Its workspaces have no Browser pane (that browser is this computer's) and a dropped non-image file is refused (its path means nothing there).

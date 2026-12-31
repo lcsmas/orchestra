@@ -54,7 +54,10 @@ async function host(prefix: string, machines: Machine[] = []): Promise<Host> {
 }
 
 async function app(local: Host, remote: Host) {
-  const link: HostdClient = await attachHostdClient({ socketPath: local.server.socketPath, ...clientHandshake('1.0.0') });
+  const identity = { clientId: 'laptop', since: Date.now() };
+  const link: HostdClient = await attachHostdClient({ socketPath: local.server.socketPath, ...clientHandshake('1.0.0', process.pid, undefined, identity) });
+  const exits: Array<(why: string) => void> = [];
+  const closed = { n: 0 };
   open.push(link);
   const statuses: MachineStatus[][] = [];
   const toasts: string[] = [];
@@ -66,16 +69,17 @@ async function app(local: Host, remote: Host) {
     local: link,
     appVersion: '1.0.0',
     home: tmp,
-    identity: { clientId: 'laptop', since: Date.now() },
+    identity,
     window: { port: { isFocused: () => true, on: (_e, h) => void windowOn.push(h), reveal: () => {} }, toast: (t, click) => (toasts.push(t.title), clicks.push(click)) },
     onStatus: (s) => statuses.push(s),
     onRemoved: () => void removed.n++,
-    openTunnel: async () => (tunnels++, { socketPath: remote.server.socketPath, token: '', close: () => {}, onExit: () => {} }),
+    // an ssh destination « loopback » is this computer: its tunnel ends on the LOCAL host
+    openTunnel: async (m) => (tunnels++, { socketPath: (m.ssh === 'loopback' ? local : remote).server.socketPath, token: '', close: () => void closed.n++, onExit: (cb) => void exits.push(cb) }),
   });
   open.push(machines);
   const pushes: Array<[string, any]> = [];
   machines.link.onPush((c, a) => pushes.push([c, a[0]]));
-  return { link, machines, statuses, toasts, clicks, windowOn, pushes, removed, tunnels: () => tunnels };
+  return { link, machines, statuses, toasts, clicks, windowOn, pushes, removed, exits, closed, tunnels: () => tunnels };
 }
 
 test('no machine configured: no tunnel, no status, and the window’s calls and pushes are the local link’s', async () => {
@@ -141,4 +145,58 @@ test('machines.json: its own file, validated, duplicates refused, an unreadable 
   assert.deepEqual(fs.readdirSync(home), ['machines.json']);
   fs.writeFileSync(path.join(home, 'machines.json'), '{ broken');
   assert.deepEqual(readMachines(home), []);
+  // a file that cannot be read is never written over
+  assert.throws(() => addMachine(home, 'vps', 'u@h'), /not a valid machine list/);
+  assert.throws(() => removeMachine(home, 'two'), /not a valid machine list/);
+  assert.equal(fs.readFileSync(path.join(home, 'machines.json'), 'utf8'), '{ broken');
+  fs.writeFileSync(path.join(home, 'machines.json'), JSON.stringify({ machines: [{ name: 'ok', ssh: 'h' }, { name: 'bad', ssh: '-x' }] }));
+  assert.throws(() => addMachine(home, 'vps', 'u@h'), /not a valid machine list/);
+});
+
+test('this computer added as a machine, or one host added twice, never evicts the link already there', async () => {
+  const local = await host('local');
+  const far = await host('far');
+  const a = await app(local, far);
+  let lost = 0;
+  a.link.onLink((st) => void (st.state !== 'attached' && lost++));
+  await until(() => local.calls.some(([m]) => m === 'listMachines'), 'first read');
+  local.machines = [{ name: 'me', ssh: 'loopback' }, { name: 'one', ssh: 'h' }, { name: 'two', ssh: 'h' }];
+  local.push(MACHINES_CONFIG_CHANNEL);
+  await until(() => a.machines.statuses().filter((s) => s.state === 'up').length === 1 && /already attached/.test(a.machines.statuses().find((s) => s.name === 'me')?.error ?? ''), 'one link holds, the others are refused');
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(lost, 0, 'the local link never dropped');
+  assert.equal(a.link.link().state, 'attached');
+});
+
+test('a machine changed in the list is linked again; one that comes back is told the open workspace', async () => {
+  const local = await host('local');
+  const far = await host('far');
+  const a = await app(local, far);
+  await until(() => local.calls.some(([m]) => m === 'listMachines'), 'first read');
+  local.machines = [{ name: 'vps', ssh: 'u@h' }];
+  local.push(MACHINES_CONFIG_CHANNEL);
+  await until(() => a.pushes.some(([c, v]) => c === 'workspace:update' && v.id === 'far1'), 'up');
+
+  a.machines.noteActive('far1');
+  far.calls.length = 0;
+  a.exits.at(-1)!('cut'); // the link is lost and made again, with no focus change in the window
+  await until(() => far.calls.some(([m, args]) => m === 'setActiveWorkspace' && args[0] === 'far1'), 'told again');
+
+  const [tunnels, closed] = [a.tunnels(), a.closed.n];
+  local.machines = [{ name: 'vps', ssh: 'other@h' }];
+  local.push(MACHINES_CONFIG_CHANNEL);
+  await until(() => a.tunnels() > tunnels && a.closed.n > closed, 'the old link is closed, a new one opened');
+});
+
+test('the list is read again when the local host comes back', async () => {
+  const local = await host('local');
+  const far = await host('far');
+  const a = await app(local, far);
+  await until(() => local.calls.some(([m]) => m === 'listMachines'), 'first read');
+  local.machines = [{ name: 'vps', ssh: 'u@h' }]; // added while the app was not told
+  const socketPath = local.server.socketPath;
+  await local.server.close();
+  const again = await createAttachServer({ socketPath, methods: new Map([['listMachines', () => local.machines]]), hostVersion: '1.0.0', answerHello: serverHandshake('1.0.0'), subscribe: () => () => {} });
+  open.push(again);
+  await until(() => a.machines.statuses().some((s) => s.name === 'vps' && s.state === 'up'), 'linked');
 });

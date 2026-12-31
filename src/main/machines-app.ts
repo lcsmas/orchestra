@@ -86,7 +86,9 @@ export function createAppMachines(deps: AppMachinesDeps): AppMachines {
       const l = createMachineLink(m, {
         openTunnel,
         appVersion: deps.appVersion,
-        identity: deps.identity,
+        // each machine link is its OWN client: under the app's identity, a « machine » that is this computer (or two entries for one host) would evict
+        // the link already there, which would take it back, without end
+        identity: { ...deps.identity, clientId: `${deps.identity.clientId ?? 'app'}:${m.name}` },
         onClient: (client) => {
           link.setMachine(m.name, client);
           bindFocus(m.name, client);

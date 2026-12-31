@@ -16,6 +16,20 @@ export function readMachines(home: string): Machine[] {
   }
 }
 
+/** The list a change starts from. A file that cannot be read as it is, is never written over: its other entries would be lost. */
+function readForWrite(home: string): Machine[] {
+  const file = path.join(home, MACHINES_FILE);
+  if (!fs.existsSync(file)) return [];
+  let list: unknown;
+  try {
+    list = (JSON.parse(fs.readFileSync(file, 'utf8')) as { machines?: unknown }).machines;
+  } catch {
+    /* said below */
+  }
+  if (!Array.isArray(list) || list.some((m) => !m || machineProblem(m as Machine))) throw new Error(`${file} is not a valid machine list: fix it or delete it, then run this again`);
+  return list as Machine[];
+}
+
 function write(home: string, machines: Machine[]): void {
   const file = path.join(home, MACHINES_FILE);
   fs.mkdirSync(home, { recursive: true });
@@ -27,14 +41,14 @@ export function addMachine(home: string, name: string, ssh: string, remoteHome?:
   const machine: Machine = { name, ssh, ...(remoteHome ? { home: remoteHome } : {}) };
   const problem = machineProblem(machine);
   if (problem) throw new Error(problem);
-  const list = readMachines(home);
+  const list = readForWrite(home);
   if (list.some((m) => m.name === name)) throw new Error(`a machine named « ${name} » exists already`);
   write(home, [...list, machine]);
   return readMachines(home);
 }
 
 export function removeMachine(home: string, name: string): Machine[] {
-  const list = readMachines(home);
+  const list = readForWrite(home);
   if (!list.some((m) => m.name === name)) throw new Error(`no machine named « ${name} »`);
   write(home, list.filter((m) => m.name !== name));
   return readMachines(home);

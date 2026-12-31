@@ -3,6 +3,7 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import { useStore } from '../../store';
+import { MachineMark } from '../Machines';
 import type { PauseUiExplain, PauseUiMember, PauseUiRun } from '../../../shared/pause-ui';
 import { killedText, memberAttention, noPauseRecordState, releaseLabel, releaseScope, runHeadline, treeText, wasDoingText } from '../../../shared/pause-ui-view';
 import { PauseActionButton, PauseBadge, PauseBar, PauseExplain, PauseGlyph, PauseIcon, PauseUnreadable, useNowTick } from './PauseBlocks';
@@ -53,6 +54,7 @@ function PauseRecordRow({ run, m, onRelease }: { run: PauseUiRun; m: PauseUiMemb
 }
 
 function RunCard({ run }: { run: PauseUiRun }) {
+  const machine = useStore((s) => s.workspaces.find((w) => w.id === run.carrierRunId)?.machine); // two pauses of two machines must not look alike
   const now = useNowTick(run.phase !== 'active', run.phase === 'pausing' ? 1000 : 30_000); // the countdown ticks each second; "il y a N min" each 30 s
   const [explains, setExplains] = useState<PauseUiExplain[]>([]);
   const [repause, setRepause] = useState(false);
@@ -69,6 +71,7 @@ function RunCard({ run }: { run: PauseUiRun }) {
         <span className={`pause-run-icon pause-t-${h.tone}`}><PauseIcon kind={h.tone === 'pausing' ? 'clock' : h.tone === 'resumed' ? 'play' : 'pause'} size={14} /></span>
         <div className="pause-run-title">
           <b>{h.title}</b> <span className="pause-run-carrier">{run.carrierLabel}</span>
+          <MachineMark machine={machine} />
           <div className="pause-run-sub">{h.sub}</div>
           {run.progress.missing.length > 0 && (run.phase === 'pausing' || run.phase === 'paused') && <div className="pause-run-sub">manquent : {run.progress.missing.map((id) => run.members.find((m) => m.wsId === id)?.label ?? id.slice(0, 8)).join(', ')}</div>}
         </div>
