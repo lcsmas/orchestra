@@ -30,7 +30,7 @@ const MUTANTS = [
   ['[c1] the attach does not open the focus state', [[HF, '      queueMicrotask(() => attachFocusClient());', '      void 0;']]],
   ['[c1] the daemon platform keeps a constant isFocused / its own notify', [[IDX, 'createElectronPlatform(() => null), ...hostdFocusPlatform }', 'createElectronPlatform(() => null) }']]],
   ['[c1] a re-attach is not answered (the focus-sync / link state is ignored)', [[HF, "    if (s.state === 'attached') report();", '    void s;'], [HF, 'setTimeout(report, 0);', 'void 0;']]],
-  ['[c4] the window never reports its focus to the daemon', [[IDX, '    link,\n    { isFocused: () => !win.isDestroyed()', '    { call: async () => undefined, onPush: () => () => {} },\n    { isFocused: () => !win.isDestroyed()']]],
+  ['[c4] the window never reports its focus to the daemon', [[IDX, 'bindHostdFocusClient(link, focusWindow,', 'bindHostdFocusClient({ call: async () => undefined, onPush: () => () => {} }, focusWindow,']]],
   ['[c2] the client shows a duplicated delivery twice', [[HF, '    if (shown.has(key)) return false;\n', '']]],
   ['[c2] a left client still counts as seen', [[HF, 'isFocused: () => attached && focused,', 'isFocused: () => focused,'], [HF, '      ready = false;\n      focused = false;\n      forgetActive(); // the next', '      ready = false;\n      forgetActive(); // the next']]],
   ['[c1] the open workspace of a left client mutes the next one', [[HF, '      forgetActive(); // the next client', '      void 0; // the next client'], [HF, 'focused = false; // a client\'s focus + open workspace are only what IT said since it attached\n      forgetActive();', 'focused = false;']]],
