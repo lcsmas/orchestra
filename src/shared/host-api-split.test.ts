@@ -110,7 +110,7 @@ test('#1187 every window-only member names the command that does the same — no
 
 /** The CLOSED list of window plumbing. Adding a member means editing this test: say why no action is behind it. */
 const PLUMBING_METHODS = ['pathForFile', 'browserSetBounds', 'ptyWrite', 'ptyResize', 'voiceAvailable', 'voiceStart', 'voicePcm', 'voiceStop', 'reportUsage', 'windowCommandReply'];
-const PLUMBING_PUSHES = ['onHostLink', 'onPtyData', 'onPtyExit', 'onVoiceEvent', 'onWindowCommand'];
+const PLUMBING_PUSHES = ['onHostLink', 'onMachinesStatus', 'onPtyData', 'onPtyExit', 'onVoiceEvent', 'onWindowCommand'];
 
 test('#1187 the window plumbing is a closed list, and nothing is both plumbing and an action', () => {
   assert.deepEqual(Object.keys(WINDOW_PLUMBING_METHODS).sort(), [...PLUMBING_METHODS].sort());

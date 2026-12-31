@@ -1533,8 +1533,13 @@ function Composer({
       const dt = e.dataTransfer;
       if (!dt) return;
       addPastedImages(dt.items);
-      const paths = Array.from(dt.files)
-        .filter((f) => !isAttachableMediaType(f.type))
+      const files = Array.from(dt.files).filter((f) => !isAttachableMediaType(f.type));
+      const machine = useStore.getState().workspaces.find((w) => w.id === workspaceId)?.machine;
+      if (machine && files.length) {
+        useStore.getState().__injectAgentEvent(workspaceId, { type: 'notice', kind: 'warning', text: `Ce fichier est sur cet ordinateur : l’agent de ${machine} ne peut pas le lire.`, seq: 0, at: Date.now() });
+        return;
+      }
+      const paths = files
         .map((f) => window.orchestra.pathForFile(f))
         .filter((p): p is string => !!p);
       if (paths.length > 0) {

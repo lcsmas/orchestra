@@ -23,7 +23,7 @@ import type { BlocNavigationRequest } from './bloc-html-navigation.ts';
 import type { VoiceEvent, VoiceStartOptions } from './voice';
 import type { DesignPick } from './design-mode';
 import type { WindowCommandEnvelope, WindowCommandReply, WindowPrefs } from './window-verbs';
-import type { Machine } from './machines';
+import type { Machine, MachineStatus } from './machines';
 import type { WorktreeSizes } from './worktree-sizes';
 import type { InboxActionOutcome, InboxBlock } from './inbox-blocks';
 import type { BusDivergenceReport } from './bus-mirror';
@@ -267,6 +267,8 @@ export interface OrchestraAPI {
   listMachines: () => Promise<Machine[]>;
   addMachine: (name: string, ssh: string, home?: string | null) => Promise<Machine[]>;
   removeMachine: (name: string) => Promise<Machine[]>;
+  /** ADR 0021 — every Remote machine's state, pushed by the app when one changes. */
+  onMachinesStatus: (cb: (machines: MachineStatus[]) => void) => () => void;
   /** Migrate an EXISTING workspace to a different account (or back to the default
    *  login with a null/'' accountId). Unlike {@link setRepoAccount} — which only
    *  affects NEW workspaces — this relocates the pinned workspace's conversation

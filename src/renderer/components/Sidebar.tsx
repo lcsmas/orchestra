@@ -50,6 +50,8 @@ import { PauseAwareGlyph, PauseRowActions, PauseRowBadge, PauseRowBar, PauseRowN
 import { WatchersStrip } from './WatchersStrip';
 import { ClaudeCodeUpdateStrip } from './ClaudeCodeUpdateStrip';
 import { SlackBotStrip } from './SlackBotStrip';
+import { MachineMark } from './Machines';
+import { machineDownClass, parseRepoKey } from '../../shared/machines';
 import { PauseMenuHost } from './pause/PauseMenu';
 import { pauseDimClass } from '../../shared/pause-ui-view';
 import { waveDimClass } from '../../shared/wave-human';
@@ -751,6 +753,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
   // #257 — read once: the row class below is a plain derivation (the row PARTS subscribe themselves).
   const pauseOverview = useStore((s) => s.pauseOverview);
   const vagueMarks = useStore((s) => s.vagueMarks);
+  const machines = useStore((s) => s.machines);
   // #762: `orchestra accounts login <account>` — the host asks this window to open the account's login terminal.
   const [accountLoginRequest, setAccountLoginRequest] = useState<string | null>(null);
   useEffect(
@@ -1424,7 +1427,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
           {ticketHeader(w, depth)}
           <div
             inert={foldedRows.has(w.id)}
-            className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)}${isChild ? ' ws-child' : ''}${isDeleting ? ' deleting' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${waveDimClass(vagueMarks, w.id)}${dragWs?.id === w.id ? ' dragging' : attachTo === w.id ? ' attach-target' : ''}`}
+            className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)}${isChild ? ' ws-child' : ''}${isDeleting ? ' deleting' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${waveDimClass(vagueMarks, w.id)}${machineDownClass(machines, w.machine)}${dragWs?.id === w.id ? ' dragging' : attachTo === w.id ? ' attach-target' : ''}`}
             style={isChild ? ({ '--ws-depth': depth } as React.CSSProperties) : undefined}
             onClick={() => setActive(w.id)}
             // Actions float OUTSIDE the sidebar, anchored to this row — see
@@ -1551,6 +1554,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
                     <SpaceName w={w} above={ticketOf.get(w.id)?.row.above} />
                   </div>
                 )}
+                <MachineMark machine={w.machine} />
                 {childIsGit && <RepoChip label={repoLabel(w.repoPath)} color={repoColor(w.repoPath, repoPaths)} />}
                 {isCollapsed && (
                   <span
@@ -1851,6 +1855,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
               >
                 <span className={`caret ${collapsed ? '' : 'open'}`}>▸</span>
                 <span className="repo-name">{repoLabel(repoPath)}</span>
+                <MachineMark machine={parseRepoKey(repoPath)?.machine} />
                 <span className="ws-context-sep" aria-hidden="true">
                   ·
                 </span>
@@ -1997,7 +2002,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
                 {ticketHeader(w, depth)}
                 <div
                   inert={foldedRows.has(w.id)}
-                  className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)} ${w.mergedAt && !w.divergedFromBase ? 'merged' : ''}${isChild ? ' ws-child' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${waveDimClass(vagueMarks, w.id)}${wsDnd}`}
+                  className={`ws-item ${activeId === w.id ? 'active' : ''}${rowTreeClass(w.id)} ${w.mergedAt && !w.divergedFromBase ? 'merged' : ''}${isChild ? ' ws-child' : ''}${w.markedUnread ? ' unread' : ''}${pauseDimClass(pauseOverview, w.id)}${waveDimClass(vagueMarks, w.id)}${machineDownClass(machines, w.machine)}${wsDnd}`}
                   style={isChild ? ({ '--ws-depth': depth } as React.CSSProperties) : undefined}
                   onClick={() => setActive(w.id)}
                   // Actions float outside the sidebar, anchored to this row.
@@ -2149,6 +2154,7 @@ export function Sidebar({ onNewFromRepo, onNewScratch }: Props) {
                           <SpaceName w={w} above={ticketOf.get(w.id)?.row.above} />
                         </div>
                       )}
+                      <MachineMark machine={w.machine} />
                       <PauseRowBadge wsId={w.id} />
                 <WaveRowBadge wsId={w.id} />
                       {isCollapsed && <WaveFoldHint hidden={hiddenKids} />}

@@ -46,3 +46,29 @@ export interface MachineStatus {
   /** The app version its host runs (once attached). */
   version?: string;
 }
+
+/** What the window says of a machine, or null when there is nothing to say (up, same version). `version` = this app's. */
+export function bannerCopy(m: MachineStatus, version: string): { tone: 'warn' | 'info'; title: string; sub: string } | null {
+  if (m.state === 'up') {
+    if (!m.version || !version || m.version === version) return null;
+    return { tone: 'info', title: `${m.name} n’a pas la même version`, sub: `${m.name} : v${m.version}, cet ordinateur : v${version}. Mettez la machine à jour.` };
+  }
+  if (m.state === 'connecting' && !m.error) return { tone: 'info', title: `Connexion à ${m.name}…`, sub: 'Ses espaces apparaissent dès qu’elle répond.' };
+  return { tone: 'warn', title: `${m.name} injoignable`, sub: `Le travail local continue ; la vue revient toute seule. ${m.error ?? ''}`.trim() };
+}
+
+/** The list the window keeps: a new attempt keeps showing why the last one failed. */
+export function nextStatuses(prev: readonly MachineStatus[], next: readonly MachineStatus[]): MachineStatus[] {
+  return next.map((m) => {
+    const was = prev.find((p) => p.name === m.name);
+    return m.state === 'connecting' && !m.error && was?.error ? { ...m, error: was.error } : m;
+  });
+}
+
+/** The machines that just became reachable (their open conversations are read again). */
+export const cameBack = (prev: readonly MachineStatus[], next: readonly MachineStatus[]): string[] =>
+  next.filter((m) => m.state === 'up' && prev.some((p) => p.name === m.name && p.state !== 'up')).map((m) => m.name);
+
+/** The sidebar row's class while its machine is unreachable. */
+export const machineDownClass = (machines: readonly MachineStatus[], machine: string | undefined): string =>
+  machine && machines.find((m) => m.name === machine)?.state !== 'up' ? ' machine-down' : '';

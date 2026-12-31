@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
+import './machine.css';
 // Fleet Pause UI (#257) — its own sheet (styles.css is appended to by every wave).
 import './pause-ui.css';
 // Vague endormie (#429) — the mark on the coordinator's row, the dimmed members.

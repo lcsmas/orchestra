@@ -1,0 +1,20 @@
+/* ADR 0021 — Remote machines */
+.machine-mark {
+  flex: 0 0 auto;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--border, #3a3f4b);
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  opacity: 0.8;
+}
+.machine-mark.down {
+  border-style: dashed;
+  opacity: 0.6;
+}
+.ws-item.machine-down {
+  opacity: 0.5;
+}

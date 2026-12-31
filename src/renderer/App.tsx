@@ -10,6 +10,7 @@ import { PromptQueueBanner } from './components/PromptQueueBanner';
 import { MemoryBanner } from './components/MemoryBanner';
 import { SignInBanner } from './components/SignInBanner';
 import { HostLinkBanner } from './components/HostLinkBanner';
+import { MachinesBanner } from './components/Machines';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { SandboxControlBar } from './components/SandboxControlBar';
 import { reportGesture } from './usage-gestures';
@@ -308,7 +309,7 @@ export function App() {
 
   // The browser pane is open iff the ACTIVE workspace's pane is open — see
   // browserOpenIds above.
-  const browserOpen = !!active && browserOpenIds.has(active.id);
+  const browserOpen = !!active && !active.machine && browserOpenIds.has(active.id); // the pane is this computer's browser: not for a Remote machine's workspace
   const toggleBrowser = () => {
     if (active) toggleBrowserPane(active.id);
   };
@@ -394,6 +395,7 @@ export function App() {
         {/* #289: the memory banner also shows with no active workspace (the Welcome screen). */}
         {loaded && !active && <SignInBanner />}
         {loaded && !active && <HostLinkBanner />}
+        {loaded && !active && <MachinesBanner />}
         {loaded && !active && <MemoryBanner />}
         {loaded && !active && <AppUpdateBanner />}
         {loaded && !active && (
@@ -467,7 +469,7 @@ export function App() {
                 )}
               </div>
               <div className="toolbar-views">
-              <button
+              {!active.machine && <button
                 className={`pane-toggle ${browserOpen ? 'active' : ''}`}
                 onClick={toggleBrowser}
                 title={browserOpen ? 'Hide browser pane' : 'Show browser pane'}
@@ -483,7 +485,7 @@ export function App() {
                     d="M2.4 8h11.2M8 2.25c1.6 1.5 2.5 3.6 2.5 5.75S9.6 12.25 8 13.75C6.4 12.25 5.5 10.15 5.5 8S6.4 3.75 8 2.25Z"
                   />
                 </svg>
-              </button>
+              </button>}
               </div>
               <div className="toolbar-sep" aria-hidden="true" />
               <div className="toolbar-actions">
@@ -519,6 +521,7 @@ export function App() {
             {/* Memory banner (#289, D-pick3): GLOBAL — the same one on every workspace — above the pane row like the banners around it. */}
             <SignInBanner />
             <HostLinkBanner />
+            <MachinesBanner />
             <MemoryBanner />
             <AppUpdateBanner />
             <SetupBanner key={`setup-${active.id}`} workspace={active} />

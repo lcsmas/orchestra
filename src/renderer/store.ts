@@ -10,6 +10,7 @@ import { scoped } from './log';
 const slog = scoped('store');
 
 import type { HostLinkState } from '../shared/hostd-protocol';
+import { cameBack, nextStatuses, type MachineStatus } from '../shared/machines';
 import type {
   Account,
   AccountUsageStatus,
@@ -157,6 +158,8 @@ interface State {
   watchers: WatchersStatus | null;
   /** #457 — the app's link to the daemon, pushed by the app's own main process (`hostd:link`). null = the app hosts the fleet itself (no daemon link). */
   hostLink: HostLinkState | null;
+  /** ADR 0021: the Remote machines' states, pushed by the app; empty with none configured. */
+  machines: MachineStatus[];
   /** The workspaces an agent is browsing (#1165): the sidebar row's mark. Replaced WHOLESALE by each `browser:agentBrowsing` push; null = not loaded yet. */
   agentBrowsing: AgentBrowsing[] | null;
   /** The workspaces whose Browser pane the HUMAN opened (per workspace: a shared flag created a view per workspace visited). No agent command writes it (#1165). */
@@ -308,6 +311,7 @@ export const useStore = create<State>((set, get) => ({
   signInNotice: null,
   watchers: null,
   hostLink: null,
+  machines: [],
   vagueMarks: null,
   agentBrowsing: null,
   browserOpenIds: new Set<string>(),
@@ -1027,6 +1031,22 @@ window.orchestra.onWatchersUpdate((status) => {
 // #457: the daemon link changed (attached / reconnecting / refused). The banner reads it; after a reconnect main reloads the window, which re-pulls every slice.
 window.orchestra.onHostLink((hostLink) => {
   useStore.setState({ hostLink });
+});
+// ADR 0021: the Remote machines' states. One that comes back may have run turns nobody heard: its folded conversations are dropped and read again.
+window.orchestra.onMachinesStatus((pushed) => {
+  const before = useStore.getState().machines;
+  useStore.setState({ machines: nextStatuses(before, pushed) });
+  const back = new Set(cameBack(before, pushed));
+  if (!back.size) return;
+  const st = useStore.getState();
+  for (const w of st.workspaces) {
+    if (!w.machine || !back.has(w.machine) || !useStore.getState().agentSessions[w.id]) continue;
+    useStore.setState((s) => {
+      const { [w.id]: _stale, ...rest } = s.agentSessions;
+      return { agentSessions: rest };
+    });
+    void window.orchestra.agentSdkHistory(w.id).then((events) => useStore.getState().applyAgentHistory(w.id, events)).catch((e) => slog.warn(`machine ${w.machine}: conversation not read again`, e));
+  }
 });
 window.orchestra.onSlackEcoutes((snapshot) => {
   useStore.setState((st) => ({ slackEcoutes: newerSlackListenings(st.slackEcoutes, snapshot), slackChannelNames: channelNames(st.slackChannelNames, snapshot) }));

@@ -120,6 +120,11 @@ const api: OrchestraAPI = {
   listMachines: () => ipcRenderer.invoke('machines:list'),
   addMachine: (name, ssh, home) => ipcRenderer.invoke('machines:add', name, ssh, home),
   removeMachine: (name) => ipcRenderer.invoke('machines:remove', name),
+  onMachinesStatus: (cb) => {
+    const listener = (_e: unknown, machines: unknown) => cb(machines as never);
+    ipcRenderer.on('machines:status', listener);
+    return () => ipcRenderer.off('machines:status', listener);
+  },
   migrateWorkspaceAccount: (id, accountId) =>
     ipcRenderer.invoke('workspaces:migrateAccount', id, accountId),
   getAccountUsage: (accountId) => ipcRenderer.invoke('accounts:usage', accountId),
