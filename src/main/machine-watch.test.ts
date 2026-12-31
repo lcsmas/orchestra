@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createMachineWatch, decide, lookAt, noticeBody, NO_END_LOOKS, watchPass, type FarPane, type FarWorkspace, type WatchDeps } from './machine-watch.ts';
+import { createMachineWatch, decide, lookAt, MACHINE_WATCH_EVERY_MS, noticeBody, NO_END_LOOKS, watchPass, type FarPane, type FarWorkspace, type WatchDeps } from './machine-watch.ts';
 import { emptyBoard, foldEvent } from '../shared/noagent-pane.ts';
+import { LOOP_REAP_EVERY_MS } from '../shared/fanout-loop-reaper.ts';
 import { patchLink, readFamily, setFamily } from './machine-family.ts';
 import type { MachineChild } from '../shared/machines.ts';
 
@@ -64,7 +65,12 @@ test('a loop that died or was refused is told, once that machine has had time to
     }
     const look = decide(state, loop, pane, NOW);
     assert.equal(look.do === 'tell' && look.notice.how, 'it stopped with no end on record (it died, or was refused before it started)', name);
-    assert.equal(decide({ ...state, ...look.patch }, loop, pane, NOW).do, 'nothing', 'once');
+    let told = { ...state, ...look.patch };
+    for (let i = 0; i <= NO_END_LOOKS; i++) {
+      const again = decide(told, loop, pane, NOW);
+      assert.equal(again.do, 'nothing', `${name}: told once`);
+      told = { ...told, ...again.patch };
+    }
   }
 });
 
@@ -79,6 +85,28 @@ test('a child id that is not one never reaches a mail', async () => {
   const t = deps({ links0: [{ machine: 'vps', childId: bad, parentId: 'boss' }], look: async () => ({ list: [{ id: bad, noAgent: true }], panes: new Map([[bad, endNow()]]) }) });
   await watchPass(t.d);
   assert.equal(t.mails.length, 0);
+});
+
+test('a loop is not told dead before that machine had a turn to end it itself', () => {
+  assert.equal(NO_END_LOOKS, 15);
+  assert.ok(NO_END_LOOKS * MACHINE_WATCH_EVERY_MS > LOOP_REAP_EVERY_MS);
+});
+
+test('a workspace deleted or archived over there is no longer asked for its state, until it is back; the link stays', async () => {
+  for (const gone of [[], [{ ...loop, archived: true }]]) {
+    let list: FarWorkspace[] = gone;
+    const asked: string[][] = [];
+    const t = deps({ look: async (_m, ids) => (asked.push([...ids]), { list, panes: new Map(ids.map((id) => [id, end(0)])) }) });
+    await watchPass(t.d);
+    await watchPass(t.d);
+    await watchPass(t.d);
+    assert.deepEqual(asked, [['loop'], [], []]);
+    assert.equal(readFamily(t.home).length, 1);
+    list = [loop];
+    await watchPass(t.d);
+    await watchPass(t.d);
+    assert.deepEqual(asked.slice(3), [[], ['loop']]);
+  }
 });
 
 test('what the other machine says is data: numbers checked, one line, cut, and said to be its words', () => {

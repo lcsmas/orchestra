@@ -134,7 +134,7 @@ export async function watchPass(deps: WatchDeps, said: Map<string, string> = new
     deps.machines().map(async (m) => {
       const mine = links.filter((l) => l.machine === m.name && FAR_ID.test(l.childId));
       if (!mine.length) return;
-      const seen = await (deps.look ?? lookAt)(m, mine.filter((l) => !l.agent).map((l) => l.childId));
+      const seen = await (deps.look ?? lookAt)(m, mine.filter((l) => !l.agent && !l.done).map((l) => l.childId));
       if ('failed' in seen) {
         // off or unreachable: tell nothing, look again later
         if (said.get(m.name) !== seen.failed) deps.log?.(`machine ${m.name}: its loops could not be looked at (${seen.failed})`);
@@ -144,10 +144,15 @@ export async function watchPass(deps: WatchDeps, said: Map<string, string> = new
       said.delete(m.name);
       for (const link of mine) {
         try {
-          const look = decide(link, seen.list.find((w) => w.id === link.childId), seen.panes.get(link.childId) ?? null, (deps.now ?? Date.now)());
+          const entry = seen.list.find((w) => w.id === link.childId);
+          const pane = seen.panes.get(link.childId) ?? null;
+          const look = decide(link, entry, pane, (deps.now ?? Date.now)());
+          // gone, or archived and read once: nothing left to ask. Back in the list unarchived, it is asked again
+          const done = !entry || (!!entry.archived && (!!link.done || !!pane));
           // a mail that cannot be sent leaves the link unmarked: the next pass tries again
           if (look.do === 'tell') deps.post({ to: link.parentId, sender: link.childId, body: noticeBody(link, look.notice) });
-          if (look.patch) deps.patch(link, look.patch);
+          const patch = done === !!link.done ? look.patch : { ...look.patch, done: done || undefined };
+          if (patch) deps.patch(link, patch);
           if (look.do === 'tell') deps.log?.(`machine ${m.name}: end of ${farText(link.branch, 100) || link.childId} told to ${link.parentId}`);
         } catch (e) {
           deps.log?.(`machine ${m.name}: end notice of ${link.childId} failed (${e instanceof Error ? e.message : String(e)})`);

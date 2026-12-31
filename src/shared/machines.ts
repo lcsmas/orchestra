@@ -107,4 +107,6 @@ export interface MachineChild {
   told?: string;
   quiet?: number;
   agent?: boolean;
+  /** Deleted or archived over there: its state is no longer asked for (the link stays, it is the family). */
+  done?: boolean;
 }
