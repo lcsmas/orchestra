@@ -37,7 +37,7 @@ import { fileStatePort, stepEnd as runEnd, stepReconcile as runReconcile, type S
 import { cascadeEvents } from './fanout-cascade-events.ts';
 import { decideDelivery, decideUpstreams, type DeliverCheck, type UpstreamFacts } from './fanout-deliver.ts';
 import { cutKinds } from './fanout-ci-cut.ts';
-import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker } from './fanout-state.ts';
+import { STATE_VERSION, blockingMinors, applyTicketPatch, type FanoutState, FanoutStateError, newState, parkTicket, parkedTickets, pausedOf, planMissing, recordChoice, CHOICES_MAX, SeatRefusal, unmergedUpstreams, upstreamBlocker, type CiRecord } from './fanout-state.ts';
 import { countsThrough, recordedVerdictOf, rereadOpen, reviewOn } from './fanout-record.ts';
 import { interdiffOf, stepCarry } from './fanout-loop-carry.ts';
 
@@ -840,7 +840,7 @@ async function releaseImplementer(ctx: LoopCtx, id: string, reason: string, o?: 
   await ctx.deps.fleet.replace(id);
 }
 
-interface Ready { id: string; readyAt: number; order: number; head: string; pr: number; dependents: number; unproven: Array<{ name: string; job: string; pr: number; head: string }> }
+interface Ready { id: string; readyAt: number; order: number; head: string; pr: number; dependents: number; unproven: NonNullable<CiRecord['unproven']> }
 /** #649 — per ticket, how many UNFINISHED tickets (not merged, not dropped) depend on it, directly or through others. Cycle-safe. */
 export function transitiveDependents(tickets: Record<string, { dependsOn: string[]; status: string }>): Record<string, number> {
   const open = Object.keys(tickets).filter((id) => tickets[id].status !== 'merged' && tickets[id].status !== 'dropped');
@@ -946,11 +946,12 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     if (!upDecision.ok) { ctx.note(`${id}: not deliverable — ${upDecision.reason}: ${upDecision.detail}`, { kind: 'deliver-refused', ticket: id, reason: upDecision.reason, by: 'upstreams', head: head12(t.head) }); if (upDecision.reason === 'upstream-changed') await orderImplementer(ctx, id, upDecision.reason, upDecision.detail); return; } // #715: the verdict is void and only the implementer can bring the merged upstream in: ONE order, counted like the others
     const checks = await forge.checks(t.pr, t.head);
     // `decideDelivery`'s own guards, fed with what the forge says: the check set must be IDENTICAL on two polls of this head (kept in the sidecar) and a green check must have run ≥1 step
-    const names = checks.map((c) => c.name).sort().join(',');
+    const githubRequired = await requiredFor(deps, s0, id);
+    const decides = (name: string): boolean => !githubRequired || githubRequired.includes(name);
+    const names = checks.map((c) => c.name).filter(decides).sort().join(','); // a job that does not decide may register late: it delays nothing
     const stable = s0.loop.checksSeen[t.head] === names;
     if (!stable) ctx.update((x) => ({ ...x, loop: { ...x.loop, checksSeen: { ...x.loop.checksSeen, [t.head!]: names } } }));
     const dc: DeliverCheck[] = checks.map((c) => ({ name: c.name, state: c.status === 'green' ? 'success' : c.status === 'red' ? 'failure' : 'pending', steps: c.steps ?? null, ...(c.timedOut ? { timedOut: true as const } : {}) }));
-    const githubRequired = await requiredFor(deps, s0, id, checks);
     const verdict = recordedVerdictOf(s0, id, t.head, t.tree);
     const rec = verdict.ok ? verdict.recorded : null;
     if (!rec) { ctx.note(`${id}: not delivered — no recorded verdict on ${t.head.slice(0, 12)} (${!verdict.ok ? verdict.detail.slice(0, 160) : 'none'})`, { kind: 'skip', ticket: id, reason: 'no-verdict', head: head12(t.head) }); return; } // no recorded verdict on this content: nothing to merge on (defence in depth: `ctx.approved` already says so)
@@ -966,7 +967,7 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     });
     if (dec.action === 'wait') { ctx.waitOn(`ci:${id}:${t.head}`, deps.options.stallMs); return; } // a CI running / registering is work under way (bounded)
     const cutReds = cutKinds(checks.filter((c) => c.status === 'red'), githubRequired); // the CI step's own reading: a cut job's red aggregate is the cut's, never « nothing to fix » AND « red »
-    if (dec.action === 'refuse' && dec.reason === 'ci-red' && checks.every((c) => c.status !== 'red' || cutReds.has(c))) { // only checks cut by time are red: the CI step re-runs or parks, no agent has anything to fix
+    if (dec.action === 'refuse' && dec.reason === 'ci-red' && checks.every((c) => c.status !== 'red' || !decides(c.name) || cutReds.has(c))) { // only checks cut by time are red: the CI step re-runs or parks, no agent has anything to fix
       ctx.note(`${id}: not delivered — ${dec.detail}: cut by the job time limit, the CI step re-runs it once`, { kind: 'skip', ticket: id, reason: 'ci-cut-required', head: head12(t.head) });
       ctx.waitOn(`ci:${id}:${t.head}`, deps.options.stallMs);
       return;
@@ -974,7 +975,7 @@ export async function stepDeliver(ctx: LoopCtx): Promise<void> {
     if (dec.action !== 'merge') { if (dec.action === 'refuse') { ctx.note(`${id}: not deliverable — ${dec.reason}: ${dec.detail}`, { kind: 'deliver-refused', ticket: id, reason: dec.reason, by: 'rules', head: head12(t.head), detail: dec.detail }); await orderImplementer(ctx, id, dec.reason, dec.detail); } return; }
     const upMergedAt = Math.max(0, ...t.dependsOn.map((u) => loopMs(s0.tickets[u].updatedAt)));
     const checkAt = Math.max(0, ...checks.map((c) => (c.at ? loopMs(c.at) : 0)));
-    const unproven = (dec.unproven ?? []).flatMap((name) => checks.filter((c) => c.name === name && c.timedOut).map((c) => ({ name, job: c.jobId ?? name, pr: t.pr!, head: t.head! })));
+    const unproven = (dec.unproven ?? []).flatMap((name) => checks.filter((c) => c.name === name && c.status !== 'green').map((c) => ({ name, job: c.jobId ?? name, pr: t.pr!, head: t.head!, why: c.status === 'pending' ? 'running' as const : c.timedOut ? 'cut' as const : 'red' as const })));
     ready.push({ id, readyAt: Math.max(loopMs(a.at), checkAt, upMergedAt), order: plan.indexOf(id), head: dec.head, pr: t.pr, dependents: dependents[id] ?? 0, unproven });
   });
   for (const r of sortReady(ready)) await ctx.guard(`${r.id} merge`, async () => {

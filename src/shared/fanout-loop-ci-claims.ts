@@ -6,6 +6,8 @@ import { portsOf } from './fanout-repos.ts';
 import type { LoopCtx } from './fanout-loop.ts';
 import { head12 } from './fanout-loop-events.ts';
 import { rereadOpen, reviewOn } from './fanout-record.ts';
+import { requiredFor } from './fanout-loop-ci.ts';
+import { ciLogOf } from './fanout-loop-ci-preread.ts';
 import { recordReread } from './fanout-review.ts';
 import { criteriaTestsOn, parkTicket, type ReviewEntry } from './fanout-state.ts';
 import { withLoop } from './fanout-loop-side.ts';
@@ -17,14 +19,16 @@ import { REREAD_MAX } from './fanout-loop-reread.ts';
 export interface CiClaim { k: string; test: string; job: string }
 export const ciClaimsOf = (rv: Pick<ReviewEntry, 'tests'>): CiClaim[] => Object.entries(rv.tests ?? {}).filter(([, t]) => t.source === 'ci' && t.test !== null && !!t.job).map(([k, t]) => ({ k, test: t.test!, job: t.job! })).sort((a, b) => Number(a.k) - Number(b.k));
 
-export type ClaimWhy = 'job-absent' | 'job-red' | 'job-ran-nothing';
+export type ClaimWhy = 'job-absent' | 'job-red' | 'job-ran-nothing' | 'job-unfinished-not-required';
 export interface ClaimJudgement { verified: string[]; pending: string[]; refused: Array<{ job: string; why: ClaimWhy }> }
 /** The forge's checks of the head against the jobs the reviewer cited (exact check name): green with steps = verified, pending = not yet, anything else = refused with its reason. */
-export function judgeCiClaims(claims: CiClaim[], checks: ForgeCheck[]): ClaimJudgement {
+export function judgeCiClaims(claims: CiClaim[], checks: ForgeCheck[], required: readonly string[] | null = null): ClaimJudgement {
+  const over = !!required && required.every((n) => checks.some((c) => c.name === n && c.status !== 'pending'));
   const out: ClaimJudgement = { verified: [], pending: [], refused: [] };
   for (const job of [...new Set(claims.map((c) => c.job))]) {
     const c = checks.find((x) => x.name === job);
     if (!c) out.refused.push({ job, why: 'job-absent' });
+    else if (c.status === 'pending' && over && !required!.includes(job)) out.refused.push({ job, why: 'job-unfinished-not-required' }); // never waited for
     else if (c.status === 'pending') out.pending.push(job);
     else if (c.status === 'red') out.refused.push({ job, why: 'job-red' });
     else if (!(c.steps && c.steps > 0)) out.refused.push({ job, why: 'job-ran-nothing' });
@@ -37,7 +41,7 @@ export function renderClaimRefusal(i: { ticket: string; head: string; claims: Ci
   const bad = new Set(i.refused.map((r) => r.job));
   return [
     `RE-READ ${i.ticket} ${i.head.slice(0, 12)}`,
-    `${i.ticket}: your verdict on ${i.head.slice(0, 12)} proves criterion test(s) ${i.claims.filter((c) => bad.has(c.job)).map((c) => c.k).join(', ')} by the CI of this head, and the forge does not bear it out: ${i.refused.map((r) => `${r.job} — ${r.why === 'job-absent' ? 'no check of that name on this head' : r.why === 'job-red' ? 'it is RED on this head' : 'it is green but ran no step'}`).join('; ')}.`,
+    `${i.ticket}: your verdict on ${i.head.slice(0, 12)} proves criterion test(s) ${i.claims.filter((c) => bad.has(c.job)).map((c) => c.k).join(', ')} by the CI of this head, and the forge does not bear it out: ${i.refused.map((r) => `${r.job} — ${r.why === 'job-unfinished-not-required' ? 'it has not finished and is not required: nothing waits for it' : r.why === 'job-absent' ? 'no check of that name on this head' : r.why === 'job-red' ? 'it is RED on this head' : 'it is green but ran no step'}`).join('; ')}.`,
     'Record again on the SAME head: run the test yourself and record it with "source":"ran" (or name a job that really ran it on this head), or "source":"not-runnable" if neither you nor a CI job of this head ran it — which is a BLOCKING finding, not an approval.',
   ].join('\n');
 }
@@ -66,7 +70,7 @@ export async function gateCiClaims(ctx: LoopCtx, id: string): Promise<'ok' | 'ho
       const kept = s.loop.ciReads?.[id];
       const have = kept && kept.head === rv.head ? kept.reads : {};
       const want = [...new Set(rclaims.map((c) => c.file))].filter((f) => !have[f]);
-      const log = want.length ? await forge.ciTestLog!(t.pr, rv.head, want) : { runs: 1, jobs: [], reports: [] };
+      const log = want.length ? await ciLogOf(ctx, id, t.pr, rv.head, want) : { runs: 1, jobs: [], reports: [] };
       if (log === null) throw new Error('the forge cannot read the JUnit reports of this head'); // unknown is never « nothing »: the approval waits
       const fresh: Record<string, CiReadItem> = Object.fromEntries(want.map((f) => [f, readTestFile(f, log)]));
       reads = { ...have, ...fresh };
@@ -80,7 +84,7 @@ export async function gateCiClaims(ctx: LoopCtx, id: string): Promise<'ok' | 'ho
     ctx.note(`${id}: the CI claim of review ${rv.n} cannot be checked now (${(e as Error).message.slice(0, 120)}) — the approval waits`, { kind: 'criteria-ci', ...ev, reason: 'unverifiable', jobs });
     return 'hold';
   }
-  const j = claims.length ? judgeCiClaims(claims, checks) : { verified: [], pending: [], refused: [] } as ClaimJudgement;
+  const j = claims.length ? judgeCiClaims(claims, checks, await requiredFor(deps, s, id)) : { verified: [], pending: [], refused: [] } as ClaimJudgement;
   if (rclaims.length) {
     const rec = s.loop.ciMissing?.[id];
     const noRunSettled = !forge.actionsRuns || !!(rec && rec.head === rv.head && rec.unrecovered); // R3: a head with no run is re-delivered first; a local run only when that gave up (or is not in force)

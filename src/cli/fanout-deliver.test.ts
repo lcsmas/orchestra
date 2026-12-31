@@ -448,7 +448,7 @@ for (const [name, required, annotation] of [
   ['the cut check is required', ['ci', 'mutation'], undefined],
   ['no required check is declared', [], undefined],
   ['the required checks cannot be read', 'unreadable', undefined],
-  ['the job was cancelled by concurrency', ['ci'], 'Canceling since a higher priority waiting request for x exists'],
+  ['the job cancelled by concurrency is required', ['ci', 'mutation'], 'Canceling since a higher priority waiting request for x exists'],
 ] as Array<[string, string[] | 'unreadable', string | undefined]>) {
   test(`MUST-FAIL: ${name} → ci-red, no merge`, async () => {
     const f = cutGh(required, annotation);
@@ -457,3 +457,21 @@ for (const [name, required, annotation] of [
     assert.equal(f.merges().length, 0);
   });
 }
+
+// GitHub requires `ci` alone: whatever `mutation` does, the required check decides
+for (const [name, status, conclusion] of [['still running', 'IN_PROGRESS', ''], ['red', 'COMPLETED', 'FAILURE'], ['cancelled by concurrency', 'COMPLETED', 'CANCELLED']]) {
+  test(`a check GitHub does not require, ${name}: merged, and named as unproven`, async () => {
+    const f = cutGh(['ci'], 'Canceling since a higher priority waiting request for x exists');
+    const mutation = { __typename: 'CheckRun', name: 'mutation', status, conclusion, detailsUrl: 'https://github.com/o/r/actions/runs/950/job/902' };
+    const gh = async (args: string[]): Promise<GhResult> => {
+      const r = await f.gh(args);
+      if (!args.join(' ').startsWith('pr view') || !r.stdout.includes('statusCheckRollup')) return r;
+      const v = JSON.parse(r.stdout) as { statusCheckRollup: Array<{ name: string }> };
+      return { ...r, stdout: JSON.stringify({ ...v, statusCheckRollup: v.statusCheckRollup.map((c) => (c.name === 'mutation' ? mutation : c)) }) };
+    };
+    const r = await gated(gh);
+    assert.deepEqual([r.exit, r.result.verdict, r.result.unproven], [0, 'merged', ['mutation']]);
+    assert.equal(f.merges().length, 1);
+  });
+}
+

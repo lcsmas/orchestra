@@ -4,13 +4,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cutKindOf, cutKinds, readCutByTime, readRequiredChecks, type CutGh } from './fanout-ci-cut.ts';
+import { cutKindOf, cutKinds, judgeHead, readCutByTime, readRequiredChecks, type CutGh } from './fanout-ci-cut.ts';
 import { decideDelivery, type DeliverCheck } from './fanout-deliver.ts';
 import { createLiveForge } from './fanout-loop-live-forge.ts';
 import { parseScenario, runDummyLoop, type Scenario } from './fanout-loop-dummy.ts';
 import { renderReport } from './fanout-report.ts';
 import { renderAudit } from './fanout-audit.ts';
 import { stepCi } from './fanout-loop-ci.ts';
+import { ciLogOf } from './fanout-loop-ci-preread.ts';
+import { judgeCiClaims } from './fanout-loop-ci-claims.ts';
+import type { LoopCtx } from './fanout-loop.ts';
 import type { ForgePort, GitPort } from './fanout-loop-ports.ts';
 import { applyTicketPatch, newState, parseState } from './fanout-state.ts';
 import { eventsFile, readEvents } from './fanout-loop-events.ts';
@@ -27,7 +30,8 @@ const run = async (sc: unknown) => {
   const told = (t: string) => r.world.events.filter((e) => e.ev === 'ci-told' && e.ticket === t).length;
   const corrections = (t: string) => events.filter((e) => e.kind === 'order' && e.ticket === t && String(e.order).startsWith('ci')).length;
   const reruns = (t: string) => events.filter((e) => e.kind === 'ci-rerun' && e.ticket === t).map((e) => e.reason);
-  return { ...r, events, told, corrections, reruns, log: r.log };
+  const informed = (t: string) => r.world.events.filter((e) => e.ev === 'ci-info' && e.ticket === t).length;
+  return { ...r, events, told, informed, corrections, reruns, log: r.log };
 };
 /** one ticket, `ci` its runs in order, `required` what GitHub declares */
 const one = (ci: string[], required: string[] | null) => ({ version: 1, run: 'one', repo: { tickets: [{ id: 'T1', dependsOn: [], spec: 'spec/T1.md' }] }, requiredChecks: required, ci: { T1: ci } });
@@ -50,8 +54,8 @@ test('the loop, one run: optional cut merges unproven, required cut is re-run on
 });
 
 for (const [name, ci, required] of [
-  ['a real failure on a check that is not required', ['red:build', 'green'], ['test']],
-  ['a cancellation by concurrency or a human (no time-limit proof)', ['cancelled:build', 'green'], ['test']],
+  ['a real failure on a required check', ['red:test', 'green'], ['test']],
+  ['a cancellation of a required check by concurrency or a human (no time-limit proof)', ['cancelled:test', 'green'], ['test']],
   ['a time cut when GitHub declares no required check', ['cut:build', 'green'], []],
   ['a time cut when the required checks cannot be read', ['cut:build', 'green'], null],
 ] as Array<[string, string[], string[] | null]>) {
@@ -159,11 +163,14 @@ test('delivery: merges past an optional cut only with an approval, every require
   assert.deepEqual([ok.action, ok.action === 'merge' && ok.unproven], ['merge', ['mutation']]);
   assert.equal(decide([check('ci-ok', 'success'), cut], ['ci-ok'], false).action, 'refuse', 'no approval');
   assert.equal(decide([check('ci-ok', 'success'), cut], ['mutation']).action, 'refuse', 'required');
-  assert.equal(decide([check('ci-ok', 'success'), cut, check('lint', 'failure')], ['ci-ok']).action, 'refuse', 'another red');
-  assert.equal(decide([check('ci-ok', 'success'), cut, check('e2e', 'pending')], ['ci-ok']).action, 'wait', 'another running');
+  const past = decide([check('ci-ok', 'success'), cut, check('lint', 'failure'), check('e2e', 'pending')], ['ci-ok']);
+  assert.deepEqual([past.action, past.action === 'merge' && past.unproven], ['merge', ['mutation', 'lint', 'e2e']], 'not required: red or running, never waited for');
+  assert.equal(decide([check('ci-ok', 'failure'), check('lint', 'success')], ['ci-ok']).action, 'refuse', 'the required one is red');
+  assert.equal(decide([check('ci-ok', 'pending'), check('lint', 'success')], ['ci-ok']).action, 'wait', 'the required one is running');
+  assert.equal(decide([check('ci-ok', 'success'), check('lint', 'failure')], ['ci-ok'], false).action, 'refuse', 'no approval: every check decides');
   assert.equal(decide([check('lint', 'success'), cut], ['ci-ok']).action, 'wait', 'a required check that never registered');
   assert.equal(decide([check('lint', 'success'), check('ci-ok', 'neutral'), cut], ['ci-ok']).action, 'refuse', 'a required check skipped');
-  assert.equal(decide([check('ci-ok', 'success'), check('mutation', 'failure')], ['ci-ok']).action, 'refuse', 'a real failure');
+  assert.equal(decide([check('ci-ok', 'success'), check('mutation', 'failure')], []).action, 'refuse', 'nothing declared: as before');
   for (const none of [[], null]) assert.equal(decide([check('ci-ok', 'success'), cut], none).action, 'refuse');
   assert.equal(cutKindOf({ name: 'mutation', timedOut: true }, ['mutation']), 'required');
 });
@@ -233,3 +240,112 @@ test('the audit lists each unproven check: ticket, pull request, job', () => {
   const out = renderAudit({ run: 'r', file: 'f', events: [], bad: 0, tickets: [{ id: 'T1', title: null, status: 'merged', unproven: [{ name: 'mutation', job: '162', pr: 901 }] }] }, {});
   assert.match(out, /not proven +1 check\(s\).*T1 PR #901 mutation \(job 162\)/);
 });
+
+// GitHub requires `ci-ok` alone; `mutation` is a second workflow run (mobile-club/verdict#952, #967, #968)
+const verdictRepo = (ci: string[], extra: Record<string, unknown> = {}) => behind(ci, { otherRun: ['mutation'], ...extra });
+const quiet = (r: Awaited<ReturnType<typeof run>>) => assert.deepEqual([r.reruns('T1'), r.corrections('T1') + r.told('T1'), r.events.filter((e) => e.kind === 'park' || e.kind === 'pause' || e.kind === 'deliver-refused').length], [[], 0, 0]);
+
+test('not required and red: merged, listed as not proven, the author informed once', async () => {
+  const r = await run(verdictRepo(['red:mutation']));
+  assert.deepEqual([r.result.report.merged, r.violations], [['T1'], []]);
+  quiet(r);
+  assert.equal(r.informed('T1'), 1);
+  assert.deepEqual(r.result.report.unproven?.map((u) => [u.check, u.why]), [['mutation', 'red']]);
+  assert.match(renderReport(r.result.report), /NOT PROVEN[\s\S]*T1 {2}PR #\d+ {2}mutation {2}\(job [^)]+\) {2}red/);
+});
+
+test('not required and still running: the approved head is merged without waiting for it', async () => {
+  const r = await run(verdictRepo(['green'], { slowChecks: { mutation: 3 * 3600_000 } }));
+  assert.deepEqual([r.result.report.merged, r.violations], [['T1'], []]);
+  quiet(r);
+  assert.deepEqual(r.result.report.unproven?.map((u) => [u.check, u.why]), [['mutation', 'running']]);
+});
+
+test('the same red that is not required on three pull requests: no pause, all merged, each author informed once', async () => {
+  const ids = ['T1', 'T2', 'T3'];
+  const r = await run({ ...verdictRepo([]), repo: { tickets: ids.map((id) => ({ id, dependsOn: [], spec: `spec/${id}.md` })) }, ci: Object.fromEntries(ids.map((id) => [id, ['red:mutation']])) });
+  assert.deepEqual([r.result.exit, [...r.result.report.merged].sort(), r.violations], [0, ids, []]);
+  assert.ok(!r.events.some((e) => e.kind === 'pause' || e.kind === 'ci-rerun'));
+  assert.deepEqual(ids.map((id) => r.informed(id)), [1, 1, 1]);
+});
+
+test('the required check red: not merged, whatever else is', async () => {
+  const r = await run(verdictRepo(['red:test+red:mutation', 'red:test', 'red:test', 'red:test']));
+  assert.deepEqual([r.result.report.merged, r.violations], [[], []]);
+  assert.deepEqual(r.result.report.parked.map((p) => p.cause), ['ci']);
+  assert.ok(r.told('T1') >= 1, 'the author gets the real failure');
+});
+
+for (const none of [[], null] as Array<string[] | null>) {
+  test(`required checks ${none ? 'none declared' : 'unreadable'}: a red is re-run and told, as before`, async () => {
+    const r = await run({ ...verdictRepo(['red:mutation', 'green']), requiredChecks: none });
+    assert.deepEqual(r.reruns('T1'), ['red-first-time']);
+    assert.equal(r.informed('T1'), 0);
+  });
+}
+
+/** one CI step over one ticket, the head as `checks` says */
+const step = async (checks: Array<Record<string, unknown>>, required: string[]) => {
+  let state = applyTicketPatch(newState('r', { now: '2026-12-31T10:00:00.000Z' }), 'T1', { status: 'started', branch: 'b', pr: 1, head, implementer: 'w1' }, '2026-12-31T10:00:00.000Z');
+  const told: string[] = [];
+  const reruns: string[][] = [];
+  const pass = () => stepCi({ state, update: (m) => (state = m(state)), deps: {
+    run: 'r', now: () => '2026-12-31T11:00:00.000Z', sleep: async () => {}, log: () => {}, options: {}, fleet: { live: () => true, wake: async (_w: string, text: string) => { told.push(text); } },
+    git: { head: async () => null, tree: async () => null, isMerged: async () => false } as unknown as GitPort,
+    forge: { checks: async () => checks, requiredChecks: async () => required, rerun: async (_n: number, names: string[]) => { reruns.push(names); } } as unknown as ForgePort,
+  } });
+  await pass();
+  await pass();
+  return { state: () => state, told, reruns };
+};
+
+test('the CI step says a red that is not required once, over two passes, and after a restart of the loop', async () => {
+  const s = await step([{ name: 'ci-ok', status: 'green', steps: 1, run: '1' }, { name: 'mutation', status: 'red', jobId: '3', run: '2', logExtract: 'survivor at foo.ts' }, { name: 'slow', status: 'pending', run: '2' }], ['ci-ok']);
+  assert.equal(s.told.length, 1);
+  assert.match(s.told[0], /^CI information[\s\S]*not required on[\s\S]*survivor at foo\.ts/);
+  assert.deepEqual([s.reruns, s.state().tickets.T1.ci?.told ?? null], [[], null]);
+  assert.deepEqual(parseState(JSON.parse(JSON.stringify(s.state()))).tickets.T1.ci?.informed, ['mutation']);
+});
+
+test('the required check not registered yet is pending: a red that is not required starts no order', async () => {
+  const s = await step([{ name: 'shard', status: 'red', jobId: '1', run: '1' }, { name: 'fine', status: 'green', run: '1' }], ['ci-ok']);
+  assert.deepEqual([s.reruns, s.told.filter((t) => t.startsWith('CI is red')).length, s.told.length], [[], 0, 1]);
+});
+
+test('who decides: a red the red aggregate `needs:` does, one beside it or of another run does not', () => {
+  const at = (s: number) => new Date(Date.parse('2026-12-31T10:00:00Z') + s * 1000).toISOString();
+  const agg = { name: 'ci-ok', status: 'red' as const, run: '1', startedAt: at(500), at: at(510) };
+  const roleOf = (c: Parameters<typeof judgeHead>[0][number], others = [agg]) => judgeHead([c, ...others], ['ci-ok']).get(c) ?? 'decides';
+  assert.equal(roleOf({ name: 'shard', status: 'red', run: '1', at: at(400) }), 'decides');
+  assert.equal(roleOf({ name: 'lint', status: 'red', run: '1', at: at(600) }), 'optional');
+  assert.equal(roleOf({ name: 'mutation', status: 'red', run: '2', at: at(400) }), 'optional');
+  assert.equal(roleOf({ name: 'mutation', status: 'pending', run: '2' }), 'optional');
+  assert.equal(roleOf({ name: 'ci-ok', status: 'pending', run: '1' }, []), 'decides');
+  assert.equal(judgeHead([{ name: 'x', status: 'red' as const }], null).size, 0);
+});
+
+test('the reviewer reading: once the required checks are over, an unfinished job that is not required is not waited for', async () => {
+  const state = applyTicketPatch(newState('r', { now: '2026-12-31T10:00:00.000Z' }), 'T1', { status: 'started', branch: 'b', pr: 1, head }, '2026-12-31T10:00:00.000Z');
+  const log = { runs: 2, reports: [], jobs: [{ name: 'ci-ok', jobId: '1', status: 'green' as const }, { name: 'mutation', jobId: '2', status: 'pending' as const }] };
+  const read = async (ciOk: 'green' | 'pending', required: string[] | null) => {
+    const forge = { ciTestLog: async () => log, requiredChecks: async () => required, checks: async () => [{ name: 'ci-ok', status: ciOk }, { name: 'mutation', status: 'pending' }] };
+    const got = await ciLogOf({ st: () => state, deps: { forge, git: {}, options: {} } } as unknown as LoopCtx, 'T1', 1, head, []);
+    return got!.jobs.map((j) => j.name);
+  };
+  assert.deepEqual(await read('green', ['ci-ok']), ['ci-ok']);
+  assert.deepEqual(await read('pending', ['ci-ok']), ['ci-ok', 'mutation'], 'a required check still running: waited for');
+  assert.deepEqual(await read('green', null), ['ci-ok', 'mutation'], 'nothing declared: as before');
+  const claim = [{ k: '1', test: 'a.test.ts::x', job: 'mutation' }];
+  const checks = (ciOk: 'green' | 'pending') => [{ name: 'ci-ok', status: ciOk }, { name: 'mutation', status: 'pending' as const }];
+  assert.deepEqual(judgeCiClaims(claim, checks('green'), ['ci-ok']).refused, [{ job: 'mutation', why: 'job-unfinished-not-required' }]);
+  assert.deepEqual(judgeCiClaims(claim, checks('pending'), ['ci-ok']).pending, ['mutation']);
+  assert.deepEqual(judgeCiClaims(claim, checks('green')).pending, ['mutation']);
+});
+
+test('the ladder never reads a red that is not required as the implementer turn', async () => {
+  const r = await run(verdictRepo(['red:mutation'], { requiredChecks: ['ci-ok', 'never-registers'] }));
+  assert.ok(r.log.some((l) => /turn: CI \/ the forge/.test(l)), r.log.filter((l) => /turn:/.test(l)).slice(-3).join(' | '));
+  assert.ok(!r.log.some((l) => /turn: the implementer \S+ \(red:/.test(l)));
+  assert.deepEqual([r.result.report.merged, r.told('T1'), r.informed('T1')], [[], 0, 1]);
+});
+

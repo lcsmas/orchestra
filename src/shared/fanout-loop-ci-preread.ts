@@ -4,6 +4,8 @@
 // · CI not finished (a job running, or no run yet: the #775 ci-missing rule re-delivers it) → the brief says so: a defect is recorded at once (`"source":"pending"` for what CI has not proven), an approval waits — the loop keeps reading and sends the reviewer ONE `CI READING` message
 //   when the CI ends, or, after `ciWaitMs` (default 20 min, `wait-expired`, journaled), tells it to run what is left.
 // Nothing here runs without the switch, a forge that reads a log + a PR body, or `ciWaitMs` > 0. Called by `stepReview` (before the review order of the same pass).
+import { requiredFor } from './fanout-loop-ci.ts';
+import type { CiTestLog } from './fanout-loop-ports.ts';
 import { portsOf } from './fanout-repos.ts';
 import type { LoopCtx } from './fanout-loop.ts';
 import { head12 } from './fanout-loop-events.ts';
@@ -17,6 +19,19 @@ import { criteriaTestsOn } from './fanout-state.ts';
 export const DEFAULT_CI_WAIT_MS = 20 * 60_000;
 const loopSameSha = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
 const mins = (ms: number): number => Math.round(ms / 60_000);
+
+/** The head's CI log as the reviewer's reading takes it: once every required check is over, a job GitHub does not require is not waited for. */
+export async function ciLogOf(ctx: LoopCtx, id: string, pr: number, head: string, files: string[]): Promise<CiTestLog | null> {
+  const s = ctx.st();
+  const { forge } = portsOf(ctx.deps, s, id);
+  const log = await forge.ciTestLog!(pr, head, files);
+  if (!log?.jobs.some((j) => j.status === 'pending')) return log;
+  const required = await requiredFor(ctx.deps, s, id);
+  if (!required) return log;
+  const checks = await forge.checks(pr, head);
+  if (!required.every((n) => checks.some((c) => c.name === n && c.status !== 'pending'))) return log;
+  return { ...log, jobs: log.jobs.filter((j) => j.status !== 'pending' || required.includes(j.name)) };
+}
 
 type CiPre = NonNullable<LoopState['loop']['ciPre']>[string];
 type Conclusive = NonNullable<LoopState['loop']['ciReads']>[string]['reads'];
@@ -53,8 +68,8 @@ export async function stepCiPreRead(ctx: LoopCtx, active: string[]): Promise<voi
     const files = [...new Set(Object.values(criteria).map((r) => parseTestRef(r)?.path ?? '').filter(Boolean))];
     const ev = { ticket: id, head: head12(head), review: (t.reviews ?? []).length + 1 };
     if (!files.length) { set(id, { head, since, state: 'ready', criteria: {} }); return; } // the PR names no test: nothing to read, the reviewer finds them as before
-    let log: Awaited<ReturnType<NonNullable<typeof forge.ciTestLog>>>;
-    try { log = await forge.ciTestLog!(pr, head, files); } catch (e) {
+    let log: CiTestLog | null;
+    try { log = await ciLogOf(ctx, id, pr, head, files); } catch (e) {
       if (!mine || Date.parse(now) - Date.parse(since) < waitMs) throw e;
       log = null; // the bound holds even when the log cannot be read
     }

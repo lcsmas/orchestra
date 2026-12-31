@@ -274,7 +274,9 @@ export interface CiRecord {
   /** required checks cut by the job time limit and re-run on this head: the job ids of the cut runs (cut again = park) */
   cut?: { at: string; jobs: Record<string, string> };
   /** checks this head was merged WITHOUT: cut by time and not required by the forge (the report lists them) */
-  unproven?: Array<{ name: string; job: string; pr: number; head: string }>;
+  unproven?: Array<{ name: string; job: string; pr: number; head: string; why?: 'red' | 'cut' | 'running' }>;
+  /** reds that are not required, already told to the author (kept across heads) */
+  informed?: string[];
 }
 
 /** #588 (I3) — one brief sent to the ticket's reviewer: `kind` = first spawn / delta to the SAME live reviewer / a new reviewer after the old one died. `hash` = sha256 of `text`. */
@@ -866,7 +868,7 @@ function cutRecordOf(v: Record<string, unknown>, at: string): Pick<CiRecord, 'cu
 function ciRecordOf(v: unknown, where: string): CiRecord {
   const at = `${where}: ci`;
   if (!isObj(v)) throw new FanoutStateError(`${at} must be an object`);
-  refuseUnknown(v, new Set(['head', 'rerun', 'told', 'notice', 'reruns', 'seen', 'tells', 'flaky', 'env', 'cut', 'unproven']), at);
+  refuseUnknown(v, new Set(['head', 'rerun', 'told', 'notice', 'reruns', 'seen', 'tells', 'flaky', 'env', 'cut', 'unproven', 'informed']), at);
   if (typeof v.head !== 'string' || !HEX_SHA.test(v.head)) throw new FanoutStateError(`${at}.head must be a 7-40 lowercase hex sha`);
   const names = (x: unknown, k: string): string[] => { if (!Array.isArray(x) || x.some((d) => typeof d !== 'string' || !d.trim() || d.length > 200 || CTRL.test(d))) throw new FanoutStateError(`${at}.${k} must be an array of check names`); return x as string[]; };
   let rerun: CiRecord['rerun'] = null;
@@ -909,7 +911,7 @@ function ciRecordOf(v: unknown, where: string): CiRecord {
     if (e.job !== null && (typeof e.job !== 'string' || !e.job)) throw new FanoutStateError(`${at}.env[${i}].job must be a job id or null`);
     return { name: e.name, job: e.job as string | null, reran: e.reran === true };
   });
-  return { head: v.head, rerun, told, notice, reruns: (v.reruns as number | undefined) ?? 0, seen: names(v.seen ?? [], 'seen'), tells, flaky: names(v.flaky ?? [], 'flaky'), env, ...cutRecordOf(v, at) };
+  return { head: v.head, rerun, told, notice, reruns: (v.reruns as number | undefined) ?? 0, seen: names(v.seen ?? [], 'seen'), tells, flaky: names(v.flaky ?? [], 'flaky'), env, ...cutRecordOf(v, at), ...(v.informed !== undefined ? { informed: names(v.informed, 'informed') } : {}) };
 }
 
 function choiceVerdictsOf(v: unknown, where: string): Record<string, string> {

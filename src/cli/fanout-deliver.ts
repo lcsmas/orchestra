@@ -40,7 +40,7 @@ import {
   type UpstreamFacts,
   decideUpstreams,
 } from '../shared/fanout-deliver.ts';
-import { readCutByTime, readRequiredChecks } from '../shared/fanout-ci-cut.ts';
+import { decidingNames, readCutByTime, readRequiredChecks } from '../shared/fanout-ci-cut.ts';
 import { decideDeliverReceipt, parseReceipt, type DeliverAcceptanceReason, type Receipt } from '../shared/fanout-acceptance.ts';
 import type { Acceptance, FanoutState, FollowUpReason, TicketState } from '../shared/fanout-state.ts';
 import { recordedVerdictOf } from '../shared/fanout-record.ts';
@@ -651,8 +651,9 @@ async function deliverGated(opts: DeliverOpts, deps: DeliverDeps): Promise<Deliv
         if (cut === undefined) { const got = await readCutByTime(gh, opts.repo, job, it.conclusion ?? ''); if (got !== null) cuts.set(job, got); cut = got === true; }
         if (cut) checks[k] = { ...checks[k], timedOut: true };
       }
-      const githubRequired = checks.some((c) => c.timedOut) ? await readRequiredChecks(gh, opts.repo, opts.into) : null;
-      const names = JSON.stringify(checks.map((c) => c.name).sort());
+      const githubRequired = checks.some((c) => c.state !== 'success') ? await readRequiredChecks(gh, opts.repo, opts.into) : null;
+      const gate = verdict ? decidingNames(githubRequired, opts.requireChecks) : null;
+      const names = JSON.stringify(checks.map((c) => c.name).filter((n) => !gate || gate.includes(n)).sort()); // a job that does not decide may register late
       const stable = names === prevNames;
       prevNames = names;
       // #512 — the PR head is another sha than the verified one: the verdict still holds when the git trees are equal (a rebase / an author rewrite changes shas, not content).
@@ -716,7 +717,7 @@ merged into <target> (upstream-not-merged), and only if its verified head still 
 and gated against (state builtOn; a fix round or refusal on the upstream since = upstream-changed: re-gate). Nominating and gating early is allowed; merging out of order is not.
 Content key (#512): a verdict is keyed on the git TREE, not the sha. The PR head, --verified-head and the review verdict's head may be different shas of ONE tree (rebase, author rewrite):
 the merge then binds to the REAL PR head (result head, viaTree:{verifiedHead,tree}); trees that differ, or cannot be read, keep the old sha refusals (head-moved, verdict-head-mismatch).
-Cut checks: a check cancelled by its job time limit that GitHub does not require on <target> (rulesets + branch protection) does not block an approved head whose every required check passed (result unproven:[…]); no readable required check = ci-red.
+Required checks: when GitHub declares them on <target> (rulesets + branch protection), only they decide: an approved head whose every required check passed is merged past any other check, red, cut or still running (listed "unproven"). Nothing declared or unreadable: every check decides.
 A gate receipt for another sha holds only if its tree = the verified head's tree and its ticket = --ticket (acceptance-stale otherwise; a changed frozen set/command is still acceptance-stale).
 Follow-up (#514): a follow-up candidate on an already-merged ticket (\`state set --follow-up-of <merged> --fixes <ids>\`; or --ticket naming a merged ticket with a head other than the one it merged at, or carrying the branch/PR of one) is refused (exit 2, before any PR is opened) unless it fixes >= 1 BLOCKING|MAJOR finding recorded on the merged ticket: followup-undeclared | followup-no-finding | followup-unknown-finding | followup-minor-only | followup-base-not-merged. MINOR findings get no action — except (#552) a MINOR carrying a specSentence that is a literal sentence of the ticket's captured spec: it may be named in --fixes, and while unsettled / undecided it refuses the merge (exit 2, reason finding-unsettled, before any PR is opened). Code checks the sentence is IN the spec, not that it is really broken (judging that stays with the reviewer).
 Acceptance (#510): a ticket with frozen acceptance tests (the fanout state, \`fanout acceptance freeze\`) needs --acceptance <receipt.json> (the gate's

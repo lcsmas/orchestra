@@ -75,6 +75,8 @@ export interface Scenario {
   aggregate?: string;
   /** check names that belong to a SECOND workflow run of the head, outside the aggregate */
   otherRun?: string[];
+  /** check name → how long it stays running after the rest of its CI run has ended */
+  slowChecks?: Record<string, number>;
   /** what GitHub requires on the target ([] = none declared, null = unreadable); absent = a forge that cannot say */
   requiredChecks?: string[] | null;
   /** #607's start check: what the checks of the EMPTY probe PR say — `green` (default) | `red:<check>` | `missing` (no check at all) */
@@ -551,6 +553,7 @@ export class DummyWorld {
     }
     if (/^Corrections for /.test(text)) { this.ev('corrections-batch', a.ticket, { ws, text }); if ((a.steps[a.idx]?.do === 'fix' || a.steps[a.idx]?.do === 'fixnc') && a.steps[a.idx].onOrder) { a.fixOrders = (a.fixOrders ?? 0) + 1; this.kick(a, a.steps[a.idx].turnMs ?? 1_000); } return; } // #606: ONE batch to the author (the dummy author's script says what it does next)
     if (/^CI re-run on your pull request/.test(text)) { this.ev('ci-cleared', a.ticket, { ws, text }); return; } // #1151: the red sent with its re-run ended green
+    if (/^CI information on your pull request/.test(text)) { this.ev('ci-info', a.ticket, { ws, text }); return; } // a red that is not required: nothing to do
     if (/^CI is red on your pull request/.test(text)) { this.ev('ci-told', a.ticket, { ws, text }); return; } // #607: the author is told which check is red (the dummy author does not react: its script says what it does next)
     if (/^NOMINATE /.test(text)) { // #724: the loop's order to nominate now — the agent acts on it only when its script has a `nominate` step left
       this.ev('nominate-order', a.ticket, { ws, text: text.split('\n')[0] });
@@ -780,6 +783,7 @@ export class DummyWorld {
       const how = reds.get(name) ?? (name === 'test' ? [...reds].find(([n]) => !known.includes(n))?.[1] : undefined);
       return { name, jobId: `job-${p.n}-${p.runs.indexOf(run)}-${name}`, steps, status: how ? ('red' as const) : ('green' as const), at: this.iso(run.doneAt), ...(reds.has(name) ? { logExtract: `FAIL ${name}` } : {}), ...(how === 'cut' && reds.has(name) ? { timedOut: true as const } : {}), ...(grouped ? { run: other.includes(name) ? `${runId}-other` : runId, startedAt: this.iso(run.startedAt) } : {}) };
     });
+    for (const [k, j] of jobs.entries()) { const slow = this.sc.slowChecks?.[j.name]; if (slow && this.t < run.doneAt + slow) jobs[k] = { name: j.name, jobId: j.jobId, status: 'pending', ...(j.run ? { run: j.run, startedAt: j.startedAt } : {}) }; }
     if (!this.sc.aggregate) return jobs;
     const red = jobs.some((j) => j.run === runId && j.status === 'red');
     return [...jobs, { name: this.sc.aggregate, jobId: `job-${p.n}-${p.runs.indexOf(run)}-${this.sc.aggregate}`, steps, status: red ? 'red' : 'green', at: this.iso(run.doneAt), startedAt: this.iso(run.doneAt), run: runId }];
@@ -807,8 +811,10 @@ export class DummyWorld {
     this.branches.set(this.target, c);
     p.state = 'merged';
     p.mergedHead = head;
-    const cut = /^cut:(.+)$/.exec(ci)?.[1]; // a check cut by time that the scenario's GitHub does not require: the judge reads the rest as green
-    const unproven = cut && this.sc.requiredChecks?.length && !this.sc.requiredChecks.includes(cut) && (!this.sc.aggregate || !!this.sc.otherRun?.includes(cut)) ? cut : undefined; // behind the aggregate, a cut is never merged past
+    // what the scenario's GitHub requires decides: with every required check green, the judge reads the rest as not proven
+    const req = this.sc.requiredChecks;
+    const seen = run && req?.length ? this.checks(n, head) : [];
+    const unproven = seen.length && req!.every((x) => seen.some((c) => c.name === x && c.status === 'green')) ? seen.filter((c) => c.status !== 'green').map((c) => c.name).join(',') || undefined : undefined;
     this.ev('merge', p.ticket, { n, head, tree: this.commits.get(head)?.tree, ci: unproven ? 'green' : ci, ...(unproven ? { unproven } : {}), commit: c });
     return { ok: true };
   }

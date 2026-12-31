@@ -60,8 +60,8 @@ export interface Report {
   noSharedBehaviour?: string[];
   /** `<ticket>/<check>`: a red job that went green on the one automatic re-run (#607: `TicketState.ci.flaky`). */
   flaky: string[];
-  /** merged WITHOUT these checks: cut by their job time limit and not required by GitHub on the target (fanout-ci-cut.ts). Absent = none. */
-  unproven?: Array<{ ticket: string; pr: number; check: string; job: string }>;
+  /** merged WITHOUT these checks, not required by GitHub on the target: red, cut by their time limit or still running (fanout-ci-cut.ts). Absent = none. */
+  unproven?: Array<{ ticket: string; pr: number; check: string; job: string; why?: string }>;
   costPerTicket: Record<string, TokenCost | null>;
   paused: PauseInfo | null;
   /** #655 — the environment pauses the loop waited out (how long, how many re-runs). */
@@ -117,7 +117,7 @@ export function buildReport(state: FanoutState, costs: Record<string, TokenCost 
     } else unfinished.push(id);
   }
   const all = choicesOf(state).map((c): ReportChoice => ({ n: c.n, ticket: c.ticket, question: c.question, rule: c.rule, answer: c.answer, pr: state.tickets[c.ticket]?.pr ?? null, branch: state.tickets[c.ticket]?.branch ?? null }));
-  const unproven = merged.flatMap((id) => (state.tickets[id].ci?.unproven ?? []).map((u) => ({ ticket: id, pr: u.pr, check: u.name, job: u.job })));
+  const unproven = merged.flatMap((id) => (state.tickets[id].ci?.unproven ?? []).map((u) => ({ ticket: id, pr: u.pr, check: u.name, job: u.job, ...(u.why ? { why: u.why } : {}) })));
   const irreversible = all.filter(isIrreversibleChoice);
   const choices = [...irreversible, ...all.filter((c) => !isIrreversibleChoice(c))];
   return {
@@ -149,6 +149,8 @@ export function reportExit(r: Report): 0 | 1 | 3 | 4 {
 }
 
 const fmtTokens = (c: TokenCost | null): string => (c ? `${c.tokens.toLocaleString('en-US')} tokens` : 'not measured');
+
+export const UNPROVEN_WHY: Record<string, string> = { red: 'red', cut: 'cut by its time limit', running: 'still running at the merge' };
 
 /** The stderr text of the report — code-rendered from {@link Report}, one fact per line. */
 export function renderReport(r: Report): string {
@@ -189,8 +191,8 @@ export function renderReport(r: Report): string {
   }
   if (r.flaky.length) L.push(`flaky (red, then green on the re-run): ${r.flaky.join(', ')}`);
   if (r.unproven?.length) {
-    L.push(`NOT PROVEN — merged without these checks, cut by their job time limit and not required by GitHub (${r.unproven.length}):`);
-    for (const u of r.unproven) L.push(`  ${u.ticket}  PR ${r.repos?.[u.ticket]?.repo ?? ''}#${u.pr}  ${u.check}  (job ${u.job})`);
+    L.push(`NOT PROVEN — merged without these checks, not required by GitHub (${r.unproven.length}):`);
+    for (const u of r.unproven) L.push(`  ${u.ticket}  PR ${r.repos?.[u.ticket]?.repo ?? ''}#${u.pr}  ${u.check}  (job ${u.job})${u.why ? `  ${UNPROVEN_WHY[u.why] ?? u.why}` : ''}`);
   }
   const per = (m: Record<string, number>): string => Object.entries(m).filter(([, n]) => n > 0).map(([id, n]) => `${id} ${n}`).join(' · ');
   const rc = r.moves.reconnects, rr = r.moves.extraReviewRounds;

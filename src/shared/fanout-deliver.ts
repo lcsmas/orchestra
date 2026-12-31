@@ -11,7 +11,7 @@
 //   5. (#506) a dependent merges only after every upstream merged, and only on the upstream content it was built on and gated against
 //      (`decideUpstreams`): a dependent may be nominated and gated EARLY, but never merges stale or out of order.
 
-import { cutKindOf } from './fanout-ci-cut.ts';
+import { decidingNames } from './fanout-ci-cut.ts';
 
 /** Exit codes of the verb — the 0/2/1 split of `verify-landed`: a refusal is an ANSWER, could-not-check is not. `pending` (3, #515, `fanout gate` only): the rest of the gate answered but the ticket's frozen tests had not landed within the wait — no round consumed, re-run after the freeze status. */
 export const DELIVER_EXIT = { merged: 0, refused: 2, unchecked: 1, pending: 3 } as const;
@@ -158,7 +158,7 @@ export type Decision =
   | { action: 'already-merged' }
   | { action: 'wait'; why: string }
   | { action: 'refuse'; reason: RefuseReason; detail: string }
-  | { action: 'merge'; head: string; /** checks cut by the job time limit and not required by the forge: merged WITHOUT them */ unproven?: string[] };
+  | { action: 'merge'; head: string; /** checks the forge does not require, red, cut or still running: merged WITHOUT them */ unproven?: string[] };
 
 const short = (s: string): string => s.slice(0, 12);
 
@@ -233,10 +233,10 @@ export function decideDelivery(i: DecideInput): Decision {
   }
   if (pr.mergeable === 'CONFLICTING') return { action: 'refuse', reason: 'merge-conflict', detail: 'the PR conflicts with its base' };
 
-  // a check cut by time that the forge does not require proves nothing either way: left out, only for a recorded approval, and then EVERY required check must have run and passed
-  const unproven = verdict ? checks.filter((x) => x.state === 'failure' && cutKindOf(x, i.githubRequired) === 'optional') : [];
-  const required = unproven.length ? [...new Set([...(i.requiredChecks ?? []), ...i.githubRequired!])] : i.requiredChecks ?? [];
-  const c = ciVerdict(unproven.length ? checks.filter((x) => !unproven.includes(x)) : checks, required, i.stable);
+  // when the forge declares required checks, only those decide (fanout-ci-cut.ts): the others are left out, only for a recorded approval, and then EVERY required check must have run and passed
+  const gate = verdict ? decidingNames(i.githubRequired, i.requiredChecks) : null;
+  const unproven = gate ? checks.filter((x) => (x.state === 'failure' || x.state === 'pending') && !gate.includes(x.name)) : [];
+  const c = ciVerdict(unproven.length ? checks.filter((x) => !unproven.includes(x)) : checks, gate ?? i.requiredChecks ?? [], i.stable);
   switch (c.kind) {
     case 'none':
       if (i.waitedMs < i.noChecksGraceMs) return { action: 'wait', why: 'no checks registered yet' };

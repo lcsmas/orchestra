@@ -89,3 +89,25 @@ export function cutKinds<T extends CutCheck>(reds: readonly T[], required: reado
   }
   return out;
 }
+
+/** What decides a merge when GitHub declares required checks: those, plus the names the run pins. null = nothing declared or unreadable: every check decides. */
+export function decidingNames(githubRequired: readonly string[] | null | undefined, pinned: readonly string[] = []): string[] | null {
+  return githubRequired?.length ? [...new Set([...githubRequired, ...pinned])] : null;
+}
+
+export interface HeadCheck extends CutCheck { status: 'pending' | 'green' | 'red' }
+
+/** THE reading of a head's checks (CI step, ladder, delivery, reviewer). Absent from the map = the check decides, judged as always. `optional` = not required: it
+ *  never blocks and is never anyone's turn. `required` / `carrier` = a time cut's roles (`cutKinds`). */
+export function judgeHead<T extends HeadCheck>(checks: readonly T[], required: readonly string[] | null | undefined): Map<T, 'required' | 'optional' | 'carrier'> {
+  const reds = checks.filter((c) => c.status === 'red');
+  const out = cutKinds(reds, required);
+  if (!required?.length) return out;
+  for (const c of checks) {
+    if (c.status === 'green' || out.has(c) || required.includes(c.name)) continue;
+    // a red that ended before a red required check of its run started is one that check `needs:`: it decides with it
+    const behind = c.status === 'red' && !!c.run && reds.some((r) => required.includes(r.name) && r.run === c.run && Date.parse(r.startedAt ?? '') >= Date.parse(c.at ?? ''));
+    if (!behind) out.set(c, 'optional');
+  }
+  return out;
+}

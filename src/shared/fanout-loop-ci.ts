@@ -8,7 +8,7 @@
 //   red again after a fix ─ told once per head ─ the same failure after its fix → ticket parked (cause `ci`)
 //   the same check red on ≥2 pull requests of the run, once re-run → the run pauses (`pauseRun`); the pause itself sends nothing.
 import { portsOf, repoOfTicket, targetOfTicket } from './fanout-repos.ts';
-import { cutKinds } from './fanout-ci-cut.ts';
+import { decidingNames, judgeHead } from './fanout-ci-cut.ts';
 import crypto from 'node:crypto';
 import { parkTicket, StartCheckIdentityError, pausedOf, pauseRun, resumeRun, situationFingerprint, type CiRecord, type FanoutState, type TicketState } from './fanout-state.ts';
 import type { FleetPort, ForgeCheck, ForgePort, GitPort } from './fanout-loop-ports.ts';
@@ -19,6 +19,8 @@ type CiState = FanoutState;
 type CiTicket = TicketState;
 
 export interface CiOptions {
+  /** check names the run pins beside what GitHub requires */
+  requiredChecks?: string[];
   /** `--start-check` (decision 9). Off by default. */
   startCheck?: boolean;
   /** Start check: give up when its checks are still pending after this long (default 30 min). */
@@ -79,7 +81,7 @@ export function ciStatus(checks: CheckInfo[]): 'green' | 'pending' | 'red' {
   return 'green';
 }
 
-const freshRecord = (t: CiTicket, head: string): CiRecord => ({ head, rerun: null, told: null, notice: null, reruns: t.ci?.reruns ?? 0, seen: t.ci?.seen ?? [], tells: t.ci?.tells ?? {}, flaky: t.ci?.flaky ?? [], env: [] });
+const freshRecord = (t: CiTicket, head: string): CiRecord => ({ head, rerun: null, told: null, notice: null, reruns: t.ci?.reruns ?? 0, seen: t.ci?.seen ?? [], tells: t.ci?.tells ?? {}, flaky: t.ci?.flaky ?? [], env: [], ...(t.ci?.informed ? { informed: t.ci.informed } : {}) });
 /** What makes two reds "the same failure": the check name + its log tail with the numbers / hashes (timings, ports, line numbers, shas) erased. */
 export function failureSignature(c: CheckInfo): string {
   const tail = (c.logExtract ?? '').slice(-600).replace(/[0-9a-f]{7,}/gi, 'H').replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim();
@@ -111,10 +113,16 @@ export function flakyAtMerge(state: CiState, id: string, now: string): CiState {
   return { ...state, tickets: { ...state.tickets, [id]: { ...state.tickets[id], ci: { ...rc, flaky: uniq([...rc.flaky, ...names]), rerun: null }, updatedAt: now } } };
 }
 
-/** What GitHub requires on the ticket's target, read only when one of `checks` was cut by time; null = nothing to judge a cut by (it stays an ordinary red). */
-export async function requiredFor(deps: Pick<CiDeps, 'forge' | 'git' | 'repoPorts'>, state: CiState, id: string, checks: CheckInfo[]): Promise<string[] | null> {
-  if (!checks.some((c) => c.status === 'red' && c.timedOut)) return null;
-  try { return (await portsOf(deps, state, id).forge.requiredChecks?.(targetOfTicket(state, id))) ?? null; } catch { return null; }
+/** The checks that decide on the ticket's target (GitHub's required ones + the run's pinned names); null = nothing declared or unreadable: every check decides. */
+export async function requiredFor(deps: Pick<CiDeps, 'forge' | 'git' | 'repoPorts' | 'options'>, state: CiState, id: string): Promise<string[] | null> {
+  try { return decidingNames(await portsOf(deps, state, id).forge.requiredChecks?.(targetOfTicket(state, id)), deps.options.requiredChecks); } catch { return null; }
+}
+
+/** A red GitHub does not require: said once, as information. */
+export function renderCiInfo(pr: number, head: string, target: string, reds: CheckInfo[]): string {
+  const blocks = reds.map((c) => `Check: ${c.name}${c.logExtract ? `\n\`\`\`\n${c.logExtract.slice(-CI_LOG_MAX)}\n\`\`\`` : ''}`);
+  return [`CI information on your pull request #${pr} (head ${head.slice(0, 8)}): red, and not required on ${target} — it does not block the merge and you owe nothing.`, ...blocks,
+    'If it is a real bug of your change, fix it (a push voids an approval). If a required check needs it, that check turns red and you are told.'].join('\n');
 }
 
 /** The checks the ticket's head is about to be merged without — written BEFORE the merge call (a crash in between still reports them). */
@@ -157,18 +165,36 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
   }
   const rec = (id: string, head: string): CiRecord => recordOf(state.tickets[id], head);
 
-  // checks cut by their job time limit leave the reds: a REQUIRED one (by name, or behind a red required aggregate, which leaves with it) has its own rule below (one re-run, then park), one the forge does not require is as if absent (no re-run, no message, no pause count)
+  // when GitHub declares required checks, only those decide (fanout-ci-cut.ts): the others leave the reds and the pendings. A time cut that decides has its own rule below (one re-run, then park)
   const cuts = new Map<string, { required: CheckInfo[]; optional: CheckInfo[] }>();
+  const optionalReds = new Map<string, CheckInfo[]>();
   for (const r of rows) {
-    const required = await requiredFor(deps, state, r.id, r.checks);
-    const kinds = cutKinds(r.checks.filter((c) => c.status === 'red'), required);
-    if (!kinds.size) continue;
-    const cut = { required: r.checks.filter((c) => kinds.get(c) === 'required' || kinds.get(c) === 'carrier'), optional: r.checks.filter((c) => kinds.get(c) === 'optional') };
-    cuts.set(r.id, cut);
+    const required = await requiredFor(deps, state, r.id);
+    if (!required) continue;
+    // a required check GitHub has not registered yet (an aggregate appears once its `needs:` are over) is pending
+    r.checks = [...r.checks, ...required.filter((n) => !r.checks.some((c) => c.name === n)).map((name): CheckInfo => ({ name, status: 'pending' }))];
+    const roles = judgeHead(r.checks, required);
+    if (!roles.size) continue;
+    const optional = r.checks.filter((c) => roles.get(c) === 'optional' && c.status === 'red');
+    const cut = { required: r.checks.filter((c) => roles.get(c) === 'required' || roles.get(c) === 'carrier'), optional: optional.filter((c) => c.timedOut) };
+    if (cut.required.length || cut.optional.length) cuts.set(r.id, cut);
+    optionalReds.set(r.id, optional.filter((c) => !c.timedOut));
     // said only once the cut job's run is over: until then its aggregate may still turn red, and the cut become a required one
     const settled = cut.optional.filter((c) => !r.checks.some((x) => x.status === 'pending' && x.run !== undefined && x.run === c.run));
-    r.checks = r.checks.filter((c) => !kinds.has(c));
+    r.checks = r.checks.filter((c) => !roles.has(c));
     if (settled.length) deps.log(`ci: ${r.id} #${r.pr}: ${settled.map((c) => c.name).join(', ')} cut by the job time limit and not required on ${targetOfTicket(state, r.id)} — unproven: no re-run, nothing to fix`, { kind: 'skip', ticket: r.id, reason: 'ci-cut-unproven', pr: r.pr, checks: settled.map((c) => c.name) });
+  }
+
+  // a red that is not required: its author is told ONCE for the ticket, as information — no re-run, no turn, nothing owed
+  for (const r of rows) {
+    const ws = state.tickets[r.id].implementer;
+    const news = (optionalReds.get(r.id) ?? []).filter((c) => !rec(r.id, r.head).informed?.includes(c.name));
+    if (!news.length || !ws || !deps.fleet.live(ws)) continue;
+    const names = news.map((c) => c.name).sort();
+    try { await deps.fleet.wake(ws, renderCiInfo(r.pr, r.head, targetOfTicket(state, r.id), news)); }
+    catch (e) { deps.log(`ci: ${r.id} #${r.pr}: author not reachable (${(e as Error).message}) — next pass`, { kind: 'error', ticket: r.id, reason: 'ci-author-not-reachable', pr: r.pr, actor: ws, error: (e as Error).message }); continue; }
+    state = ctx.update((s) => withCi(s, r.id, (x) => ({ ...x, informed: uniq([...(x.informed ?? []), ...names]) }), deps.now()));
+    deps.log(`ci: ${r.id} #${r.pr}: ${names.join(', ')} red and not required on ${targetOfTicket(state, r.id)} — the author told for information, nothing waits for it`, { kind: 'skip', ticket: r.id, reason: 'ci-optional-red', pr: r.pr, actor: ws, checks: names });
   }
 
   // 2. the environment: the same check red on ≥2 pull requests → pause, before any further re-run or message (the message sent with each re-run is already out).
@@ -253,7 +279,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
     const rc = rec(id, r.head);
     const stale = (c: CheckInfo): boolean => staleRed(rc, c, deps);
     const cut = cuts.get(id);
-    const isCut = (n: string): boolean => !!cut && [...cut.required, ...cut.optional].some((c) => c.name === n);
+    const isAside = (n: string): boolean => [...(cut?.required ?? []), ...(cut?.optional ?? []), ...(optionalReds.get(id) ?? [])].some((c) => c.name === n); // a cut or a red that does not decide proves nothing
     const pending = (r.checks.length === 0 && !cut) || r.checks.some((c) => c.status === 'pending' || stale(c));
     // a red aggregate means its run is over: the cut behind it is re-run now, whatever another workflow of the head is still doing
     if (pending && cut?.required.some((c) => !c.timedOut) && !r.checks.some((x) => (x.status === 'pending' || stale(x)) && cut.required.some((c) => c.run === x.run))) await rerunCut(r, rc, cut.required);
@@ -279,15 +305,15 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
     if (reds.length === 0 && cut?.required.length) { await rerunCut(r, rc, cut.required); continue; }
 
     if (reds.length === 0) { // green: what a re-run turned green was flaky (unless the environment was blamed for it)
-      const flaky = uniq([...(rc.rerun?.names ?? []), ...Object.keys(rc.cut?.jobs ?? {})]).filter((n) => !rc.env.some((e) => e.name === n) && !rc.flaky.includes(n) && !isCut(n));
+      const flaky = uniq([...(rc.rerun?.names ?? []), ...Object.keys(rc.cut?.jobs ?? {})]).filter((n) => !rc.env.some((e) => e.name === n) && !rc.flaky.includes(n) && !isAside(n));
       // a green closes the episode: what the author was told no longer counts against a later red on another head
       if (flaky.length > 0 || rc.rerun !== null || rc.seen.length > 0 || Object.keys(rc.tells).length > 0) state = ctx.update((s) => withCi(s, id, (x) => ({ ...x, flaky: uniq([...x.flaky, ...flaky]), rerun: null, seen: [], tells: {} }), deps.now())); // the re-run is judged once
       if (flaky.length > 0) { res.flaky.push(...flaky.map((n) => `${id}:${n}`)); deps.log(`ci: ${id} #${r.pr}: ${flaky.join(', ')} green on the re-run — flaky`, { kind: 'flaky', ticket: id, reason: 'green-on-rerun', pr: r.pr, checks: flaky }); }
-      const quiet = (rc.rerun?.names ?? []).filter((n) => !flaky.includes(n) && !isCut(n)); // blamed on the environment (or already listed): said too, or the audit keeps waiting for CI
+      const quiet = (rc.rerun?.names ?? []).filter((n) => !flaky.includes(n) && !isAside(n)); // blamed on the environment (or already listed): said too, or the audit keeps waiting for CI
       if (quiet.length > 0) deps.log(`ci: ${id} #${r.pr}: ${quiet.join(', ')} green on the re-run`, { kind: 'skip', ticket: id, reason: 'ci-rerun-green', pr: r.pr, checks: quiet });
       const notice = rc.notice;
       if (notice) { // #1151: ONE message to ignore the red it was told about; an unreachable author is retried next pass
-        const known = Object.keys(notice.sigs).filter((n) => !isCut(n)); // a check now cut by time proved nothing about the red it was told
+        const known = Object.keys(notice.sigs).filter((n) => !isAside(n)); // a check now cut by time proved nothing about the red it was told
         const gone = known.filter((n) => rc.flaky.includes(n) || flaky.includes(n)); // not listed flaky = the environment's, also on a retry (its mark is dropped by then)
         const env = known.filter((n) => !gone.includes(n));
         if (known.length && t.implementer === notice.ws && deps.fleet.live(notice.ws)) {
@@ -343,7 +369,7 @@ export async function stepCi(ctx: CiCtx): Promise<CiResult> {
     const tellReds = own;
     // #1151: the re-run of a red the author already has has ended. The same failure = nothing to send, and it now counts as told (a later head repeating it parks).
     const notice = rc.notice && rc.notice.ws === t.implementer ? rc.notice : null;
-    const cleared = notice ? Object.keys(notice.sigs).filter((n) => !isCut(n) && !own.some((c) => c.name === n) && !rc.env.some((e) => e.name === n) && !rc.flaky.includes(n)) : [];
+    const cleared = notice ? Object.keys(notice.sigs).filter((n) => !isAside(n) && !own.some((c) => c.name === n) && !rc.env.some((e) => e.name === n) && !rc.flaky.includes(n)) : [];
     const listCleared = (s0: CiState): CiState => withCi(s0, id, (x) => ({ ...x, notice: null, flaky: uniq([...x.flaky, ...cleared]) }), deps.now());
     const logCleared = (): void => { if (!cleared.length) return; res.flaky.push(...cleared.map((n) => `${id}:${n}`)); deps.log(`ci: ${id} #${r.pr}: ${cleared.join(', ')} green on the re-run — flaky`, { kind: 'flaky', ticket: id, reason: 'green-on-rerun', pr: r.pr, checks: cleared }); };
     if (notice && own.every((c) => notice.sigs[c.name] === failureSignature(c))) {
@@ -451,6 +477,8 @@ export async function stepStartCheck(ctx: CiCtx): Promise<StartCheckResult> {
   if (!emptyBranch || !deleteBranch) return { ok: false, code: 'start-check-unsupported', detail: 'the git port cannot create + delete the probe branch (GitPort.emptyBranch / deleteBranch)', checks: [] };
   const branch = startCheckBranch(deps.run);
   const base = ctx.state.target;
+  let required: string[] | null = null;
+  try { required = decidingNames(await deps.forge.requiredChecks?.(base), deps.options.requiredChecks); } catch { /* unreadable: every check decides */ }
   const poll = deps.options.pollMs ?? 15_000;
   const timeout = deps.options.startCheckTimeoutMs ?? 30 * 60_000;
   const missingAfter = deps.options.startCheckMissingMs ?? 120_000;
@@ -468,7 +496,9 @@ export async function stepStartCheck(ctx: CiCtx): Promise<StartCheckResult> {
     for (;;) {
       let checks: CheckInfo[] = [];
       try { checks = await deps.forge.checks(pr, head); lastError = null; } catch (e) { lastError = (e as Error).message; deps.log(`start-check: checks unreadable (${lastError})`, { kind: 'error', reason: 'start-check-checks-unreadable', error: lastError }); }
-      const red = checks.filter((c) => c.status === 'red');
+      const roles = judgeHead(checks, required);
+      const deciding = checks.filter((c) => roles.get(c) !== 'optional');
+      const red = deciding.filter((c) => c.status === 'red');
       const stale = (c: CheckInfo): boolean => rerun !== null && waited - rerun.at < (deps.options.rerunExpireMs ?? 600_000) && ((c.jobId !== undefined && rerun.jobs[c.name] === c.jobId) || (!c.jobId && waited - rerun.at < settleOf(deps.options)));
       if (red.length > 0 && red.every(stale)) { await deps.sleep(poll); waited += poll; continue; }
       if (red.length > 0 && rerun === null) {
@@ -480,7 +510,7 @@ export async function stepStartCheck(ctx: CiCtx): Promise<StartCheckResult> {
         catch (e) { deps.log(`start-check: re-run failed (${(e as Error).message}) — the red stands`, { kind: 'error', reason: 'start-check-rerun-failed', error: (e as Error).message }); }
       }
       if (red.length > 0) return { ok: false, code: 'start-check-red', detail: `check ${red.map((c) => `"${c.name}"`).join(', ')} is red on the empty pull request #${pr} into ${base}${red[0].logExtract ? `\n${red[0].logExtract.slice(-500)}` : ''}`, checks: red.map((c) => c.name) };
-      if (checks.length > 0 && checks.every((c) => c.status === 'green')) return rerun ? { ok: true, flaky: rerun.names } : { ok: true };
+      if (deciding.length > 0 && deciding.every((c) => c.status === 'green') && (required ?? []).every((n) => checks.some((c) => c.name === n))) return rerun ? { ok: true, flaky: rerun.names } : { ok: true };
       if (checks.length === 0 && waited >= missingAfter) return { ok: false, code: 'start-check-missing', detail: `no check ran on the empty pull request #${pr} into ${base} after ${Math.round(waited / 1000)} s${lastError ? ` — the forge could not be read: ${lastError}` : ''}`, checks: [] };
       if (waited >= timeout) return { ok: false, code: 'start-check-timeout', detail: `checks still pending on #${pr} after ${Math.round(waited / 1000)} s: ${checks.filter((c) => c.status === 'pending').map((c) => c.name).join(', ')}${lastError ? ` — last forge error: ${lastError}` : ''}`, checks: checks.filter((c) => c.status === 'pending').map((c) => c.name) };
       await deps.sleep(poll);
