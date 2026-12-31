@@ -83,6 +83,14 @@ test('a job cut behind the red required aggregate: both re-run once, nothing ask
   assert.deepEqual([r.result.report.merged, r.violations, r.result.report.unproven], [['T1'], [], undefined]);
 });
 
+test('while the re-run has not started, the approved head reads as cut — the delivery orders nobody and never says « red »', async () => {
+  const r = await run(behind(['cut:test', 'green'], { faults: { rerunStartsAfterMs: 8 * 60_000 } }));
+  assert.ok(r.log.some((l) => /not delivered — red: ci-ok: cut by the job time limit, the CI step re-runs it once/.test(l)), r.log.filter((l) => /deliver/.test(l)).join(' | '));
+  assert.ok(!r.log.some((l) => /not deliverable — ci-red/.test(l)));
+  assert.equal(r.corrections('T1') + r.told('T1'), 0);
+  assert.deepEqual([r.result.report.merged, r.violations], [['T1'], []]);
+});
+
 test('behind the aggregate, cut twice: parked, never merged, never told', async () => {
   const r = await run(behind(['cut:test', 'cut:test']));
   assert.deepEqual(r.reruns('T1'), ['time-limit']);
